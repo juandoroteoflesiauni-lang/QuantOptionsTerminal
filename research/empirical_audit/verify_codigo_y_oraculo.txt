@@ -1,0 +1,900 @@
+
+> quant-options-terminal@0.1.0 verify
+> npm run typecheck && npm run lint && npm run test
+
+
+> quant-options-terminal@0.1.0 typecheck
+> tsc --noEmit
+
+
+> quant-options-terminal@0.1.0 lint
+> eslint .
+
+
+> quant-options-terminal@0.1.0 test
+> vitest run --testTimeout=15000
+
+
+ RUN  v3.2.7 C:/dev/QuantOptionsTerminal
+
+stderr | tests/pieza0BMassiveHistoricalIntegrity.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/restHistoricalWindow.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/optionsPieza50_2AllExpiries.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/serverRuntime.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/optionsPieza50_1Fixes.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/piezaQ3Q4UsStyleSurfaceIntegrity.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/ggalSpecialistServer.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/argentinaServer.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/ggalPiezaA1A2OiIntegrity.test.ts (16 tests) 1399ms
+   ✓ A1 · IAMC Anexo B > keeps IAMC snapshots isolated in the specialist and publishes exact matching shares to AR exposure  457ms
+ ✓ tests/ggalPiezaA3A4IvMarginIntegrity.test.ts (26 tests) 1288ms
+   ✓ propagates failed IV through the AR chain, GEX coverage, web mapping and Motor 6 HTTP JSON  1121ms
+ ✓ tests/movingAveragePresetsVwmaMtf.test.ts (32 tests) 7561ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'usd': every EMA/SMA/VWMA window agrees within absolute 1e-9  973ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'ars': every EMA/SMA/VWMA window agrees within absolute 1e-9  801ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'constant': every EMA/SMA/VWMA window agrees within absolute 1e-9  635ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'invalid': every EMA/SMA/VWMA window agrees within absolute 1e-9  860ms
+   ✓ S1-8 confirmed causal EMA20(5m), exact opening/closing boundaries > 'before_close': matches independent Decimal EMA and provisional reference  456ms
+   ✓ S1-8 real chart controller, source ownership and performance contracts > reuses complete cached 1m intervals, rejects incomplete rollups and counts actual native Massive pages  302ms
+   ✓ S1-8 real chart controller, source ownership and performance contracts > executes actual coalesced flush: two authoritative confirmations, cumulative replacement and no full writes  934ms
+   ✓ S1-8 real chart controller, source ownership and performance contracts > executes the actual live painter with the new runtime, no setData or historical scan  551ms
+stderr | tests/avwapCanonicalMultitemporal.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/piezaQ3Q4UsStyleSurfaceIntegrity.test.ts (17 tests) 8640ms
+   ✓ Pieza P1 Q3 — Integridad contractual OPRA y consistencia de modelo end-to-end > Q3-6: índice desconocido I:UNKNIDX sin estilo explícito queda UNKNOWN fail-closed (IV/Greeks bloqueados, excluido de exposición/flujo)  664ms
+   ✓ Pieza P1 Q4 — Superficies sin cotizaciones fabricadas y controles de arbitraje fail-closed > Q4-1 & Q4-2: GGAL ADR en RTH sin BBO válido jamás fabrica BBOs (0.995/1.005 ni 0.96/1.04) y degrada fail-closed  380ms
+   ✓ Pieza P1 Q4 — Superficies sin cotizaciones fabricadas y controles de arbitraje fail-closed > Q4-3: cadena RTH líquida normal (>= 6 strikes BBO real, 2 vencimientos sin arbitraje) aprueba con exactitud  413ms
+   ✓ Pieza P1 Q4 — Superficies sin cotizaciones fabricadas y controles de arbitraje fail-closed > Q4-4: fin de semana EOD (sábado weekday=6 y domingo weekday=7) usa EOD_CLOSE_REF con bid/ask null y spreadRatio null  722ms
+   ✓ Pieza P1 Q4 — Superficies sin cotizaciones fabricadas y controles de arbitraje fail-closed > Q4-5: cadena RTH con solo 2 o 3 strikes con BBO válido rechaza superficie sin inventar puntas  736ms
+   ✓ Pieza P1 Q4 — Superficies sin cotizaciones fabricadas y controles de arbitraje fail-closed > Q4-10: propagación HTTP /api/snapshot, /api/options/expiry, mapUsSnapshotToArOptions y GgalSpecialistRuntime  4439ms
+stderr | tests/adaptiveHistoricalWindow.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/restHistoricalWindow.test.ts (20 tests) 11473ms
+   ✓ Pieza 50.5 — Runtime REST: 1D con respuestas limitadas por fechas > FMP entrega 1.250 diarias de un histórico suficiente con una sola consulta EOD  303ms
+   ✓ Pieza 50.5 — Runtime REST: 1D con respuestas limitadas por fechas > la carga interna de 400 diarias usa una ventana más corta que la de 1.250  366ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > 5m extendido usa el paginador FMP dentro del rango planificado y conserva Pre/After  2137ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > 5m RTH no pide `extended=true`, filtra RTH y la ventana escala por densidad (30 vs 18 días)  2721ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > 1h RTH usa 7 ventanas por sesión y 1h extendido 16, manteniendo el rango suficiente  1291ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > 4h conserva sesión extendida aunque se pida rthOnly (getBars lo desactiva)  409ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > ordena y deduplica la combinación de ventanas solapadas del paginador FMP  1271ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > ante 5xx stable cae a legacy sin rango y el merge acota al rango planificado  1219ms
+ ✓ tests/serverRuntime.test.ts (8 tests) 9880ms
+   ✓ serverRuntime — cache, ET TTL, redaction & HTTP/WS integration (offline) > serves /api/health, /api/snapshot, /api/bars, /api/unusual cleanly without NaN or secrets  5135ms
+   ✓ serverRuntime — cache, ET TTL, redaction & HTTP/WS integration (offline) > computes Piezas 15-18 terminalEngines, supports EOD_CIERRE when closed, warmup() & /api/health warmupStatus (Pieza 19)  3785ms
+   ✓ serverRuntime — cache, ET TTL, redaction & HTTP/WS integration (offline) > serializes NaN callVolume/putVolume in exposureSummary.byStrike as null without crashing snapshot  500ms
+stderr | tests/primaryBmbServer.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/avwapInstitutionalServer.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/avwapCanonicalMultitemporal.test.ts (15 tests) 8030ms
+   ✓ S1-4 — Decimal oracle, stable states and every equivalent close > 'march_DST_USD_spikes': all 1m/5m/15m/1H central/band closes match independently  583ms
+   ✓ S1-4 — Decimal oracle, stable states and every equivalent close > 'november_early_close_ARS': all 1m/5m/15m/1H central/band closes match independently  1302ms
+   ✓ S1-4 — authoritative cumulative live snapshots (constant history cost) > executes the real flush and paint callbacks: five incremental updates, zero setData and no historical buffer  495ms
+   ✓ S1-4 — backend DTO, existing prefix cache and honest AR degradation > bounds symbol generations and expires the closed prefix independently of tail refreshes  3112ms
+   ✓ S1-4 — backend DTO, existing prefix cache and honest AR degradation > shares the canonical prefix across 1m/5m/15m/1H and rebuilds after an observed OHLC split revision  1033ms
+   ✓ S1-4 — backend DTO, existing prefix cache and honest AR degradation > live state size and work remain independent of historical buffer length  610ms
+   ✓ S1-4 — backend DTO, existing prefix cache and honest AR degradation > FMP fallback reuses its 1m prefix and preserves complete temporal coverage with HLC3 prices  357ms
+stderr | tests/snapshotPublicationPieza50_9.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/avwapInstitutionalServer.test.ts (7 tests) 1697ms
+   ✓ Phase 2B Server AVWAP Layer (100% Offline) > delivers populated anchors[], series, bandSeries, and cached SPY iv30dDec for ETF QQQ and non-SPY equities  922ms
+ ✓ tests/adaptiveHistoricalWindow.test.ts (7 tests) 6954ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > enumerates ET sessions across holidays, early close, DST and month boundaries without nominal padding  896ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > hydrates exactly the effective early-close window, preserves explicit/cache identities and reports sparse warm-up  2412ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > keeps the native daily endpoint and 1250 rows without extending the intraday calendar  606ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > preserves adaptive session bounds, native floor and hot cache both directly in FMP and after Massive failure  651ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > proves 14/28-day pages preserve the union, seam deduplication and native floor while reducing calls  2354ms
+ ✓ tests/ggalSpecialistServer.test.ts (8 tests) 19399ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > sirve los 7 endpoints HTTP LIVE con cálculos puros reales, ingesta Anexo B IAMC y grabador 20s sin NaN ni fugas  4977ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > opera 24/7 en modo explícito EOD_CIERRE los fines de semana sin STALE_DATA_LOCK ni mocks  1487ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > dispara STALE_DATA_LOCK cuando los feeds en vivo superan la tolerancia, rechaza métodos 405 y oculta secretos  1728ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > resuelve CER dinámico BCRA, suprime 502 BYMA en cierre y habilita proxy Structure + StrategySelector default 0  2415ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > expone atmIvPct en /api/ar/overview, agresionTicks y Gamma/IV finita en Puts ITM sin NaN  1024ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > mapea BI/OF, OI y TV/NV en PrimaryRofexClient vía snapshots WS smd (sin loops REST) y expone Confluencia <=0.35 ATR, nivel cercano y agresionTicks en MarketRuntime US  534ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > unwraps nested BCRA v4.0 detalle CER, extrapola alas OPRA z<-1/z>+1 en VIOLATION_BYMA_COMPRESSED y calcula flujo EOD rueda previa  4125ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > sirve dual-chart con SWR 15s, cold start no bloqueante y revalidación single-flight  3066ms
+ ✓ tests/argentinaServer.test.ts (15 tests) 20479ms
+   ✓ Argentina server math, BYMA options, /api/ar/* routes & US options upgrades > serves all /api/ar/* HTTP endpoints cleanly from offline Data912 + OpenBYMA + BCRA + ArgentinaDatos mocks  2050ms
+   ✓ Argentina server math, BYMA options, /api/ar/* routes & US options upgrades > degrades feedStatus honestly across DIFERIDO_20M, PARTIAL (OpenBYMA fallback) and NO_DATA without silent fallbacks  794ms
+   ✓ Argentina server math, BYMA options, /api/ar/* routes & US options upgrades > computes analytical forward fallback (< 3 parity pairs) and ±25% deep Put Wall in US MarketRuntime  523ms
+   ✓ Argentina server math, BYMA options, /api/ar/* routes & US options upgrades > activates 24/7 EOD_CIERRE fallback on empty live feeds, expands 20/14/13 universe & wires Piezas 15-18 engines (Pieza 19)  5323ms
+   ✓ Universo EE.UU. (~73 acciones), 6 paneles analíticos AR/US y Radar CEDEARs/ADRs > loads expanded ~73-stock US universe across 8 sectors via Massive snapshot + 1D bars with SPY beta and 40D analytics  997ms
+   ✓ Universo EE.UU. (~73 acciones), 6 paneles analíticos AR/US y Radar CEDEARs/ADRs > enriches Monitoreo Acciones AR 6 panels and CEDEARs/ADRs with Vol. Relativo, VI 30d (OPRA/RV30), Desfase ARS vs. CCL & honest null degradation  2239ms
+   ✓ Cascada MEP/CCL/Canje, Curva Tasas + SPY EOD_CLOSE_REF, Batch 73 US y Analítica 260D > comparte cascada MEP, CCL Mediano y Canje entre /api/ar/overview y /api/ar/macro (Data912 -> AL30/GD30 EOD -> ArgentinaDatos)  2046ms
+   ✓ Cascada MEP/CCL/Canje, Curva Tasas + SPY EOD_CLOSE_REF, Batch 73 US y Analítica 260D > resuelve NY Fed SOFR + FRED UST 2Y/10Y + I:SKEW 1D + OPRA SPY EOD_CLOSE_REF en fin de semana  665ms
+   ✓ Cascada MEP/CCL/Canje, Curva Tasas + SPY EOD_CLOSE_REF, Batch 73 US y Analítica 260D > sirve /api/us/panel-analytics y /api/ar/monitoring?panel=acciones con batch 73 US, fallback 1D, tradedVolumeUsd y series 260D/40R/60R  5411ms
+ ✓ tests/pieza0BMassiveHistoricalIntegrity.test.ts (23 tests) 21058ms
+   ✓ Pieza 0B — independent calendar, policies and weighted moments > matches Massive and FMP plans independently, preserving provider-specific lookback  436ms
+   ✓ Pieza 0B — independent calendar, policies and weighted moments > conserves OHLCV, provenance, PV/V/P2V at all buckets including early final partial hour  3103ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '1m' RTH=false independent counts, warm-up, cold and hot cache  500ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '1m' RTH=true independent counts, warm-up, cold and hot cache  406ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '5m' RTH=false independent counts, warm-up, cold and hot cache  638ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '5m' RTH=true independent counts, warm-up, cold and hot cache  603ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '15m' RTH=false independent counts, warm-up, cold and hot cache  396ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '15m' RTH=true independent counts, warm-up, cold and hot cache  366ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '1h' RTH=false independent counts, warm-up, cold and hot cache  521ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > matches '1h' RTH=true independent counts, warm-up, cold and hot cache  576ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > deduplicates concurrent consumers and reuses monthly 1m across TF without redownloading the prefix  460ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > recalculates native FMP floor after partial Massive failure, and direct FMP uses the same policy  2045ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > exhausts only authorized stocks slots before FMP, reports insufficient history explicitly  1302ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > continues saturated base pages without next_url, and rejects unsafe pagination atomically  2395ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > caches FMP histories independently, incrementally refreshes, and cancels native FMP HTTP  3936ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > transports canonical provenance and compact moments through MarketRuntime without non-finite JSON  729ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > bounds retained observations across symbols and separates sessions and provider identities  1536ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > invalidates the closed prefix after an OHLC revision at the incremental seam  639ms
+ ✓ tests/snapshotPublicationPieza50_9.test.ts (20 tests) 3226ms
+   ✓ Pieza 50.9 Bloque B — publicación del puente por símbolo y alcance > una base nueva con datos más recientes de A no es sobrescrita por el hecho puntual retenido  368ms
+   ✓ Pieza 50.9 Bloque B — GET /api/snapshot?prefetch=0 > conserva clave, cuerpo y TTL: sin cargas adicionales en frío ni en caliente, y omisión con el contrato previo  1141ms
+stdout | tests/avwap.test.ts > AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[AVWAP Fixture Reference] Max relative difference -> vwap: 1.8163e-15, stdDev: 1.4661e-11, cumVolume: 0.0000e+0, bands: 2.7397e-15
+
+stdout | tests/avwap.test.ts > AVWAP anclado (SPEC puntos 5 y 9) > Rendimiento > mide 4.000 barras y una proyección en vivo con 500 y 5.000 barras previas
+[AVWAP Performance] 4.000 barras en 59.612 ms; proyección en vivo: 0.7148 µs/call con 500 barras y 0.7746 µs/call con 5.000 barras
+
+ ✓ tests/avwap.test.ts (33 tests) 4466ms
+   ✓ AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > verifica contra fixture independiente: a_equity_5m_dst WEEK visibleStart=0  323ms
+   ✓ AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > verifica contra fixture independiente: a_equity_5m_dst MONTH visibleStart=0  439ms
+   ✓ AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > verifica contra fixture independiente: a_equity_5m_dst HIGH_VOLUME_BAR visibleStart=0  344ms
+   ✓ AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > verifica contra fixture independiente: a_equity_5m_dst FULL_HISTORY visibleStart=0  399ms
+   ✓ AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > verifica contra fixture independiente: e_large_5000_bars FULL_HISTORY visibleStart=0  1371ms
+   ✓ AVWAP anclado (SPEC puntos 5 y 9) > Bandas > usa el mismo stdDev para ±1, ±2 y ±2.5 sin recalcular  373ms
+ ✓ tests/optionsPieza50_1Fixes.test.ts (7 tests) 21711ms
+   ✓ Pieza 50.1 — Fixes US/OPRA: vencimientos, escalera EOD, spot alineado y var% (referencia Python <= 1e-9) > 6. Integración offline: multi-vencimiento, ?expiration=, spot alineado y var% (MarketRuntime) > carga los vencimientos curados (no solo los 2 primeros) y ?expiration= devuelve el pedido  21621ms
+stderr | tests/exposureTracePieza50_9.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/stockDetailUnified.test.ts
+◇ injected env (40) from .env
+
+ ❯ tests/perf3BundleCodeSplittingStartup.test.ts (7 tests | 1 failed) 17714ms
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 1: paridad 100 % de decisiones puras contra referencia Python independiente  463ms
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 2: fronteras dinámicas AST sin imports estáticos regresivos ni ciclos indirectos  1428ms
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 3: deduplicación de loaders, MAX_CONCURRENT_PREFETCH = 1, debounce 60ms, bloqueo ambiental y reset 78ms
+   × Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 4: cero efectos secundarios financieros al importar módulos diferidos e identidad singleton única 15076ms
+     → Test timed out in 15000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 5: geometría reservada e higiene CSS en ModuleViewFallback y recuperación/guard 60s en ModuleLoadErrorBoundary 55ms
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 6: artefactos reales en web/dist/.vite/manifest.json cumplen presupuestos, DAG sin ciclos, Worker aislado y limpieza Bloque III  373ms
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 7: ciclo determinista de reconexión del Worker (open timeout 2.000 ms, reconnect 1.500 ms, scope actualizado y RESYNC_WS) 239ms
+stderr | tests/perfPhase1WsScopeAndBackpressure.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/optionsUsdScaleAndFlow.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/autoAvwap.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/exposureTracePieza50_9.test.ts (14 tests) 934ms
+   ✓ Pieza 50.9 Bloque A — representación en Stock Detail > computeSnapshot REST expone la cobertura de las ramas GGAL y de respaldo inyectadas  810ms
+ ✓ tests/stockDetailUnified.test.ts (21 tests) 3275ms
+   ✓ Stock Detail Backend DTO Extensions (offline) > exposes ema9/ema50/ema200 on /api/bars and NBBO + benchmarkBars1d on /api/snapshot even without option contracts  572ms
+   ✓ Pieza 37 — deep history, AR indicators and Tradier symbol prune > loads 1250 daily and 1000 intraday US bars with EMA200 and AVWAP bands for IREN  716ms
+   ✓ Pieza 38 — /api/bars enruta velas reales ARS (Panel Líder / CEDEARs) > serves GGAL &market=AR 1D with real ARS bars, ema200 and avwap populated (never empty)  1117ms
+   ✓ Pieza 38 — /api/bars enruta velas reales ARS (Panel Líder / CEDEARs) > serves NVDA CEDEAR &market=AR in ARS and keeps plain NVDA unambiguous on the US route  350ms
+stdout | tests/sessions.test.ts > Gestor de sesiones (SPEC punto 3) > Barrido de 5 minutos (2025-01-01 a 2026-12-31) > coincide con Python en los 5000 puntos muestreados
+[Sessions Sweep] 5000 puntos de 210240 verificados contra Python (2025-01-01T00:00:00Z a 2026-12-31T23:55:00Z)
+
+stderr | tests/multiHorizonVolumeProfile.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/sessions.test.ts > Gestor de sesiones (SPEC punto 3) > Caché de Intl.DateTimeFormat > 10.000 llamadas no crean 10.000 formateadores
+[Sessions Formatter Cache] formateadores antes=2, después=2
+
+stdout | tests/sessions.test.ts > Gestor de sesiones (SPEC punto 3) > Rendimiento > mide 10.000 llamadas a getMarketParts y reporta el tiempo
+[Sessions Performance Benchmark] 10.000 llamadas a getMarketParts en 121.037 ms
+
+ ✓ tests/sessions.test.ts (36 tests) 1649ms
+   ✓ Gestor de sesiones (SPEC punto 3) > Barrido de 5 minutos (2025-01-01 a 2026-12-31) > coincide con Python en los 5000 puntos muestreados  1233ms
+stderr | tests/ggalMotor6.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/ggalPiezaA5A6StrikeAdrBboIntegrity.test.ts (8 tests) 4892ms
+   ✓ Pieza P1 A5 — Integridad contractual BYMA y resolución determinista de strike > A5-6: envía GFGC62974D a unresolvedContracts, bloquea cálculos y desbloquea tras Anexo B explícito  1489ms
+   ✓ Pieza P1 A6 — Integridad L1 del ADR GGAL, separación indicativa/ejecutable y bloqueo cross-venue > A6-6: bajo Tradier 401 + FMP last=50 sin BBO, todos los endpoints HTTP operan 200 sin NaN y bloquean ejecución ADR/cross-venue  3361ms
+ ✓ tests/perfPhase1WsScopeAndBackpressure.test.ts (10 tests) 1452ms
+   ✓ Pieza 48 — servidor WS view-scoped, diff real, backpressure y heartbeat > set_view_scope filtra option_quotes_batch (0 en stock_detail/ggal_specialist, solo focusSymbol sin duplicados en options) y acota L2  488ms
+   ✓ Pieza 48 — servidor WS view-scoped, diff real, backpressure y heartbeat > coalesce quotes bajo contrapresión (>256 KB con histéresis 64 KB) y cierra con 1013 sobre 4 MB  669ms
+ ✓ tests/optionsUsdScaleAndFlow.test.ts (7 tests) 1719ms
+   ✓ Pieza 36 — /api/snapshot QQQ sin ORATS y /api/us/vol-surface on-demand > sirve QQQ en escala USD 1x, no llama ORATS y expone vol surface solo on-demand  1692ms
+ ✓ tests/multiHorizonVolumeProfile.test.ts (4 tests) 1562ms
+   ✓ S2-1 — Motor puro de Perfil de Volumen Multihorizonte vs oráculo Python (<= 1e-9) > invalida caché LRU ante cambio de adjustmentRevision o revisión OHLC y degrada honestamente en AR  1214ms
+ ✓ tests/ggalMotor6.test.ts (8 tests) 1414ms
+   ✓ Motor 6 GGAL Specialist — Integración HTTP Offline (/api/ar/ggal-specialist/margin-risk) > sirve GET /api/ar/ggal-specialist/margin-risk, degrada L1_ONLY/MISSING_AFORO sin fallbacks y valida 400/405  1218ms
+stdout | tests/sessionVwap.test.ts > VWAP de sesión (SPEC punto 4) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[Session VWAP Fixture Reference] Max relative difference -> vwap: 6.9949e-16, cumVolume: 0.0000e+0
+
+stdout | tests/sessionVwap.test.ts > VWAP de sesión (SPEC punto 4) > Rendimiento > mide 4.000 barras y una proyección en vivo sin aserción de tiempo
+[Session VWAP Performance] 4.000 barras en 71.550 ms; proyección en vivo en 0.0174 ms
+
+ ✓ tests/autoAvwap.test.ts (52 tests) 3057ms
+   ✓ Pieza 50.5 — backend: /api/bars adjunta autoAvwapAnchors cacheados por día > cachea por símbolo y día: una sola carga 1D por día y cero requests FMP sin proveedor  313ms
+ ✓ tests/sessionVwap.test.ts (35 tests) 1264ms
+   ✓ VWAP de sesión (SPEC punto 4) > Referencia independiente (fixtures) > verifica contra fixture independiente: a1_equity_5m_2025_01_13_24 (5m, 2025-01-13 a 2025-01-24, dias habiles, 04:00-19:55 ET; 2025-01-20 (MLK) sin barras; vw/volumen corruptos con semilla 1301)  358ms
+ ✓ tests/perf2StateSlicesAndModuleDecoupling.test.ts (10 tests) 2081ms
+   ✓ Perf-2: canales de estado y desacople > el pulso de latencia avisa solo al drawer y 30 ciclos liberan las suscripciones  477ms
+stderr | tests/pieza44GgalDlrFixes.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/optionsPieza50_3Integrity.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/welford.test.ts > Welford ponderado (AVWAP y bandas) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[Fixture Reference Report] Max relative difference -> vwap: 1.4488e-15, stdDev: 3.7973e-13
+
+stdout | tests/welford.test.ts > Welford ponderado (AVWAP y bandas) > Rendimiento (5.000 barras en menos de 50 ms) > procesa 5.000 barras midiendo el tiempo de ejecución
+[Performance Benchmark] 5.000 barras procesadas en 3.881 ms (límite orientativo: 50 ms)
+
+ ✓ tests/welford.test.ts (16 tests) 889ms
+   ✓ Welford ponderado (AVWAP y bandas) > Referencia independiente (fixtures) > verifica contra fixture independiente: case_a_large_prices_large_volumes (5.000 barras con precios ~60.000 y volúmenes grandes (semilla fija))  828ms
+stderr | tests/wsCoalescerAndStability.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/perf1BridgePublicationIntegrity.test.ts (3 tests) 483ms
+stderr | tests/optionsPiezaQ2UsExpiryTime.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/usOptionsIntelligenceExport.test.ts (9 tests) 860ms
+   ✓ US Options Intelligence Export Engine (Pieza EXPORT-1) > 7. UI hygiene de ExportSnapshotModal: tabular-nums, font-mono-num, cero backdrop-blur ni animate-pulse/ping  360ms
+ ✓ tests/avwapInstitutionalUi.test.ts (6 tests) 501ms
+   ✓ Phase 2C · Institutional AVWAP Context ViewModel & Panel (100% Offline) > renders InstitutionalAvwapContextPanel cleanly via renderToStaticMarkup (full hazard+pinch+degraded context and null context)  394ms
+ ✓ tests/primaryBmbServer.test.ts (7 tests) 16201ms
+   ✓ Primary ROFEX / BMB HomeBroker Connectors & Pure Math Parity > degrada explícitamente BMB Bridge y herramientas Python cuando falta pyhomebroker o BMB_PASSWORD, y usa curva BMB cuando está READY  15939ms
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[EMA Fixture Reference Report] Max relative difference: 5.6762e-15
+
+stderr | tests/sessionKeyLevels.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/wsCoalescerAndStability.test.ts (9 tests) 848ms
+   ✓ Pieza 40 — batching 10 Hz / foco 20 Hz sobre /ws > emite market_batch general a ~10 Hz y eventos enfocados a ~20 Hz  647ms
+ ✓ tests/pieza44GgalDlrFixes.test.ts (8 tests) 1311ms
+   ✓ Pieza 44 — Paridad matemática exacta (< 1e-9) contra fixtures/pieza44_ggal_dlr_reference.json > integración E2E GgalSpecialistRuntime: repricing individual GFGC* no plano y niveles clave en USD y ARS  1139ms
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > Comprobación cruzada con pandas (segundo fixture) > coincide con pandas.ewm(span=N, adjust=False) desde la barra 1000
+[EMA pandas Cross-Check Report] pandas 3.0.2, desde índice 1000: max relative difference 1.0432e-7
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > projectLiveEma > encadenar la EMA del tick anterior NO da el mismo resultado (error que se evita)
+[projectLiveEma] directo=119.800000, encadenado=195.000000, diferencia=75.200000
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > emaWarmupWeight > emaWarmupWeight(200, 1000) es aproximadamente 4.54e-5
+[emaWarmupWeight] (199/201)^1000 = 4.539615e-5
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > Rendimiento > procesa 5.000 cierres para los 4 periodos y reporta el tiempo medido
+[EMA Performance Benchmark] 5.000 cierres x 4 periodos (9, 21, 50, 200) en 0.512 ms
+
+ ✓ tests/ema.test.ts (34 tests) 594ms
+ ✓ tests/optionsPieza50_3Integrity.test.ts (13 tests) 777ms
+   ✓ Pieza 50.3 — American deep ITM/OTM exacto, dS adaptativo corto y cap IV > integración MarketRuntime: Put deep ITM con IV explosiva jamás devuelve Delta -0.66 ni IV 1.000%  385ms
+ ✓ tests/optionsPiezaQ2UsExpiryTime.test.ts (59 tests) 813ms
+ ✓ tests/sessionKeyLevels.test.ts (70 tests) 665ms
+ ✓ tests/dataLoader.test.ts (89 tests) 471ms
+ ✓ tests/dataNormalize.test.ts (44 tests) 887ms
+   ✓ Capa de datos: normalizadores (SPEC punto 6) > Evidencia de las muestras reales > Massive SPY 1m y 1D (max): desviación de vw medida, open/close sin violaciones  371ms
+ ✓ tests/initialLogicalZoomNavigation.test.ts (4 tests) 947ms
+   ✓ Pieza 1 — initial logical zoom and existing hydration lifecycle > applies the real effect once per instrument/TF, preserves manual context on corrections, and ignores stale hydration  687ms
+stderr | tests/optionsPieza46_1ZeroDteFixes.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/piezaM3M4OpraOratsIntegrity.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/massiveRestPoolAndWsConnectionLimitIntegrity.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/chartVisualPolish.test.ts (4 tests) 622ms
+   ✓ Ajustes visuales quirúrgicos del gráfico panorámico > corta el segmento de Session VWAP exactamente en el cambio de sesión y ejecuta walkLine real de LWC 5.3.0  593ms
+stderr | tests/realtimePropagation.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/stockDetailAndFeedStability.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/optionsPieza46_1ZeroDteFixes.test.ts (8 tests) 399ms
+   ✓ Pieza 46.1 — referencia Python independiente e integración > 6. densidad BL endurecida: filtrado, PCHIP, grilla uniforme y área = 1  314ms
+stderr | tests/massiveStocksStream.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/realtimePropagation.test.ts (2 tests) 432ms
+   ✓ WebSocket tick propagation > propagates AR/US ticks and recomputes FX in under 300 ms  410ms
+ ✓ tests/massiveRestPoolAndWsConnectionLimitIntegrity.test.ts (14 tests) 508ms
+   ✓ Pieza 0A — MarketRuntime end-to-end integration (pools, WS standby & Tradier intact) > routes MarketRuntime /stocks WS standby, /options WS on MASSIVE_API_KEY, getUnusual on OPTIONS_REST only, and Tradier untouched  328ms
+ ✓ tests/stockDetailAndFeedStability.test.ts (9 tests) 465ms
+   ✓ Pieza 43 — negociación REST 401 Tradier, circuit-breaker AUTH_INVALID y fallback FMP en GGAL Specialist > GGAL Specialist cae a FMP_ENTERPRISE ante Tradier 401 sin emitir error rojo Tradier ADR NBBO  306ms
+ ✓ tests/piezaM3M4OpraOratsIntegrity.test.ts (14 tests) 595ms
+   ✓ M3 · OPRA Q/T > runs the worker message protocol with a loopback WebSocket and recycles the actual transferable  312ms
+ ✓ tests/chartPieza50_4Structural.test.ts (5 tests) 277ms
+ ✓ tests/massiveStocksStream.test.ts (10 tests) 290ms
+stdout | tests/terminalConfluence.test.ts > Pieza 12 — Intraday Realized Vol (5m RTH), VRP, Terminal Confluence & JSON-Safe Serializer > matches all 5 independent Python confluence + serialization scenarios (< 1e-12) with deepFreeze
+[terminalConfluence.test] Fixture precision summary: 478 scalars checked, maxAbsDiff=1.388e-16, maxRelDiff=3.433e-14 (limit <= 1e-12)
+
+ ✓ tests/ggalSpecialist.test.ts (13 tests) 367ms
+ ✓ tests/terminalConfluence.test.ts (7 tests) 214ms
+stdout | tests/mtfCvd.test.ts > Pieza 10 — Multi-Timeframe Cascade Structure & CVD Passive Absorption
+[mtfCvd.test] Fixture precision summary: 913 scalars checked, maxAbsDiff=5.684e-13, maxRelDiff=1.137e-13 (limit < 1e-11)
+
+ ✓ tests/mtfCvd.test.ts (14 tests) 178ms
+stdout | tests/structureOptimizer.test.ts > Pieza 18 (Motores 4 y 10): Spatial Confluence, RS/Catalysts & Option Structure Optimizer
+[structureOptimizer.test] Fixture precision summary: 1887 scalars checked, maxRelDiff(|x|>=1e-6)=1.368e-15, maxNearZeroAbsDiff=0.000e+0, maxAbsDiff=7.276e-12 (limit < 1e-11)
+
+ ✓ tests/structureOptimizer.test.ts (9 tests) 203ms
+stderr | tests/fmpEnterpriseAndArgyStream.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/optionsExposure.test.ts > Dealer Exposure Engine (Pieza 6)
+[optionsExposure.test] maxRelDiff=2.279e-12, maxNearZeroAbsDiff=1.756e-15
+
+ ✓ tests/optionsExposure.test.ts (5 tests) 346ms
+stderr | tests/perf1StreamDeltaIsolation.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/optionsData.test.ts > Capa de datos de Opciones (Pieza 1) > Referencia independiente: normalizeOptionContracts > reporta diferencia numérica máxima <= 1e-12 en contratos
+[Options Contracts Fixture] Max numeric difference: 0.0000e+0
+
+stdout | tests/optionsData.test.ts > Capa de datos de Opciones (Pieza 1) > Referencia independiente: normalizeOptionChainSnapshot > reporta diferencia numérica máxima <= 1e-12 en snapshots
+[Options Snapshot Fixture] Max numeric difference: 0.0000e+0
+
+ ✓ tests/optionsData.test.ts (20 tests) 223ms
+ ✓ tests/avwapInstitutionalCore.test.ts (8 tests) 172ms
+ ✓ tests/optionsPieza50QuantSuite.test.ts (10 tests) 222ms
+stdout | tests/macroData.test.ts
+[Pieza 4 macroData] 218 numeric comparisons vs Python reference: maxAbsDiff=2.255e-15, maxRelDiff=2.255e-15
+
+ ✓ tests/macroData.test.ts (15 tests) 226ms
+ ✓ tests/iolFeedAdapter.test.ts (4 tests) 104ms
+ ✓ tests/perf1StreamDeltaIsolation.test.ts (3 tests) 136ms
+stdout | tests/openingAuction.test.ts > Pieza 9 — Opening Auction & Pre-Market Microstructure (04:00 - 10:30 ET)
+[openingAuction.test] Fixture precision summary: 271 scalars checked, maxAbsDiff=5.821e-11, maxRelDiff=1.303e-16 (limit <= 1e-9)
+
+ ✓ tests/openingAuction.test.ts (16 tests) 162ms
+ ✓ tests/yAxisAutoscaleProtection.test.ts (9 tests) 274ms
+stderr | tests/fmpEnterpriseAndArgyStream.test.ts > Pieza 41.2 — bootstrap explícito del .env raíz > aplica override:true aunque process.env tenga la variable vacía
+◇ injected env (1) from ..\..\Users\flesi\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{efeb1e32-4ffa-4cb1-8fae-e660e5174926}\Temp\qot-env-bootstrap-Ork5yY\.env
+
+stderr | tests/optionsPieza46Execution.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/fmpEnterpriseAndArgyStream.test.ts > Pieza 41.2 — bootstrap explícito del .env raíz > carga .env.local después de .env con override:true
+◇ injected env (2) from ..\..\Users\flesi\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{efeb1e32-4ffa-4cb1-8fae-e660e5174926}\Temp\qot-env-local-OleNIZ\.env
+◇ injected env (1) from ..\..\Users\flesi\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{efeb1e32-4ffa-4cb1-8fae-e660e5174926}\Temp\qot-env-local-OleNIZ\.env.local
+
+ ✓ tests/fmpEnterpriseAndArgyStream.test.ts (38 tests) 261ms
+stderr | tests/extendedHoursFmpTradier.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/primaryEcoL2.test.ts (7 tests) 125ms
+ ✓ tests/volAnalyticsSuite.test.ts (11 tests) 157ms
+stdout | tests/liveWs.test.ts > liveBarConsolidator — pure forming-bar and rebroadcast state machine > matches Python fixture scenario 5: pure live indicator projections (EMA, Session VWAP, AVWAP)
+[liveWs.test] maxAbsDiff vs Python fixture = 1.860e-14
+
+stdout | tests/amtFvgLeeReady.test.ts > Pieza 15 — AMT Volume Profile / Naked POCs, Quantitative FVG / FOB & Lee-Ready / L1 Book
+[amtFvgLeeReady.test] Fixture precision summary: 281 scalars checked, maxAbsDiff=1.421e-14, maxRelDiff=3.221e-16 (limit < 1e-11)
+
+ ✓ tests/liveWs.test.ts (12 tests) 133ms
+ ✓ tests/amtFvgLeeReady.test.ts (6 tests) 132ms
+ ✓ tests/ggalSpecialistLiveStream.test.ts (14 tests) 100ms
+stdout | tests/optionsFlowPin.test.ts > Pieza 16: OPRA Options Order Flow, MAD Anomalies & GEX/Charm Pin Tracker
+[optionsFlowPin.test] Fixture precision summary: 292 scalars checked, maxRelDiff(|x|>=1e-6)=9.499e-13, maxNearZeroAbsDiff=2.645e-17, maxAbsDiff=2.042e-5 (limit < 1e-11)
+
+ ✓ tests/optionsFlowPin.test.ts (9 tests) 97ms
+ ✓ tests/perfPhase2WorkerSoaAndDomRegistry.test.ts (9 tests) 113ms
+ ✓ tests/optionsPieza46Execution.test.ts (8 tests) 142ms
+ ✓ tests/optionsPieza50_2AllExpiries.test.ts (8 tests) 41032ms
+   ✓ Pieza 50.2 — Catálogo 100 % de vencimientos US/OPRA con anclas y caché TTL 12 min > expone 32 vencimientos (0DTE→LEAPS 746 DTE) con 6 anclas loaded:true y sirve el catálogo desde caché  9771ms
+   ✓ Pieza 50.2 — Carga on-demand por vencimiento (`/api/options/expiry`) > carga LEAPS 2028-01-21 sin recalcular barras/MTF/macro, cachea 15s y acota Tradier a esa fecha  10322ms
+   ✓ Pieza 50.2 — Tope estricto de 1.000 suscripciones WS con evicción LRU > navega 30 vencimientos (30×40 contratos) sin superar 1.000 y suscribe los 40 ATM del activo  20739ms
+stderr | tests/piezaM1M2TemporalFeedIntegrity.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/extendedHoursFmpTradier.test.ts (6 tests) 121ms
+stdout | tests/optionsAmerican.test.ts > Pieza 3: Bivariate Normal, Put-Call Forward Parity, Bjerksund-Stensland 2002 & Discrete CRR
+[optionsAmerican] comparisons=159 maxForwardDiff=0.000e+0 maxBs02VsPyDiff=4.405e-13 max1stOrderGreekRelDiff=4.606e-10 max2ndOrderFdAbsDiff=8.242e-7 maxCrrDiscreteVsPyDiff=3.553e-15 maxIvDiff=1.926e-12 maxBs02VsCrrRichardsonDiff=1.588e-1 (0.0326% of K)
+
+ ✓ tests/optionsAmerican.test.ts (12 tests) 96ms
+ ✓ tests/dataRetry.test.ts (9 tests) 86ms
+ ✓ tests/feedsHealthMonitor.test.ts (54 tests) 84ms
+ ✓ tests/optionsPieza45Sanitization.test.ts (8 tests) 92ms
+stdout | tests/divergencesBreadth.test.ts > Pieza 11 — RSI/SMT Divergences & Market Breadth / VIX-SKEW Regime
+[divergencesBreadth.test] Fixture precision summary: 411 scalars checked, maxAbsDiff=0.000e+0, maxRelDiff=0.000e+0 (limit < 1e-11)
+
+ ✓ tests/divergencesBreadth.test.ts (18 tests) 85ms
+ ✓ tests/avwapAnchorsPieza50_7.test.ts (8 tests) 75ms
+stderr | tests/ggalInstitutionalEngines.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/ggalInstitutionalEngines.test.ts (7 tests) 62ms
+ ✓ tests/intradayTriggersSweepsFvgIfvg.test.ts (5 tests) 70ms
+ ✓ tests/bmbInversionesSignalR.test.ts (11 tests) 62ms
+ ✓ tests/ggalTechnicalIndicators.test.ts (5 tests) 54ms
+stdout | tests/volSurface.test.ts > volSurface & volMetrics (Pieza 5)
+[volSurface.test] maxAbsDiff vs Python fixture = 9.004e-11
+
+ ✓ tests/volSurface.test.ts (6 tests) 72ms
+stdout | tests/probDivergenceSynth.test.ts > Pieza 17 — Divergencia Probabilística (P vs Q), Colas >3σ, Cono y Tasas Implícitas del Sintético
+[probDivergenceSynth.test] Fixture precision summary: 366 scalars checked, maxAbsDiff=1.327e-8, maxRelDiff=4.255e-14 (limit <= 1e-11)
+
+ ✓ tests/probDivergenceSynth.test.ts (5 tests) 69ms
+ ✓ tests/piezaM1M2TemporalFeedIntegrity.test.ts (49 tests) 86ms
+ ✓ tests/dataAlignment.test.ts (13 tests) 41ms
+stdout | tests/optionsBsm.test.ts > Black-Scholes-Merton (BSM) engine vs Python reference > matches price, all 1st/2nd-order Greeks, arbitrage bounds, and IV round-trips within 1e-9
+[BSM Fixture Report] Max relative diff: 1.4844e-11, Max near-zero abs diff: 1.5526e-24
+
+stdout | tests/optionsBsm.test.ts > Black-76 futures/VIX engine vs Python reference > matches price, all Greeks (positive gamma/vega on deep ITM VIX), and IV round-trips within 1e-9
+[Black-76 Fixture Report] Max relative diff: 1.1211e-11
+
+ ✓ tests/optionsBsm.test.ts (9 tests) 70ms
+stdout | tests/unusualTrades.test.ts > normalizeUnusualTrades & loadUnusualTrades (Pieza 8) > matches Python fixture across paginated load, ns->s conversion, SPXW/GME1 roots, and NaN adjusted multiplier hygiene
+[unusualTrades.test] maxAbsDiff vs Python fixture = 0.000e+0
+
+ ✓ tests/unusualTrades.test.ts (4 tests) 28ms
+ ✓ tests/volumeProfileNodesHvnLvn.test.ts (11 tests) 53ms
+ ✓ tests/avwapPieza50_7Structural.test.ts (7 tests) 64ms
+ ✓ tests/autoAvwapIntradayProjection.test.ts (70 tests) 28ms
+ ✓ tests/liveReconcilerPieza50_8.test.ts (8 tests) 37ms
+ ✓ tests/perf1ChartIncrementalGuards.test.ts (5 tests) 48ms
+ ✓ tests/liveCalendarPieza50_8.test.ts (7 tests) 35ms
+ ✓ tests/liveWeeklyEmaPieza50_8.test.ts (6 tests) 19ms
+ ✓ tests/perf1ProjectorsEquivalence.test.ts (2 tests) 19ms
+ ✓ tests/avwapConfluenceAudit.test.ts (5 tests) 19ms
+stderr | tests/bmbFeedAdapter.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/stockDetailChartNavigation.test.ts (6 tests) 17ms
+ ✓ tests/builderExpiry.test.ts (9 tests) 26ms
+ ✓ tests/retry.test.ts (28 tests) 12ms
+ ✓ tests/bmbFeedAdapter.test.ts (6 tests) 33ms
+ ✓ tests/setup.test.ts (1 test) 4ms
+ ✓ tests/dlrForwardToForward.test.ts (2 tests) 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/perf3BundleCodeSplittingStartup.test.ts > Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 4: cero efectos secundarios financieros al importar módulos diferidos e identidad singleton única
+Error: Test timed out in 15000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/perf3BundleCodeSplittingStartup.test.ts:379:3
+    377|   });
+    378| 
+    379|   it('Bloque 4: cero efectos secundarios financieros al importar módul…
+       |   ^
+    380|     vi.resetModules();
+    381|     vi.useFakeTimers();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 103 passed (104)
+      Tests  1 failed | 1559 passed (1560)
+   Start at  17:25:50
+   Duration  52.13s (transform 30.11s, setup 0ms, collect 138.25s, tests 264.90s, environment 45ms, prepare 72.83s)
+
+
+> quant-options-terminal@0.1.0 verify
+> npm run typecheck && npm run lint && npm run test
+
+
+> quant-options-terminal@0.1.0 typecheck
+> tsc --noEmit
+
+
+> quant-options-terminal@0.1.0 lint
+> eslint .
+
+
+> quant-options-terminal@0.1.0 test
+> vitest run --testTimeout=15000
+
+
+ RUN  v3.2.7 C:/dev/QuantOptionsTerminal
+
+stderr | tests/optionsPieza50_1Fixes.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/optionsPieza50_2AllExpiries.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/perf3BundleCodeSplittingStartup.test.ts (7 tests) 4828ms
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 2: fronteras dinámicas AST sin imports estáticos regresivos ni ciclos indirectos  507ms
+   ✓ Perf-3 · Code-Splitting, Arranque Inicial y Reconexión Worker > Bloque 4: cero efectos secundarios financieros al importar módulos diferidos e identidad singleton única  4040ms
+stderr | tests/pieza0BMassiveHistoricalIntegrity.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/optionsPieza50_1Fixes.test.ts (7 tests) 11687ms
+   ✓ Pieza 50.1 — Fixes US/OPRA: vencimientos, escalera EOD, spot alineado y var% (referencia Python <= 1e-9) > 6. Integración offline: multi-vencimiento, ?expiration=, spot alineado y var% (MarketRuntime) > carga los vencimientos curados (no solo los 2 primeros) y ?expiration= devuelve el pedido  11629ms
+ ✓ tests/pieza0BMassiveHistoricalIntegrity.test.ts (23 tests) 10281ms
+   ✓ Pieza 0B — independent calendar, policies and weighted moments > conserves OHLCV, provenance, PV/V/P2V at all buckets including early final partial hour  1474ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > recalculates native FMP floor after partial Massive failure, and direct FMP uses the same policy  1116ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > exhausts only authorized stocks slots before FMP, reports insufficient history explicitly  737ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > continues saturated base pages without next_url, and rejects unsafe pagination atomically  1325ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > caches FMP histories independently, incrementally refreshes, and cancels native FMP HTTP  1941ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > transports canonical provenance and compact moments through MarketRuntime without non-finite JSON  316ms
+   ✓ Pieza 0B — HTTP pools, pagination, cache and clean FMP fallback > bounds retained observations across symbols and separates sessions and provider identities  753ms
+stderr | tests/argentinaServer.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/ggalSpecialistServer.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/ggalSpecialistServer.test.ts (8 tests) 8679ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > sirve los 7 endpoints HTTP LIVE con cálculos puros reales, ingesta Anexo B IAMC y grabador 20s sin NaN ni fugas  1828ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > opera 24/7 en modo explícito EOD_CIERRE los fines de semana sin STALE_DATA_LOCK ni mocks  604ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > dispara STALE_DATA_LOCK cuando los feeds en vivo superan la tolerancia, rechaza métodos 405 y oculta secretos  761ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > resuelve CER dinámico BCRA, suprime 502 BYMA en cierre y habilita proxy Structure + StrategySelector default 0  1169ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > expone atmIvPct en /api/ar/overview, agresionTicks y Gamma/IV finita en Puts ITM sin NaN  537ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > unwraps nested BCRA v4.0 detalle CER, extrapola alas OPRA z<-1/z>+1 en VIOLATION_BYMA_COMPRESSED y calcula flujo EOD rueda previa  1960ms
+   ✓ GGAL Specialist Backend Integration (Pieza 21) > sirve dual-chart con SWR 15s, cold start no bloqueante y revalidación single-flight  1575ms
+ ✓ tests/argentinaServer.test.ts (15 tests) 9522ms
+   ✓ Argentina server math, BYMA options, /api/ar/* routes & US options upgrades > serves all /api/ar/* HTTP endpoints cleanly from offline Data912 + OpenBYMA + BCRA + ArgentinaDatos mocks  693ms
+   ✓ Argentina server math, BYMA options, /api/ar/* routes & US options upgrades > degrades feedStatus honestly across DIFERIDO_20M, PARTIAL (OpenBYMA fallback) and NO_DATA without silent fallbacks  375ms
+   ✓ Argentina server math, BYMA options, /api/ar/* routes & US options upgrades > activates 24/7 EOD_CIERRE fallback on empty live feeds, expands 20/14/13 universe & wires Piezas 15-18 engines (Pieza 19)  2475ms
+   ✓ Universo EE.UU. (~73 acciones), 6 paneles analíticos AR/US y Radar CEDEARs/ADRs > loads expanded ~73-stock US universe across 8 sectors via Massive snapshot + 1D bars with SPY beta and 40D analytics  487ms
+   ✓ Universo EE.UU. (~73 acciones), 6 paneles analíticos AR/US y Radar CEDEARs/ADRs > enriches Monitoreo Acciones AR 6 panels and CEDEARs/ADRs with Vol. Relativo, VI 30d (OPRA/RV30), Desfase ARS vs. CCL & honest null degradation  977ms
+   ✓ Cascada MEP/CCL/Canje, Curva Tasas + SPY EOD_CLOSE_REF, Batch 73 US y Analítica 260D > comparte cascada MEP, CCL Mediano y Canje entre /api/ar/overview y /api/ar/macro (Data912 -> AL30/GD30 EOD -> ArgentinaDatos)  1141ms
+   ✓ Cascada MEP/CCL/Canje, Curva Tasas + SPY EOD_CLOSE_REF, Batch 73 US y Analítica 260D > sirve /api/us/panel-analytics y /api/ar/monitoring?panel=acciones con batch 73 US, fallback 1D, tradedVolumeUsd y series 260D/40R/60R  2634ms
+ ✓ tests/optionsPieza50_2AllExpiries.test.ts (8 tests) 23300ms
+   ✓ Pieza 50.2 — Catálogo 100 % de vencimientos US/OPRA con anclas y caché TTL 12 min > expone 32 vencimientos (0DTE→LEAPS 746 DTE) con 6 anclas loaded:true y sirve el catálogo desde caché  5029ms
+   ✓ Pieza 50.2 — Carga on-demand por vencimiento (`/api/options/expiry`) > carga LEAPS 2028-01-21 sin recalcular barras/MTF/macro, cachea 15s y acota Tradier a esa fecha  5336ms
+   ✓ Pieza 50.2 — Tope estricto de 1.000 suscripciones WS con evicción LRU > navega 30 vencimientos (30×40 contratos) sin superar 1.000 y suscribe los 40 ATM del activo  12825ms
+stderr | tests/primaryBmbServer.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/restHistoricalWindow.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/serverRuntime.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/primaryBmbServer.test.ts (7 tests) 3823ms
+   ✓ Primary ROFEX / BMB HomeBroker Connectors & Pure Math Parity > degrada explícitamente BMB Bridge y herramientas Python cuando falta pyhomebroker o BMB_PASSWORD, y usa curva BMB cuando está READY  3715ms
+stderr | tests/piezaQ3Q4UsStyleSurfaceIntegrity.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/restHistoricalWindow.test.ts (20 tests) 5325ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > 5m extendido usa el paginador FMP dentro del rango planificado y conserva Pre/After  769ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > 5m RTH no pide `extended=true`, filtra RTH y la ventana escala por densidad (30 vs 18 días)  1110ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > 1h RTH usa 7 ventanas por sesión y 1h extendido 16, manteniendo el rango suficiente  676ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > ordena y deduplica la combinación de ventanas solapadas del paginador FMP  659ms
+   ✓ Pieza 50.5 — Runtime REST: intradía RTH/extendido y paginación FMP > ante 5xx stable cae a legacy sin rango y el merge acota al rango planificado  632ms
+ ✓ tests/serverRuntime.test.ts (8 tests) 4373ms
+   ✓ serverRuntime — cache, ET TTL, redaction & HTTP/WS integration (offline) > serves /api/health, /api/snapshot, /api/bars, /api/unusual cleanly without NaN or secrets  1982ms
+   ✓ serverRuntime — cache, ET TTL, redaction & HTTP/WS integration (offline) > computes Piezas 15-18 terminalEngines, supports EOD_CIERRE when closed, warmup() & /api/health warmupStatus (Pieza 19)  1780ms
+   ✓ serverRuntime — cache, ET TTL, redaction & HTTP/WS integration (offline) > serializes NaN callVolume/putVolume in exposureSummary.byStrike as null without crashing snapshot  306ms
+stderr | tests/avwapCanonicalMultitemporal.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/piezaQ3Q4UsStyleSurfaceIntegrity.test.ts (17 tests) 3561ms
+   ✓ Pieza P1 Q4 — Superficies sin cotizaciones fabricadas y controles de arbitraje fail-closed > Q4-4: fin de semana EOD (sábado weekday=6 y domingo weekday=7) usa EOD_CLOSE_REF con bid/ask null y spreadRatio null  322ms
+   ✓ Pieza P1 Q4 — Superficies sin cotizaciones fabricadas y controles de arbitraje fail-closed > Q4-10: propagación HTTP /api/snapshot, /api/options/expiry, mapUsSnapshotToArOptions y GgalSpecialistRuntime  2039ms
+stderr | tests/adaptiveHistoricalWindow.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/avwapCanonicalMultitemporal.test.ts (15 tests) 3573ms
+   ✓ S1-4 — Decimal oracle, stable states and every equivalent close > 'november_early_close_ARS': all 1m/5m/15m/1H central/band closes match independently  575ms
+   ✓ S1-4 — backend DTO, existing prefix cache and honest AR degradation > bounds symbol generations and expires the closed prefix independently of tail refreshes  1509ms
+   ✓ S1-4 — backend DTO, existing prefix cache and honest AR degradation > shares the canonical prefix across 1m/5m/15m/1H and rebuilds after an observed OHLC split revision  390ms
+   ✓ S1-4 — backend DTO, existing prefix cache and honest AR degradation > live state size and work remain independent of historical buffer length  320ms
+ ✓ tests/movingAveragePresetsVwmaMtf.test.ts (32 tests) 3722ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'usd': every EMA/SMA/VWMA window agrees within absolute 1e-9  609ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'ars': every EMA/SMA/VWMA window agrees within absolute 1e-9  631ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'constant': every EMA/SMA/VWMA window agrees within absolute 1e-9  472ms
+   ✓ S1-8 independent Decimal oracle and fixed immutable VWMA ring > 'invalid': every EMA/SMA/VWMA window agrees within absolute 1e-9  443ms
+ ✓ tests/adaptiveHistoricalWindow.test.ts (7 tests) 3229ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > enumerates ET sessions across holidays, early close, DST and month boundaries without nominal padding  423ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > hydrates exactly the effective early-close window, preserves explicit/cache identities and reports sparse warm-up  1047ms
+   ✓ Pieza 1 — adaptive nominal budgets and effective session coverage (Python) > proves 14/28-day pages preserve the union, seam deduplication and native floor while reducing calls  1190ms
+stdout | tests/avwap.test.ts > AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[AVWAP Fixture Reference] Max relative difference -> vwap: 1.8163e-15, stdDev: 1.4661e-11, cumVolume: 0.0000e+0, bands: 2.7397e-15
+
+stdout | tests/avwap.test.ts > AVWAP anclado (SPEC puntos 5 y 9) > Rendimiento > mide 4.000 barras y una proyección en vivo con 500 y 5.000 barras previas
+[AVWAP Performance] 4.000 barras en 36.436 ms; proyección en vivo: 0.2882 µs/call con 500 barras y 0.2876 µs/call con 5.000 barras
+
+ ✓ tests/avwap.test.ts (33 tests) 2425ms
+   ✓ AVWAP anclado (SPEC puntos 5 y 9) > Referencia independiente (fixtures) > verifica contra fixture independiente: e_large_5000_bars FULL_HISTORY visibleStart=0  746ms
+stderr | tests/stockDetailUnified.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/ggalPiezaA5A6StrikeAdrBboIntegrity.test.ts (8 tests) 2469ms
+   ✓ Pieza P1 A5 — Integridad contractual BYMA y resolución determinista de strike > A5-6: envía GFGC62974D a unresolvedContracts, bloquea cálculos y desbloquea tras Anexo B explícito  449ms
+   ✓ Pieza P1 A6 — Integridad L1 del ADR GGAL, separación indicativa/ejecutable y bloqueo cross-venue > A6-6: bajo Tradier 401 + FMP last=50 sin BBO, todos los endpoints HTTP operan 200 sin NaN y bloquean ejecución ADR/cross-venue  1994ms
+stderr | tests/snapshotPublicationPieza50_9.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/stockDetailUnified.test.ts (21 tests) 1035ms
+stderr | tests/autoAvwap.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/perf2StateSlicesAndModuleDecoupling.test.ts (10 tests) 917ms
+ ✓ tests/autoAvwap.test.ts (52 tests) 1418ms
+ ✓ tests/snapshotPublicationPieza50_9.test.ts (20 tests) 2393ms
+   ✓ Pieza 50.9 Bloque B — publicación del puente por símbolo y alcance > una base nueva con datos más recientes de A no es sobrescrita por el hecho puntual retenido  371ms
+   ✓ Pieza 50.9 Bloque B — GET /api/snapshot?prefetch=0 > conserva clave, cuerpo y TTL: sin cargas adicionales en frío ni en caliente, y omisión con el contrato previo  328ms
+stderr | tests/optionsUsdScaleAndFlow.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/avwapInstitutionalServer.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/sessions.test.ts > Gestor de sesiones (SPEC punto 3) > Barrido de 5 minutos (2025-01-01 a 2026-12-31) > coincide con Python en los 5000 puntos muestreados
+[Sessions Sweep] 5000 puntos de 210240 verificados contra Python (2025-01-01T00:00:00Z a 2026-12-31T23:55:00Z)
+
+stdout | tests/sessions.test.ts > Gestor de sesiones (SPEC punto 3) > Caché de Intl.DateTimeFormat > 10.000 llamadas no crean 10.000 formateadores
+[Sessions Formatter Cache] formateadores antes=2, después=2
+
+stdout | tests/sessions.test.ts > Gestor de sesiones (SPEC punto 3) > Rendimiento > mide 10.000 llamadas a getMarketParts y reporta el tiempo
+[Sessions Performance Benchmark] 10.000 llamadas a getMarketParts en 68.127 ms
+
+ ✓ tests/sessions.test.ts (36 tests) 845ms
+   ✓ Gestor de sesiones (SPEC punto 3) > Barrido de 5 minutos (2025-01-01 a 2026-12-31) > coincide con Python en los 5000 puntos muestreados  660ms
+ ✓ tests/avwapInstitutionalServer.test.ts (7 tests) 604ms
+   ✓ Phase 2B Server AVWAP Layer (100% Offline) > delivers populated anchors[], series, bandSeries, and cached SPY iv30dDec for ETF QQQ and non-SPY equities  328ms
+ ✓ tests/optionsUsdScaleAndFlow.test.ts (7 tests) 932ms
+   ✓ Pieza 36 — /api/snapshot QQQ sin ORATS y /api/us/vol-surface on-demand > sirve QQQ en escala USD 1x, no llama ORATS y expone vol surface solo on-demand  914ms
+stderr | tests/multiHorizonVolumeProfile.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/ggalMotor6.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/perfPhase1WsScopeAndBackpressure.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/multiHorizonVolumeProfile.test.ts (4 tests) 725ms
+   ✓ S2-1 — Motor puro de Perfil de Volumen Multihorizonte vs oráculo Python (<= 1e-9) > invalida caché LRU ante cambio de adjustmentRevision o revisión OHLC y degrada honestamente en AR  553ms
+ ✓ tests/ggalMotor6.test.ts (8 tests) 664ms
+   ✓ Motor 6 GGAL Specialist — Integración HTTP Offline (/api/ar/ggal-specialist/margin-risk) > sirve GET /api/ar/ggal-specialist/margin-risk, degrada L1_ONLY/MISSING_AFORO sin fallbacks y valida 400/405  590ms
+ ✓ tests/perfPhase1WsScopeAndBackpressure.test.ts (10 tests) 1183ms
+   ✓ Pieza 48 — servidor WS view-scoped, diff real, backpressure y heartbeat > set_view_scope filtra option_quotes_batch (0 en stock_detail/ggal_specialist, solo focusSymbol sin duplicados en options) y acota L2  416ms
+   ✓ Pieza 48 — servidor WS view-scoped, diff real, backpressure y heartbeat > coalesce quotes bajo contrapresión (>256 KB con histéresis 64 KB) y cierra con 1013 sobre 4 MB  549ms
+stderr | tests/pieza44GgalDlrFixes.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/ggalPiezaA1A2OiIntegrity.test.ts (16 tests) 479ms
+ ✓ tests/pieza44GgalDlrFixes.test.ts (8 tests) 721ms
+   ✓ Pieza 44 — Paridad matemática exacta (< 1e-9) contra fixtures/pieza44_ggal_dlr_reference.json > integración E2E GgalSpecialistRuntime: repricing individual GFGC* no plano y niveles clave en USD y ARS  661ms
+ ✓ tests/ggalPiezaA3A4IvMarginIntegrity.test.ts (26 tests) 351ms
+stdout | tests/sessionVwap.test.ts > VWAP de sesión (SPEC punto 4) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[Session VWAP Fixture Reference] Max relative difference -> vwap: 6.9949e-16, cumVolume: 0.0000e+0
+
+stderr | tests/exposureTracePieza50_9.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/sessionVwap.test.ts > VWAP de sesión (SPEC punto 4) > Rendimiento > mide 4.000 barras y una proyección en vivo sin aserción de tiempo
+[Session VWAP Performance] 4.000 barras en 30.979 ms; proyección en vivo en 0.0114 ms
+
+ ✓ tests/sessionVwap.test.ts (35 tests) 686ms
+ ✓ tests/initialLogicalZoomNavigation.test.ts (4 tests) 340ms
+ ✓ tests/exposureTracePieza50_9.test.ts (14 tests) 319ms
+stdout | tests/welford.test.ts > Welford ponderado (AVWAP y bandas) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[Fixture Reference Report] Max relative difference -> vwap: 1.4488e-15, stdDev: 3.7973e-13
+
+stdout | tests/welford.test.ts > Welford ponderado (AVWAP y bandas) > Rendimiento (5.000 barras en menos de 50 ms) > procesa 5.000 barras midiendo el tiempo de ejecución
+[Performance Benchmark] 5.000 barras procesadas en 1.734 ms (límite orientativo: 50 ms)
+
+ ✓ tests/welford.test.ts (16 tests) 534ms
+   ✓ Welford ponderado (AVWAP y bandas) > Referencia independiente (fixtures) > verifica contra fixture independiente: case_a_large_prices_large_volumes (5.000 barras con precios ~60.000 y volúmenes grandes (semilla fija))  504ms
+ ✓ tests/dataNormalize.test.ts (44 tests) 395ms
+stderr | tests/wsCoalescerAndStability.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/usOptionsIntelligenceExport.test.ts (9 tests) 483ms
+stderr | tests/optionsPiezaQ2UsExpiryTime.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/optionsPiezaQ2UsExpiryTime.test.ts (59 tests) 371ms
+stderr | tests/optionsPieza50_3Integrity.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/wsCoalescerAndStability.test.ts (9 tests) 723ms
+   ✓ Pieza 40 — batching 10 Hz / foco 20 Hz sobre /ws > emite market_batch general a ~10 Hz y eventos enfocados a ~20 Hz  617ms
+stderr | tests/sessionKeyLevels.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/optionsPieza50_3Integrity.test.ts (13 tests) 438ms
+ ✓ tests/chartVisualPolish.test.ts (4 tests) 305ms
+ ✓ tests/sessionKeyLevels.test.ts (70 tests) 384ms
+stderr | tests/piezaM3M4OpraOratsIntegrity.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > Referencia independiente (fixtures) > reporta la máxima diferencia relativa observada contra el fixture
+[EMA Fixture Reference Report] Max relative difference: 5.6762e-15
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > Comprobación cruzada con pandas (segundo fixture) > coincide con pandas.ewm(span=N, adjust=False) desde la barra 1000
+[EMA pandas Cross-Check Report] pandas 3.0.2, desde índice 1000: max relative difference 1.0432e-7
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > projectLiveEma > encadenar la EMA del tick anterior NO da el mismo resultado (error que se evita)
+[projectLiveEma] directo=119.800000, encadenado=195.000000, diferencia=75.200000
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > emaWarmupWeight > emaWarmupWeight(200, 1000) es aproximadamente 4.54e-5
+[emaWarmupWeight] (199/201)^1000 = 4.539615e-5
+
+stdout | tests/ema.test.ts > EMA (SPEC punto 2) > Rendimiento > procesa 5.000 cierres para los 4 periodos y reporta el tiempo medido
+[EMA Performance Benchmark] 5.000 cierres x 4 periodos (9, 21, 50, 200) en 0.463 ms
+
+ ✓ tests/ema.test.ts (34 tests) 335ms
+stderr | tests/massiveRestPoolAndWsConnectionLimitIntegrity.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/piezaM3M4OpraOratsIntegrity.test.ts (14 tests) 319ms
+ ✓ tests/massiveRestPoolAndWsConnectionLimitIntegrity.test.ts (14 tests) 329ms
+ ✓ tests/avwapInstitutionalUi.test.ts (6 tests) 273ms
+ ✓ tests/dataLoader.test.ts (89 tests) 179ms
+ ✓ tests/perf1BridgePublicationIntegrity.test.ts (3 tests) 469ms
+stderr | tests/stockDetailAndFeedStability.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/optionsPieza46_1ZeroDteFixes.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/optionsPieza46_1ZeroDteFixes.test.ts (8 tests) 217ms
+ ✓ tests/stockDetailAndFeedStability.test.ts (9 tests) 228ms
+stderr | tests/realtimePropagation.test.ts
+◇ injected env (40) from .env
+
+stdout | tests/optionsExposure.test.ts > Dealer Exposure Engine (Pieza 6)
+[optionsExposure.test] maxRelDiff=2.279e-12, maxNearZeroAbsDiff=1.756e-15
+
+ ✓ tests/optionsExposure.test.ts (5 tests) 99ms
+ ✓ tests/realtimePropagation.test.ts (2 tests) 382ms
+   ✓ WebSocket tick propagation > propagates AR/US ticks and recomputes FX in under 300 ms  366ms
+ ✓ tests/ggalSpecialist.test.ts (13 tests) 198ms
+ ✓ tests/chartPieza50_4Structural.test.ts (5 tests) 126ms
+stderr | tests/massiveStocksStream.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/fmpEnterpriseAndArgyStream.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/massiveStocksStream.test.ts (10 tests) 278ms
+ ✓ tests/yAxisAutoscaleProtection.test.ts (9 tests) 124ms
+stdout | tests/optionsData.test.ts > Capa de datos de Opciones (Pieza 1) > Referencia independiente: normalizeOptionContracts > reporta diferencia numérica máxima <= 1e-12 en contratos
+[Options Contracts Fixture] Max numeric difference: 0.0000e+0
+
+stdout | tests/macroData.test.ts
+[Pieza 4 macroData] 218 numeric comparisons vs Python reference: maxAbsDiff=2.255e-15, maxRelDiff=2.255e-15
+
+ ✓ tests/macroData.test.ts (15 tests) 76ms
+stdout | tests/optionsData.test.ts > Capa de datos de Opciones (Pieza 1) > Referencia independiente: normalizeOptionChainSnapshot > reporta diferencia numérica máxima <= 1e-12 en snapshots
+[Options Snapshot Fixture] Max numeric difference: 0.0000e+0
+
+ ✓ tests/optionsData.test.ts (20 tests) 90ms
+stderr | tests/fmpEnterpriseAndArgyStream.test.ts > Pieza 41.2 — bootstrap explícito del .env raíz > aplica override:true aunque process.env tenga la variable vacía
+◇ injected env (1) from ..\..\Users\flesi\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{e81f168a-ef9d-46ae-9491-cac3150e61ca}\Temp\qot-env-bootstrap-SGYniU\.env
+
+stderr | tests/fmpEnterpriseAndArgyStream.test.ts > Pieza 41.2 — bootstrap explícito del .env raíz > carga .env.local después de .env con override:true
+◇ injected env (2) from ..\..\Users\flesi\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{e81f168a-ef9d-46ae-9491-cac3150e61ca}\Temp\qot-env-local-tmNqVs\.env
+◇ injected env (1) from ..\..\Users\flesi\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{e81f168a-ef9d-46ae-9491-cac3150e61ca}\Temp\qot-env-local-tmNqVs\.env.local
+
+ ✓ tests/fmpEnterpriseAndArgyStream.test.ts (38 tests) 115ms
+ ✓ tests/optionsPieza50QuantSuite.test.ts (10 tests) 82ms
+stdout | tests/terminalConfluence.test.ts > Pieza 12 — Intraday Realized Vol (5m RTH), VRP, Terminal Confluence & JSON-Safe Serializer > matches all 5 independent Python confluence + serialization scenarios (< 1e-12) with deepFreeze
+[terminalConfluence.test] Fixture precision summary: 478 scalars checked, maxAbsDiff=1.388e-16, maxRelDiff=3.433e-14 (limit <= 1e-12)
+
+stdout | tests/structureOptimizer.test.ts > Pieza 18 (Motores 4 y 10): Spatial Confluence, RS/Catalysts & Option Structure Optimizer
+[structureOptimizer.test] Fixture precision summary: 1887 scalars checked, maxRelDiff(|x|>=1e-6)=1.368e-15, maxNearZeroAbsDiff=0.000e+0, maxAbsDiff=7.276e-12 (limit < 1e-11)
+
+ ✓ tests/structureOptimizer.test.ts (9 tests) 109ms
+ ✓ tests/terminalConfluence.test.ts (7 tests) 117ms
+stdout | tests/mtfCvd.test.ts > Pieza 10 — Multi-Timeframe Cascade Structure & CVD Passive Absorption
+[mtfCvd.test] Fixture precision summary: 913 scalars checked, maxAbsDiff=5.684e-13, maxRelDiff=1.137e-13 (limit < 1e-11)
+
+ ✓ tests/mtfCvd.test.ts (14 tests) 96ms
+stdout | tests/openingAuction.test.ts > Pieza 9 — Opening Auction & Pre-Market Microstructure (04:00 - 10:30 ET)
+[openingAuction.test] Fixture precision summary: 271 scalars checked, maxAbsDiff=5.821e-11, maxRelDiff=1.303e-16 (limit <= 1e-9)
+
+ ✓ tests/openingAuction.test.ts (16 tests) 67ms
+ ✓ tests/avwapInstitutionalCore.test.ts (8 tests) 81ms
+ ✓ tests/volAnalyticsSuite.test.ts (11 tests) 68ms
+stderr | tests/perf1StreamDeltaIsolation.test.ts
+◇ injected env (40) from .env
+
+stderr | tests/optionsPieza46Execution.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/perf1StreamDeltaIsolation.test.ts (3 tests) 104ms
+stdout | tests/liveWs.test.ts > liveBarConsolidator — pure forming-bar and rebroadcast state machine > matches Python fixture scenario 5: pure live indicator projections (EMA, Session VWAP, AVWAP)
+[liveWs.test] maxAbsDiff vs Python fixture = 1.860e-14
+
+ ✓ tests/liveWs.test.ts (12 tests) 58ms
+ ✓ tests/optionsPieza46Execution.test.ts (8 tests) 65ms
+stdout | tests/amtFvgLeeReady.test.ts > Pieza 15 — AMT Volume Profile / Naked POCs, Quantitative FVG / FOB & Lee-Ready / L1 Book
+[amtFvgLeeReady.test] Fixture precision summary: 281 scalars checked, maxAbsDiff=1.421e-14, maxRelDiff=3.221e-16 (limit < 1e-11)
+
+ ✓ tests/amtFvgLeeReady.test.ts (6 tests) 59ms
+stderr | tests/extendedHoursFmpTradier.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/primaryEcoL2.test.ts (7 tests) 65ms
+ ✓ tests/perfPhase2WorkerSoaAndDomRegistry.test.ts (9 tests) 55ms
+ ✓ tests/extendedHoursFmpTradier.test.ts (6 tests) 65ms
+ ✓ tests/iolFeedAdapter.test.ts (4 tests) 93ms
+ ✓ tests/ggalSpecialistLiveStream.test.ts (14 tests) 64ms
+stdout | tests/optionsFlowPin.test.ts > Pieza 16: OPRA Options Order Flow, MAD Anomalies & GEX/Charm Pin Tracker
+[optionsFlowPin.test] Fixture precision summary: 292 scalars checked, maxRelDiff(|x|>=1e-6)=9.499e-13, maxNearZeroAbsDiff=2.645e-17, maxAbsDiff=2.042e-5 (limit < 1e-11)
+
+ ✓ tests/optionsFlowPin.test.ts (9 tests) 66ms
+stdout | tests/optionsAmerican.test.ts > Pieza 3: Bivariate Normal, Put-Call Forward Parity, Bjerksund-Stensland 2002 & Discrete CRR
+[optionsAmerican] comparisons=159 maxForwardDiff=0.000e+0 maxBs02VsPyDiff=4.405e-13 max1stOrderGreekRelDiff=4.606e-10 max2ndOrderFdAbsDiff=8.242e-7 maxCrrDiscreteVsPyDiff=3.553e-15 maxIvDiff=1.926e-12 maxBs02VsCrrRichardsonDiff=1.588e-1 (0.0326% of K)
+
+ ✓ tests/optionsAmerican.test.ts (12 tests) 52ms
+ ✓ tests/optionsPieza45Sanitization.test.ts (8 tests) 51ms
+stderr | tests/piezaM1M2TemporalFeedIntegrity.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/dataRetry.test.ts (9 tests) 40ms
+stdout | tests/divergencesBreadth.test.ts > Pieza 11 — RSI/SMT Divergences & Market Breadth / VIX-SKEW Regime
+[divergencesBreadth.test] Fixture precision summary: 411 scalars checked, maxAbsDiff=0.000e+0, maxRelDiff=0.000e+0 (limit < 1e-11)
+
+ ✓ tests/divergencesBreadth.test.ts (18 tests) 45ms
+ ✓ tests/piezaM1M2TemporalFeedIntegrity.test.ts (49 tests) 45ms
+ ✓ tests/feedsHealthMonitor.test.ts (54 tests) 47ms
+ ✓ tests/avwapAnchorsPieza50_7.test.ts (8 tests) 38ms
+ ✓ tests/intradayTriggersSweepsFvgIfvg.test.ts (5 tests) 35ms
+stdout | tests/volSurface.test.ts > volSurface & volMetrics (Pieza 5)
+[volSurface.test] maxAbsDiff vs Python fixture = 9.004e-11
+
+ ✓ tests/volSurface.test.ts (6 tests) 34ms
+stdout | tests/optionsBsm.test.ts > Black-Scholes-Merton (BSM) engine vs Python reference > matches price, all 1st/2nd-order Greeks, arbitrage bounds, and IV round-trips within 1e-9
+[BSM Fixture Report] Max relative diff: 1.4844e-11, Max near-zero abs diff: 1.5526e-24
+
+stdout | tests/optionsBsm.test.ts > Black-76 futures/VIX engine vs Python reference > matches price, all Greeks (positive gamma/vega on deep ITM VIX), and IV round-trips within 1e-9
+[Black-76 Fixture Report] Max relative diff: 1.1211e-11
+
+ ✓ tests/optionsBsm.test.ts (9 tests) 32ms
+stdout | tests/probDivergenceSynth.test.ts > Pieza 17 — Divergencia Probabilística (P vs Q), Colas >3σ, Cono y Tasas Implícitas del Sintético
+[probDivergenceSynth.test] Fixture precision summary: 366 scalars checked, maxAbsDiff=1.327e-8, maxRelDiff=4.255e-14 (limit <= 1e-11)
+
+ ✓ tests/probDivergenceSynth.test.ts (5 tests) 35ms
+ ✓ tests/avwapPieza50_7Structural.test.ts (7 tests) 25ms
+ ✓ tests/bmbInversionesSignalR.test.ts (11 tests) 41ms
+ ✓ tests/ggalTechnicalIndicators.test.ts (5 tests) 31ms
+stderr | tests/ggalInstitutionalEngines.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/ggalInstitutionalEngines.test.ts (7 tests) 45ms
+ ✓ tests/volumeProfileNodesHvnLvn.test.ts (11 tests) 24ms
+ ✓ tests/perf1ChartIncrementalGuards.test.ts (5 tests) 19ms
+ ✓ tests/dataAlignment.test.ts (13 tests) 31ms
+ ✓ tests/liveReconcilerPieza50_8.test.ts (8 tests) 23ms
+ ✓ tests/liveCalendarPieza50_8.test.ts (7 tests) 16ms
+stdout | tests/unusualTrades.test.ts > normalizeUnusualTrades & loadUnusualTrades (Pieza 8) > matches Python fixture across paginated load, ns->s conversion, SPXW/GME1 roots, and NaN adjusted multiplier hygiene
+[unusualTrades.test] maxAbsDiff vs Python fixture = 0.000e+0
+
+ ✓ tests/unusualTrades.test.ts (4 tests) 22ms
+ ✓ tests/autoAvwapIntradayProjection.test.ts (70 tests) 19ms
+stderr | tests/bmbFeedAdapter.test.ts
+◇ injected env (40) from .env
+
+ ✓ tests/bmbFeedAdapter.test.ts (6 tests) 24ms
+ ✓ tests/builderExpiry.test.ts (9 tests) 11ms
+ ✓ tests/liveWeeklyEmaPieza50_8.test.ts (6 tests) 14ms
+ ✓ tests/perf1ProjectorsEquivalence.test.ts (2 tests) 11ms
+ ✓ tests/avwapConfluenceAudit.test.ts (5 tests) 11ms
+ ✓ tests/stockDetailChartNavigation.test.ts (6 tests) 12ms
+ ✓ tests/retry.test.ts (28 tests) 7ms
+ ✓ tests/dlrForwardToForward.test.ts (2 tests) 5ms
+ ✓ tests/setup.test.ts (1 test) 2ms
+
+ Test Files  104 passed (104)
+      Tests  1560 passed (1560)
+   Start at  17:28:09
+   Duration  77.98s (transform 9.67s, setup 0ms, collect 51.03s, tests 124.04s, environment 24ms, prepare 23.86s)
+
