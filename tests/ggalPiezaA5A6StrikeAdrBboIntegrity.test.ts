@@ -590,7 +590,7 @@ describe('Pieza P1 A6 — Integridad L1 del ADR GGAL, separación indicativa/eje
       const u = new URL(url);
       if (u.hostname.includes('data912')) {
         if (u.pathname === '/live/arg_stocks') {
-          return jsonRes([{ symbol: 'GGAL', c: 6800, px_bid: 6798, px_ask: 6802, prev_close: 6700, v: 900_000 }]);
+          return jsonRes([{ symbol: 'GGAL', c: 6800, px_bid: 6798, px_ask: 6802, prev_close: 6700, v: 900_000, date: asOfUtcSec }]);
         }
         if (u.pathname === '/live/arg_bonds') {
           return jsonRes([

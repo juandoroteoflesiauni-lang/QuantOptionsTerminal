@@ -236,6 +236,53 @@ import type { MarketTickQuote } from './massiveStocksStream.js';
 
 export type FeedStatus = 'LIVE' | 'EOD_CIERRE' | 'DIFERIDO_20M' | 'PARTIAL' | 'NO_DATA';
 
+export interface Data912HttpTelemetry {
+  readonly endpoint: string;
+  readonly status: number;
+  readonly receivedAtMs: number;
+  readonly receivedAtUtcSec: number;
+  readonly cfCacheStatus: string | null;
+  readonly ageRaw: string | null;
+  readonly ageSec: number | null;
+  readonly lastModified: string | null;
+  readonly etag: string | null;
+}
+
+export function extractData912HttpTelemetry(
+  endpoint: string,
+  status: number,
+  headers: Readonly<Record<string, string | readonly string[] | undefined>> | undefined,
+  receivedAtMs: number,
+  secrets: readonly string[] = [],
+): Data912HttpTelemetry {
+  const safeLookup = (targetName: 'cf-cache-status' | 'age' | 'last-modified' | 'etag'): string | null => {
+    if (headers === undefined) return null;
+    for (const [rawKey, rawVal] of Object.entries(headers)) {
+      if (rawKey.toLowerCase() !== targetName || rawVal === undefined) continue;
+      const joined = typeof rawVal === 'string' ? rawVal : rawVal.join(', ');
+      const trimmed = redactSecrets(joined.trim(), secrets);
+      return trimmed !== '' ? trimmed : null;
+    }
+    return null;
+  };
+  const ageRaw = safeLookup('age');
+  const ageSec =
+    ageRaw !== null && /^\d+$/.test(ageRaw) && Number.isSafeInteger(Number(ageRaw))
+      ? Number(ageRaw)
+      : null;
+  return {
+    endpoint: redactSecrets(endpoint, secrets),
+    status,
+    receivedAtMs,
+    receivedAtUtcSec: Math.floor(receivedAtMs / 1_000),
+    cfCacheStatus: safeLookup('cf-cache-status'),
+    ageRaw,
+    ageSec,
+    lastModified: safeLookup('last-modified'),
+    etag: safeLookup('etag'),
+  };
+}
+
 export interface ArHttpRequestInit {
   readonly method?: 'GET' | 'POST';
   readonly headers?: Readonly<Record<string, string>>;
@@ -2889,6 +2936,7 @@ export interface NormalizedQuoteRow {
   readonly openInterest?: number | null;
   readonly quoteSource?: 'DATA912' | 'BMB_HOMEBROKER_BRIDGE' | 'OPEN_BYMA';
   readonly quoteAsOfUtcSec?: number | null;
+  readonly tradeCount?: number | null;
   readonly explicitStrike?: number | null;
   readonly explicitExpirationDate?: string | null;
   readonly explicitUnderlying?: string | null;
@@ -2936,7 +2984,12 @@ export function normalizeData912Rows(
     const highRaw = readNum(item, ['h', 'high', 'max', 'highPrice']);
     const vwap = readNum(item, ['vw', 'vwap']);
     const volumeArsRaw = readNum(item, ['v_ars', 'volumeAmount', 'monto', 'amount']);
-    const nominalVol = readNum(item, ['v', 'q_op', 'volume', 'nominalVolume']);
+    const nominalVol = readNum(item, ['v', 'volume', 'nominalVolume']);
+    const tradeCountRaw = readNum(item, ['q_op', 'tradeCount']);
+    const tradeCount =
+      tradeCountRaw !== null && Number.isInteger(tradeCountRaw) && tradeCountRaw >= 0
+        ? tradeCountRaw
+        : null;
     const itemTsSec = parseTimestampSec(item['timestamp'] ?? item['updated_at'] ?? item['date'] ?? item['t']);
     const openInterestRaw = item['open_interest'] ?? item['openInterest'] ?? item['oi'];
     const optionPrefix = /^([A-Z]{3,4})[CV]\d/.exec(cleanSym)?.[1];
@@ -3009,6 +3062,7 @@ export function normalizeData912Rows(
       fieldProvenance,
       quoteSource: source,
       quoteAsOfUtcSec: itemTsSec,
+      ...(tradeCount !== null ? { tradeCount } : {}),
       ...(explicitStrike !== null
         ? {
             explicitStrike,
@@ -3123,13 +3177,34 @@ function mergeBmbNormalizedRows(
       latestTrade !== null && existing?.high !== null && existing?.high !== undefined
         ? Math.max(existing.high, latestTrade.price)
         : existing?.high ?? null;
+    const bmbOwnsBbo = bookFresh;
+    const bid = bmbOwnsBbo ? (bestBid?.price ?? null) : (existing?.bid ?? null);
+    const bidSize = bmbOwnsBbo ? (bestBid?.size ?? null) : (existing?.bidSize ?? null);
+    const ask = bmbOwnsBbo ? (bestAsk?.price ?? null) : (existing?.ask ?? null);
+    const askSize = bmbOwnsBbo ? (bestAsk?.size ?? null) : (existing?.askSize ?? null);
+    const missingSideProvenance = {
+      value: null,
+      source: 'NONE' as const,
+      asOfUtcSec: null,
+      quality: 'MISSING' as const,
+    };
+    const previousNonHybridProvenance =
+      existing?.fieldProvenance !== undefined && bmbOwnsBbo
+        ? {
+            ...existing.fieldProvenance,
+            bid: missingSideProvenance,
+            bidSize: missingSideProvenance,
+            ask: missingSideProvenance,
+            askSize: missingSideProvenance,
+          }
+        : existing?.fieldProvenance;
     bySymbol.set(symbol, {
       symbol,
       last: liveLast,
-      bid: bestBid?.price ?? existing?.bid ?? null,
-      bidSize: bestBid?.size ?? existing?.bidSize ?? null,
-      ask: bestAsk?.price ?? existing?.ask ?? null,
-      askSize: bestAsk?.size ?? existing?.askSize ?? null,
+      bid,
+      bidSize,
+      ask,
+      askSize,
       prevClose: inferredPrevClose,
       deltaPct: sanitizeFinite(deltaPct),
       low,
@@ -3137,7 +3212,7 @@ function mergeBmbNormalizedRows(
       vwap: existing?.vwap ?? null,
       volumeArs: existing?.volumeArs ?? null,
       nominalVol: existing?.nominalVol ?? null,
-      mark: existing?.mark ?? liveLast,
+      mark: bid !== null && ask !== null && ask >= bid ? 0.5 * (bid + ask) : (existing?.mark ?? liveLast),
       impliedUsdArs: existing?.impliedUsdArs ?? null,
       arsBid: existing?.arsBid ?? null,
       arsAsk: existing?.arsAsk ?? null,
@@ -3147,18 +3222,21 @@ function mergeBmbNormalizedRows(
         ? {
             fieldProvenance: (() => {
               const baseOi = existing?.fieldProvenance?.openInterest ?? missingOi('L1_OVERLAY_NO_OI');
-              const bboProvenance = mergeOptionFieldProvenance(
-                baseOi,
-                {
-                  bid: bestBid?.price ?? null,
-                  bidSize: bestBid?.size ?? null,
-                  ask: bestAsk?.price ?? null,
-                  askSize: bestAsk?.size ?? null,
-                },
-                'BMB_HOMEBROKER_BRIDGE',
-                book?.asOfUtcSec ?? null,
-                existing?.fieldProvenance,
-              );
+              const bboProvenance = bmbOwnsBbo
+                ? mergeOptionFieldProvenance(
+                    baseOi,
+                    {
+                      bid,
+                      bidSize,
+                      ask,
+                      askSize,
+                    },
+                    'BMB_HOMEBROKER_BRIDGE',
+                    book.asOfUtcSec,
+                    previousNonHybridProvenance,
+                  )
+                : (existing?.fieldProvenance ??
+                  mergeOptionFieldProvenance(baseOi, {}, 'NONE', null));
               return latestTrade === null
                 ? bboProvenance
                 : mergeOptionFieldProvenance(
@@ -3172,12 +3250,14 @@ function mergeBmbNormalizedRows(
           }
         : {}),
       ...(existing?.openInterest !== undefined ? { openInterest: existing.openInterest } : {}),
-      ...(latestTrade !== null || existing === undefined
+      ...(bmbOwnsBbo || latestTrade !== null || existing === undefined
         ? { quoteSource: 'BMB_HOMEBROKER_BRIDGE' as const }
         : existing.quoteSource !== undefined
           ? { quoteSource: existing.quoteSource }
           : {}),
-      quoteAsOfUtcSec: latestTrade?.timeSec ?? existing?.quoteAsOfUtcSec ?? null,
+      quoteAsOfUtcSec: bmbOwnsBbo
+        ? book.asOfUtcSec
+        : (latestTrade?.timeSec ?? existing?.quoteAsOfUtcSec ?? null),
     });
   }
   return { rows: [...bySymbol.values()], hasLiveActivity, hasLiveLast };
@@ -3266,11 +3346,25 @@ export function mergeBmbOptionQuotes(input: MergeBmbOptionQuotesInput): readonly
   const underlyingHasStandardTable = Object.values(OPTION_PREFIX_TO_UNDERLYING).includes(underlying);
   const applyQuote = (row: NormalizedQuoteRow, quote: BmbOptionRowDto): NormalizedQuoteRow => {
     const track = input.trackFieldProvenance === true || row.fieldProvenance !== undefined;
-    const bid = positiveOrNull(quote.bid) ?? (track ? row.bid : null);
-    const ask = positiveOrNull(quote.ask) ?? (track ? row.ask : null);
+    const bmbBid = positiveOrNull(quote.bid);
+    const bmbAsk = positiveOrNull(quote.ask);
+    const bmbHasBbo = bmbBid !== null || bmbAsk !== null;
+    const rowHasBbo = track && (row.bid !== null || row.ask !== null);
+
+    // P0-1: selección atómica del proveedor para el BBO completo (prohibido mezclar puntas cross-vendor).
+    const bid = bmbHasBbo ? bmbBid : rowHasBbo ? row.bid : null;
+    const ask = bmbHasBbo ? bmbAsk : rowHasBbo ? row.ask : null;
+    const bidSize = bmbHasBbo
+      ? (bmbBid !== null ? positiveOrNull(quote.bidSize) : null)
+      : rowHasBbo
+        ? row.bidSize
+        : null;
+    const askSize = bmbHasBbo
+      ? (bmbAsk !== null ? positiveOrNull(quote.askSize) : null)
+      : rowHasBbo
+        ? row.askSize
+        : null;
     const last = positiveOrNull(quote.last) ?? (track ? row.last : null);
-    const bidSize = positiveOrNull(quote.bidSize) ?? (track && positiveOrNull(quote.bid) === null ? row.bidSize : null);
-    const askSize = positiveOrNull(quote.askSize) ?? (track && positiveOrNull(quote.ask) === null ? row.askSize : null);
     const volume = nonNegativeOrNull(quote.volume) ?? (track ? row.nominalVol : null);
     const mid = bid !== null && ask !== null && ask >= bid ? 0.5 * (bid + ask) : last;
     const baseOiSource =
@@ -3292,16 +3386,57 @@ export function mergeBmbOptionQuotes(input: MergeBmbOptionQuotesInput): readonly
             )
           : missingOi('L1_OVERLAY_NO_OI'))
       : undefined;
-    const fieldProvenance = track && baseOi !== undefined ? mergeOptionFieldProvenance(
-      baseOi,
-      { bid: positiveOrNull(quote.bid), ask: positiveOrNull(quote.ask),
-        bidSize: positiveOrNull(quote.bidSize), askSize: positiveOrNull(quote.askSize),
-        lastTrade: positiveOrNull(quote.last), volume: nonNegativeOrNull(quote.volume) },
-      'BMB_HOMEBROKER_BRIDGE', quote.asOfUtcSec, row.fieldProvenance,
-    ) : undefined;
+    const missingSideProvenance = {
+      value: null,
+      source: 'NONE' as const,
+      asOfUtcSec: null,
+      quality: 'MISSING' as const,
+    };
+    const previousProvenance =
+      row.fieldProvenance !== undefined && bmbHasBbo
+        ? {
+            ...row.fieldProvenance,
+            bid: missingSideProvenance,
+            bidSize: missingSideProvenance,
+            ask: missingSideProvenance,
+            askSize: missingSideProvenance,
+          }
+        : row.fieldProvenance;
+    const fieldProvenance =
+      track && baseOi !== undefined
+        ? mergeOptionFieldProvenance(
+            baseOi,
+            bmbHasBbo
+              ? {
+                  bid,
+                  ask,
+                  bidSize,
+                  askSize,
+                  lastTrade: positiveOrNull(quote.last),
+                  volume: nonNegativeOrNull(quote.volume),
+                }
+              : {
+                  lastTrade: positiveOrNull(quote.last),
+                  volume: nonNegativeOrNull(quote.volume),
+                },
+            'BMB_HOMEBROKER_BRIDGE',
+            quote.asOfUtcSec,
+            previousProvenance,
+          )
+        : undefined;
     const openInterest = track && baseOi !== undefined
       ? (baseOi.status === 'DIRECT_CONTRACT_OI' ? baseOi.contracts : null)
       : (row.openInterest ?? null);
+    const selectedQuoteSource = bmbHasBbo
+      ? 'BMB_HOMEBROKER_BRIDGE'
+      : rowHasBbo
+        ? (row.quoteSource ?? 'DATA912')
+        : 'BMB_HOMEBROKER_BRIDGE';
+    const selectedQuoteAsOf = bmbHasBbo
+      ? quote.asOfUtcSec
+      : rowHasBbo
+        ? (row.quoteAsOfUtcSec ?? null)
+        : quote.asOfUtcSec;
     return {
       ...row,
       symbol: quote.symbol.trim().toUpperCase(),
@@ -3312,8 +3447,8 @@ export function mergeBmbOptionQuotes(input: MergeBmbOptionQuotesInput): readonly
       mark: mid,
       openInterest,
       ...(fieldProvenance !== undefined ? { fieldProvenance } : {}),
-      quoteSource: 'BMB_HOMEBROKER_BRIDGE',
-      quoteAsOfUtcSec: quote.asOfUtcSec,
+      quoteSource: selectedQuoteSource,
+      quoteAsOfUtcSec: selectedQuoteAsOf,
     };
   };
 
@@ -3622,6 +3757,7 @@ export class ArgentinaMarketRuntime {
 
   private data912Queue: Promise<void> = Promise.resolve();
   private lastData912ReqMs = 0;
+  private readonly data912HttpTelemetryByEndpoint = new Map<string, Data912HttpTelemetry>();
   private readonly effectiveEnv: NodeJS.ProcessEnv;
   private arHolidays: readonly string[];
 
@@ -4291,6 +4427,13 @@ export class ArgentinaMarketRuntime {
     return task();
   }
 
+  public getData912HttpTelemetry(endpoint?: string): Data912HttpTelemetry | Readonly<Record<string, Data912HttpTelemetry>> | null {
+    if (endpoint !== undefined) {
+      return this.data912HttpTelemetryByEndpoint.get(endpoint) ?? null;
+    }
+    return Object.fromEntries(this.data912HttpTelemetryByEndpoint.entries());
+  }
+
   private async fetchJsonSafe(
     url: string,
     init?: ArHttpRequestInit,
@@ -4301,6 +4444,13 @@ export class ArgentinaMarketRuntime {
         ...(init ?? {}),
         timeoutMs: init?.timeoutMs ?? this.timeoutMs,
       });
+      if (url.startsWith(this.data912BaseUrl)) {
+        const endpoint = url.slice(this.data912BaseUrl.length) || '/';
+        this.data912HttpTelemetryByEndpoint.set(
+          endpoint,
+          extractData912HttpTelemetry(endpoint, res.status, res.headers, this.nowMsFn(), this.secrets),
+        );
+      }
       if (!res.ok) {
         throw new Error(`HTTP ${String(res.status)} on ${url}`);
       }

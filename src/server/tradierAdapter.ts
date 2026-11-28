@@ -34,6 +34,7 @@ import type {
   OptionSnapshotContract,
 } from '../data/optionsTypes.js';
 import type { WsSocketLike } from '../data/wsTypes.js';
+export type { WsSocketLike } from '../data/wsTypes.js';
 import { getUsEquitySessionPhase, type UsEquitySessionPhase } from '../core/sessions.js';
 import { parseExpirationDate } from '../data/normalizeOptions.js';
 import {
@@ -1183,6 +1184,34 @@ export const TRADIER_WS_STREAM_FILTERS = ['trade', 'quote', 'timesale', 'summary
 
 export type TradierStreamEventKind = 'trade' | 'quote' | 'timesale' | 'summary';
 
+export type TradierCumulativeVolumeSource = 'cvol' | 'cumvol' | 'cumsize' | 'summary.volume';
+
+export type TradierVolumeAnomaly = 'CUMULATIVE_VOLUME_REGRESSION';
+
+export type TradierQuoteSizeUnit = 'UNVERIFIED';
+
+export interface TradierSymbolDiagnostics {
+  readonly symbol: string;
+  readonly cumulativeVolume: number | null;
+  readonly cumulativeVolumeSource: TradierCumulativeVolumeSource | null;
+  readonly lastCumulativeVolumeObserved: boolean;
+  readonly lastDeltaVolume: number | null;
+  readonly volumeRegressionCount: number;
+  readonly lastVolumeAnomaly: TradierVolumeAnomaly | null;
+  readonly lastQuoteAsOfUtcSec: number | null;
+  readonly lastTradeAsOfUtcSec: number | null;
+  readonly outOfOrderQuoteDrops: number;
+  readonly outOfOrderTradeDrops: number;
+  readonly invalidTimestampDrops: number;
+  readonly canceledTimesaleDrops: number;
+  readonly correctedTimesaleDrops: number;
+  readonly sizeUnit: TradierQuoteSizeUnit;
+  readonly lastTimesaleMeta: {
+    readonly opaqueExchangeFlag: unknown;
+    readonly exchange: unknown;
+  } | null;
+}
+
 export interface TradierStreamTick {
   readonly sequence?: number;
   readonly eventTimeMs?: number;
@@ -1198,6 +1227,12 @@ export interface TradierStreamTick {
   readonly high: number;
   readonly low: number;
   readonly cumulativeVolume: number;
+  readonly dV?: number | null;
+  readonly cumulativeVolumeObserved?: boolean;
+  readonly volumeAnomaly?: TradierVolumeAnomaly | null;
+  readonly opaqueExchangeFlag?: unknown;
+  readonly exchange?: unknown;
+  readonly sizeUnit?: TradierQuoteSizeUnit;
   readonly previousClose: number;
   readonly regularClose?: number;
   readonly sessionPhase?: UsEquitySessionPhase;
@@ -1266,9 +1301,93 @@ interface MutableLiveQuoteState {
   bidSize: number;
   ask: number;
   askSize: number;
-  cumulativeVolume: number;
+  cumulativeVolume: number | null;
+  cumulativeVolumeSource: TradierCumulativeVolumeSource | null;
+  lastCumulativeVolumeObserved: boolean;
+  lastDeltaVolume: number | null;
+  volumeRegressionCount: number;
+  lastVolumeAnomaly: TradierVolumeAnomaly | null;
   previousClose: number;
   asOfUtcSec: number;
+  lastQuoteAsOfUtcSec: number | null;
+  lastTradeAsOfUtcSec: number | null;
+  lastSummaryAsOfUtcSec: number | null;
+  outOfOrderQuoteDrops: number;
+  outOfOrderTradeDrops: number;
+  invalidTimestampDrops: number;
+  canceledTimesaleDrops: number;
+  correctedTimesaleDrops: number;
+  lastTimesaleMeta: {
+    readonly opaqueExchangeFlag: unknown;
+    readonly exchange: unknown;
+  } | null;
+}
+
+function createEmptyLiveQuoteState(symbol: string): MutableLiveQuoteState {
+  return {
+    symbol,
+    price: Number.NaN,
+    bid: Number.NaN,
+    bidSize: Number.NaN,
+    ask: Number.NaN,
+    askSize: Number.NaN,
+    cumulativeVolume: null,
+    cumulativeVolumeSource: null,
+    lastCumulativeVolumeObserved: false,
+    lastDeltaVolume: null,
+    volumeRegressionCount: 0,
+    lastVolumeAnomaly: null,
+    previousClose: Number.NaN,
+    asOfUtcSec: Number.NaN,
+    lastQuoteAsOfUtcSec: null,
+    lastTradeAsOfUtcSec: null,
+    lastSummaryAsOfUtcSec: null,
+    outOfOrderQuoteDrops: 0,
+    outOfOrderTradeDrops: 0,
+    invalidTimestampDrops: 0,
+    canceledTimesaleDrops: 0,
+    correctedTimesaleDrops: 0,
+    lastTimesaleMeta: null,
+  };
+}
+
+function readValidTradierCumulativeVolume(event: Readonly<Record<string, unknown>>): {
+  readonly value: number;
+  readonly source: 'cvol' | 'cumvol' | 'cumsize';
+} | null {
+  for (const key of ['cvol', 'cumvol', 'cumsize'] as const) {
+    const parsed = countNum(event[key]);
+    if (Number.isFinite(parsed)) {
+      return { value: parsed, source: key };
+    }
+  }
+  return null;
+}
+
+function resolveTradierStreamEventTimeMs(
+  eventName: TradierStreamEventKind,
+  event: Readonly<Record<string, unknown>>,
+): number {
+  const date = parseTradierTimestamp(event['date'], 'STREAM_EVENT_DATE');
+  if (eventName !== 'quote') {
+    return date.ok ? date.nativeMs : Number.NaN;
+  }
+  const hasSideDate = event['biddate'] !== undefined || event['askdate'] !== undefined;
+  const bidDate = parseTradierTimestamp(event['biddate'], 'BID_DATE');
+  const askDate = parseTradierTimestamp(event['askdate'], 'ASK_DATE');
+  if (bidDate.ok && askDate.ok) {
+    return Math.max(bidDate.nativeMs, askDate.nativeMs);
+  }
+  if (bidDate.ok) {
+    return bidDate.nativeMs;
+  }
+  if (askDate.ok) {
+    return askDate.nativeMs;
+  }
+  if (!hasSideDate && date.ok) {
+    return date.nativeMs;
+  }
+  return Number.NaN;
 }
 
 function parseStreamFrame(text: string): readonly Record<string, unknown>[] {
@@ -1413,18 +1532,44 @@ export class TradierLiveManager {
   }
 
   public getLatestQuotes(): readonly TradierLiveQuoteState[] {
-    return [...this.latest.values()].map((q) => ({
+    return [...this.latest.values()]
+      .filter((q) => Number.isFinite(q.asOfUtcSec))
+      .map((q) => ({
+        symbol: q.symbol,
+        price: q.price,
+        bid: q.bid,
+        bidSize: q.bidSize,
+        ask: q.ask,
+        askSize: q.askSize,
+        cumulativeVolume: q.cumulativeVolume ?? Number.NaN,
+        previousClose: q.previousClose,
+        asOfUtcSec: q.asOfUtcSec,
+        source: 'TRADIER_WS' as const,
+      }));
+  }
+
+  public getSymbolDiagnostics(symbol: string): TradierSymbolDiagnostics | null {
+    const clean = symbol.trim().toUpperCase();
+    const q = this.latest.get(clean);
+    if (q === undefined) return null;
+    return {
       symbol: q.symbol,
-      price: q.price,
-      bid: q.bid,
-      bidSize: q.bidSize,
-      ask: q.ask,
-      askSize: q.askSize,
       cumulativeVolume: q.cumulativeVolume,
-      previousClose: q.previousClose,
-      asOfUtcSec: q.asOfUtcSec,
-      source: 'TRADIER_WS' as const,
-    }));
+      cumulativeVolumeSource: q.cumulativeVolumeSource,
+      lastCumulativeVolumeObserved: q.lastCumulativeVolumeObserved,
+      lastDeltaVolume: q.lastDeltaVolume,
+      volumeRegressionCount: q.volumeRegressionCount,
+      lastVolumeAnomaly: q.lastVolumeAnomaly,
+      lastQuoteAsOfUtcSec: q.lastQuoteAsOfUtcSec,
+      lastTradeAsOfUtcSec: q.lastTradeAsOfUtcSec,
+      outOfOrderQuoteDrops: q.outOfOrderQuoteDrops,
+      outOfOrderTradeDrops: q.outOfOrderTradeDrops,
+      invalidTimestampDrops: q.invalidTimestampDrops,
+      canceledTimesaleDrops: q.canceledTimesaleDrops,
+      correctedTimesaleDrops: q.correctedTimesaleDrops,
+      sizeUnit: 'UNVERIFIED',
+      lastTimesaleMeta: q.lastTimesaleMeta,
+    };
   }
 
   /** Crea sesión + socket y suscribe los símbolos dados (solo equities). */
@@ -1698,13 +1843,18 @@ export class TradierLiveManager {
       ) {
         continue;
       }
-      if (eventName === 'timesale' && (event['cancel'] === true || event['correction'] === true)) {
-        continue;
-      }
       const symbol = typeof event['symbol'] === 'string' ? event['symbol'].trim().toUpperCase() : '';
       if (symbol === '' || !this.subscribedSymbols.includes(symbol)) continue;
       this.ingestStreamEvent(symbol, eventName, event);
     }
+  }
+
+  private getOrCreateMutableState(symbol: string): MutableLiveQuoteState {
+    const existing = this.latest.get(symbol);
+    if (existing !== undefined) return existing;
+    const created = createEmptyLiveQuoteState(symbol);
+    this.latest.set(symbol, created);
+    return created;
   }
 
   private ingestStreamEvent(
@@ -1712,63 +1862,139 @@ export class TradierLiveManager {
     eventName: TradierStreamEventKind,
     event: Record<string, unknown>,
   ): void {
+    if (eventName === 'timesale') {
+      if (event['cancel'] === true) {
+        this.getOrCreateMutableState(symbol).canceledTimesaleDrops += 1;
+        return;
+      }
+      if (event['correction'] === true) {
+        this.getOrCreateMutableState(symbol).correctedTimesaleDrops += 1;
+        return;
+      }
+    }
+
     const receivedAtMs = this.nowMsFn();
     const nowSec = Math.floor(receivedAtMs / 1_000);
-    const date = parseTradierTimestamp(event['date'], 'STREAM_EVENT_DATE');
-    const bidDate = parseTradierTimestamp(event['biddate'], 'BID_DATE');
-    const askDate = parseTradierTimestamp(event['askdate'], 'ASK_DATE');
-    const hasSideDate = event['biddate'] !== undefined || event['askdate'] !== undefined;
-    const eventTimeMs = eventName === 'quote' && hasSideDate
-      ? Math.min(bidDate.nativeMs, askDate.nativeMs) : date.nativeMs;
+    const eventTimeMs = resolveTradierStreamEventTimeMs(eventName, event);
     const eventAsOfSec = Math.floor(eventTimeMs / 1_000);
+    if (!Number.isFinite(eventAsOfSec)) {
+      this.getOrCreateMutableState(symbol).invalidTimestampDrops += 1;
+      return;
+    }
+
     const bid = priceNum(event['bid']);
     const ask = priceNum(event['ask']);
-    if (!Number.isFinite(eventAsOfSec) ||
-        (eventName === 'quote' && (!Number.isFinite(bid) || !Number.isFinite(ask) || bid > ask))) return;
-    const existing = this.latest.get(symbol);
-    const next: MutableLiveQuoteState = existing !== undefined ? { ...existing } : {
-      symbol,
-      price: Number.NaN,
-      bid: Number.NaN,
-      bidSize: Number.NaN,
-      ask: Number.NaN,
-      askSize: Number.NaN,
-      cumulativeVolume: Number.NaN,
-      previousClose: Number.NaN,
-      asOfUtcSec: Number.NaN,
-    };
+    if (eventName === 'quote' && (!Number.isFinite(bid) || !Number.isFinite(ask) || bid > ask)) {
+      return;
+    }
+
+    const state = this.getOrCreateMutableState(symbol);
+    let tickPrice = state.price;
+    let eventDeltaVolume: number | null = null;
+    let eventCumObserved = false;
+    let eventVolumeAnomaly: TradierVolumeAnomaly | null = null;
 
     if (eventName === 'trade' || eventName === 'timesale') {
       const price = priceNum(event['last'] ?? event['price']);
       if (!Number.isFinite(price)) return;
-      next.price = price;
-      const size = countNum(event['size']);
-      const cumVol = countNum(event['cumvol'] ?? event['cumsize']);
-      if (Number.isFinite(cumVol) && (!Number.isFinite(next.cumulativeVolume) || cumVol >= next.cumulativeVolume)) {
-        next.cumulativeVolume = cumVol;
-      } else if (Number.isFinite(size) && !Number.isFinite(next.cumulativeVolume)) {
-        next.cumulativeVolume = size;
+      if (state.lastTradeAsOfUtcSec !== null && eventAsOfSec < state.lastTradeAsOfUtcSec) {
+        state.outOfOrderTradeDrops += 1;
+        return;
+      }
+      state.lastTradeAsOfUtcSec = eventAsOfSec;
+      state.price = price;
+      tickPrice = price;
+
+      const parsedCum = readValidTradierCumulativeVolume(event);
+      if (parsedCum !== null) {
+        eventCumObserved = true;
+        state.lastCumulativeVolumeObserved = true;
+        if (state.cumulativeVolume === null) {
+          state.cumulativeVolume = parsedCum.value;
+          state.cumulativeVolumeSource = parsedCum.source;
+          state.lastDeltaVolume = null;
+          state.lastVolumeAnomaly = null;
+        } else if (parsedCum.value >= state.cumulativeVolume) {
+          eventDeltaVolume = parsedCum.value - state.cumulativeVolume;
+          state.cumulativeVolume = parsedCum.value;
+          state.cumulativeVolumeSource = parsedCum.source;
+          state.lastDeltaVolume = eventDeltaVolume;
+          state.lastVolumeAnomaly = null;
+        } else {
+          state.lastDeltaVolume = null;
+          state.volumeRegressionCount += 1;
+          state.lastVolumeAnomaly = 'CUMULATIVE_VOLUME_REGRESSION';
+          eventVolumeAnomaly = 'CUMULATIVE_VOLUME_REGRESSION';
+        }
+      } else {
+        state.lastCumulativeVolumeObserved = false;
+        state.lastDeltaVolume = null;
+        state.lastVolumeAnomaly = null;
+      }
+
+      if (eventName === 'timesale') {
+        state.lastTimesaleMeta = {
+          opaqueExchangeFlag: event['flag'] ?? null,
+          exchange: event['exch'] ?? null,
+        };
       }
     } else if (eventName === 'quote') {
-      if (Number.isFinite(next.asOfUtcSec) && eventAsOfSec < next.asOfUtcSec) return;
-      next.bid = bid;
-      next.ask = ask;
-      next.bidSize = countNum(event['bidsz']);
-      next.askSize = countNum(event['asksz']);
-      next.price = (bid + ask) / 2;
+      if (state.lastQuoteAsOfUtcSec !== null && eventAsOfSec < state.lastQuoteAsOfUtcSec) {
+        state.outOfOrderQuoteDrops += 1;
+        return;
+      }
+      state.lastQuoteAsOfUtcSec = eventAsOfSec;
+      state.bid = bid;
+      state.ask = ask;
+      state.bidSize = countNum(event['bidsz']);
+      state.askSize = countNum(event['asksz']);
+      const midPrice = (bid + ask) / 2;
+      tickPrice = midPrice;
+      if (state.lastTradeAsOfUtcSec === null || eventAsOfSec >= state.lastTradeAsOfUtcSec) {
+        state.price = midPrice;
+      }
     } else {
+      if (state.lastSummaryAsOfUtcSec !== null && eventAsOfSec < state.lastSummaryAsOfUtcSec) {
+        return;
+      }
+      state.lastSummaryAsOfUtcSec = eventAsOfSec;
       const last = priceNum(event['last']);
-      if (Number.isFinite(last)) next.price = last;
+      if (Number.isFinite(last)) {
+        state.price = last;
+        tickPrice = last;
+      }
       const prevClose = priceNum(event['prevclose']);
-      if (Number.isFinite(prevClose)) next.previousClose = prevClose;
+      if (Number.isFinite(prevClose)) state.previousClose = prevClose;
       const volume = countNum(event['volume']);
-      if (Number.isFinite(volume) && !Number.isFinite(next.cumulativeVolume)) next.cumulativeVolume = volume;
+      if (Number.isFinite(volume)) {
+        eventCumObserved = true;
+        state.lastCumulativeVolumeObserved = true;
+        if (state.cumulativeVolume === null) {
+          state.cumulativeVolume = volume;
+          state.cumulativeVolumeSource = 'summary.volume';
+          state.lastDeltaVolume = null;
+          state.lastVolumeAnomaly = null;
+        } else if (volume >= state.cumulativeVolume) {
+          eventDeltaVolume = volume - state.cumulativeVolume;
+          state.cumulativeVolume = volume;
+          state.cumulativeVolumeSource = 'summary.volume';
+          state.lastDeltaVolume = eventDeltaVolume;
+          state.lastVolumeAnomaly = null;
+        } else {
+          state.lastDeltaVolume = null;
+          state.volumeRegressionCount += 1;
+          state.lastVolumeAnomaly = 'CUMULATIVE_VOLUME_REGRESSION';
+          eventVolumeAnomaly = 'CUMULATIVE_VOLUME_REGRESSION';
+        }
+      } else {
+        state.lastCumulativeVolumeObserved = false;
+        state.lastDeltaVolume = null;
+      }
     }
 
-    next.asOfUtcSec = eventAsOfSec;
-    if (existing === undefined || eventAsOfSec >= existing.asOfUtcSec) {
-      this.latest.set(symbol, next);
-    }
+    state.asOfUtcSec = Number.isFinite(state.asOfUtcSec)
+      ? Math.max(state.asOfUtcSec, eventAsOfSec)
+      : eventAsOfSec;
     this.lastTickAtUtcSec = nowSec;
     this.telemetry.record({
       atMs: receivedAtMs,
@@ -1782,19 +2008,29 @@ export class TradierLiveManager {
       event: eventName,
       ...(Number.isInteger(sequence) && sequence > 0 ? { sequence } : {}),
       ...(Number.isFinite(eventTimeMs) ? { eventTimeMs } : {}),
-      price: next.price,
+      price: tickPrice,
       size: countNum(event['size']),
-      bid: next.bid,
-      bidSize: next.bidSize,
-      ask: next.ask,
-      askSize: next.askSize,
+      bid: state.bid,
+      bidSize: state.bidSize,
+      ask: state.ask,
+      askSize: state.askSize,
       open: eventName === 'summary' ? priceNum(event['open']) : Number.NaN,
       high: eventName === 'summary' ? priceNum(event['high']) : Number.NaN,
       low: eventName === 'summary' ? priceNum(event['low']) : Number.NaN,
-      cumulativeVolume: next.cumulativeVolume,
-      previousClose: next.previousClose,
-      sessionPhase: getUsEquitySessionPhase(next.asOfUtcSec),
-      asOfUtcSec: next.asOfUtcSec,
+      cumulativeVolume: state.cumulativeVolume ?? Number.NaN,
+      dV: eventDeltaVolume,
+      cumulativeVolumeObserved: eventCumObserved,
+      ...(eventVolumeAnomaly !== null ? { volumeAnomaly: eventVolumeAnomaly } : {}),
+      ...(eventName === 'timesale'
+        ? {
+            opaqueExchangeFlag: event['flag'] ?? null,
+            exchange: event['exch'] ?? null,
+          }
+        : {}),
+      ...(eventName === 'quote' ? { sizeUnit: 'UNVERIFIED' as const } : {}),
+      previousClose: state.previousClose,
+      sessionPhase: getUsEquitySessionPhase(eventAsOfSec),
+      asOfUtcSec: eventAsOfSec,
       provider: 'TRADIER',
     };
     this.onTickCb?.(tick);

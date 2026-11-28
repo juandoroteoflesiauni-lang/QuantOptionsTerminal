@@ -379,7 +379,28 @@ export interface PrimaryConnectorHealthDto {
   readonly lastError: string | null;
 }
 
-interface ParsedPrimaryMarketData {
+export type PrimaryBboIntegrityState =
+  | 'NORMAL'
+  | 'LOCKED'
+  | 'CROSSED'
+  | 'ONE_SIDED_BID'
+  | 'ONE_SIDED_ASK'
+  | 'EMPTY';
+
+export type PrimaryBookIntegrityFlag =
+  | 'LOCKED_BOOK'
+  | 'CROSSED_BOOK'
+  | 'MALFORMED_BID_PAYLOAD'
+  | 'MALFORMED_ASK_PAYLOAD';
+
+export interface PrimaryBboIntegrity {
+  readonly bboState: PrimaryBboIntegrityState;
+  readonly isLocked: boolean;
+  readonly isCrossed: boolean;
+  readonly integrityFlags: readonly PrimaryBookIntegrityFlag[];
+}
+
+export interface ParsedPrimaryMarketData {
   readonly symbol: string;
   readonly marketId: string;
   readonly bids: readonly OrderBookLevel[];
@@ -400,6 +421,14 @@ interface ParsedPrimaryMarketData {
   readonly turnover?: number | null;
   /** Pieza 41: timestamp del frame; se usa para stale, no como fecha del trade. */
   readonly frameAtUtcSec?: number | null;
+  /** P0-1: diagnóstico de payload malformado en puntas para distinguir de `[]` explícito. */
+  readonly bidPayloadMalformed?: boolean;
+  readonly askPayloadMalformed?: boolean;
+  /** P0-1: estado e integridad explícitos del BBO resultante sin alterar niveles crudos. */
+  readonly bboState?: PrimaryBboIntegrityState;
+  readonly isLocked?: boolean;
+  readonly isCrossed?: boolean;
+  readonly integrityFlags?: readonly PrimaryBookIntegrityFlag[];
 }
 
 export interface PrimaryMervMarketDataFrame {
@@ -1457,19 +1486,34 @@ export function decideGgalArsTick(
   return { emit: false, tick: null, cache };
 }
 
-function parseDepthLevels(raw: unknown): readonly OrderBookLevel[] {
+function parseDepthSide(raw: unknown): {
+  readonly levels: readonly OrderBookLevel[];
+  readonly malformed: boolean;
+} {
+  if (raw === undefined) {
+    return { levels: [], malformed: false };
+  }
   if (!Array.isArray(raw)) {
-    return [];
+    return { levels: [], malformed: true };
+  }
+  if (raw.length === 0) {
+    return { levels: [], malformed: false };
   }
   const out: OrderBookLevel[] = [];
+  let malformedItems = 0;
   for (const item of raw) {
     if (!isPlainRecord(item)) {
+      malformedItems += 1;
       continue;
     }
     const price = readNum(item, ['price']);
     const size = readNum(item, ['size']);
     const orderCount = readNum(item, ['orderCount', 'orders', 'order_count']);
-    if (price !== null && price > 0 && size !== null && size >= 0) {
+    if (price === null || size === null || !Number.isFinite(price) || !Number.isFinite(size) || price < 0 || size < 0) {
+      malformedItems += 1;
+      continue;
+    }
+    if (price > 0 && size >= 0) {
       out.push({
         price,
         size,
@@ -1479,7 +1523,41 @@ function parseDepthLevels(raw: unknown): readonly OrderBookLevel[] {
       });
     }
   }
-  return out;
+  return {
+    levels: out,
+    malformed: out.length === 0 && malformedItems > 0,
+  };
+}
+
+function parseDepthLevels(raw: unknown): readonly OrderBookLevel[] {
+  return parseDepthSide(raw).levels;
+}
+
+export function classifyPrimaryBboIntegrity(
+  bids: readonly OrderBookLevel[],
+  asks: readonly OrderBookLevel[],
+): PrimaryBboIntegrity {
+  const bestBidRaw = bids[0]?.price;
+  const bestAskRaw = asks[0]?.price;
+  const hasBid = typeof bestBidRaw === 'number' && Number.isFinite(bestBidRaw) && bestBidRaw > 0;
+  const hasAsk = typeof bestAskRaw === 'number' && Number.isFinite(bestAskRaw) && bestAskRaw > 0;
+
+  if (hasBid && hasAsk) {
+    if (bestBidRaw < bestAskRaw) {
+      return { bboState: 'NORMAL', isLocked: false, isCrossed: false, integrityFlags: [] };
+    }
+    if (bestBidRaw === bestAskRaw) {
+      return { bboState: 'LOCKED', isLocked: true, isCrossed: false, integrityFlags: ['LOCKED_BOOK'] };
+    }
+    return { bboState: 'CROSSED', isLocked: false, isCrossed: true, integrityFlags: ['CROSSED_BOOK'] };
+  }
+  if (hasBid) {
+    return { bboState: 'ONE_SIDED_BID', isLocked: false, isCrossed: false, integrityFlags: [] };
+  }
+  if (hasAsk) {
+    return { bboState: 'ONE_SIDED_ASK', isLocked: false, isCrossed: false, integrityFlags: [] };
+  }
+  return { bboState: 'EMPTY', isLocked: false, isCrossed: false, integrityFlags: [] };
 }
 
 function parseEntryPriceAndTime(raw: unknown): {
@@ -1511,13 +1589,35 @@ function parsePrimaryVolumeNode(raw: unknown): number | null {
   return v !== null && Number.isFinite(v) && v >= 0 ? v : null;
 }
 
+const PRIMARY_MD_KNOWN_ENTRIES: readonly string[] = [
+  'BI',
+  'OF',
+  'LA',
+  'SE',
+  'CL',
+  'OP',
+  'HI',
+  'LO',
+  'OI',
+  'IV',
+  'TV',
+  'NV',
+];
+
 function parsePrimaryMarketDataNode(
   symbol: string,
   marketId: string,
   md: Readonly<Record<string, unknown>>,
 ): ParsedPrimaryMarketData {
-  const bids = [...parseDepthLevels(md['BI'])].sort((a, b) => b.price - a.price).slice(0, 5);
-  const asks = [...parseDepthLevels(md['OF'])].sort((a, b) => a.price - b.price).slice(0, 5);
+  const parsedBi = parseDepthSide(md['BI']);
+  const parsedOf = parseDepthSide(md['OF']);
+  const bids = [...parsedBi.levels].sort((a, b) => b.price - a.price).slice(0, 5);
+  const asks = [...parsedOf.levels].sort((a, b) => a.price - b.price).slice(0, 5);
+  const bbo = classifyPrimaryBboIntegrity(bids, asks);
+  const integrityFlags: PrimaryBookIntegrityFlag[] = [...bbo.integrityFlags];
+  if (parsedBi.malformed) integrityFlags.push('MALFORMED_BID_PAYLOAD');
+  if (parsedOf.malformed) integrityFlags.push('MALFORMED_ASK_PAYLOAD');
+
   const la = parseEntryPriceAndTime(md['LA']);
   const se = parseEntryPriceAndTime(md['SE']);
   const cl = parseEntryPriceAndTime(md['CL']);
@@ -1553,20 +1653,65 @@ function parsePrimaryMarketDataNode(
     updatedAtUtcSec,
     lastTradeAtUtcSec: la.utcSec,
     turnover: tv,
+    ...(parsedBi.malformed ? { bidPayloadMalformed: true } : {}),
+    ...(parsedOf.malformed ? { askPayloadMalformed: true } : {}),
+    bboState: bbo.bboState,
+    isLocked: bbo.isLocked,
+    isCrossed: bbo.isCrossed,
+    integrityFlags,
+  };
+}
+
+export function parsePrimaryMarketDataFrame(
+  symbol: string,
+  marketId: string,
+  md: Readonly<Record<string, unknown>>,
+  frameAtUtcSec?: number | null,
+): {
+  readonly snapshot: ParsedPrimaryMarketData;
+  readonly present: ReadonlySet<string>;
+} {
+  const present = new Set<string>();
+  for (const entry of PRIMARY_MD_KNOWN_ENTRIES) {
+    if (Object.prototype.hasOwnProperty.call(md, entry) && md[entry] !== undefined) {
+      present.add(entry);
+    }
+  }
+  const parsed = parsePrimaryMarketDataNode(symbol, marketId, md);
+  return {
+    snapshot:
+      frameAtUtcSec !== undefined && frameAtUtcSec !== null
+        ? { ...parsed, frameAtUtcSec }
+        : parsed,
+    present,
   };
 }
 
 /**
- * Pieza 41: frames `Md` son incrementales. `present` es el conjunto de entries
- * reales del frame; una entry ausente conserva el valor anterior, mientras una
- * entry presente inválida queda null (nunca se inventa un respaldo).
+ * Pieza 41 + P0-1: frames `Md` son incrementales. `present` es el conjunto de entries
+ * reales del frame:
+ *  - `BI` / `OF` ausente conserva el lado anterior;
+ *  - `BI: []` / `OF: []` vacía explícitamente el lado;
+ *  - un payload de punta malformado no se confunde silenciosamente con vaciado total.
  */
 export function mergePrimaryMarketData(
   previous: ParsedPrimaryMarketData | null,
   next: ParsedPrimaryMarketData,
   present: ReadonlySet<string>,
 ): ParsedPrimaryMarketData {
-  if (previous === null) return next;
+  if (previous === null) {
+    const bbo = classifyPrimaryBboIntegrity(next.bids, next.asks);
+    const flags: PrimaryBookIntegrityFlag[] = [...bbo.integrityFlags];
+    if (next.bidPayloadMalformed === true) flags.push('MALFORMED_BID_PAYLOAD');
+    if (next.askPayloadMalformed === true) flags.push('MALFORMED_ASK_PAYLOAD');
+    return {
+      ...next,
+      bboState: bbo.bboState,
+      isLocked: bbo.isLocked,
+      isCrossed: bbo.isCrossed,
+      integrityFlags: flags,
+    };
+  }
   const ENTRY_BY_FIELD: Readonly<Partial<Record<keyof ParsedPrimaryMarketData, readonly string[]>>> = {
     last: ['LA'],
     settlement: ['SE'],
@@ -1584,11 +1729,20 @@ export function mergePrimaryMarketData(
     const entries = ENTRY_BY_FIELD[field];
     return entries === undefined ? false : !entries.some((entry) => present.has(entry));
   };
+  const bidMalformed = present.has('BI') && next.bidPayloadMalformed === true;
+  const askMalformed = present.has('OF') && next.askPayloadMalformed === true;
+  const bids = !present.has('BI') || bidMalformed ? previous.bids : next.bids;
+  const asks = !present.has('OF') || askMalformed ? previous.asks : next.asks;
+  const bbo = classifyPrimaryBboIntegrity(bids, asks);
+  const integrityFlags: PrimaryBookIntegrityFlag[] = [...bbo.integrityFlags];
+  if (bidMalformed) integrityFlags.push('MALFORMED_BID_PAYLOAD');
+  if (askMalformed) integrityFlags.push('MALFORMED_ASK_PAYLOAD');
+
   return {
     symbol: next.symbol,
     marketId: next.marketId,
-    bids: next.bids.length > 0 ? next.bids : previous.bids,
-    asks: next.asks.length > 0 ? next.asks : previous.asks,
+    bids,
+    asks,
     // Pieza 44: un frame con LA/SE/CL en `null` fuera de rueda nunca borra el cierre previo válido.
     last: keep('last') || (next.last === null && previous.last !== null) ? previous.last : next.last,
     settlement:
@@ -1631,6 +1785,12 @@ export function mergePrimaryMarketData(
         ? previous.turnover ?? null
         : next.turnover ?? null,
     frameAtUtcSec: next.frameAtUtcSec ?? previous.frameAtUtcSec ?? null,
+    ...(bidMalformed ? { bidPayloadMalformed: true } : {}),
+    ...(askMalformed ? { askPayloadMalformed: true } : {}),
+    bboState: bbo.bboState,
+    isLocked: bbo.isLocked,
+    isCrossed: bbo.isCrossed,
+    integrityFlags,
   };
 }
 
@@ -2952,7 +3112,10 @@ export class PrimaryRofexClient {
           this.dlrRestEodFetchedAtMs.set(inst.symbol, nowMs);
           const restSnap = await this.getMarketData(inst.symbol, inst.marketId, 5, false).catch(() => null);
           if (restSnap !== null) {
-            const merged = mergePrimaryMarketData(wsSnap ?? null, restSnap, new Set(['BI', 'OF', 'LA', 'SE', 'CL', 'OI', 'NV']));
+            const restPresent = new Set<string>(['LA', 'SE', 'CL', 'OI', 'NV']);
+            if (restSnap.bids.length > 0 || (wsSnap?.bids.length ?? 0) === 0) restPresent.add('BI');
+            if (restSnap.asks.length > 0 || (wsSnap?.asks.length ?? 0) === 0) restPresent.add('OF');
+            const merged = mergePrimaryMarketData(wsSnap ?? null, restSnap, restPresent);
             this.wsSnapshots.set(wsKey, merged);
             this.recordDlrClosureFromSnapshot(inst.symbol, merged);
           }

@@ -1,0 +1,424 @@
+{
+  "schemaVersion": 1,
+  "tradier": {
+    "baseUtcSec": 1795185000,
+    "tr01": {
+      "events": [
+        {
+          "event": "trade",
+          "date": 1795185000,
+          "price": 52.1,
+          "size": 10,
+          "cvol": 1000
+        },
+        {
+          "event": "trade",
+          "date": 1795185001,
+          "price": 52.2,
+          "size": 25,
+          "cvol": 1025
+        },
+        {
+          "event": "trade",
+          "date": 1795185002,
+          "price": 52.2,
+          "size": 0,
+          "cvol": 1025
+        },
+        {
+          "event": "timesale",
+          "date": 1795185003250,
+          "price": 52.35,
+          "size": 75,
+          "cvol": 1100
+        }
+      ],
+      "expected": [
+        {
+          "cumulativeVolume": 1000.0,
+          "dV": null,
+          "observed": true
+        },
+        {
+          "cumulativeVolume": 1025.0,
+          "dV": 25.0,
+          "observed": true
+        },
+        {
+          "cumulativeVolume": 1025.0,
+          "dV": 0.0,
+          "observed": true
+        },
+        {
+          "cumulativeVolume": 1100.0,
+          "dV": 75.0,
+          "observed": true
+        }
+      ]
+    },
+    "aliasPriority": [
+      {
+        "id": "TR-02a",
+        "payload": {
+          "cvol": 5000,
+          "cumvol": 4000,
+          "cumsize": 3000
+        },
+        "expected": 5000,
+        "source": "cvol"
+      },
+      {
+        "id": "TR-02b",
+        "payload": {
+          "cvol": 0,
+          "cumvol": 4000,
+          "cumsize": 3000
+        },
+        "expected": 0,
+        "source": "cvol"
+      },
+      {
+        "id": "TR-03a",
+        "payload": {
+          "cvol": -10,
+          "cumvol": 4200,
+          "cumsize": 3000
+        },
+        "expected": 4200,
+        "source": "cumvol"
+      },
+      {
+        "id": "TR-03b",
+        "payload": {
+          "cvol": "N/A",
+          "cumvol": null,
+          "cumsize": 3150
+        },
+        "expected": 3150,
+        "source": "cumsize"
+      },
+      {
+        "id": "TR-04a",
+        "payload": {
+          "cvol": -1,
+          "cumvol": "bad",
+          "cumsize": null,
+          "size": 80
+        },
+        "expected": null,
+        "source": null
+      }
+    ],
+    "quoteTimestamps": [
+      {
+        "id": "TR-08",
+        "biddate": 1795185010000,
+        "askdate": 1795185014500,
+        "expectedEventTimeMs": 1795185014500,
+        "expectedAsOfUtcSec": 1795185014
+      },
+      {
+        "id": "TR-09-bid-only",
+        "biddate": 1795185020000,
+        "askdate": "invalid",
+        "expectedEventTimeMs": 1795185020000,
+        "expectedAsOfUtcSec": 1795185020
+      },
+      {
+        "id": "TR-09-ask-only",
+        "biddate": null,
+        "askdate": 1795185022000,
+        "expectedEventTimeMs": 1795185022000,
+        "expectedAsOfUtcSec": 1795185022
+      },
+      {
+        "id": "TR-10",
+        "biddate": "not-a-timestamp",
+        "askdate": 0,
+        "expectedEventTimeMs": null,
+        "expectedAsOfUtcSec": null
+      }
+    ]
+  },
+  "xoms": {
+    "initialBids": [
+      {
+        "price": 6395.0,
+        "size": 200.0
+      },
+      {
+        "price": 6390.0,
+        "size": 500.0
+      }
+    ],
+    "initialAsks": [
+      {
+        "price": 6405.0,
+        "size": 150.0
+      },
+      {
+        "price": 6410.0,
+        "size": 300.0
+      }
+    ],
+    "bboCases": [
+      {
+        "id": "XM-NORMAL",
+        "bids": [
+          {
+            "price": 6395.0,
+            "size": 200.0
+          },
+          {
+            "price": 6390.0,
+            "size": 500.0
+          }
+        ],
+        "asks": [
+          {
+            "price": 6405.0,
+            "size": 150.0
+          },
+          {
+            "price": 6410.0,
+            "size": 300.0
+          }
+        ],
+        "expected": {
+          "bboState": "NORMAL",
+          "isLocked": false,
+          "isCrossed": false,
+          "integrityFlags": []
+        }
+      },
+      {
+        "id": "XM-05-LOCKED",
+        "bids": [
+          {
+            "price": 6400.0,
+            "size": 100.0
+          }
+        ],
+        "asks": [
+          {
+            "price": 6400.0,
+            "size": 80.0
+          }
+        ],
+        "expected": {
+          "bboState": "LOCKED",
+          "isLocked": true,
+          "isCrossed": false,
+          "integrityFlags": [
+            "LOCKED_BOOK"
+          ]
+        }
+      },
+      {
+        "id": "XM-06-CROSSED",
+        "bids": [
+          {
+            "price": 6410.0,
+            "size": 100.0
+          }
+        ],
+        "asks": [
+          {
+            "price": 6400.0,
+            "size": 80.0
+          }
+        ],
+        "expected": {
+          "bboState": "CROSSED",
+          "isLocked": false,
+          "isCrossed": true,
+          "integrityFlags": [
+            "CROSSED_BOOK"
+          ]
+        }
+      },
+      {
+        "id": "XM-07-BID-ONLY",
+        "bids": [
+          {
+            "price": 6395.0,
+            "size": 100.0
+          }
+        ],
+        "asks": [],
+        "expected": {
+          "bboState": "ONE_SIDED_BID",
+          "isLocked": false,
+          "isCrossed": false,
+          "integrityFlags": []
+        }
+      },
+      {
+        "id": "XM-07-ASK-ONLY",
+        "bids": [],
+        "asks": [
+          {
+            "price": 6405.0,
+            "size": 80.0
+          }
+        ],
+        "expected": {
+          "bboState": "ONE_SIDED_ASK",
+          "isLocked": false,
+          "isCrossed": false,
+          "integrityFlags": []
+        }
+      },
+      {
+        "id": "XM-EMPTY",
+        "bids": [],
+        "asks": [],
+        "expected": {
+          "bboState": "EMPTY",
+          "isLocked": false,
+          "isCrossed": false,
+          "integrityFlags": []
+        }
+      }
+    ]
+  },
+  "data912AndBmb": {
+    "nowUtcSec": 1792087800,
+    "baseData912OptionRow": {
+      "symbol": "GFGC6400DI",
+      "last": 400.0,
+      "bid": 395.0,
+      "bidSize": 10.0,
+      "ask": 405.0,
+      "askSize": 12.0,
+      "nominalVol": 250.0,
+      "openInterest": 1500,
+      "quoteSource": "DATA912",
+      "quoteAsOfUtcSec": 1792087785
+    },
+    "bmbIsolationCases": [
+      {
+        "id": "BM-01",
+        "bmbQuote": {
+          "symbol": "GFGC6400DI",
+          "underlying": "GGAL",
+          "bid": 410.0,
+          "bidSize": 25.0,
+          "ask": null,
+          "askSize": null,
+          "last": 408.0,
+          "volume": 300.0,
+          "turnover": 122400.0,
+          "varPct": 2.0,
+          "asOfUtcSec": 1792087798
+        },
+        "expected": {
+          "bid": 410.0,
+          "bidSize": 25.0,
+          "ask": null,
+          "askSize": null,
+          "mark": 408.0,
+          "quoteSource": "BMB_HOMEBROKER_BRIDGE",
+          "quoteAsOfUtcSec": 1792087798,
+          "provenanceBidSource": "BMB_HOMEBROKER_BRIDGE",
+          "provenanceAskSource": "NONE"
+        }
+      },
+      {
+        "id": "BM-02",
+        "bmbQuote": {
+          "symbol": "GFGC6400DI",
+          "underlying": "GGAL",
+          "bid": null,
+          "bidSize": null,
+          "ask": 390.0,
+          "askSize": 18.0,
+          "last": 392.0,
+          "volume": 310.0,
+          "turnover": 121520.0,
+          "varPct": -2.0,
+          "asOfUtcSec": 1792087799
+        },
+        "expected": {
+          "bid": null,
+          "bidSize": null,
+          "ask": 390.0,
+          "askSize": 18.0,
+          "mark": 392.0,
+          "quoteSource": "BMB_HOMEBROKER_BRIDGE",
+          "quoteAsOfUtcSec": 1792087799,
+          "provenanceBidSource": "NONE",
+          "provenanceAskSource": "BMB_HOMEBROKER_BRIDGE"
+        }
+      },
+      {
+        "id": "BM-03",
+        "bmbQuote": {
+          "symbol": "GFGC6400DI",
+          "underlying": "GGAL",
+          "bid": 412.0,
+          "bidSize": 20.0,
+          "ask": 418.0,
+          "askSize": 30.0,
+          "last": 415.0,
+          "volume": 320.0,
+          "turnover": 132800.0,
+          "varPct": 3.75,
+          "asOfUtcSec": 1792087799
+        },
+        "expected": {
+          "bid": 412.0,
+          "bidSize": 20.0,
+          "ask": 418.0,
+          "askSize": 30.0,
+          "mark": 415.0,
+          "quoteSource": "BMB_HOMEBROKER_BRIDGE",
+          "quoteAsOfUtcSec": 1792087799,
+          "provenanceBidSource": "BMB_HOMEBROKER_BRIDGE",
+          "provenanceAskSource": "BMB_HOMEBROKER_BRIDGE"
+        }
+      }
+    ],
+    "ohlcvRows": [
+      {
+        "date": "2026-10-12",
+        "o": 6200.0,
+        "h": 6350.0,
+        "l": 6180.0,
+        "c": 6300.0,
+        "v": 1200000.0,
+        "valid": true,
+        "reason": null
+      },
+      {
+        "date": "2026-10-13",
+        "h": 6420.0,
+        "l": 6280.0,
+        "c": 6400.0,
+        "v": 950000.0,
+        "valid": false,
+        "reason": "MISSING_OPEN"
+      },
+      {
+        "date": "2026-10-14",
+        "o": 6400.0,
+        "h": 6480.0,
+        "l": 6360.0,
+        "c": 6450.0,
+        "q_op": 350.0,
+        "valid": false,
+        "reason": "MISSING_VOLUME"
+      },
+      {
+        "date": "2026-10-15",
+        "o": 6450.0,
+        "h": 6500.0,
+        "l": 6410.0,
+        "c": 6480.0,
+        "v": 0.0,
+        "valid": true,
+        "reason": null
+      }
+    ]
+  }
+}

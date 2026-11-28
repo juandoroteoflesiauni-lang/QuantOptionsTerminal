@@ -123,6 +123,7 @@ import {
 } from '../core/ggal/marginRiskExecution.js';
 import {
   ArgentinaMarketRuntime,
+  extractData912HttpTelemetry,
   type ArHttpFn,
   type ArHttpRequestInit,
   type ArMacroResponse,
@@ -132,6 +133,7 @@ import {
   type ArOptionsResponse,
   type ArOverviewResponse,
   type ArStockDetailResponse,
+  type Data912HttpTelemetry,
 } from './argentinaMarketLoader.js';
 import {
   BYMA_MARKET_TZ,
@@ -626,10 +628,34 @@ interface Data912RawRow {
   readonly last: number | null;
   readonly prevClose: number | null;
   readonly nominalVol: number | null;
+  readonly tradeCount: number | null;
   readonly volumeArs: number | null;
   readonly days: number | null;
   readonly tna: number | null;
+  readonly rawDate: string | number | null;
+}
+
+export type Data912OhlcvDiscardReason =
+  | 'INVALID_RECORD'
+  | 'INVALID_DATE'
+  | 'MISSING_OPEN'
+  | 'MISSING_HIGH_LOW'
+  | 'MISSING_CLOSE'
+  | 'INVALID_OHLC_RANGE'
+  | 'MISSING_VOLUME'
+  | 'NEGATIVE_VOLUME'
+  | 'DUPLICATE_TIMESTAMP';
+
+export interface Data912OhlcvDiscardedRow {
+  readonly index: number;
   readonly rawDate: string | null;
+  readonly timeSec: number | null;
+  readonly reason: Data912OhlcvDiscardReason;
+}
+
+export interface Data912OhlcvParseResult {
+  readonly bars: readonly GgalChartBarPoint[];
+  readonly discarded: readonly Data912OhlcvDiscardedRow[];
 }
 
 interface HistoricalPriceSeriesPoint {
@@ -832,6 +858,75 @@ function parseUtcDateKey(raw: string | null | undefined): { readonly date: strin
     return { date: parts.dateKey, time: sec };
   }
   return null;
+}
+
+export function parseData912OhlcvBars(data: unknown): Data912OhlcvParseResult {
+  const arr: readonly unknown[] = Array.isArray(data)
+    ? (data as readonly unknown[])
+    : isPlainRecord(data) && Array.isArray(data['results'])
+      ? (data['results'] as readonly unknown[])
+      : [];
+  const seen = new Set<number>();
+  const out: GgalChartBarPoint[] = [];
+  const discarded: Data912OhlcvDiscardedRow[] = [];
+
+  for (let index = 0; index < arr.length; index += 1) {
+    const item: unknown = arr[index];
+    if (!isPlainRecord(item)) {
+      discarded.push({ index, rawDate: null, timeSec: null, reason: 'INVALID_RECORD' });
+      continue;
+    }
+    const rawDate = readStr(item, ['date', 'd', 'fecha', 't', 'time']);
+    const d = parseUtcDateKey(rawDate);
+    if (d === null) {
+      discarded.push({ index, rawDate, timeSec: null, reason: 'INVALID_DATE' });
+      continue;
+    }
+    const close = readNum(item, ['c', 'close', 'last', 'cierre']);
+    if (close === null || !Number.isFinite(close) || close <= 0) {
+      discarded.push({ index, rawDate, timeSec: d.time, reason: 'MISSING_CLOSE' });
+      continue;
+    }
+    const open = readNum(item, ['o', 'open', 'apertura']);
+    if (open === null || !Number.isFinite(open) || open <= 0) {
+      discarded.push({ index, rawDate, timeSec: d.time, reason: 'MISSING_OPEN' });
+      continue;
+    }
+    const high = readNum(item, ['h', 'high', 'maximo']);
+    const low = readNum(item, ['l', 'low', 'minimo']);
+    if (high === null || low === null || !Number.isFinite(high) || !Number.isFinite(low) || high <= 0 || low <= 0) {
+      discarded.push({ index, rawDate, timeSec: d.time, reason: 'MISSING_HIGH_LOW' });
+      continue;
+    }
+    if (high < Math.max(open, close) || low > Math.min(open, close)) {
+      discarded.push({ index, rawDate, timeSec: d.time, reason: 'INVALID_OHLC_RANGE' });
+      continue;
+    }
+    const volume = readNum(item, ['v', 'volume', 'nominalVolume']);
+    if (volume === null || !Number.isFinite(volume)) {
+      discarded.push({ index, rawDate, timeSec: d.time, reason: 'MISSING_VOLUME' });
+      continue;
+    }
+    if (volume < 0) {
+      discarded.push({ index, rawDate, timeSec: d.time, reason: 'NEGATIVE_VOLUME' });
+      continue;
+    }
+    if (seen.has(d.time)) {
+      discarded.push({ index, rawDate, timeSec: d.time, reason: 'DUPLICATE_TIMESTAMP' });
+      continue;
+    }
+    seen.add(d.time);
+    out.push({
+      timeSec: d.time,
+      open,
+      high,
+      low,
+      close,
+      volume,
+    });
+  }
+  out.sort((a, b) => a.timeSec - b.timeSec);
+  return { bars: out, discarded };
 }
 
 function parseLocalizedNumber(token: string): number {
@@ -1523,6 +1618,8 @@ export class GgalSpecialistRuntime {
     readonly key: string;
     readonly input: ReturnType<typeof buildBmbIcebergTrackingResult>['input'];
   } | null = null;
+  private readonly data912HttpTelemetryByEndpoint = new Map<string, Data912HttpTelemetry>();
+  private lastHistoryParseDiagnostics: readonly Data912OhlcvDiscardedRow[] = [];
 
   public constructor(deps: GgalSpecialistRuntimeDeps) {
     const effectiveEnv: NodeJS.ProcessEnv =
@@ -1776,9 +1873,27 @@ export class GgalSpecialistRuntime {
     return entry;
   }
 
+  public getData912HttpTelemetry(endpoint?: string): Data912HttpTelemetry | Readonly<Record<string, Data912HttpTelemetry>> | null {
+    if (endpoint !== undefined) {
+      return this.data912HttpTelemetryByEndpoint.get(endpoint) ?? null;
+    }
+    return Object.fromEntries(this.data912HttpTelemetryByEndpoint.entries());
+  }
+
+  public getLastHistoryParseDiagnostics(): readonly Data912OhlcvDiscardedRow[] {
+    return this.lastHistoryParseDiagnostics;
+  }
+
   private async fetchJsonSafe(url: string): Promise<{ readonly ok: true; readonly data: unknown } | { readonly ok: false; readonly error: string }> {
     try {
       const res = await this.fetchFn(url, { method: 'GET', headers: { Accept: 'application/json' }, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS });
+      if (url.startsWith(this.data912BaseUrl)) {
+        const endpoint = url.slice(this.data912BaseUrl.length) || '/';
+        this.data912HttpTelemetryByEndpoint.set(
+          endpoint,
+          extractData912HttpTelemetry(endpoint, res.status, res.headers, this.nowMsFn(), this.secrets),
+        );
+      }
       if (!res.ok) {
         return { ok: false, error: redactSecrets(`HTTP ${String(res.status)} en ${url}`, this.secrets) };
       }
@@ -1807,11 +1922,18 @@ export class GgalSpecialistRuntime {
       const bid = readNum(item, ['px_bid', 'bid', 'bidPrice', 'ars_bid']);
       const ask = readNum(item, ['px_ask', 'ask', 'askPrice', 'ars_ask']);
       const prevClose = readNum(item, ['prev_close', 'previousClose', 'closingPrice', 'open', 'o']);
-      const nominalVol = readNum(item, ['v', 'q_op', 'volume', 'nominalVolume']);
+      const nominalVol = readNum(item, ['v', 'volume', 'nominalVolume']);
+      const tradeCount = readNum(item, ['q_op', 'tradeCount']);
       const volumeArs = readNum(item, ['v_ars', 'volumeAmount', 'monto', 'amount']);
       const days = readNum(item, ['days', 'plazo', 'dias']);
       const tna = readNum(item, ['tna', 'rate', 'tir', 'caucion_tna']);
-      const rawDate = readStr(item, ['date', 'timestamp', 'updated_at']);
+      const rawDateCandidate = item['date'] ?? item['updated_at'] ?? item['timestamp'];
+      const rawDate =
+        typeof rawDateCandidate === 'string' && rawDateCandidate.trim() !== ''
+          ? rawDateCandidate.trim()
+          : typeof rawDateCandidate === 'number' && Number.isFinite(rawDateCandidate)
+            ? rawDateCandidate
+            : null;
       rows.push({
         symbol,
         bid,
@@ -1819,6 +1941,7 @@ export class GgalSpecialistRuntime {
         last,
         prevClose,
         nominalVol,
+        tradeCount,
         volumeArs,
         days,
         tna,
@@ -1853,41 +1976,9 @@ export class GgalSpecialistRuntime {
   }
 
   private parseData912OhlcvHistory(data: unknown): GgalChartBarPoint[] {
-    const arr = Array.isArray(data)
-      ? data
-      : isPlainRecord(data) && Array.isArray(data['results'])
-        ? data['results']
-        : [];
-    const seen = new Set<number>();
-    const out: GgalChartBarPoint[] = [];
-    for (const item of arr) {
-      if (!isPlainRecord(item)) {
-        continue;
-      }
-      const d = parseUtcDateKey(readStr(item, ['date', 'd', 'fecha', 't', 'time']));
-      const close = readNum(item, ['c', 'close', 'last', 'cierre']);
-      if (d === null || close === null || !Number.isFinite(close) || close <= 0) {
-        continue;
-      }
-      const open = readNum(item, ['o', 'open', 'apertura']) ?? close;
-      const high = readNum(item, ['h', 'high', 'maximo']) ?? Math.max(open, close);
-      const low = readNum(item, ['l', 'low', 'minimo']) ?? Math.min(open, close);
-      const volume = Math.max(0, readNum(item, ['v', 'volume', 'q_op', 'nominalVolume']) ?? 0);
-      if (seen.has(d.time)) {
-        continue;
-      }
-      seen.add(d.time);
-      out.push({
-        timeSec: d.time,
-        open,
-        high: Math.max(high, open, close),
-        low: Math.min(low, open, close),
-        close,
-        volume,
-      });
-    }
-    out.sort((a, b) => a.timeSec - b.timeSec);
-    return out;
+    const result = parseData912OhlcvBars(data);
+    this.lastHistoryParseDiagnostics = result.discarded;
+    return [...result.bars];
   }
 
   private async loadFullBymaGgalHistory(forceRefresh = false): Promise<readonly GgalChartBarPoint[]> {
@@ -2424,6 +2515,14 @@ export class GgalSpecialistRuntime {
       isBilateralExecutable: spots.adrMarketData.l1Book.isBilateralExecutable,
     };
 
+    const hasBymaQuoteRow =
+      bundle.liveStocks.some((s) => s.symbol === 'GGAL') ||
+      bundle.overview.mervalStocks.some((s) => s.ticker === 'GGAL');
+    const bymaFreshnessDiag =
+      hasBymaQuoteRow && d912Ts === null && !isEodMode
+        ? 'BYMA Data912 GGAL: UNVERIFIABLE_FRESHNESS (provider timestamp date/updated_at absent or invalid; freshness not verifiable)'
+        : null;
+
     return {
       asOfUtcSec,
       timestampUtc: formatIsoUtcFromSec(asOfUtcSec),
@@ -2450,6 +2549,7 @@ export class GgalSpecialistRuntime {
         ...allErrors,
         // Pieza 32 / 43: origen explícito del NBBO del ADR (Tradier Live vs FMP Enterprise vs Massive).
         adrDiag,
+        ...(bymaFreshnessDiag !== null ? [bymaFreshnessDiag] : []),
       ],
     };
   }
@@ -2947,6 +3047,17 @@ export class GgalSpecialistRuntime {
           ? adrMarketData.indicativeTimestampSec
           : (bundle.usSnapshot?.asOfUtcSec ?? lastAdrBar?.time ?? null);
 
+    const parsedData912Ts = parseTradierTimestamp(ggalLive?.rawDate);
+    const bymaTimestampSec = parsedData912Ts.ok
+      ? parsedData912Ts.utcSec
+      : ggalLive === undefined &&
+          ggalOverview?.quoteAsOfUtcSec !== null &&
+          ggalOverview?.quoteAsOfUtcSec !== undefined &&
+          Number.isInteger(ggalOverview.quoteAsOfUtcSec) &&
+          ggalOverview.quoteAsOfUtcSec > 0
+        ? ggalOverview.quoteAsOfUtcSec
+        : null;
+
     return {
       byma24hQuote: bymaBuilt.quote,
       bymaCiQuote: bymaCiBuilt?.quote,
@@ -2954,8 +3065,7 @@ export class GgalSpecialistRuntime {
       adrQuote,
       adrMarketData,
       adrQuoteSource,
-      bymaTimestampSec: ggalLive !== undefined || ggalOverview !== undefined
-        ? sanitizeFinite(parseTradierTimestamp(ggalLive?.rawDate).utcSec) ?? bundle.overview.asOfUtcSec : null,
+      bymaTimestampSec,
       adrTimestampSec,
       lastAdrBarClose,
       basis,
