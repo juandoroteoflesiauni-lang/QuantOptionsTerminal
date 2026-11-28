@@ -16,6 +16,10 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { priceBsm } from '../src/core/options/blackScholes.js';
+import {
+  tnaToContinuousRate,
+  usdOvernightAct360ToContinuousAct365,
+} from '../src/core/ggal/types.js';
 import type { Bar } from '../src/core/types.js';
 import type { FetchFn } from '../src/data/types.js';
 import {
@@ -994,8 +998,8 @@ describe('Argentina server math, BYMA options, /api/ar/* routes & US options upg
       'DLR-MAR27-SINT',
       'DLR-ABR27-SINT',
     ]);
-    const rArsCont = (365 / 30) * Math.log(1 + (34.5 / 100) * (30 / 365));
-    const rUsdCont = Math.log(1 + 3.9 / 100);
+    const rArsCont = tnaToContinuousRate(34.5 / 100, 30);
+    const rUsdCont = usdOvernightAct360ToContinuousAct365(3.9 / 100);
     for (const row of synthCurve) {
       const expectedFwd = 1005.5 * Math.exp((rArsCont - rUsdCont) * (row.days / 365));
       expect(Math.abs(row.forwardPrice - expectedFwd)).toBeLessThan(1e-9);

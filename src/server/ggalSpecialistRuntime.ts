@@ -90,7 +90,11 @@ import {
   DAYS_PER_YEAR,
   GGAL_ADR_RATIO,
   GGAL_BYMA_LOT_SIZE,
+  buildCanonicalArsRateCurve,
   interpolateContinuousRate,
+  parseLecapSymbolMaturityDays,
+  tnaToContinuousRate,
+  usdOvernightAct360ToContinuousAct365,
   type BidAskQuote,
   type BymaFeeSchedule,
   type ContinuousRateCurvePoint,
@@ -1469,83 +1473,77 @@ function buildArsRateCurveAndBenchmarks(
   liveCauciones: readonly Data912RawRow[],
   liveNotes: readonly Data912RawRow[],
   monitoring: ArMonitoringResponse,
+  asOfUtcSec: number,
 ): {
   readonly rateCurveArs: ContinuousRateCurvePoint[];
   readonly caucion1dTnaPct: number;
+  readonly caucionNativeTenorDays: number | null;
   readonly caucionSource: string | null;
   readonly lecapMatchedTnaPct: number;
 } {
-  // 1) Caucion 1d real si Data912 publica tasas de caución
-  let caucion1dTnaPct = Number.NaN;
-  let caucionSource: string | null = null;
-
   const pesoCauciones = liveCauciones
-    .filter((r) => (r.symbol.includes('PESO') || !r.symbol.includes('USD')) && r.tna !== null && r.tna > 0)
+    .filter(
+      (r) =>
+        (r.symbol.includes('PESO') || !r.symbol.includes('USD')) &&
+        r.tna !== null &&
+        Number.isFinite(r.tna) &&
+        r.tna >= 0,
+    )
     .sort((a, b) => (a.days ?? 999) - (b.days ?? 999));
+  const bestCaucion = pesoCauciones[0];
+  const caucion1dDays =
+    bestCaucion !== undefined &&
+    bestCaucion.days !== null &&
+    Number.isFinite(bestCaucion.days) &&
+    bestCaucion.days > 0
+      ? bestCaucion.days
+      : 1;
 
-  if (pesoCauciones[0]?.tna !== null && pesoCauciones[0]?.tna !== undefined) {
-    caucion1dTnaPct = pesoCauciones[0].tna;
-    caucionSource = `Data912 Caución (${String(pesoCauciones[0].days ?? 1)}d)`;
-  } else if (macro.variables.tamarTna !== null && Number.isFinite(macro.variables.tamarTna) && macro.variables.tamarTna > 0) {
-    caucion1dTnaPct = macro.variables.tamarTna;
-    caucionSource = 'BCRA TAMAR TNA';
-  } else if (macro.variables.badlarTna !== null && Number.isFinite(macro.variables.badlarTna) && macro.variables.badlarTna > 0) {
-    caucion1dTnaPct = macro.variables.badlarTna;
-    caucionSource = 'BCRA BADLAR TNA';
-  } else if (options.rateTna !== null && Number.isFinite(options.rateTna) && options.rateTna > 0) {
-    caucion1dTnaPct = options.rateTna;
-    caucionSource = 'BYMA Tasa Opciones';
-  }
-
-  // 2) Lecap / tasa emparejada
-  const noteWithTna = liveNotes.find((n) => n.tna !== null && n.tna > 0);
-  let lecapMatchedTnaPct = Number.NaN;
-  if (noteWithTna?.tna !== null && noteWithTna?.tna !== undefined) {
-    lecapMatchedTnaPct = noteWithTna.tna;
-  } else if (macro.variables.plazoFijoTna !== null && Number.isFinite(macro.variables.plazoFijoTna) && macro.variables.plazoFijoTna > 0) {
-    lecapMatchedTnaPct = macro.variables.plazoFijoTna;
-  } else if (Number.isFinite(caucion1dTnaPct) && caucion1dTnaPct > 0) {
-    lecapMatchedTnaPct = caucion1dTnaPct;
-  } else if (monitoring.badlarTna !== null && Number.isFinite(monitoring.badlarTna) && monitoring.badlarTna > 0) {
-    lecapMatchedTnaPct = monitoring.badlarTna;
-  }
-
-  const curve: ContinuousRateCurvePoint[] = [];
-  const tnaToCont = (tnaPct: number, days: number): number => {
-    const r = tnaPct / 100;
-    const t = Math.max(1, days) / 365;
-    const gross = 1 + r * t;
-    return gross > 0 ? Math.log(gross) / t : Number.NaN;
-  };
-
-  if (Number.isFinite(caucion1dTnaPct) && caucion1dTnaPct > 0) {
-    const c1 = tnaToCont(caucion1dTnaPct, 1);
-    if (Number.isFinite(c1)) {
-      curve.push({ days: 1, continuousRateAnnual: c1 });
+  let resolvedLecap: { readonly tnaPct: number; readonly days: number; readonly source: string } | null =
+    null;
+  for (const note of liveNotes) {
+    if (note.tna === null || !Number.isFinite(note.tna) || note.tna < 0) {
+      continue;
+    }
+    const effectiveDays =
+      note.days !== null && Number.isFinite(note.days) && note.days > 0
+        ? note.days
+        : parseLecapSymbolMaturityDays(note.symbol, asOfUtcSec);
+    if (effectiveDays !== null && effectiveDays > 0) {
+      resolvedLecap = {
+        tnaPct: note.tna,
+        days: effectiveDays,
+        source: `Data912 Lecap ${note.symbol} (${String(effectiveDays)}d)`,
+      };
+      break;
     }
   }
-  if (macro.variables.badlarTna !== null && Number.isFinite(macro.variables.badlarTna) && macro.variables.badlarTna > 0) {
-    const c30 = tnaToCont(macro.variables.badlarTna, 30);
-    if (Number.isFinite(c30)) {
-      curve.push({ days: 30, continuousRateAnnual: c30 });
-    }
-  }
-  if (Number.isFinite(lecapMatchedTnaPct) && lecapMatchedTnaPct > 0) {
-    const c60 = tnaToCont(lecapMatchedTnaPct, 60);
-    if (Number.isFinite(c60)) {
-      curve.push({ days: 60, continuousRateAnnual: c60 });
-    }
-  }
-  if (curve.length === 0 && options.continuousRate !== null && Number.isFinite(options.continuousRate) && options.continuousRate > 0) {
-    curve.push({ days: 30, continuousRateAnnual: options.continuousRate });
-  }
-  curve.sort((a, b) => a.days - b.days);
+
+  const canonical = buildCanonicalArsRateCurve({
+    caucion1d:
+      bestCaucion !== undefined && bestCaucion.tna !== null
+        ? {
+            tnaPct: bestCaucion.tna,
+            days: caucion1dDays,
+            source: `Data912 Caución (${String(caucion1dDays)}d)`,
+          }
+        : null,
+    tamarTnaPct: macro.variables.tamarTna,
+    badlarTnaPct: macro.variables.badlarTna,
+    monitoringBadlarTnaPct: monitoring.badlarTna,
+    plazoFijoTnaPct: macro.variables.plazoFijoTna,
+    lecap: resolvedLecap,
+    optionsRateTnaPct: options.rateTna,
+    optionsRateNativeTenorDays: 30,
+    pollutedOptionsContinuousRate: options.continuousRate,
+  });
 
   return {
-    rateCurveArs: curve,
-    caucion1dTnaPct,
-    caucionSource,
-    lecapMatchedTnaPct,
+    rateCurveArs: canonical.rateCurveArs,
+    caucion1dTnaPct: canonical.node1dCandidate?.tnaPct ?? Number.NaN,
+    caucionNativeTenorDays: canonical.node1dCandidate?.nativeTenorDays ?? null,
+    caucionSource: canonical.node1dCandidate?.source ?? null,
+    lecapMatchedTnaPct: canonical.node60dCandidate?.tnaPct ?? Number.NaN,
   };
 }
 
@@ -2719,6 +2717,7 @@ export class GgalSpecialistRuntime {
     readonly sofrSource: string | null;
     readonly rateCurveArs: ContinuousRateCurvePoint[];
     readonly caucion1dTnaPct: number;
+    readonly caucionNativeTenorDays: number | null;
     readonly caucionSource: string | null;
     readonly lecapMatchedTnaPct: number;
   } {
@@ -2726,10 +2725,10 @@ export class GgalSpecialistRuntime {
     let sofrSource: string | null = null;
     const usSofr = bundle.usSnapshot?.marketContext.treasury.sofr ?? null;
     const arSofr = bundle.macro.variables.sofrUsdTna ?? null;
-    if (usSofr !== null && Number.isFinite(usSofr) && usSofr >= 0) {
+    if (usSofr !== null && Number.isFinite(usSofr)) {
       sofrPct = usSofr;
       sofrSource = 'NY Fed / Massive Treasury';
-    } else if (arSofr !== null && Number.isFinite(arSofr) && arSofr >= 0) {
+    } else if (arSofr !== null && Number.isFinite(arSofr)) {
       sofrPct = arSofr;
       sofrSource = 'NY Fed SOFR (AR Loader)';
     }
@@ -2740,11 +2739,14 @@ export class GgalSpecialistRuntime {
       bundle.liveCauciones,
       bundle.liveNotes,
       bundle.monitoring,
+      bundle.asOfUtcSec,
     );
 
     return {
       sofrPct,
-      sofrRateAnnual: Number.isFinite(sofrPct) ? sofrPct / 100 : Number.NaN,
+      sofrRateAnnual: Number.isFinite(sofrPct)
+        ? usdOvernightAct360ToContinuousAct365(sofrPct / 100)
+        : Number.NaN,
       sofrSource,
       ...arsRates,
     };
@@ -3176,8 +3178,8 @@ export class GgalSpecialistRuntime {
       const localRateCont = Number.isFinite(interpCont)
         ? interpCont
         : Number.isFinite(rates.caucion1dTnaPct)
-          ? Math.log(1 + Math.max(0, rates.caucion1dTnaPct) / 100)
-          : 0;
+          ? tnaToContinuousRate(rates.caucion1dTnaPct / 100, rates.caucionNativeTenorDays ?? 1)
+          : Number.NaN;
 
       const byAtmDistance = <T extends { readonly strike: number }>(list: readonly T[]): T[] =>
         list
@@ -3780,26 +3782,28 @@ export class GgalSpecialistRuntime {
             });
             byExp.set(c.expirationDate, bucket);
           }
-          const sofrAnnual = Number.isFinite(rates.sofrRateAnnual) ? rates.sofrRateAnnual : 0;
-          for (const [, grp] of byExp) {
-            if (grp.quotes.length < 2) {
-              continue;
-            }
-            const tYears = Math.max(1 / 365, (grp.expiryUtcSec - bundle.asOfUtcSec) / (365 * 86_400));
-            const forwardUsd = spotAdrUsd * Math.exp((sofrAnnual - 0.012) * tYears);
-            const sortedNear = [...grp.quotes].sort(
-              (a, b) => Math.abs(a.strike - forwardUsd) - Math.abs(b.strike - forwardUsd),
-            );
-            const atmSample = sortedNear.slice(0, 2);
-            const atmIvDecimal =
-              atmSample.reduce((acc, q) => acc + q.ivDecimal, 0) / Math.max(1, atmSample.length);
-            if (Number.isFinite(atmIvDecimal) && atmIvDecimal > 0) {
-              opraSlices.push({
-                timeToExpiryYears: tYears,
-                forwardUsd,
-                atmIvDecimal,
-                quotes: grp.quotes,
-              });
+          if (Number.isFinite(rates.sofrRateAnnual)) {
+            const sofrAnnual = rates.sofrRateAnnual;
+            for (const [, grp] of byExp) {
+              if (grp.quotes.length < 2) {
+                continue;
+              }
+              const tYears = Math.max(1 / 365, (grp.expiryUtcSec - bundle.asOfUtcSec) / (365 * 86_400));
+              const forwardUsd = spotAdrUsd * Math.exp((sofrAnnual - 0.012) * tYears);
+              const sortedNear = [...grp.quotes].sort(
+                (a, b) => Math.abs(a.strike - forwardUsd) - Math.abs(b.strike - forwardUsd),
+              );
+              const atmSample = sortedNear.slice(0, 2);
+              const atmIvDecimal =
+                atmSample.reduce((acc, q) => acc + q.ivDecimal, 0) / Math.max(1, atmSample.length);
+              if (Number.isFinite(atmIvDecimal) && atmIvDecimal > 0) {
+                opraSlices.push({
+                  timeToExpiryYears: tYears,
+                  forwardUsd,
+                  atmIvDecimal,
+                  quotes: grp.quotes,
+                });
+              }
             }
           }
         }
@@ -4155,10 +4159,10 @@ export class GgalSpecialistRuntime {
           return Math.abs(tA - targetYears) - Math.abs(tB - targetYears);
         })[0];
 
-      if (bestExp !== undefined) {
+      if (bestExp !== undefined && Number.isFinite(rates.sofrRateAnnual)) {
         opraNodes.length = 0;
         const tYears = Math.max(1 / 365, (bestExp.expiryUtcSec - bundle.asOfUtcSec) / (365 * 86_400));
-        const rFree = Number.isFinite(rates.sofrRateAnnual) ? rates.sofrRateAnnual : 0;
+        const rFree = rates.sofrRateAnnual;
         const estForward = spotAdrUsd * Math.exp((rFree - 0.012) * tYears);
         const strikesSorted = [...bestExp.byStrike.keys()].sort((a, b) => a - b);
         for (const k of strikesSorted) {

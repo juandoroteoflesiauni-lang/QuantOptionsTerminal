@@ -9,7 +9,15 @@
 import { evaluateCclContemporaneity, type CclTemporalValuation } from '../temporalFeedIntegrity.js';
 import type { AdrQuoteQualityMode, NormalizedAdrMarketData } from './adrQuoteIntegrity.js';
 import { normCdf } from '../options/math.js';
-import { greeksBsm, priceBsm } from '../options/blackScholes.js';
+import {
+  greeksAmericanFiniteDiffOrAnalytical,
+  priceAmericanBjerksund2002,
+} from '../options/american.js';
+import {
+  greeksBymaAmericanBs02,
+  priceBymaAmericanBs02,
+  type BymaOptionEvalParams,
+} from './volTriangle.js';
 import {
   BYMA_FEE_SCHEDULE,
   type BymaFeeSchedule,
@@ -112,7 +120,7 @@ export interface LocalOptionPreOpenInput {
   readonly theta: number;
   /** Cambio esperado explícito de IV decimal; si se omite, usa `ivSensitivity * r_ADR_adj`. */
   readonly deltaImpliedVol?: number;
-  /** Pieza 44: parámetros BSM individuales opcionales para evitar repricing plano. */
+  /** Parámetros de repricing americano individual por strike (GFGC* / GFGV*). */
   readonly strikeArs?: number;
   readonly contractType?: 'call' | 'put';
   readonly timeToExpiryYears?: number;
@@ -120,9 +128,11 @@ export interface LocalOptionPreOpenInput {
   readonly rateCont?: number;
   readonly dividendYield?: number;
   readonly projectedSpotArs?: number;
+  readonly evalParamsPrev?: BymaOptionEvalParams;
+  readonly evalParamsProjected?: BymaOptionEvalParams;
 }
 
-export interface IndividualOptionBsmRepricingInput {
+export interface IndividualOptionRepricingInput {
   readonly tickerByma: string;
   readonly prevSpotArs: number;
   readonly projectedSpotArs: number;
@@ -135,7 +145,11 @@ export interface IndividualOptionBsmRepricingInput {
   readonly dividendYield?: number;
   readonly deltaImpliedVol?: number;
   readonly dtYears?: number;
+  readonly evalParamsPrev?: BymaOptionEvalParams;
+  readonly evalParamsProjected?: BymaOptionEvalParams;
 }
+
+export type IndividualOptionBsmRepricingInput = IndividualOptionRepricingInput;
 
 export interface PreOpenOptionRepricingItem {
   readonly tickerByma: string;
@@ -458,20 +472,21 @@ export function calibrateCausalOuAr1(
 }
 
 /**
- * Repricing teórico individual por base `GFGC*` / `GFGV*` combinando valuación BSM exacta
- * y sensibilidad Delta-Gamma-Vega-Theta al proyectar `prevSpotArs -> projectedSpotArs`
- * con tasa local, DTE e IV propia de cada strike.
+ * Repricing teórico americano individual por base BYMA `GFGC*` / `GFGV*` (BS2002 + griegas FD americanas)
+ * al proyectar `prevSpotArs -> projectedSpotArs` con tasa continua local, DTE e IV propia de cada strike.
  */
-export function computeIndividualOptionRepricingBsm(
-  input: IndividualOptionBsmRepricingInput,
+export function computeIndividualOptionRepricingAmerican(
+  input: IndividualOptionRepricingInput,
 ): PreOpenOptionRepricingItem {
+  const hasEvalParams =
+    input.evalParamsPrev !== undefined && input.evalParamsProjected !== undefined;
   if (
     !isPositiveFinite(input.prevSpotArs) ||
     !isPositiveFinite(input.projectedSpotArs) ||
     !isPositiveFinite(input.strikeArs) ||
     !isPositiveFinite(input.timeToExpiryYears) ||
     !isPositiveFinite(input.iv) ||
-    !Number.isFinite(input.rateCont) ||
+    (!hasEvalParams && !Number.isFinite(input.rateCont)) ||
     !isPositiveFinite(input.prevCloseArs)
   ) {
     return {
@@ -494,35 +509,52 @@ export function computeIndividualOptionRepricingBsm(
   const nextT = Math.max(1e-6, input.timeToExpiryYears - dtYears);
   const nextIv = Math.max(0.01, input.iv + dSigma);
 
-  const bs0 = priceBsm({
-    spot: input.prevSpotArs,
-    strike: input.strikeArs,
-    timeToExpiry: input.timeToExpiryYears,
-    rate: input.rateCont,
-    dividendYield: q,
-    volatility: input.iv,
-    contractType: input.contractType,
-  });
-  const bs1 = priceBsm({
-    spot: input.projectedSpotArs,
-    strike: input.strikeArs,
-    timeToExpiry: nextT,
-    rate: input.rateCont,
-    dividendYield: q,
-    volatility: nextIv,
-    contractType: input.contractType,
-  });
-  const g0 = greeksBsm({
-    spot: input.prevSpotArs,
-    strike: input.strikeArs,
-    timeToExpiry: input.timeToExpiryYears,
-    rate: input.rateCont,
-    dividendYield: q,
-    volatility: input.iv,
-    contractType: input.contractType,
-  });
+  const am0 =
+    input.evalParamsPrev !== undefined
+      ? priceBymaAmericanBs02(input.evalParamsPrev, input.strikeArs, input.iv, input.contractType)
+      : priceAmericanBjerksund2002({
+          spot: input.prevSpotArs,
+          strike: input.strikeArs,
+          timeToExpiry: input.timeToExpiryYears,
+          rate: input.rateCont,
+          dividendYield: q,
+          volatility: input.iv,
+          contractType: input.contractType,
+        });
+  const am1 =
+    input.evalParamsProjected !== undefined
+      ? priceBymaAmericanBs02(
+          input.evalParamsProjected,
+          input.strikeArs,
+          nextIv,
+          input.contractType,
+        )
+      : priceAmericanBjerksund2002({
+          spot: input.projectedSpotArs,
+          strike: input.strikeArs,
+          timeToExpiry: nextT,
+          rate: input.rateCont,
+          dividendYield: q,
+          volatility: nextIv,
+          contractType: input.contractType,
+        });
+  const g0 =
+    input.evalParamsPrev !== undefined
+      ? greeksBymaAmericanBs02(input.evalParamsPrev, input.strikeArs, input.iv, input.contractType)
+      : greeksAmericanFiniteDiffOrAnalytical(
+          {
+            spot: input.prevSpotArs,
+            strike: input.strikeArs,
+            timeToExpiry: input.timeToExpiryYears,
+            rate: input.rateCont,
+            dividendYield: q,
+            volatility: input.iv,
+            contractType: input.contractType,
+          },
+          { adaptiveSpotStep: false, deepAsymptotic: false },
+        );
 
-  if (!Number.isFinite(bs0) || !Number.isFinite(bs1)) {
+  if (!Number.isFinite(am0) || !Number.isFinite(am1)) {
     return {
       tickerByma: input.tickerByma,
       prevCloseArs: input.prevCloseArs,
@@ -531,7 +563,7 @@ export function computeIndividualOptionRepricingBsm(
     };
   }
 
-  const fairOpenArs = Math.max(0, input.prevCloseArs + (bs1 - bs0));
+  const fairOpenArs = Math.max(0, input.prevCloseArs + (am1 - am0));
   const deltaRepricePct = ((fairOpenArs - input.prevCloseArs) / input.prevCloseArs) * 100;
 
   return {
@@ -539,12 +571,21 @@ export function computeIndividualOptionRepricingBsm(
     prevCloseArs: input.prevCloseArs,
     fairOpenArs,
     deltaRepricePct,
-    bsmFairPrevArs: bs0,
-    bsmFairProjectedArs: bs1,
+    bsmFairPrevArs: am0,
+    bsmFairProjectedArs: am1,
     strikeArs: input.strikeArs,
     deltaAtClose: g0.delta,
     gammaAtClose: g0.gamma,
   };
+}
+
+/**
+ * Alias de compatibilidad de firma pública que delega al motor americano canónico BYMA (BS2002).
+ */
+export function computeIndividualOptionRepricingBsm(
+  input: IndividualOptionBsmRepricingInput,
+): PreOpenOptionRepricingItem {
+  return computeIndividualOptionRepricingAmerican(input);
 }
 
 function repricePreOpenOptionList(params: {
@@ -569,24 +610,41 @@ function repricePreOpenOptionList(params: {
     const timeToExpiryYears = opt.timeToExpiryYears;
     const iv = opt.iv;
 
-    if (
-      strikeArs !== undefined &&
-      contractType !== undefined &&
-      timeToExpiryYears !== undefined &&
-      iv !== undefined &&
-      isPositiveFinite(strikeArs) &&
-      isPositiveFinite(timeToExpiryYears) &&
-      isPositiveFinite(iv) &&
-      isPositiveFinite(opt.prevCloseArs)
-    ) {
+    const hasStructuralOptionSpec =
+      strikeArs !== undefined ||
+      contractType !== undefined ||
+      timeToExpiryYears !== undefined ||
+      iv !== undefined;
+
+    if (hasStructuralOptionSpec) {
+      if (
+        strikeArs === undefined ||
+        contractType === undefined ||
+        timeToExpiryYears === undefined ||
+        iv === undefined ||
+        !isPositiveFinite(strikeArs) ||
+        !isPositiveFinite(timeToExpiryYears) ||
+        !isPositiveFinite(iv) ||
+        !isPositiveFinite(opt.prevCloseArs)
+      ) {
+        repricing.push({
+          tickerByma: opt.tickerByma,
+          prevCloseArs: opt.prevCloseArs,
+          fairOpenArs: Number.NaN,
+          deltaRepricePct: Number.NaN,
+        });
+        continue;
+      }
+
       const targetSpot =
         opt.projectedSpotArs !== undefined && isPositiveFinite(opt.projectedSpotArs)
           ? opt.projectedSpotArs
           : fairBymaOpenArs;
       const dSigma = opt.deltaImpliedVol ?? ivSensitivity * rAdrOvnAdj;
-      const rateCont = opt.rateCont !== undefined && Number.isFinite(opt.rateCont) ? opt.rateCont : 0;
+      const rateCont =
+        opt.rateCont !== undefined && Number.isFinite(opt.rateCont) ? opt.rateCont : Number.NaN;
       repricing.push(
-        computeIndividualOptionRepricingBsm({
+        computeIndividualOptionRepricingAmerican({
           tickerByma: opt.tickerByma,
           prevSpotArs,
           projectedSpotArs: targetSpot,
@@ -597,6 +655,10 @@ function repricePreOpenOptionList(params: {
           rateCont,
           prevCloseArs: opt.prevCloseArs,
           ...(opt.dividendYield !== undefined ? { dividendYield: opt.dividendYield } : {}),
+          ...(opt.evalParamsPrev !== undefined ? { evalParamsPrev: opt.evalParamsPrev } : {}),
+          ...(opt.evalParamsProjected !== undefined
+            ? { evalParamsProjected: opt.evalParamsProjected }
+            : {}),
           deltaImpliedVol: dSigma,
           dtYears,
         }),

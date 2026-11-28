@@ -643,18 +643,248 @@ export function computeExpiration1530ArtUtcSec(expiryDateKey: string): number {
   return dayIdx * SECONDS_PER_DAY + 18 * 3600 + 30 * 60;
 }
 
+const DAYS_PER_YEAR_360 = 360;
+
 /**
- * Convierte TNA nominal (capitalización cada `compoundingDays` días) en tasa continua anualizada.
+ * Convierte TNA nominal ARS ACT/365 (capitalización cada `calendarDays` días) en tasa continua anualizada ACT/365:
+ * `r_c(d) = (365 / d) * ln(1 + TNA * d / 365)`.
  */
-export function tnaToContinuousRate(tnaDecimal: number, compoundingDays: number): number {
-  if (!Number.isFinite(tnaDecimal) || !isPositiveFinite(compoundingDays)) {
+export function tnaToContinuousRate(tnaDecimal: number, calendarDays: number): number {
+  if (
+    !Number.isFinite(tnaDecimal) ||
+    !Number.isFinite(calendarDays) ||
+    calendarDays <= 0
+  ) {
     return Number.NaN;
   }
-  const factor = 1 + tnaDecimal * (compoundingDays / DAYS_PER_YEAR);
-  if (factor <= 0) {
+
+  const accrual = tnaDecimal * (calendarDays / DAYS_PER_YEAR);
+  if (!Number.isFinite(accrual) || accrual <= -1) {
     return Number.NaN;
   }
-  return (DAYS_PER_YEAR / compoundingDays) * Math.log(factor);
+  if (tnaDecimal === 0) {
+    return 0;
+  }
+
+  const result = Math.log1p(accrual) * (DAYS_PER_YEAR / calendarDays);
+  return Number.isFinite(result) ? result : Number.NaN;
+}
+
+/**
+ * Convierte una tasa simple USD ACT/360 de plazo nativo `calendarDays` a tasa continua anualizada ACT/365:
+ * `r_c_USD(d) = (365 / d) * ln(1 + rateDecimal * d / 360)`.
+ */
+export function usdAct360ToContinuousAct365(
+  rateDecimal: number,
+  calendarDays = 1,
+): number {
+  if (
+    !Number.isFinite(rateDecimal) ||
+    !Number.isFinite(calendarDays) ||
+    calendarDays <= 0
+  ) {
+    return Number.NaN;
+  }
+
+  const accrual = rateDecimal * (calendarDays / DAYS_PER_YEAR_360);
+  if (!Number.isFinite(accrual) || accrual <= -1) {
+    return Number.NaN;
+  }
+  if (rateDecimal === 0) {
+    return 0;
+  }
+
+  const result = Math.log1p(accrual) * (DAYS_PER_YEAR / calendarDays);
+  return Number.isFinite(result) ? result : Number.NaN;
+}
+
+/**
+ * Convierte USD SOFR overnight ACT/360 a tasa continua anualizada ACT/365:
+ * `r_c_USD = 365 * ln(1 + rateDecimal / 360)`.
+ */
+export function usdOvernightAct360ToContinuousAct365(rateDecimal: number): number {
+  return usdAct360ToContinuousAct365(rateDecimal, 1);
+}
+
+export interface ArsBenchmarkRateCandidate {
+  readonly tnaPct: number;
+  readonly tnaDecimal: number;
+  readonly nativeTenorDays: number;
+  readonly dayCountBasis: 'ACT/365';
+  readonly source: string;
+  readonly continuousRateAnnual: number;
+  readonly isFallback: boolean;
+}
+
+export interface CanonicalArsRateCurveInput {
+  readonly caucion1d?: { readonly tnaPct: number; readonly days: number; readonly source?: string } | null;
+  readonly tamarTnaPct?: number | null;
+  readonly badlarTnaPct?: number | null;
+  readonly monitoringBadlarTnaPct?: number | null;
+  readonly plazoFijoTnaPct?: number | null;
+  readonly lecap?: { readonly tnaPct: number; readonly days: number; readonly source?: string } | null;
+  readonly optionsRateTnaPct?: number | null;
+  readonly optionsRateNativeTenorDays?: number;
+  readonly pollutedOptionsContinuousRate?: number | null;
+}
+
+export interface CanonicalArsRateCurveResult {
+  readonly rateCurveArs: ContinuousRateCurvePoint[];
+  readonly node1dCandidate: ArsBenchmarkRateCandidate | null;
+  readonly node30dCandidate: ArsBenchmarkRateCandidate | null;
+  readonly node60dCandidate: ArsBenchmarkRateCandidate | null;
+}
+
+function makeArsCandidate(
+  tnaPct: number | null | undefined,
+  nativeTenorDays: number | null | undefined,
+  source: string,
+  isFallback: boolean,
+): ArsBenchmarkRateCandidate | null {
+  if (
+    tnaPct === null ||
+    tnaPct === undefined ||
+    !Number.isFinite(tnaPct) ||
+    nativeTenorDays === null ||
+    nativeTenorDays === undefined ||
+    !Number.isFinite(nativeTenorDays) ||
+    nativeTenorDays <= 0
+  ) {
+    return null;
+  }
+  const tnaDecimal = tnaPct / 100;
+  const continuousRateAnnual = tnaToContinuousRate(tnaDecimal, nativeTenorDays);
+  if (!Number.isFinite(continuousRateAnnual)) {
+    return null;
+  }
+  return {
+    tnaPct,
+    tnaDecimal,
+    nativeTenorDays,
+    dayCountBasis: 'ACT/365',
+    source,
+    continuousRateAnnual,
+    isFallback,
+  };
+}
+
+/**
+ * Extrae el plazo calendario efectivo al vencimiento desde el ticker oficial de Lecap/Boncap
+ * (`S31O6`, `S30N6`, `T15D6`) cuando el feed no informa `days` explícitamente.
+ */
+export function parseLecapSymbolMaturityDays(
+  rawSymbol: string,
+  asOfUtcSec: number,
+): number | null {
+  if (!isValidUtcSec(asOfUtcSec)) {
+    return null;
+  }
+  const clean = rawSymbol.trim().toUpperCase();
+  const match = /^[ST](\d{2})([EFMAYJLGSOND])(\d)$/.exec(clean);
+  if (match === null) {
+    return null;
+  }
+  const day = Number(match[1]);
+  const monthCode = match[2];
+  const yearDigit = Number(match[3]);
+  const monthMap: Readonly<Record<string, number>> = {
+    E: 1,
+    F: 2,
+    M: 3,
+    A: 4,
+    Y: 5,
+    J: 6,
+    L: 7,
+    G: 8,
+    S: 9,
+    O: 10,
+    N: 11,
+    D: 12,
+  };
+  const month = monthCode !== undefined ? monthMap[monthCode] : undefined;
+  if (month === undefined || !Number.isInteger(day) || day < 1 || day > 31) {
+    return null;
+  }
+  const year = 2020 + yearDigit;
+  const dateKey = `${String(year)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const expUtcSec = computeExpiration1530ArtUtcSec(dateKey);
+  if (!Number.isFinite(expUtcSec) || expUtcSec <= asOfUtcSec) {
+    return null;
+  }
+  const days = Math.max(1, Math.round((expUtcSec - asOfUtcSec) / SECONDS_PER_DAY));
+  return Number.isFinite(days) && days > 0 ? days : null;
+}
+
+/**
+ * Construye la curva continua ARS preservando estrictamente el plazo nativo de cada benchmark fuente.
+ * Nunca convierte un fallback de 30d con 1d o 60d, nunca hereda `options.continuousRate` precalculada
+ * y nunca fabrica nodos de tasa cero cuando todas las fuentes están ausentes.
+ */
+export function buildCanonicalArsRateCurve(
+  input: CanonicalArsRateCurveInput,
+): CanonicalArsRateCurveResult {
+  const caucionDirect =
+    input.caucion1d !== null && input.caucion1d !== undefined
+      ? makeArsCandidate(
+          input.caucion1d.tnaPct,
+          input.caucion1d.days,
+          input.caucion1d.source ?? `Data912 Caución (${String(input.caucion1d.days)}d)`,
+          false,
+        )
+      : null;
+
+  const node1dCandidate =
+    caucionDirect ??
+    makeArsCandidate(input.tamarTnaPct, 30, 'BCRA TAMAR TNA', true) ??
+    makeArsCandidate(input.badlarTnaPct, 30, 'BCRA BADLAR TNA', true) ??
+    makeArsCandidate(
+      input.optionsRateTnaPct,
+      input.optionsRateNativeTenorDays ?? 30,
+      'BYMA Tasa Opciones',
+      true,
+    );
+
+  const node30dCandidate = makeArsCandidate(input.badlarTnaPct, 30, 'BCRA BADLAR TNA', false);
+
+  const lecapDirect =
+    input.lecap !== null && input.lecap !== undefined
+      ? makeArsCandidate(
+          input.lecap.tnaPct,
+          input.lecap.days,
+          input.lecap.source ?? `Data912 Lecap (${String(input.lecap.days)}d)`,
+          false,
+        )
+      : null;
+
+  const node60dCandidate =
+    lecapDirect ??
+    makeArsCandidate(input.plazoFijoTnaPct, 30, 'ArgentinaDatos PF 30d', true) ??
+    (node1dCandidate !== null
+      ? {
+          ...node1dCandidate,
+          isFallback: true,
+        }
+      : null) ??
+    makeArsCandidate(input.monitoringBadlarTnaPct, 30, 'Monitoreo BADLAR TNA', true);
+
+  const curve: ContinuousRateCurvePoint[] = [];
+  if (node1dCandidate !== null) {
+    curve.push({ days: 1, continuousRateAnnual: node1dCandidate.continuousRateAnnual });
+  }
+  if (node30dCandidate !== null) {
+    curve.push({ days: 30, continuousRateAnnual: node30dCandidate.continuousRateAnnual });
+  }
+  if (node60dCandidate !== null) {
+    curve.push({ days: 60, continuousRateAnnual: node60dCandidate.continuousRateAnnual });
+  }
+  curve.sort((a, b) => a.days - b.days);
+
+  return {
+    rateCurveArs: curve,
+    node1dCandidate,
+    node30dCandidate,
+    node60dCandidate,
+  };
 }
 
 /**

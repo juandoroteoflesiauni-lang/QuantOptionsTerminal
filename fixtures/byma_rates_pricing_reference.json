@@ -1,0 +1,1177 @@
+{
+  "schemaVersion": "1.0.0",
+  "piece": "P0-2",
+  "metadata": {
+    "generator": "tools/gen_byma_rates_pricing_fixture.py",
+    "pythonStdlibOnly": true,
+    "allowNanJson": false,
+    "conventions": {
+      "arsTnaBasis": "ACT/365",
+      "usdOvernightSofrBasis": "ACT/360",
+      "continuousTargetBasis": "ACT/365",
+      "bymaStockSettlement": "T+1 (24hs)",
+      "bymaOptionSettlement": "T+0",
+      "exerciseStyle": "AMERICAN",
+      "gv08DividendModel": "ESCROWED_SPOT_NO_REINTRODUCED_DISCRETE_DIV"
+    },
+    "crrSteps": 400,
+    "solver": {
+      "algorithm": "safeguarded_secant_bisection",
+      "volatilityDomain": [
+        1e-06,
+        9.99
+      ],
+      "priceResidualTolerance": 1e-12,
+      "volatilityBracketTolerance": 1e-14,
+      "maxIterations": 200
+    },
+    "predefinedTolerances": {
+      "ratesAbsTol": 1e-09,
+      "gv08RcExactAbsTol": 1e-09,
+      "gv08IvBsEscrowedAbsTol": 1e-09,
+      "gv08IvCrr400AmAbsTol": 1e-07,
+      "bs2002PriceRelTol": 1e-06,
+      "bs2002PriceAbsFloorTol": 0.0005,
+      "bs2002IvAbsTol": 1e-06,
+      "bs2002GreeksFdRelTol": 1e-05,
+      "roundTripPriceAbsTol": 1e-07,
+      "cipForwardAbsTol": 1e-09
+    }
+  },
+  "gv08": {
+    "id": "GV-08",
+    "convention": "ESCROWED_SPOT_NO_EXTRA_T1_DISCOUNT",
+    "inputs": {
+      "contractType": "call",
+      "S0": 6000.0,
+      "K": 6200.0,
+      "calendarDays": 30,
+      "tnaDecimal": 0.6375,
+      "discreteDividend": 120.0,
+      "dividendDay": 15,
+      "marketPrice": 385.0,
+      "timeBasis": "ACT/365",
+      "crrSteps": 400
+    },
+    "goldenTargets": {
+      "r_c_exact": 0.621359780229,
+      "IV_BS_escrowed": 0.578576163214,
+      "IV_CRR400_Am": 0.578612748767
+    },
+    "tolerances": {
+      "r_c_exact": 1e-09,
+      "IV_BS_escrowed": 1e-09,
+      "IV_CRR400_Am": 1e-07
+    },
+    "oracleComputed": {
+      "r_c": 0.6213597802292461,
+      "pvDividend": 116.97455229023731,
+      "spotEscrowed": 5883.025447709762,
+      "IV_BS_escrowed": 0.5785761632139034,
+      "IV_CRR400_Am": 0.5786127487727041,
+      "IV_BS2002_escrowed": 0.5785761632139034,
+      "reconstructedPriceBs": 384.99999999999955,
+      "reconstructedPriceCrr400": 385.0000000000029,
+      "reconstructedPriceBs2002": 384.99999999999955,
+      "absDiffFromGolden": {
+        "r_c_exact": 2.461364445593972e-13,
+        "IV_BS_escrowed": 9.658940314238862e-14,
+        "IV_CRR400_Am": 5.704103855919129e-12
+      }
+    }
+  },
+  "gv08T1": {
+    "id": "GV-08-T1",
+    "convention": "BYMA_SPOT_T1_TO_OPTION_T0",
+    "inputs": {
+      "contractType": "call",
+      "spot24hArs": 6000.0,
+      "K": 6200.0,
+      "asOfUtcSec": 1795026600,
+      "expiryDateKey": "2026-12-18",
+      "expiry1530UtcSec": 1797618600,
+      "calendarDays": 30,
+      "deltaAr1Days": 1,
+      "t1Years": 0.0027397260273972603,
+      "tnaDecimal": 0.6375,
+      "flatContinuousRate": 0.6213597802292461,
+      "dividendAmountArs": 120.0,
+      "dividendExUtcSec": 1796322600,
+      "dividendPayUtcSec": 1796322600,
+      "marketPrice": 385.0,
+      "crrSteps": 400
+    },
+    "expected": {
+      "r1Continuous": 0.6213597802292461,
+      "pvDividendsArs": 116.97455229023731,
+      "adjustedSpotArs": 5872.82000344816,
+      "flatExpirySettlement": {
+        "deltaExDays": 0,
+        "rEff": 0.6213597802292461,
+        "forwardArs": 6180.539681711026,
+        "IV_BS_adjusted": 0.5866089843542206,
+        "IV_CRR400_Am_adjusted": 0.5865371594238595,
+        "IV_BS2002_Am_adjusted": 0.5866089843542206,
+        "reconstructedPriceBs2002": 384.9999999999991
+      },
+      "bymaExerciseT1Settlement": {
+        "deltaExDays": 1,
+        "tSettleYears": 0.08493150684931507,
+        "rEff": 0.6420717729035543,
+        "forwardArs": 6191.070118546775,
+        "lowerBoundArs": 0.0,
+        "upperBoundArs": 5872.82000344816,
+        "IV_BS2002_Am": 0.5797111012617706,
+        "reconstructedPriceBs2002": 384.99999999999955
+      }
+    }
+  },
+  "arsRates": {
+    "cartesian": [
+      {
+        "id": "ars_tna_0.4000_1d",
+        "tnaDecimal": 0.4,
+        "nativeTenorDays": 1,
+        "continuousRateAct365": 0.3997809819164155,
+        "buggyLog1pTnaDiagnostic": 0.33647223662121295,
+        "absDiffVsBuggy": 0.06330874529520253,
+        "diffBpsVsBuggy": 633.0874529520253
+      },
+      {
+        "id": "ars_tna_0.4000_30d",
+        "tnaDecimal": 0.4,
+        "nativeTenorDays": 30,
+        "continuousRateAct365": 0.3935653120304842,
+        "buggyLog1pTnaDiagnostic": 0.33647223662121295,
+        "absDiffVsBuggy": 0.05709307540927128,
+        "diffBpsVsBuggy": 570.9307540927127
+      },
+      {
+        "id": "ars_tna_0.4000_60d",
+        "tnaDecimal": 0.4,
+        "nativeTenorDays": 60,
+        "continuousRateAct365": 0.38739877271872497,
+        "buggyLog1pTnaDiagnostic": 0.33647223662121295,
+        "absDiffVsBuggy": 0.05092653609751202,
+        "diffBpsVsBuggy": 509.2653609751202
+      },
+      {
+        "id": "ars_tna_0.6375_1d",
+        "tnaDecimal": 0.6375,
+        "nativeTenorDays": 1,
+        "continuousRateAct365": 0.6369439264982814,
+        "buggyLog1pTnaDiagnostic": 0.4931706885272699,
+        "absDiffVsBuggy": 0.14377323797101144,
+        "diffBpsVsBuggy": 1437.7323797101144
+      },
+      {
+        "id": "ars_tna_0.6375_30d",
+        "tnaDecimal": 0.6375,
+        "nativeTenorDays": 30,
+        "continuousRateAct365": 0.6213597802292461,
+        "buggyLog1pTnaDiagnostic": 0.4931706885272699,
+        "absDiffVsBuggy": 0.12818909170197618,
+        "diffBpsVsBuggy": 1281.8909170197617
+      },
+      {
+        "id": "ars_tna_0.6375_60d",
+        "tnaDecimal": 0.6375,
+        "nativeTenorDays": 60,
+        "continuousRateAct365": 0.6062611274888625,
+        "buggyLog1pTnaDiagnostic": 0.4931706885272699,
+        "absDiffVsBuggy": 0.1130904389615926,
+        "diffBpsVsBuggy": 1130.904389615926
+      },
+      {
+        "id": "ars_tna_1.0000_1d",
+        "tnaDecimal": 1.0,
+        "nativeTenorDays": 1,
+        "continuousRateAct365": 0.9986326338892824,
+        "buggyLog1pTnaDiagnostic": 0.6931471805599453,
+        "absDiffVsBuggy": 0.3054854533293371,
+        "diffBpsVsBuggy": 3054.854533293371
+      },
+      {
+        "id": "ars_tna_1.0000_30d",
+        "tnaDecimal": 1.0,
+        "nativeTenorDays": 30,
+        "continuousRateAct365": 0.9610256710433359,
+        "buggyLog1pTnaDiagnostic": 0.6931471805599453,
+        "absDiffVsBuggy": 0.26787849048339063,
+        "diffBpsVsBuggy": 2678.7849048339062
+      },
+      {
+        "id": "ars_tna_1.0000_60d",
+        "tnaDecimal": 1.0,
+        "nativeTenorDays": 60,
+        "continuousRateAct365": 0.9258335433300457,
+        "buggyLog1pTnaDiagnostic": 0.6931471805599453,
+        "absDiffVsBuggy": 0.23268636277010046,
+        "diffBpsVsBuggy": 2326.8636277010046
+      }
+    ],
+    "edgeValid": [
+      {
+        "id": "ars_zero_1d",
+        "tnaDecimal": 0.0,
+        "nativeTenorDays": 1,
+        "continuousRateAct365": 0.0,
+        "expectedGrossPeriodFactor": 1.0,
+        "reconstructedGrossPeriodFactor": 1.0
+      },
+      {
+        "id": "ars_zero_30d",
+        "tnaDecimal": 0.0,
+        "nativeTenorDays": 30,
+        "continuousRateAct365": 0.0,
+        "expectedGrossPeriodFactor": 1.0,
+        "reconstructedGrossPeriodFactor": 1.0
+      },
+      {
+        "id": "ars_negative_valid_30d",
+        "tnaDecimal": -0.05,
+        "nativeTenorDays": 30,
+        "continuousRateAct365": -0.05010302207516227,
+        "expectedGrossPeriodFactor": 0.9958904109589041,
+        "reconstructedGrossPeriodFactor": 0.9958904109589041
+      },
+      {
+        "id": "ars_negative_valid_1d",
+        "tnaDecimal": -0.25,
+        "nativeTenorDays": 1,
+        "continuousRateAct365": -0.25008565555271395,
+        "expectedGrossPeriodFactor": 0.9993150684931507,
+        "reconstructedGrossPeriodFactor": 0.9993150684931507
+      },
+      {
+        "id": "ars_near_zero_pos_1d",
+        "tnaDecimal": 1e-12,
+        "nativeTenorDays": 1,
+        "continuousRateAct365": 9.999999999999988e-13,
+        "expectedGrossPeriodFactor": 1.0000000000000027,
+        "reconstructedGrossPeriodFactor": 1.0000000000000027
+      },
+      {
+        "id": "ars_near_zero_neg_1d",
+        "tnaDecimal": -1e-12,
+        "nativeTenorDays": 1,
+        "continuousRateAct365": -1.0000000000000014e-12,
+        "expectedGrossPeriodFactor": 0.9999999999999972,
+        "reconstructedGrossPeriodFactor": 0.9999999999999972
+      },
+      {
+        "id": "ars_near_zero_pos_30d",
+        "tnaDecimal": 1e-15,
+        "nativeTenorDays": 30,
+        "continuousRateAct365": 1e-15,
+        "expectedGrossPeriodFactor": 1.0,
+        "reconstructedGrossPeriodFactor": 1.0
+      }
+    ],
+    "invalid": [
+      {
+        "id": "ars_zero_tenor",
+        "tnaInput": 0.4,
+        "tenorInput": 0,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_POSITIVE_TENOR"
+      },
+      {
+        "id": "ars_negative_tenor",
+        "tnaInput": 0.4,
+        "tenorInput": -30,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_POSITIVE_TENOR"
+      },
+      {
+        "id": "ars_non_finite_tenor_inf",
+        "tnaInput": 0.4,
+        "tenorInput": "Infinity",
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_FINITE_TENOR"
+      },
+      {
+        "id": "ars_non_finite_tenor_nan",
+        "tnaInput": 0.4,
+        "tenorInput": "NaN",
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_FINITE_TENOR"
+      },
+      {
+        "id": "ars_non_finite_tna_nan",
+        "tnaInput": "NaN",
+        "tenorInput": 30,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_FINITE_RATE"
+      },
+      {
+        "id": "ars_non_finite_tna_pos_inf",
+        "tnaInput": "Infinity",
+        "tenorInput": 30,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_FINITE_RATE"
+      },
+      {
+        "id": "ars_log_domain_boundary_1d",
+        "tnaInput": -365.0,
+        "tenorInput": 1,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_LOG_DOMAIN"
+      },
+      {
+        "id": "ars_log_domain_below_minus_one_30d",
+        "tnaInput": -15.0,
+        "tenorInput": 30,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_LOG_DOMAIN"
+      }
+    ]
+  },
+  "usdRates": {
+    "overnightValid": [
+      {
+        "id": "sofr_0045",
+        "rateDecimalAct360": 0.045,
+        "continuousRateAct365": 0.045622148675107936,
+        "dailyFactorAct360": 1.000125,
+        "dailyFactorFromContinuous": 1.000125,
+        "annual365CompoundedFactor": 1.0466788472403135,
+        "buggyAnnualLog1pDiagnostic": 0.04401688541677433
+      },
+      {
+        "id": "sofr_0053",
+        "rateDecimalAct360": 0.053,
+        "continuousRateAct365": 0.05373215592445491,
+        "dailyFactorAct360": 1.0001472222222223,
+        "dailyFactorFromContinuous": 1.0001472222222223,
+        "annual365CompoundedFactor": 1.0552019347146826,
+        "buggyAnnualLog1pDiagnostic": 0.05164323315183845
+      },
+      {
+        "id": "sofr_zero",
+        "rateDecimalAct360": 0.0,
+        "continuousRateAct365": 0.0,
+        "dailyFactorAct360": 1.0,
+        "dailyFactorFromContinuous": 1.0,
+        "annual365CompoundedFactor": 1.0,
+        "buggyAnnualLog1pDiagnostic": 0.0
+      },
+      {
+        "id": "sofr_negative_valid",
+        "rateDecimalAct360": -0.005,
+        "continuousRateAct365": -0.005069479649245724,
+        "dailyFactorAct360": 0.9999861111111111,
+        "dailyFactorFromContinuous": 0.9999861111111111,
+        "annual365CompoundedFactor": 0.994943348476257,
+        "buggyAnnualLog1pDiagnostic": -0.005012541823544282
+      },
+      {
+        "id": "sofr_tiny_positive",
+        "rateDecimalAct360": 1e-12,
+        "continuousRateAct365": 1.0138888888888875e-12,
+        "dailyFactorAct360": 1.0000000000000029,
+        "dailyFactorFromContinuous": 1.0000000000000029,
+        "annual365CompoundedFactor": 1.0000000000010536,
+        "buggyAnnualLog1pDiagnostic": 9.999999999995e-13
+      }
+    ],
+    "simpleTenorValid": [
+      {
+        "id": "usd_simple_0.045_30d",
+        "rateDecimalAct360": 0.045,
+        "calendarDays": 30,
+        "continuousRateAct365": 0.04553966639248491,
+        "horizonFactorAct360": 1.00375,
+        "reconstructedHorizonFactor": 1.00375
+      },
+      {
+        "id": "usd_simple_0.045_90d",
+        "rateDecimalAct360": 0.045,
+        "calendarDays": 90,
+        "continuousRateAct365": 0.04537026808395559,
+        "horizonFactorAct360": 1.01125,
+        "reconstructedHorizonFactor": 1.01125
+      },
+      {
+        "id": "usd_simple_0.045_180d",
+        "rateDecimalAct360": 0.045,
+        "calendarDays": 180,
+        "continuousRateAct365": 0.045119290340051174,
+        "horizonFactorAct360": 1.0225,
+        "reconstructedHorizonFactor": 1.0225
+      },
+      {
+        "id": "usd_simple_0.053_30d",
+        "rateDecimalAct360": 0.053,
+        "calendarDays": 30,
+        "continuousRateAct365": 0.05361779212150897,
+        "horizonFactorAct360": 1.0044166666666667,
+        "reconstructedHorizonFactor": 1.0044166666666667
+      },
+      {
+        "id": "usd_simple_0.053_90d",
+        "rateDecimalAct360": 0.053,
+        "calendarDays": 90,
+        "continuousRateAct365": 0.053383223134361335,
+        "horizonFactorAct360": 1.01325,
+        "reconstructedHorizonFactor": 1.01325
+      },
+      {
+        "id": "usd_simple_0.053_180d",
+        "rateDecimalAct360": 0.053,
+        "calendarDays": 180,
+        "continuousRateAct365": 0.05303644155028162,
+        "horizonFactorAct360": 1.0265,
+        "reconstructedHorizonFactor": 1.0265
+      }
+    ],
+    "invalid": [
+      {
+        "id": "sofr_nan",
+        "rateInput": "NaN",
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_FINITE_RATE"
+      },
+      {
+        "id": "sofr_pos_inf",
+        "rateInput": "Infinity",
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_FINITE_RATE"
+      },
+      {
+        "id": "sofr_neg_inf",
+        "rateInput": "-Infinity",
+        "expectedContinuousRate": null,
+        "classification": "INVALID_NON_FINITE_RATE"
+      },
+      {
+        "id": "sofr_domain_boundary_minus_360",
+        "rateInput": -360.0,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_LOG_DOMAIN"
+      },
+      {
+        "id": "sofr_domain_below_minus_360",
+        "rateInput": -400.0,
+        "expectedContinuousRate": null,
+        "classification": "INVALID_LOG_DOMAIN"
+      }
+    ]
+  },
+  "benchmarkFallbacks": [
+    {
+      "id": "caucion_1d_available",
+      "description": "Caución overnight 1d disponible -> nodo 1d convertido con plazo nativo 1d",
+      "inputs": {
+        "caucion1d": {
+          "tnaPct": 42.0,
+          "days": 1
+        },
+        "tamarTnaPct": 45.0,
+        "badlarTnaPct": 39.0,
+        "plazoFijoTnaPct": 38.0,
+        "lecap": {
+          "tnaPct": 41.0,
+          "days": 60
+        },
+        "optionsRateTnaPct": 39.0,
+        "pollutedOptionsContinuousRate": 0.3293037471426004
+      },
+      "expected": {
+        "node1d": {
+          "days": 1,
+          "nativeTenorDays": 1,
+          "continuousRateAnnual": 0.41975854137516694,
+          "isFallback": false
+        },
+        "node30d": {
+          "days": 30,
+          "nativeTenorDays": 30,
+          "continuousRateAnnual": 0.38387976023863046,
+          "isFallback": false
+        },
+        "node60d": {
+          "days": 60,
+          "nativeTenorDays": 60,
+          "continuousRateAnnual": 0.3967745772974885,
+          "isFallback": false
+        }
+      }
+    },
+    {
+      "id": "caucion_1d_absent_fallback_tamar_30d",
+      "description": "Caución 1d ausente y fallback TAMAR 30d disponible -> nodo 1d convertido con 30d (nunca 1d)",
+      "inputs": {
+        "caucion1d": null,
+        "tamarTnaPct": 45.0,
+        "badlarTnaPct": null,
+        "plazoFijoTnaPct": null,
+        "lecap": null,
+        "optionsRateTnaPct": 45.0,
+        "pollutedOptionsContinuousRate": 0.37156355643248307
+      },
+      "expected": {
+        "node1d": {
+          "days": 1,
+          "nativeTenorDays": 30,
+          "continuousRateAnnual": 0.44187775142264557,
+          "isFallback": true
+        },
+        "forbiddenWrong1dConversion": 0.4497228305268621,
+        "node60d": {
+          "days": 60,
+          "nativeTenorDays": 30,
+          "continuousRateAnnual": 0.44187775142264557,
+          "isFallback": true
+        },
+        "forbiddenWrong60dConversion": 0.4341339577651571
+      }
+    },
+    {
+      "id": "caucion_1d_absent_fallback_options_rate_tna_30d",
+      "description": "Caución 1d/TAMAR/BADLAR ausentes y options.rateTna (30d) disponible -> reconstruye con 30d, ignora options.continuousRate contaminada",
+      "inputs": {
+        "caucion1d": null,
+        "tamarTnaPct": null,
+        "badlarTnaPct": null,
+        "plazoFijoTnaPct": null,
+        "lecap": null,
+        "optionsRateTnaPct": 40.0,
+        "pollutedOptionsContinuousRate": 0.33647223662121295
+      },
+      "expected": {
+        "node1d": {
+          "days": 1,
+          "nativeTenorDays": 30,
+          "continuousRateAnnual": 0.3935653120304842,
+          "isFallback": true
+        },
+        "forbiddenWrong1dConversion": 0.3997809819164155,
+        "forbiddenPollutedTeaRate": 0.33647223662121295
+      }
+    },
+    {
+      "id": "lecap_absent_fallback_pf_30d",
+      "description": "Lecap ausente y fallback PF 30d disponible -> nodo 60d convertido con 30d (nunca 60d)",
+      "inputs": {
+        "caucion1d": {
+          "tnaPct": 42.0,
+          "days": 1
+        },
+        "tamarTnaPct": null,
+        "badlarTnaPct": null,
+        "plazoFijoTnaPct": 38.0,
+        "lecap": null,
+        "optionsRateTnaPct": 38.0,
+        "pollutedOptionsContinuousRate": null
+      },
+      "expected": {
+        "node1d": {
+          "days": 1,
+          "nativeTenorDays": 1,
+          "continuousRateAnnual": 0.41975854137516694,
+          "isFallback": false
+        },
+        "node60d": {
+          "days": 60,
+          "nativeTenorDays": 30,
+          "continuousRateAnnual": 0.3741864918995856,
+          "isFallback": true
+        },
+        "forbiddenWrong60dConversion": 0.36860370112519786
+      }
+    },
+    {
+      "id": "lecap_absent_fallback_caucion_1d",
+      "description": "Lecap y PF ausentes y fallback caución 1d disponible -> nodo 60d convertido con 1d (nunca 60d)",
+      "inputs": {
+        "caucion1d": {
+          "tnaPct": 42.0,
+          "days": 1
+        },
+        "tamarTnaPct": null,
+        "badlarTnaPct": null,
+        "plazoFijoTnaPct": null,
+        "lecap": null,
+        "optionsRateTnaPct": null,
+        "pollutedOptionsContinuousRate": null
+      },
+      "expected": {
+        "node1d": {
+          "days": 1,
+          "nativeTenorDays": 1,
+          "continuousRateAnnual": 0.41975854137516694,
+          "isFallback": false
+        },
+        "node60d": {
+          "days": 60,
+          "nativeTenorDays": 1,
+          "continuousRateAnnual": 0.41975854137516694,
+          "isFallback": true
+        },
+        "forbiddenWrong60dConversion": 0.4061359538563259
+      }
+    },
+    {
+      "id": "lecap_absent_fallback_monitoring_badlar_30d",
+      "description": "Lecap/PF/caución ausentes y fallback BADLAR monitoreo 30d -> nodo 60d convertido con 30d (nunca 60d)",
+      "inputs": {
+        "caucion1d": null,
+        "tamarTnaPct": null,
+        "badlarTnaPct": null,
+        "monitoringBadlarTnaPct": 39.5,
+        "plazoFijoTnaPct": null,
+        "lecap": null,
+        "optionsRateTnaPct": null,
+        "pollutedOptionsContinuousRate": null
+      },
+      "expected": {
+        "node60d": {
+          "days": 60,
+          "nativeTenorDays": 30,
+          "continuousRateAnnual": 0.3887234999350132,
+          "isFallback": true
+        },
+        "forbiddenWrong60dConversion": 0.382705446010423
+      }
+    },
+    {
+      "id": "all_valid_sources_absent",
+      "description": "Todas las fuentes válidas ausentes -> curva vacía, NaN en core y null en DTO (nunca 0)",
+      "inputs": {
+        "caucion1d": null,
+        "tamarTnaPct": null,
+        "badlarTnaPct": null,
+        "plazoFijoTnaPct": null,
+        "lecap": null,
+        "optionsRateTnaPct": null,
+        "pollutedOptionsContinuousRate": 0.3364722366212129
+      },
+      "expected": {
+        "curveLength": 0,
+        "interpolated30dCoreIsNaN": true,
+        "dtoContinuousRate": null
+      }
+    },
+    {
+      "id": "genuine_zero_rate_observed",
+      "description": "Fuente genuinamente igual a cero -> tasa continua exactamente 0 preservada",
+      "inputs": {
+        "caucion1d": {
+          "tnaPct": 0.0,
+          "days": 1
+        },
+        "tamarTnaPct": null,
+        "badlarTnaPct": 0.0,
+        "plazoFijoTnaPct": 0.0,
+        "lecap": {
+          "tnaPct": 0.0,
+          "days": 60
+        },
+        "optionsRateTnaPct": 0.0,
+        "pollutedOptionsContinuousRate": null
+      },
+      "expected": {
+        "node1d": {
+          "days": 1,
+          "nativeTenorDays": 1,
+          "continuousRateAnnual": 0.0,
+          "isFallback": false
+        },
+        "node30d": {
+          "days": 30,
+          "nativeTenorDays": 30,
+          "continuousRateAnnual": 0.0,
+          "isFallback": false
+        },
+        "node60d": {
+          "days": 60,
+          "nativeTenorDays": 60,
+          "continuousRateAnnual": 0.0,
+          "isFallback": false
+        }
+      }
+    }
+  ],
+  "americanPricing": {
+    "bs2002Validation": [
+      {
+        "id": "bs2002_put_atm_ars_high",
+        "contractType": "put",
+        "spot": 6000.0,
+        "strike": 6000.0,
+        "days": 45,
+        "timeToExpiry": 0.1232876712328767,
+        "rate": 0.6213597802292461,
+        "dividendYield": 0.0,
+        "volatility": 0.52,
+        "americanBs2002Price": 282.18827852104323,
+        "europeanBsPrice": 235.4495823478544,
+        "earlyExercisePremium": 46.73869617318883,
+        "crr1200DiagnosticPrice": 284.24400619019866,
+        "invertedIvBs2002": 0.5200000000000004,
+        "deltaFd": -0.3946370952648219,
+        "gammaFd": 0.0004839272365744465,
+        "bounds": {
+          "intrinsic": 0.0,
+          "europeanFloor": 0.0,
+          "lower": 0.0,
+          "upper": 6000.0
+        }
+      },
+      {
+        "id": "bs2002_put_itm_ars_high",
+        "contractType": "put",
+        "spot": 6000.0,
+        "strike": 6800.0,
+        "days": 60,
+        "timeToExpiry": 0.1643835616438356,
+        "rate": 0.6213597802292461,
+        "dividendYield": 0.0,
+        "volatility": 0.55,
+        "americanBs2002Price": 829.5737932686013,
+        "europeanBsPrice": 611.5912772804663,
+        "earlyExercisePremium": 217.982515988135,
+        "crr1200DiagnosticPrice": 830.6528955402703,
+        "invertedIvBs2002": 0.5500000000000042,
+        "deltaFd": -0.7910139704199537,
+        "gammaFd": 0.0006825240588012902,
+        "bounds": {
+          "intrinsic": 800.0,
+          "europeanFloor": 139.73313859974678,
+          "lower": 800.0,
+          "upper": 6800.0
+        }
+      },
+      {
+        "id": "bs2002_put_otm_ars_vhigh",
+        "contractType": "put",
+        "spot": 6000.0,
+        "strike": 5400.0,
+        "days": 30,
+        "timeToExpiry": 0.0821917808219178,
+        "rate": 0.9610256710433359,
+        "dividendYield": 0.0,
+        "volatility": 0.6,
+        "americanBs2002Price": 78.48242942290562,
+        "europeanBsPrice": 68.11744208167056,
+        "earlyExercisePremium": 10.364987341235064,
+        "crr1200DiagnosticPrice": 79.55969102959571,
+        "invertedIvBs2002": 0.5999999999999976,
+        "deltaFd": -0.149038724134698,
+        "gammaFd": 0.00025808881724111014,
+        "bounds": {
+          "intrinsic": 0.0,
+          "europeanFloor": 0.0,
+          "lower": 0.0,
+          "upper": 5400.0
+        }
+      },
+      {
+        "id": "bs2002_call_div_yield_active",
+        "contractType": "call",
+        "spot": 6000.0,
+        "strike": 5600.0,
+        "days": 90,
+        "timeToExpiry": 0.2465753424657534,
+        "rate": 0.08,
+        "dividendYield": 0.14,
+        "volatility": 0.35,
+        "americanBs2002Price": 579.8726423759242,
+        "europeanBsPrice": 562.4955576745197,
+        "earlyExercisePremium": 17.377084701404556,
+        "crr1200DiagnosticPrice": 581.1132837495921,
+        "invertedIvBs2002": 0.3500000000000015,
+        "deltaFd": 0.6635821163716098,
+        "gammaFd": 0.00038178745664178376,
+        "bounds": {
+          "intrinsic": 400.0,
+          "europeanFloor": 305.7942895576107,
+          "lower": 400.0,
+          "upper": 6000.0
+        }
+      },
+      {
+        "id": "bs2002_call_no_div_merton",
+        "contractType": "call",
+        "spot": 6000.0,
+        "strike": 6200.0,
+        "days": 30,
+        "timeToExpiry": 0.0821917808219178,
+        "rate": 0.6213597802292461,
+        "dividendYield": 0.0,
+        "volatility": 0.5,
+        "americanBs2002Price": 396.81926825617165,
+        "europeanBsPrice": 396.81926825617165,
+        "earlyExercisePremium": 0.0,
+        "crr1200DiagnosticPrice": 396.75558795554997,
+        "invertedIvBs2002": 0.5000000000000008,
+        "deltaFd": 0.5789478874847495,
+        "gammaFd": 0.00045473441837707977,
+        "bounds": {
+          "intrinsic": 0.0,
+          "europeanFloor": 108.68857793686948,
+          "lower": 108.68857793686948,
+          "upper": 6000.0
+        }
+      }
+    ],
+    "deepItmPutDetector": {
+      "id": "deep_itm_put_ars_early_exercise",
+      "contractType": "put",
+      "tickerByma": "GFGV6800FE",
+      "spot": 6000.0,
+      "strike": 6800.0,
+      "days": 60,
+      "timeToExpiry": 0.1643835616438356,
+      "rateCont": 0.6213597802292461,
+      "dividendYield": 0.0,
+      "volatility": 0.58,
+      "immediateIntrinsic": 800.0,
+      "americanBs2002Price": 845.8194933394238,
+      "europeanBsmPrice": 640.7029227109788,
+      "crr800Price": 847.2251642777773,
+      "invertedIvBs2002": 0.5800000000000047,
+      "americanMinusEuropeanArs": 205.11657062844506,
+      "americanDelta": -0.7533056998064088,
+      "europeanDelta": -0.49214996076793893,
+      "americanGamma": 0.0006053864884355183,
+      "europeanGamma": 0.00028269461836291827
+    },
+    "scenarioRepricing": [
+      {
+        "tickerByma": "GFGC5600DI",
+        "contractType": "call",
+        "adrPrevUsd": 50.0,
+        "cclPrev": 1200.0,
+        "adrProjectedUsd": 48.0,
+        "cclProjected": 1175.0,
+        "prevSpotArs": 6000.0,
+        "projectedSpotArs": 5640.0,
+        "strikeArs": 5600.0,
+        "timeToExpiryYears": 0.1232876712328767,
+        "dtYears": 0.0027397260273972603,
+        "iv": 0.56,
+        "rateCont": 0.6213597802292461,
+        "prevCloseArs": 958.8327,
+        "expectedAmerican": {
+          "modelFairPrevArs": 958.8326510864822,
+          "modelFairProjectedArs": 678.3100021276182,
+          "fairOpenArs": 678.310051041136,
+          "deltaRepricePct": -29.25668356522092,
+          "deltaAtClose": 0.7992061674368264,
+          "gammaAtClose": 0.00023786649686978006
+        },
+        "diagnosticEuropeanWrong": {
+          "euFairPrevArs": 958.8326510864822,
+          "euFairProjectedArs": 678.3100021276182,
+          "fairOpenArsWrong": 678.310051041136,
+          "fairOpenDiffAmMinusEuArs": 0.0
+        }
+      },
+      {
+        "tickerByma": "GFGC6000DI",
+        "contractType": "call",
+        "adrPrevUsd": 50.0,
+        "cclPrev": 1200.0,
+        "adrProjectedUsd": 48.0,
+        "cclProjected": 1175.0,
+        "prevSpotArs": 6000.0,
+        "projectedSpotArs": 5640.0,
+        "strikeArs": 6000.0,
+        "timeToExpiryYears": 0.1232876712328767,
+        "dtYears": 0.0027397260273972603,
+        "iv": 0.52,
+        "rateCont": 0.6213597802292461,
+        "prevCloseArs": 677.9212,
+        "expectedAmerican": {
+          "modelFairPrevArs": 677.9212275236928,
+          "modelFairProjectedArs": 440.60125965192856,
+          "fairOpenArs": 440.6012321282358,
+          "deltaRepricePct": -35.00701377560758,
+          "deltaAtClose": 0.6952745489013523,
+          "gammaAtClose": 0.00031961383607873967
+        },
+        "diagnosticEuropeanWrong": {
+          "euFairPrevArs": 677.9212275236928,
+          "euFairProjectedArs": 440.60125965192856,
+          "fairOpenArsWrong": 440.6012321282358,
+          "fairOpenDiffAmMinusEuArs": 0.0
+        }
+      },
+      {
+        "tickerByma": "GFGC6600DI",
+        "contractType": "call",
+        "adrPrevUsd": 50.0,
+        "cclPrev": 1200.0,
+        "adrProjectedUsd": 48.0,
+        "cclProjected": 1175.0,
+        "prevSpotArs": 6000.0,
+        "projectedSpotArs": 5640.0,
+        "strikeArs": 6600.0,
+        "timeToExpiryYears": 0.1232876712328767,
+        "dtYears": 0.0027397260273972603,
+        "iv": 0.49,
+        "rateCont": 0.6213597802292461,
+        "prevCloseArs": 361.0092,
+        "expectedAmerican": {
+          "modelFairPrevArs": 361.0092453805346,
+          "modelFairProjectedArs": 202.48272755740072,
+          "fairOpenArs": 202.48268217686615,
+          "deltaRepricePct": -43.91204374379763,
+          "deltaAtClose": 0.4909495401883154,
+          "gammaAtClose": 0.0003863590766033869
+        },
+        "diagnosticEuropeanWrong": {
+          "euFairPrevArs": 361.0092453805346,
+          "euFairProjectedArs": 202.48272755740072,
+          "fairOpenArsWrong": 202.48268217686615,
+          "fairOpenDiffAmMinusEuArs": 0.0
+        }
+      },
+      {
+        "tickerByma": "GFGV5600DI",
+        "contractType": "put",
+        "adrPrevUsd": 50.0,
+        "cclPrev": 1200.0,
+        "adrProjectedUsd": 48.0,
+        "cclProjected": 1175.0,
+        "prevSpotArs": 6000.0,
+        "projectedSpotArs": 5640.0,
+        "strikeArs": 5600.0,
+        "timeToExpiryYears": 0.1232876712328767,
+        "dtYears": 0.0027397260273972603,
+        "iv": 0.54,
+        "rateCont": 0.6213597802292461,
+        "prevCloseArs": 153.7049,
+        "expectedAmerican": {
+          "modelFairPrevArs": 153.70490094474644,
+          "modelFairProjectedArs": 259.87028964576393,
+          "fairOpenArs": 259.8702887010175,
+          "deltaRepricePct": 69.07092012097044,
+          "deltaAtClose": -0.2341139563820131,
+          "gammaAtClose": 0.00031991730793379247
+        },
+        "diagnosticEuropeanWrong": {
+          "euFairPrevArs": 134.15212449459568,
+          "euFairProjectedArs": 220.56173471643706,
+          "fairOpenArsWrong": 240.11451022184139,
+          "fairOpenDiffAmMinusEuArs": 19.755778479176115
+        }
+      },
+      {
+        "tickerByma": "GFGV6000DI",
+        "contractType": "put",
+        "adrPrevUsd": 50.0,
+        "cclPrev": 1200.0,
+        "adrProjectedUsd": 48.0,
+        "cclProjected": 1175.0,
+        "prevSpotArs": 6000.0,
+        "projectedSpotArs": 5640.0,
+        "strikeArs": 6000.0,
+        "timeToExpiryYears": 0.1232876712328767,
+        "dtYears": 0.0027397260273972603,
+        "iv": 0.53,
+        "rateCont": 0.6213597802292461,
+        "prevCloseArs": 289.5929,
+        "expectedAmerican": {
+          "modelFairPrevArs": 289.5928618816033,
+          "modelFairProjectedArs": 464.6128081864929,
+          "fairOpenArs": 464.61284630488956,
+          "deltaRepricePct": 60.43654602888731,
+          "deltaAtClose": -0.3948218012878139,
+          "gammaAtClose": 0.0004718375054027193
+        },
+        "diagnosticEuropeanWrong": {
+          "euFairPrevArs": 242.83776212412704,
+          "euFairProjectedArs": 375.308072442132,
+          "fairOpenArsWrong": 422.06321031800496,
+          "fairOpenDiffAmMinusEuArs": 42.549635986884596
+        }
+      },
+      {
+        "tickerByma": "GFGV7200DI",
+        "contractType": "put",
+        "adrPrevUsd": 50.0,
+        "cclPrev": 1200.0,
+        "adrProjectedUsd": 48.0,
+        "cclProjected": 1175.0,
+        "prevSpotArs": 6000.0,
+        "projectedSpotArs": 5640.0,
+        "strikeArs": 7200.0,
+        "timeToExpiryYears": 0.1232876712328767,
+        "dtYears": 0.0027397260273972603,
+        "iv": 0.58,
+        "rateCont": 0.6213597802292461,
+        "prevCloseArs": 1200.0,
+        "expectedAmerican": {
+          "modelFairPrevArs": 1200.0,
+          "modelFairProjectedArs": 1560.0,
+          "fairOpenArs": 1560.0,
+          "deltaRepricePct": 30.0,
+          "deltaAtClose": -1.0000000000006064,
+          "gammaAtClose": 0.0
+        },
+        "diagnosticEuropeanWrong": {
+          "euFairPrevArs": 915.6732543009175,
+          "euFairProjectedArs": 1178.203379613834,
+          "fairOpenArsWrong": 1462.5301253129164,
+          "fairOpenDiffAmMinusEuArs": 97.46987468708357
+        }
+      }
+    ],
+    "invalidAndArbitrage": [
+      {
+        "id": "put_between_european_floor_and_american_intrinsic",
+        "contractType": "put",
+        "spot": 6000.0,
+        "strike": 7200.0,
+        "days": 60,
+        "rate": 0.6213597802292461,
+        "marketPrice": 950.0,
+        "bounds": {
+          "intrinsic": 1200.0,
+          "europeanFloor": 500.8939114585546,
+          "lower": 1200.0,
+          "upper": 7200.0
+        },
+        "expectedCoreIv": null,
+        "expectedStatus": "BELOW_INTRINSIC",
+        "expectedReason": "BELOW_IMMEDIATE_INTRINSIC"
+      },
+      {
+        "id": "call_below_discounted_parity_floor",
+        "contractType": "call",
+        "spot": 6000.0,
+        "strike": 5500.0,
+        "days": 30,
+        "rate": 0.6213597802292461,
+        "marketPrice": 600.0,
+        "bounds": {
+          "intrinsic": 500.0,
+          "europeanFloor": 773.8366417181905,
+          "lower": 773.8366417181905,
+          "upper": 6000.0
+        },
+        "expectedCoreIv": null,
+        "expectedStatus": "BELOW_INTRINSIC",
+        "expectedReason": "BELOW_DISCOUNTED_PARITY_FLOOR"
+      },
+      {
+        "id": "call_above_upper_bound_spot",
+        "contractType": "call",
+        "spot": 6000.0,
+        "strike": 5500.0,
+        "days": 30,
+        "rate": 0.6213597802292461,
+        "marketPrice": 6050.0,
+        "bounds": {
+          "intrinsic": 500.0,
+          "europeanFloor": 773.8366417181905,
+          "lower": 773.8366417181905,
+          "upper": 6000.0
+        },
+        "expectedCoreIv": null,
+        "expectedStatus": "ABOVE_UPPER_BOUND",
+        "expectedReason": "EXCEEDS_AMERICAN_UPPER_BOUND"
+      },
+      {
+        "id": "put_above_upper_bound_strike",
+        "contractType": "put",
+        "spot": 6000.0,
+        "strike": 7200.0,
+        "days": 60,
+        "rate": 0.6213597802292461,
+        "marketPrice": 7205.0,
+        "bounds": {
+          "intrinsic": 1200.0,
+          "europeanFloor": 500.8939114585546,
+          "lower": 1200.0,
+          "upper": 7200.0
+        },
+        "expectedCoreIv": null,
+        "expectedStatus": "ABOVE_UPPER_BOUND",
+        "expectedReason": "EXCEEDS_AMERICAN_UPPER_BOUND"
+      },
+      {
+        "id": "missing_rate_nan",
+        "contractType": "call",
+        "spot": 6000.0,
+        "strike": 6200.0,
+        "days": 30,
+        "rate": null,
+        "marketPrice": 385.0,
+        "bounds": null,
+        "expectedCoreIv": null,
+        "expectedStatus": "INVALID_INPUT",
+        "expectedReason": "INVALID_DOMAIN"
+      },
+      {
+        "id": "repricing_missing_iv",
+        "contractType": "put",
+        "spot": 6000.0,
+        "strike": 6000.0,
+        "days": 30,
+        "rate": 0.6213597802292461,
+        "iv": null,
+        "expectedFairOpenArs": null,
+        "expectedStatus": "INVALID_MISSING_IV",
+        "expectedReason": "MISSING_OR_NON_POSITIVE_IV"
+      },
+      {
+        "id": "repricing_missing_rate",
+        "contractType": "put",
+        "spot": 6000.0,
+        "strike": 6000.0,
+        "days": 30,
+        "rate": null,
+        "iv": 0.52,
+        "expectedFairOpenArs": null,
+        "expectedStatus": "INVALID_MISSING_RATE",
+        "expectedReason": "MISSING_OR_NON_FINITE_RATE"
+      }
+    ],
+    "syntheticUsdFuturesCip": [
+      {
+        "id": "cip_tamar_30d_sofr_act360",
+        "spotA3500": 1005.5,
+        "arsRateTnaPct": 34.5,
+        "arsNativeTenorDays": 30,
+        "arsRateSource": "BCRA TAMAR",
+        "usdRatePct": 3.9,
+        "usdRateSource": "NY Fed SOFR",
+        "rArsContinuousAct365": 0.3401991069776583,
+        "rUsdContinuousAct365": 0.039539524981064784,
+        "sampleHorizonDays": 46,
+        "expectedForwardAtSampleDays": 1044.330776295714,
+        "buggyForwardWithUsdLog1p": 1044.4993631770076
+      },
+      {
+        "id": "cip_tpm_1d_sofr_act360",
+        "spotA3500": 1005.5,
+        "arsRateTnaPct": 33.0,
+        "arsNativeTenorDays": 1,
+        "arsRateSource": "BCRA TPM",
+        "usdRatePct": 3.9,
+        "usdRateSource": "NY Fed SOFR",
+        "rArsContinuousAct365": 0.3298509117724385,
+        "rUsdContinuousAct365": 0.039539524981064784,
+        "sampleHorizonDays": 46,
+        "expectedForwardAtSampleDays": 1042.969693660008
+      },
+      {
+        "id": "cip_zero_rates_valid",
+        "spotA3500": 1000.0,
+        "arsRateTnaPct": 0.0,
+        "arsNativeTenorDays": 30,
+        "arsRateSource": "BCRA TAMAR",
+        "usdRatePct": 0.0,
+        "usdRateSource": "NY Fed SOFR",
+        "rArsContinuousAct365": 0.0,
+        "rUsdContinuousAct365": 0.0,
+        "sampleHorizonDays": 30,
+        "expectedForwardAtSampleDays": 1000.0
+      }
+    ]
+  }
+}

@@ -115,6 +115,174 @@ def build_fmp_pagination_cases() -> dict[str, Any]:
     }
 
 
+def _gl24_nodes_weights() -> list[tuple[float, float]]:
+    pairs: list[tuple[float, float]] = []
+    n = 24
+    m = (n + 1) // 2
+    for i in range(1, m + 1):
+        z = math.cos(math.pi * (i - 0.25) / (n + 0.5))
+        for _ in range(60):
+            p0 = 1.0
+            p1 = z
+            for k in range(2, n + 1):
+                p2 = ((2 * k - 1) * z * p1 - (k - 1) * p0) / k
+                p0, p1 = p1, p2
+            dp = n * (z * p1 - p0) / (z * z - 1.0)
+            dz = p1 / dp
+            z -= dz
+            if abs(dz) <= 1e-16:
+                break
+        w = 2.0 / ((1.0 - z * z) * dp * dp)
+        pairs.append((-z, w))
+        if abs(z) > 1e-15:
+            pairs.append((z, w))
+    pairs.sort(key=lambda item: item[0])
+    return pairs
+
+
+GL24 = _gl24_nodes_weights()
+
+
+def _safe_exp(log_val: float) -> float:
+    if log_val <= -745.0:
+        return 0.0
+    if log_val >= 709.0:
+        return float("inf")
+    return math.exp(log_val)
+
+
+def _bvn_cdf_plackett(a: float, b: float, rho: float) -> float:
+    if rho == 0.0:
+        return norm_cdf(a) * norm_cdf(b)
+    theta_max = math.asin(max(-1.0, min(1.0, rho)))
+    half = 0.5 * theta_max
+    mid = 0.5 * theta_max
+    acc = 0.0
+    a2_b2 = a * a + b * b
+    two_ab = 2.0 * a * b
+    for node, weight in GL24:
+        th = mid + half * node
+        cos_sq = max(1e-30, math.cos(th) ** 2)
+        ex = -(a2_b2 - two_ab * math.sin(th)) / (2.0 * cos_sq)
+        if ex > -740.0:
+            acc += weight * math.exp(ex)
+    return max(0.0, min(1.0, norm_cdf(a) * norm_cdf(b) + (half * acc) / (2.0 * math.pi)))
+
+
+def _bs2002_call_with_carry(s: float, x: float, tau: float, r: float, b: float, sigma: float) -> float:
+    euro, _, _ = bsm_price_and_greeks(s, x, tau, r, r - b, sigma, "call")
+    intrinsic = max(0.0, s - x)
+    if b >= r:
+        return max(euro, intrinsic)
+    sigma_sq = sigma * sigma
+    c0 = 0.5 - b / sigma_sq
+    disc = c0 * c0 + (2.0 * r) / sigma_sq
+    beta = (c0 + math.sqrt(disc)) if c0 >= 0.0 else ((2.0 * r) / sigma_sq) / (-c0 + math.sqrt(disc))
+    if beta <= 1.0:
+        return max(euro, intrinsic)
+    div_q = r - b
+    b_zero = max(x, (r / div_q) * x)
+    span = (x / (beta - 1.0)) if r <= div_q else ((beta / (beta - 1.0) - r / div_q) * x)
+    if span <= 1e-12 * x:
+        return max(euro, intrinsic)
+
+    def growth(t_rem: float) -> float:
+        if b < 0.0 and math.sqrt(t_rem) > (-sigma / b):
+            return -(sigma_sq) / b
+        return b * t_rem + 2.0 * sigma * math.sqrt(t_rem)
+
+    t1 = 0.5 * (math.sqrt(5.0) - 1.0) * tau
+    h2 = -growth(tau) * (x * x) / (span * b_zero)
+    h1 = -growth(tau - t1) * (x * x) / (span * b_zero)
+    i2 = b_zero + span * (-math.expm1(h2))
+    i1 = b_zero + span * (-math.expm1(h1))
+    if s >= i2:
+        return max(euro, s - x)
+
+    def phi(gamma: float, h: float, barrier_i: float, log_base: float) -> float:
+        lam = -r + gamma * b + 0.5 * gamma * (gamma - 1.0) * sigma_sq
+        kappa = (2.0 * b) / sigma_sq + (2.0 * gamma - 1.0)
+        sig_rt = sigma * math.sqrt(t1)
+        d1 = -(math.log(s / h) + (b + (gamma - 0.5) * sigma_sq) * t1) / sig_rt
+        d2 = d1 - (2.0 * math.log(barrier_i / s)) / sig_rt
+        lp = lam * t1 + log_base
+        c2 = norm_cdf(d2)
+        return _safe_exp(lp) * norm_cdf(d1) - (_safe_exp(lp + kappa * math.log(barrier_i / s)) * c2 if c2 > 0.0 else 0.0)
+
+    def psi(gamma: float, h: float, log_base: float) -> float:
+        lam = -r + gamma * b + 0.5 * gamma * (gamma - 1.0) * sigma_sq
+        kappa = (2.0 * b) / sigma_sq + (2.0 * gamma - 1.0)
+        drift = b + (gamma - 0.5) * sigma_sq
+        rt1 = sigma * math.sqrt(t1)
+        rt2 = sigma * math.sqrt(tau)
+        rho = math.sqrt(t1 / tau)
+        e1 = (math.log(s / i1) + drift * t1) / rt1
+        e2 = (math.log((i2 * i2) / (s * i1)) + drift * t1) / rt1
+        e3 = (math.log(s / i1) - drift * t1) / rt1
+        e4 = (math.log((i2 * i2) / (s * i1)) - drift * t1) / rt1
+        f1 = (math.log(s / h) + drift * tau) / rt2
+        f2 = (math.log((i2 * i2) / (s * h)) + drift * tau) / rt2
+        f3 = (math.log((i1 * i1) / (s * h)) + drift * tau) / rt2
+        f4 = (math.log((s * i1 * i1) / (h * i2 * i2)) + drift * tau) / rt2
+        lp = lam * tau + log_base
+        c1 = _bvn_cdf_plackett(-e1, -f1, rho)
+        c2 = _bvn_cdf_plackett(-e2, -f2, rho)
+        c3 = _bvn_cdf_plackett(-e3, -f3, -rho)
+        c4 = _bvn_cdf_plackett(-e4, -f4, -rho)
+        return (
+            (_safe_exp(lp) * c1 if c1 > 0.0 else 0.0)
+            - (_safe_exp(lp + kappa * math.log(i2 / s)) * c2 if c2 > 0.0 else 0.0)
+            - (_safe_exp(lp + kappa * math.log(i1 / s)) * c3 if c3 > 0.0 else 0.0)
+            + (_safe_exp(lp + kappa * math.log(i1 / i2)) * c4 if c4 > 0.0 else 0.0)
+        )
+
+    log_s = math.log(s)
+    lb2 = beta * math.log(s / i2)
+    lb1 = beta * math.log(s / i1)
+    val = (
+        (i2 - x) * _safe_exp(lb2)
+        - (i2 - x) * phi(beta, i2, i2, lb2)
+        + phi(1.0, i2, i2, log_s)
+        - phi(1.0, i1, i2, log_s)
+        - x * phi(0.0, i2, i2, 0.0)
+        + x * phi(0.0, i1, i2, 0.0)
+        + (i1 - x) * phi(beta, i1, i2, lb1)
+        - (i1 - x) * psi(beta, i1, lb1)
+        + psi(1.0, i1, log_s)
+        - psi(1.0, x, log_s)
+        - x * psi(0.0, i1, 0.0)
+        + x * psi(0.0, x, 0.0)
+    )
+    return max(val, euro, intrinsic)
+
+
+def bs2002_american_price_and_greeks(
+    spot: float,
+    strike: float,
+    t_years: float,
+    rate: float,
+    div_yield: float,
+    vol: float,
+    opt_type: str,
+) -> tuple[float, float, float]:
+    if opt_type == "call" and rate >= 0.0 and div_yield <= 0.0:
+        return bsm_price_and_greeks(spot, strike, t_years, rate, div_yield, vol, "call")
+
+    def pricer(s_val: float) -> float:
+        carry = rate - div_yield
+        if opt_type == "call":
+            return _bs2002_call_with_carry(s_val, strike, t_years, rate, carry, vol)
+        return _bs2002_call_with_carry(strike, s_val, t_years, div_yield, -carry, vol)
+
+    p0 = pricer(spot)
+    h = spot * 1e-4
+    p_up = pricer(spot + h)
+    p_dn = pricer(spot - h)
+    delta = (p_up - p_dn) / (2.0 * h)
+    gamma = (p_up - 2.0 * p0 + p_dn) / (h * h)
+    return p0, delta, gamma
+
+
 def build_bsm_repricing_cases() -> dict[str, Any]:
     prev_spot_ars = 7200.0
     adr_price_usd = 52.40
@@ -134,10 +302,11 @@ def build_bsm_repricing_cases() -> dict[str, Any]:
     ]
     cases = []
     for sym, ctype, strike, iv in specs:
-        bs0, d0, g0 = bsm_price_and_greeks(prev_spot_ars, strike, t_years, rate_cont, 0.0, iv, ctype)
-        bs1, _, _ = bsm_price_and_greeks(spot_teorico, strike, t_years, rate_cont, 0.0, iv, ctype)
-        prev_close = round(bs0 * 1.015, 6)  # pequeño desvío real de cierre sobre BSM puro
-        fair_open = max(0.0, prev_close + (bs1 - bs0))
+        eu0, _, _ = bsm_price_and_greeks(prev_spot_ars, strike, t_years, rate_cont, 0.0, iv, ctype)
+        am0, d0, g0 = bs2002_american_price_and_greeks(prev_spot_ars, strike, t_years, rate_cont, 0.0, iv, ctype)
+        am1, _, _ = bs2002_american_price_and_greeks(spot_teorico, strike, t_years, rate_cont, 0.0, iv, ctype)
+        prev_close = round(eu0 * 1.015, 6)  # conserva prevCloseArs inmutable del input histórico
+        fair_open = max(0.0, prev_close + (am1 - am0))
         delta_pct = ((fair_open - prev_close) / prev_close) * 100.0
         cases.append({
             "input": {
@@ -156,8 +325,8 @@ def build_bsm_repricing_cases() -> dict[str, Any]:
                 "prevCloseArs": prev_close,
                 "fairOpenArs": fair_open,
                 "deltaRepricePct": delta_pct,
-                "bsmFairPrevArs": bs0,
-                "bsmFairProjectedArs": bs1,
+                "bsmFairPrevArs": am0,
+                "bsmFairProjectedArs": am1,
                 "deltaAtClose": d0,
                 "gammaAtClose": g0,
             },

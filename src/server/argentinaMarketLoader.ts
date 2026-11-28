@@ -105,12 +105,21 @@ import {
   type QuantitativeFvgResult,
 } from '../core/microstructure/fvgFobEngine.js';
 import {
-  greeksAmericanFiniteDiffOrAnalytical,
   priceAmericanBjerksund2002,
   solveImpliedVolAmericanDetailed,
   type AmericanIvStatus,
   type ImpliedVolResolution,
 } from '../core/options/american.js';
+import {
+  buildCanonicalArsRateCurve,
+  tnaToContinuousRate,
+  usdOvernightAct360ToContinuousAct365,
+} from '../core/ggal/types.js';
+import {
+  computeBymaOptionEvalParams,
+  greeksBymaAmericanBs02,
+  priceBymaAmericanBs02,
+} from '../core/ggal/volTriangle.js';
 import { MIN_CONTRACTUAL_EXPIRY_SEC } from '../core/options/blackScholes.js';
 import {
   resolveArOiProvenance,
@@ -1437,11 +1446,20 @@ const SYNTHETIC_MONTH_ABBR = [
  * `F_USD(T) = S_A3500 · exp((r_ARS − r_USD) · T)`, con `T = días / 365`.
  * Devuelve `[]` si falta cualquiera de las tasas o el tipo de cambio mayorista (sin inventar valores).
  */
+function resolveArsSourceNativeTenorDays(arsRateSource: string): number {
+  const norm = arsRateSource.trim().toUpperCase();
+  if (norm.includes('TPM') || norm.includes('POL. MONETARIA') || norm.includes('1D')) {
+    return 1;
+  }
+  return 30;
+}
+
 export function computeSyntheticUsdFuturesCurve(params: {
   readonly nowSec: number;
   readonly a3500: number | null;
   readonly arsRateTnaPct: number | null;
   readonly arsRateSource: string;
+  readonly arsNativeTenorDays?: number;
   readonly usdRatePct: number | null;
   readonly usdRateSource: string;
   readonly ccl: number | null;
@@ -1454,16 +1472,19 @@ export function computeSyntheticUsdFuturesCurve(params: {
     a3500 <= 0 ||
     arsRateTnaPct === null ||
     !Number.isFinite(arsRateTnaPct) ||
-    arsRateTnaPct <= 0 ||
     usdRatePct === null ||
-    !Number.isFinite(usdRatePct) ||
-    usdRatePct < 0
+    !Number.isFinite(usdRatePct)
   ) {
     return [];
   }
+  const arsTenorDays =
+    params.arsNativeTenorDays ?? resolveArsSourceNativeTenorDays(params.arsRateSource);
+  const rArsCont = tnaToContinuousRate(arsRateTnaPct / 100, arsTenorDays);
+  const rUsdCont = usdOvernightAct360ToContinuousAct365(usdRatePct / 100);
+  if (!Number.isFinite(rArsCont) || !Number.isFinite(rUsdCont)) {
+    return [];
+  }
   const count = params.monthsCount ?? 6;
-  const rArsCont = (365 / 30) * Math.log(1 + (arsRateTnaPct / 100) * (30 / 365));
-  const rUsdCont = Math.log(1 + usdRatePct / 100);
   const nowDate = new Date(params.nowSec * 1_000);
   let startYear = nowDate.getUTCFullYear();
   let startMonth = nowDate.getUTCMonth();
@@ -6451,7 +6472,7 @@ export class ArgentinaMarketRuntime {
       .map((p) => p.rvPct);
 
     const dateKeyUtc = new Date(nowSec * 1_000).toISOString().slice(0, 10);
-    const rateForSmile = Number.isFinite(evalRate) ? evalRate : 0;
+    const rateForSmile = Number.isFinite(evalRate) ? evalRate : Number.NaN;
 
     const smileOtmMap = new Map<string, SeparatedSmileResult>();
     const smileAllMap = new Map<string, SeparatedSmileResult>();
@@ -8031,15 +8052,71 @@ export class ArgentinaMarketRuntime {
               : 'HISTORICAL_CLOSE';
         const dividendYield = STOCK_META_MAP.get(underlying)?.dividendYield ?? 0;
 
-        // Tasa libre de riesgo desde BCRA BADLAR/TAMAR/TPM/PF; sin fallback inventado si falta BCRA
-        const rateTnaPct =
-          macroData.variables.badlarTna ??
-          macroData.variables.tamarTna ??
-          macroData.variables.tpmTna ??
-          macroData.variables.plazoFijoTna ??
-          null;
-        const continuousRate =
-          rateTnaPct !== null && rateTnaPct > 0 ? Math.log(1 + rateTnaPct / 100) : null;
+        // Tasa libre de riesgo desde BCRA BADLAR/TAMAR/TPM/PF preservando plazo nativo ACT/365; sin fallback inventado si falta BCRA
+        const primaryArsBenchmark: {
+          readonly rateTnaPct: number;
+          readonly nativeTenorDays: number;
+          readonly source: string;
+        } | null =
+          macroData.variables.badlarTna !== null && Number.isFinite(macroData.variables.badlarTna)
+            ? { rateTnaPct: macroData.variables.badlarTna, nativeTenorDays: 30, source: 'BCRA_BADLAR_30D' }
+            : macroData.variables.tamarTna !== null && Number.isFinite(macroData.variables.tamarTna)
+              ? { rateTnaPct: macroData.variables.tamarTna, nativeTenorDays: 30, source: 'BCRA_TAMAR_30D' }
+              : macroData.variables.tpmTna !== null && Number.isFinite(macroData.variables.tpmTna)
+                ? { rateTnaPct: macroData.variables.tpmTna, nativeTenorDays: 1, source: 'BCRA_TPM_1D' }
+                : macroData.variables.plazoFijoTna !== null && Number.isFinite(macroData.variables.plazoFijoTna)
+                  ? { rateTnaPct: macroData.variables.plazoFijoTna, nativeTenorDays: 30, source: 'ARGDATOS_PF_30D' }
+                  : null;
+        const rateTnaPct = primaryArsBenchmark?.rateTnaPct ?? null;
+        const computedContRate =
+          primaryArsBenchmark !== null
+            ? tnaToContinuousRate(
+                primaryArsBenchmark.rateTnaPct / 100,
+                primaryArsBenchmark.nativeTenorDays,
+              )
+            : Number.NaN;
+        const continuousRate = Number.isFinite(computedContRate) ? computedContRate : null;
+
+        const bmbCaucion1d =
+          dualBmbSnap !== null &&
+          dualBmbSnap.health.connected &&
+          (dualBmbSnap.health.status === 'READY' || dualBmbSnap.health.status === 'CONNECTED_L2')
+            ? [...dualBmbSnap.cauciones]
+                .filter(
+                  (c) =>
+                    c.currency === 'ARS' &&
+                    c.termDays > 0 &&
+                    c.tnaWeighted !== null &&
+                    Number.isFinite(c.tnaWeighted),
+                )
+                .sort((a, b) => a.termDays - b.termDays)[0] ?? null
+            : null;
+        const { rateCurveArs } = buildCanonicalArsRateCurve({
+          caucion1d:
+            bmbCaucion1d !== null && bmbCaucion1d.tnaWeighted !== null
+              ? {
+                  tnaPct: bmbCaucion1d.tnaWeighted,
+                  days: bmbCaucion1d.termDays,
+                  source: `BMB Caución (${String(bmbCaucion1d.termDays)}d)`,
+                }
+              : macroData.variables.tpmTna !== null &&
+                  Number.isFinite(macroData.variables.tpmTna) &&
+                  macroData.variables.badlarTna === null &&
+                  macroData.variables.tamarTna === null
+                ? {
+                    tnaPct: macroData.variables.tpmTna,
+                    days: 1,
+                    source: 'BCRA TPM 1d',
+                  }
+                : null,
+          tamarTnaPct: macroData.variables.tamarTna,
+          badlarTnaPct: macroData.variables.badlarTna,
+          plazoFijoTnaPct: macroData.variables.plazoFijoTna,
+          optionsRateTnaPct: rateTnaPct,
+          ...(primaryArsBenchmark !== null
+            ? { optionsRateNativeTenorDays: primaryArsBenchmark.nativeTenorDays }
+            : {}),
+        });
 
         const rv20 = computeDailyRealizedVol(bars, 20);
         const rv60 = computeDailyRealizedVol(bars, 60);
@@ -8340,7 +8417,20 @@ export class ArgentinaMarketRuntime {
           if (sample === undefined) {
             continue;
           }
-          const tExp = (sample.expiryUtcSec - nowSec) / 31_536_000;
+          const bymaEval =
+            spot !== null && spot > 0 && rateCurveArs.length > 0
+              ? computeBymaOptionEvalParams({
+                  asOfUtcSec: nowSec,
+                  spot24hArs: spot,
+                  expiryDateKey: sample.expirationDate,
+                  expiry1530UtcSec: sample.expiryUtcSec,
+                  arHolidays: this.arHolidays,
+                  rateCurve: rateCurveArs,
+                })
+              : null;
+          const sliceEvalSpot = bymaEval?.adjustedSpotArs ?? Number.NaN;
+          const sliceEvalRate = bymaEval?.rEff ?? Number.NaN;
+          const sliceForward = bymaEval?.forwardArs ?? Number.NaN;
           const calls: ArOptionContractDto[] = [];
           const puts: ArOptionContractDto[] = [];
           const volQuotes: VolQuoteInput[] = [];
@@ -8356,8 +8446,8 @@ export class ArgentinaMarketRuntime {
             strikeSet.add(parsed.strike);
             const { bid, ask, last } = row;
             const resolution = solveImpliedVolAmericanDetailed({
-              instrumentId: parsed.symbol, spot: spot ?? Number.NaN, strike: parsed.strike,
-              rate: evalRate, dividendYield, contractType: parsed.contractType,
+              instrumentId: parsed.symbol, spot: sliceEvalSpot, strike: parsed.strike,
+              rate: sliceEvalRate, dividendYield: 0, contractType: parsed.contractType,
               asOfUtcSec: nowSec, expiryUtcSec: parsed.expiryUtcSec, bid, ask, last,
               source: row.quoteSource ?? 'DATA912', quoteAsOfUtcSec: row.quoteAsOfUtcSec ?? null,
               maxQuoteAgeSec: 30, bypassStaleness: overview.feedStatus === 'EOD_CIERRE',
@@ -8398,11 +8488,8 @@ export class ArgentinaMarketRuntime {
                 : 0;
 
             const iv = resolution.impliedVol;
-            const greeks = spot !== null && iv !== null
-              ? greeksAmericanFiniteDiffOrAnalytical({
-                  spot, strike: parsed.strike, timeToExpiry: tExp,
-                  rate: evalRate, dividendYield, volatility: iv, contractType: parsed.contractType,
-                })
+            const greeks = bymaEval !== null && iv !== null
+              ? greeksBymaAmericanBs02(bymaEval, parsed.strike, iv, parsed.contractType)
               : null;
 
             if (iv !== null && mid !== null && mid > 0) {
@@ -8419,10 +8506,7 @@ export class ArgentinaMarketRuntime {
               });
             }
 
-            const forward =
-              spot !== null && Number.isFinite(evalRate)
-                ? spot * Math.exp((evalRate - dividendYield) * tExp)
-                : Number.NaN;
+            const forward = sliceForward;
 
             let exposureIndex: number | null = null;
             let sliceExposureIndex: number | null = null;
@@ -8431,7 +8515,7 @@ export class ArgentinaMarketRuntime {
               sharesPerContract !== null &&
               spot !== null &&
               spot > 0 &&
-              Number.isFinite(evalRate) &&
+              Number.isFinite(sliceEvalRate) &&
               Number.isFinite(forward) &&
               iv !== null
             ) {
@@ -8442,10 +8526,10 @@ export class ArgentinaMarketRuntime {
                 openInterest: modelOpenInterest,
                 ...(row.nominalVol !== null ? { volume: row.nominalVol } : {}),
                 sharesPerContract,
-                spot,
+                spot: sliceEvalSpot,
                 forward,
-                rate: evalRate,
-                dividendYield,
+                rate: sliceEvalRate,
+                dividendYield: 0,
                 iv,
                 ...(bid !== null && bid >= 0 ? { bid } : {}),
                 ...(ask !== null && ask > 0 ? { ask } : {}),
@@ -8538,16 +8622,16 @@ export class ArgentinaMarketRuntime {
             return computeMedian(nearAtmIvs) ?? computeMedian(volQuotes.map((q) => q.iv)) ?? Number.NaN;
           };
 
-          if (spot !== null && spot > 0 && Number.isFinite(evalRate) && volQuotes.length >= 4) {
-            const forward = spot * Math.exp((evalRate - dividendYield) * tExp);
+          if (bymaEval !== null && Number.isFinite(sliceEvalRate) && volQuotes.length >= 4) {
+            const forward = bymaEval.forwardArs;
             const slice = buildVolSlice(
               {
-                timeToExpiry: tExp,
+                timeToExpiry: bymaEval.tExpYears,
                 expirySec: sample.expiryUtcSec,
                 forward,
-                spot,
-                rate: evalRate,
-                dividendYield,
+                spot: bymaEval.adjustedSpotArs,
+                rate: sliceEvalRate,
+                dividendYield: 0,
                 quotes: volQuotes,
               },
               {
@@ -8561,9 +8645,9 @@ export class ArgentinaMarketRuntime {
             if (slice.isValid) {
               validSlice = slice;
               const metrics = computeSliceVolMetrics(slice, {
-                spot,
-                rate: evalRate,
-                dividendYield,
+                spot: bymaEval.adjustedSpotArs,
+                rate: sliceEvalRate,
+                dividendYield: 0,
                 deltaConvention: 'spotBsm',
               });
               ivAtm = metrics.ivAtm;
@@ -8571,7 +8655,7 @@ export class ArgentinaMarketRuntime {
               butterfly25 = metrics.butterfly25;
               butterflyArbitrageFree = metrics.isButterflyArbitrageFree;
             }
-            if (!Number.isFinite(ivAtm)) {
+            if (!Number.isFinite(ivAtm) && spot !== null && spot > 0) {
               // Mediana de IV de strikes cercanos al ATM (+/- 12%) si la interpolación de slice cae fuera de soporte
               ivAtm = computeNearAtmFallbackIv(spot);
             }
@@ -8582,7 +8666,7 @@ export class ArgentinaMarketRuntime {
           const sortedStrikes = [...strikeSet].sort((a, b) => a - b);
 
           const computeTheoForDto = (c: ArOptionContractDto): ArOptionContractDto => {
-            if (spot === null || spot <= 0 || !Number.isFinite(evalRate)) {
+            if (bymaEval === null || !Number.isFinite(sliceEvalRate)) {
               return c;
             }
             const sliceVol = validSlice !== null ? evaluateSliceIvAtStrike(validSlice, c.strike) : Number.NaN;
@@ -8596,10 +8680,7 @@ export class ArgentinaMarketRuntime {
               return c;
             }
             if (sample.expiryUtcSec - nowSec <= MIN_CONTRACTUAL_EXPIRY_SEC) return c;
-            const theo = priceAmericanBjerksund2002({
-              spot, strike: c.strike, timeToExpiry: tExp, rate: evalRate,
-              dividendYield, volatility: modelVol, contractType: c.contractType,
-            });
+            const theo = priceBymaAmericanBs02(bymaEval, c.strike, modelVol, c.contractType);
             return Number.isFinite(theo) && theo >= 0
               ? { ...c, theoreticalPrice: Math.round(theo * 100) / 100, theoreticalPriceModel: 'AMERICAN_BS2002_SURFACE' }
               : c;

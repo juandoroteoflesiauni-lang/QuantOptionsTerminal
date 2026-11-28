@@ -432,12 +432,12 @@
         "expected": {
           "tickerByma": "GFGV7000DI",
           "prevCloseArs": 243.366367,
-          "fairOpenArs": 439.5631770387116,
-          "deltaRepricePct": 80.61788177933052,
-          "bsmFairPrevArs": 239.76982009417134,
-          "bsmFairProjectedArs": 435.966630132883,
-          "deltaAtClose": -0.33103796195197865,
-          "gammaAtClose": 0.0003565308770234018
+          "fairOpenArs": 452.90597062324093,
+          "deltaRepricePct": 86.10047731995807,
+          "bsmFairPrevArs": 248.65426577248672,
+          "bsmFairProjectedArs": 458.1938693957277,
+          "deltaAtClose": -0.34924456871231585,
+          "gammaAtClose": 0.0003905230965492479
         }
       }
     ]
