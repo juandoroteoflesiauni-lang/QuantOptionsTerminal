@@ -1,9 +1,12 @@
 import { normCdf } from '../options/math.js';
 import type {
+  AvwapPillarApplicability,
+  AvwapPillarAvailability,
   AvwapPolarity,
   IassBreakdown,
   IassConfig,
   IassFeatures,
+  IassPillarKey,
 } from './types.js';
 
 export interface FamilyPriorRegistryEntry {
@@ -155,16 +158,69 @@ function renormalizedPillar(
   if (den <= 0) {
     return [null, 0];
   }
-  const cov = totalPossible > 0 ? Math.min(1, den / totalPossible) : 1;
+  const cov = totalPossible > 0 ? cleanUnitRatio(den, totalPossible) : 1;
   return [clamp(num / den, 0, 1), cov];
+}
+
+function cleanUnitRatio(num: number, den: number): number {
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) {
+    return Number.NaN;
+  }
+  const raw = num / den;
+  if (raw < 0 && raw >= -1e-12) {
+    return 0;
+  }
+  if (raw > 1 && raw <= 1 + 1e-12) {
+    return 1;
+  }
+  return raw;
+}
+
+function cleanScore100(val: number): number {
+  if (!Number.isFinite(val)) {
+    return Number.NaN;
+  }
+  if (val < 0 && val >= -1e-12) {
+    return 0;
+  }
+  if (val > 100 && val <= 100 + 1e-12) {
+    return 100;
+  }
+  return val;
+}
+
+function validateMinApplicableCoverage(config: IassConfig): void {
+  if (
+    config.minApplicableCoverage !== undefined &&
+    (!Number.isFinite(config.minApplicableCoverage) ||
+      config.minApplicableCoverage < 0 ||
+      config.minApplicableCoverage > 1)
+  ) {
+    throw new RangeError(
+      `minApplicableCoverage must be finite in [0, 1], got ${String(config.minApplicableCoverage)}`,
+    );
+  }
 }
 
 export function classifyIassTier(
   scoreConservative: number,
-  dataCoverage: number,
+  applicableCoverage: number,
   config: IassConfig = DEFAULT_IASS_CONFIG,
+  scoreAvailable?: number,
 ): IassBreakdown['tier'] {
-  if (dataCoverage <= 0 || !Number.isFinite(scoreConservative)) {
+  validateMinApplicableCoverage(config);
+  if (
+    !Number.isFinite(applicableCoverage) ||
+    applicableCoverage <= 0 ||
+    !Number.isFinite(scoreConservative) ||
+    (scoreAvailable !== undefined && !Number.isFinite(scoreAvailable))
+  ) {
+    return 'INSUFFICIENT_DATA';
+  }
+  if (
+    config.minApplicableCoverage !== undefined &&
+    applicableCoverage < config.minApplicableCoverage
+  ) {
     return 'INSUFFICIENT_DATA';
   }
   if (scoreConservative >= config.tier1Min) {
@@ -180,17 +236,30 @@ function uniqueStrings(items: readonly string[]): readonly string[] {
   return [...new Set(items)];
 }
 
+function classifyObservedPillarAvailability(
+  pillarScore: number | null,
+  cov: number,
+): AvwapPillarAvailability {
+  if (pillarScore === null || !Number.isFinite(pillarScore) || cov <= 0) {
+    return 'MISSING';
+  }
+  return cov >= 1 - 1e-12 ? 'OBSERVED_COMPLETE' : 'OBSERVED_PARTIAL';
+}
+
 /**
- * Deterministic Institutional Anchor Significance Score (IASS) engine.
- * Pure 1:1 port of `research/avwap_oracle/src/avwap_oracle/scoring/iass.py`.
+ * Deterministic Institutional Anchor Significance Score (IASS) engine with:
+ * - Effective intra-pillar coverage `e_j = a_j * w_j * cov_j`
+ * - Explicit structural applicability vs missing/stale availability
+ * - Prior-free deterministic Manski worst-case partial-identification bounds `[manskiLower, manskiUpper]`
  */
 export function computeIass(
   features: IassFeatures,
   config: IassConfig = DEFAULT_IASS_CONFIG,
 ): IassBreakdown {
   validateIassConfig(config);
+  validateMinApplicableCoverage(config);
 
-  const polarity: AvwapPolarity = features.polarity ?? 'LONG';
+  const polarity: AvwapPolarity = features.polarity ?? 'NEUTRAL';
   const oratsOpraCovered = features.oratsOpraCovered ?? true;
   const floatIsPit = features.floatIsPit ?? false;
   const allowNonPitFloatSensitivity = features.allowNonPitFloatSensitivity ?? false;
@@ -198,38 +267,69 @@ export function computeIass(
   const surpriseIsPitVerified = features.surpriseIsPitVerified ?? false;
   const atrValid = features.atrValid ?? true;
 
+  const defaultDApplicability: AvwapPillarApplicability =
+    features.derivativesSupported === false || features.marketProfile === 'BYMA_LITE'
+      ? 'NOT_SUPPORTED'
+      : 'APPLICABLE';
+
+  const applicability: Readonly<Record<IassPillarKey, AvwapPillarApplicability>> = {
+    M: features.pillarApplicability?.M ?? 'APPLICABLE',
+    D: features.pillarApplicability?.D ?? defaultDApplicability,
+    F: features.pillarApplicability?.F ?? 'APPLICABLE',
+    S: features.pillarApplicability?.S ?? 'APPLICABLE',
+  };
+
+  const freshness = {
+    M: features.pillarFreshness?.M ?? 'FRESH',
+    D: features.pillarFreshness?.D ?? 'FRESH',
+    F: features.pillarFreshness?.F ?? 'FRESH',
+    S: features.pillarFreshness?.S ?? 'FRESH',
+  } as const;
+
   const reasons: string[] = [];
 
   // Pillar M: Participation & Liquidity
-  const mRvol: number | null = isValidFiniteNumber(features.rvolZ)
-    ? normCdf(features.rvolZ)
-    : null;
-
+  let mRvol: number | null = null;
   let mFloat: number | null = null;
-  if (isValidFiniteNumber(features.floatTurnoverPct) && features.floatTurnoverPct >= 0) {
-    const floatPitOk =
-      floatIsPit &&
-      (features.floatAsofUtcSec === undefined ||
-        features.floatAsofUtcSec === null ||
-        features.floatAsofUtcSec <= features.featureAsof);
-    if (floatPitOk) {
-      mFloat = 1 - Math.exp(-features.floatTurnoverPct / config.floatTurnoverScale);
-    } else if (allowNonPitFloatSensitivity) {
-      reasons.push('FLOAT_NON_PIT_SNAPSHOT', 'FLOAT_NON_PIT_SENSITIVITY_ENABLED');
-      mFloat = 1 - Math.exp(-features.floatTurnoverPct / config.floatTurnoverScale);
-    } else {
-      reasons.push('FLOAT_NON_PIT_SNAPSHOT');
+  let mAuction: number | null = null;
+  let pM: number | null = null;
+  let covM = 0;
+  let availM: AvwapPillarAvailability;
+
+  if (applicability.M !== 'APPLICABLE') {
+    availM = applicability.M;
+  } else if (freshness.M === 'STALE') {
+    availM = 'STALE';
+    reasons.push('PILLAR_M_STALE');
+  } else {
+    mRvol = isValidFiniteNumber(features.rvolZ) ? normCdf(features.rvolZ) : null;
+
+    if (isValidFiniteNumber(features.floatTurnoverPct) && features.floatTurnoverPct >= 0) {
+      const floatPitOk =
+        floatIsPit &&
+        (features.floatAsofUtcSec === undefined ||
+          features.floatAsofUtcSec === null ||
+          features.floatAsofUtcSec <= features.featureAsof);
+      if (floatPitOk) {
+        mFloat = 1 - Math.exp(-features.floatTurnoverPct / config.floatTurnoverScale);
+      } else if (allowNonPitFloatSensitivity) {
+        reasons.push('FLOAT_NON_PIT_SNAPSHOT', 'FLOAT_NON_PIT_SENSITIVITY_ENABLED');
+        mFloat = 1 - Math.exp(-features.floatTurnoverPct / config.floatTurnoverScale);
+      } else {
+        reasons.push('FLOAT_NON_PIT_SNAPSHOT');
+      }
     }
+
+    mAuction = isValidFiniteNumber(features.auctionRatioZ)
+      ? normCdf(features.auctionRatioZ)
+      : null;
+
+    [pM, covM] = renormalizedPillar(
+      { M_rvol: mRvol, M_float: mFloat, M_auction: mAuction },
+      config.mSubweights,
+    );
+    availM = classifyObservedPillarAvailability(pM, covM);
   }
-
-  const mAuction: number | null = isValidFiniteNumber(features.auctionRatioZ)
-    ? normCdf(features.auctionRatioZ)
-    : null;
-
-  const [pM, covM] = renormalizedPillar(
-    { M_rvol: mRvol, M_float: mFloat, M_auction: mAuction },
-    config.mSubweights,
-  );
 
   // Pillar D: Derivatives Repricing
   let dMove: number | null = null;
@@ -238,8 +338,15 @@ export function computeIass(
   let dTerm: number | null = null;
   let pD: number | null = null;
   let covD = 0;
+  let availD: AvwapPillarAvailability;
 
-  if (!oratsOpraCovered) {
+  if (applicability.D !== 'APPLICABLE') {
+    availD = applicability.D;
+  } else if (freshness.D === 'STALE') {
+    availD = 'STALE';
+    reasons.push('PILLAR_D_STALE');
+  } else if (!oratsOpraCovered) {
+    availD = 'MISSING';
     reasons.push('MISSING_ORATS_OPRA_COVERAGE');
   } else {
     if (features.oiSource === 'MASSIVE_FALLBACK') {
@@ -280,24 +387,19 @@ export function computeIass(
       }
     }
 
-    const dVals: Record<string, number | null> = {
-      D_move: dMove,
-      D_shock: dShock,
-      D_iv: dIv,
-    };
-    const dWeights: Record<string, number> = {
-      D_move: config.dSubweights.D_move,
-      D_shock: config.dSubweights.D_shock,
-      D_iv: config.dSubweights.D_iv,
-    };
-    if (dTerm !== null) {
-      dVals['D_term'] = dTerm;
-      dWeights['D_term'] = config.dSubweights.D_term;
-    }
-    [pD, covD] = renormalizedPillar(dVals, dWeights);
+    [pD, covD] = renormalizedPillar(
+      {
+        D_move: dMove,
+        D_shock: dShock,
+        D_iv: dIv,
+        D_term: dTerm,
+      },
+      config.dSubweights,
+    );
     if (pD === null) {
       reasons.push('PILLAR_D_NO_VALID_SUBCOMPONENTS');
     }
+    availD = classifyObservedPillarAvailability(pD, covD);
   }
 
   // Pillar F: Catalyst & Mandate
@@ -305,8 +407,15 @@ export function computeIass(
   let fSurprise: number | null = null;
   let pF: number | null = null;
   let covF = 0;
+  let availF: AvwapPillarAvailability;
 
-  if (!catalystDataAvailable) {
+  if (applicability.F !== 'APPLICABLE') {
+    availF = applicability.F;
+  } else if (freshness.F === 'STALE') {
+    availF = 'STALE';
+    reasons.push('PILLAR_F_STALE');
+  } else if (!catalystDataAvailable) {
+    availF = 'MISSING';
     reasons.push('CATALYST_DATA_UNAVAILABLE');
   } else {
     const famKey = features.family.trim().toUpperCase();
@@ -340,6 +449,9 @@ export function computeIass(
           reasons.push('SURPRISE_EXCLUDED_NON_PIT');
         }
       }
+      availF = 'OBSERVED_COMPLETE';
+    } else {
+      availF = 'MISSING';
     }
   }
 
@@ -348,22 +460,32 @@ export function computeIass(
   let sDisp: number | null = null;
   let pS: number | null = null;
   let covS = 0;
+  let availS: AvwapPillarAvailability;
 
-  const atrCausalOk =
-    atrValid &&
-    (features.atrAvailableAtUtcSec === undefined ||
-      features.atrAvailableAtUtcSec === null ||
-      features.atrAvailableAtUtcSec <= features.featureAsof);
-  if (!atrCausalOk) {
-    reasons.push('ATR_UNAVAILABLE_OR_NON_CAUSAL');
+  if (applicability.S !== 'APPLICABLE') {
+    availS = applicability.S;
+  } else if (freshness.S === 'STALE') {
+    availS = 'STALE';
+    reasons.push('PILLAR_S_STALE');
   } else {
-    if (isValidFiniteNumber(features.gapAtr)) {
-      sGap = Math.tanh(Math.abs(features.gapAtr) / config.sGapScale);
+    const atrCausalOk =
+      atrValid &&
+      (features.atrAvailableAtUtcSec === undefined ||
+        features.atrAvailableAtUtcSec === null ||
+        features.atrAvailableAtUtcSec <= features.featureAsof);
+    if (!atrCausalOk) {
+      availS = 'MISSING';
+      reasons.push('ATR_UNAVAILABLE_OR_NON_CAUSAL');
+    } else {
+      if (isValidFiniteNumber(features.gapAtr)) {
+        sGap = Math.tanh(Math.abs(features.gapAtr) / config.sGapScale);
+      }
+      if (isValidFiniteNumber(features.closeDispAtr)) {
+        sDisp = Math.tanh(Math.abs(features.closeDispAtr) / config.sDispScale);
+      }
+      [pS, covS] = renormalizedPillar({ S_gap: sGap, S_disp: sDisp }, config.sSubweights);
+      availS = classifyObservedPillarAvailability(pS, covS);
     }
-    if (isValidFiniteNumber(features.closeDispAtr)) {
-      sDisp = Math.tanh(Math.abs(features.closeDispAtr) / config.sDispScale);
-    }
-    [pS, covS] = renormalizedPillar({ S_gap: sGap, S_disp: sDisp }, config.sSubweights);
   }
 
   const componentScores: Readonly<Record<string, number | null>> = {
@@ -381,34 +503,83 @@ export function computeIass(
   };
   const pillarScores = { M: pM, D: pD, F: pF, S: pS };
   const componentCoverage = { M: covM, D: covD, F: covF, S: covS };
+  const pillarAvailability: Readonly<Record<IassPillarKey, AvwapPillarAvailability>> = {
+    M: availM,
+    D: availD,
+    F: availF,
+    S: availS,
+  };
 
-  const weightedPairs: readonly [number, number | null][] = [
-    [config.weightM, pM],
-    [config.weightD, pD],
-    [config.weightF, pF],
-    [config.weightS, pS],
+  const wSystem = config.weightM + config.weightD + config.weightF + config.weightS;
+  const pillarEntries: readonly {
+    readonly key: IassPillarKey;
+    readonly w: number;
+    readonly app: AvwapPillarApplicability;
+    readonly cov: number;
+    readonly score: number | null;
+  }[] = [
+    { key: 'M', w: config.weightM, app: applicability.M, cov: covM, score: pM },
+    { key: 'D', w: config.weightD, app: applicability.D, cov: covD, score: pD },
+    { key: 'F', w: config.weightF, app: applicability.F, cov: covF, score: pF },
+    { key: 'S', w: config.weightS, app: applicability.S, cov: covS, score: pS },
   ];
 
-  let rawCoverage = 0;
-  let weightedSum = 0;
-  for (const [w, val] of weightedPairs) {
-    if (isValidFiniteNumber(val)) {
-      rawCoverage += w;
-      weightedSum += w * val;
+  let wApplicable = 0;
+  let wObserved = 0;
+  let qObserved = 0;
+  for (const item of pillarEntries) {
+    const aJ = item.app === 'APPLICABLE' ? 1 : 0;
+    wApplicable += aJ * item.w;
+    if (aJ === 1 && item.cov > 0 && isValidFiniteNumber(item.score)) {
+      const eJ = item.w * item.cov;
+      wObserved += eJ;
+      qObserved += eJ * item.score;
     }
   }
-  const dataCoverage = clamp(rawCoverage, 0, 1);
 
-  if (dataCoverage <= 0) {
+  // Degenerate Case B: No structurally applicable pillars (`W_applicable === 0`)
+  // Manski bounds `[0, 100]` represent conservative maximum-ignorance convention (never division by 0).
+  if (wApplicable <= 0) {
+    const sysCov = wSystem > 0 ? 0 : Number.NaN;
+    return {
+      configVersion: config.configVersion,
+      family: features.family,
+      polarity,
+      dataCoverage: sysCov,
+      applicableCoverage: Number.NaN,
+      systemCoverage: sysCov,
+      scoreAvailable: Number.NaN,
+      manskiWorstCaseBounds: [0, 100],
+      pillarAvailability,
+      prior: null,
+      componentCoverage,
+      scoreRenormalized: null,
+      scoreConservative: 0,
+      pillarScores,
+      componentScores,
+      tier: 'INSUFFICIENT_DATA',
+      status: 'INSUFFICIENT_DATA',
+      degradationReasons: uniqueStrings([...reasons, 'NO_APPLICABLE_PILLARS']),
+      featureAsof: features.featureAsof,
+    };
+  }
+
+  // Degenerate Case A: Applicable pillars exist, zero valid observed evidence (`W_observed === 0`)
+  if (wObserved <= 0) {
     return {
       configVersion: config.configVersion,
       family: features.family,
       polarity,
       dataCoverage: 0,
-      prior: config.degradationPrior,
+      applicableCoverage: 0,
+      systemCoverage: 0,
+      scoreAvailable: Number.NaN,
+      manskiWorstCaseBounds: [0, 100],
+      pillarAvailability,
+      prior: null,
       componentCoverage,
       scoreRenormalized: null,
-      scoreConservative: config.degradationPrior,
+      scoreConservative: 0,
       pillarScores,
       componentScores,
       tier: 'INSUFFICIENT_DATA',
@@ -418,21 +589,31 @@ export function computeIass(
     };
   }
 
-  const scoreRenormalized = clamp((100 * weightedSum) / dataCoverage, 0, 100);
-  const scoreConservative = clamp(
-    dataCoverage * scoreRenormalized + (1 - dataCoverage) * config.degradationPrior,
-    0,
-    100,
+  const applicableCoverage = cleanUnitRatio(wObserved, wApplicable);
+  const systemCoverage = cleanUnitRatio(wObserved, wSystem);
+  const scoreAvailable = cleanScore100((100 * qObserved) / wObserved);
+  const manskiLower = cleanScore100((100 * qObserved) / wApplicable);
+  const manskiUpper = cleanScore100(
+    manskiLower + (100 * Math.max(0, wApplicable - wObserved)) / wApplicable,
   );
-  const tier = classifyIassTier(scoreConservative, dataCoverage, config);
-  const status: IassBreakdown['status'] = dataCoverage >= 1 - 1e-12 ? 'OK' : 'PARTIAL_COVERAGE';
+  const manskiWorstCaseBounds: readonly [number, number] = [manskiLower, manskiUpper];
+  const scoreRenormalized = Number.isFinite(scoreAvailable) ? scoreAvailable : null;
+  const scoreConservative = manskiWorstCaseBounds[0];
+  const tier = classifyIassTier(scoreConservative, applicableCoverage, config, scoreAvailable);
+  const status: IassBreakdown['status'] =
+    applicableCoverage >= 1 - 1e-12 ? 'OK' : 'PARTIAL_COVERAGE';
 
   return {
     configVersion: config.configVersion,
     family: features.family,
     polarity,
-    dataCoverage,
-    prior: config.degradationPrior,
+    dataCoverage: systemCoverage,
+    applicableCoverage,
+    systemCoverage,
+    scoreAvailable,
+    manskiWorstCaseBounds,
+    pillarAvailability,
+    prior: null,
     componentCoverage,
     scoreRenormalized,
     scoreConservative,

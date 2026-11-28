@@ -26,9 +26,9 @@ describe('institutional AVWAP confluence', () => {
     const result = computeConfluenceContext({
       ...base, vpPoc: 100, vpHvns: [100, 100], vpLvns: [100, 100],
     });
-    // All present kernels are exactly one. The only contributions are VP and LVN.
-    expect(result.bounceConfluenceScore).toBeCloseTo(100 * 35 / 75, 10);
-    expect(result.breakoutConfluenceScore).toBeCloseTo(100 * 25 / 60, 10);
+    // All present kernels are exactly one; W_applicable remains 1.00 for both bounce and breakout.
+    expect(result.bounceConfluenceScore).toBeCloseTo(35, 10);
+    expect(result.breakoutConfluenceScore).toBeCloseTo(25, 10);
     expect(result.spatialKernels.putWall).toBe(0);
     expect(result.spatialKernels.zeroGamma).toBe(0);
   });

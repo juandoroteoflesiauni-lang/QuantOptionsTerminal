@@ -93,6 +93,22 @@ export function fromWelfordState(
   };
 }
 
+export type AvwapMarketProfile = 'US_OPRA' | 'BYMA_DERIVATIVES' | 'BYMA_LITE';
+
+export type IassPillarKey = 'M' | 'D' | 'F' | 'S';
+
+export type AvwapPillarApplicability = 'APPLICABLE' | 'NOT_SUPPORTED' | 'NOT_APPLICABLE';
+
+export type AvwapPillarFreshness = 'FRESH' | 'STALE';
+
+export type AvwapPillarAvailability =
+  | 'OBSERVED_COMPLETE'
+  | 'OBSERVED_PARTIAL'
+  | 'MISSING'
+  | 'STALE'
+  | 'NOT_SUPPORTED'
+  | 'NOT_APPLICABLE';
+
 export interface IassConfig {
   readonly configVersion: string;
   readonly weightM: number;
@@ -102,6 +118,7 @@ export interface IassConfig {
   readonly degradationPrior: number;
   readonly tier1Min: number;
   readonly tier2Min: number;
+  readonly minApplicableCoverage?: number;
   readonly floatTurnoverScale: number;
   readonly dMoveLogisticK: number;
   readonly dShockScale: number;
@@ -131,6 +148,10 @@ export interface IassFeatures {
   readonly family: string;
   readonly polarity?: AvwapPolarity;
   readonly featureAsof: number;
+  readonly marketProfile?: AvwapMarketProfile;
+  readonly derivativesSupported?: boolean;
+  readonly pillarApplicability?: Readonly<Partial<Record<IassPillarKey, AvwapPillarApplicability>>>;
+  readonly pillarFreshness?: Readonly<Partial<Record<IassPillarKey, AvwapPillarFreshness>>>;
   readonly oratsOpraCovered?: boolean;
   readonly oiSource?: string | null;
   readonly rvolZ?: number | null;
@@ -161,17 +182,30 @@ export interface IassBreakdown {
   readonly configVersion: string;
   readonly family: string;
   readonly polarity: AvwapPolarity;
-  /** Ratio in [0.0, 1.0]; 0.70 when ORATS OPRA derivatives are missing. */
+  /** Effective systemic coverage `W_observed / W_system` in `[0, 1]`. */
   readonly dataCoverage: number;
-  readonly prior: number;
+  /** Effective coverage over structurally applicable pillars `W_observed / W_applicable`; `NaN` if `W_applicable === 0`. */
+  readonly applicableCoverage: number;
+  /** Effective coverage over nominal system weight `W_observed / W_system`. */
+  readonly systemCoverage: number;
+  /** Score strictly over observed evidence `100 * Q_observed / W_observed`; `NaN` if `W_observed === 0` (not an unbiased estimator). */
+  readonly scoreAvailable: number;
+  /**
+   * Deterministic partial-identification sensitivity bounds `[manskiLower, manskiUpper]` assuming
+   * missing applicable contributions lie in `[0, 100]` (not confidence/credible intervals or hit probabilities).
+   */
+  readonly manskiWorstCaseBounds: readonly [number, number];
+  readonly pillarAvailability: Readonly<Record<IassPillarKey, AvwapPillarAvailability>>;
+  readonly prior: number | null;
   readonly componentCoverage: Readonly<{
     M: number;
     D: number;
     F: number;
     S: number;
   }>;
+  /** Compatibility alias for `scoreAvailable` (`null` when `scoreAvailable` is `NaN`). */
   readonly scoreRenormalized: number | null;
-  /** Bayesian shrinkage: `dataCoverage * scoreRenormalized + (1 - dataCoverage) * prior`. */
+  /** Compatibility alias equal to `manskiWorstCaseBounds[0]` (prior-free deterministic lower bound). */
   readonly scoreConservative: number;
   readonly pillarScores: Readonly<{
     M: number | null;
@@ -185,6 +219,25 @@ export interface IassBreakdown {
   readonly degradationReasons: readonly string[];
   readonly featureAsof: number;
 }
+
+export type InstitutionalAvwapAnchorIass = Omit<
+  IassBreakdown,
+  | 'applicableCoverage'
+  | 'systemCoverage'
+  | 'scoreAvailable'
+  | 'manskiWorstCaseBounds'
+  | 'pillarAvailability'
+> &
+  Partial<
+    Pick<
+      IassBreakdown,
+      | 'applicableCoverage'
+      | 'systemCoverage'
+      | 'scoreAvailable'
+      | 'manskiWorstCaseBounds'
+      | 'pillarAvailability'
+    >
+  >;
 
 export interface HybridBandsInput {
   readonly avwapMu: number;
@@ -245,6 +298,8 @@ export interface AvwapConfluenceInput {
   readonly spotPrice: number;
   readonly atr14: number;
   readonly polarity?: AvwapPolarity;
+  readonly derivativesSupported?: boolean;
+  readonly hasEligibleAnchor?: boolean;
   readonly netGex?: number | null;
   readonly dollarVol20d: number;
   readonly callWall?: number | null;
@@ -264,8 +319,20 @@ export interface AvwapConfluenceInput {
   readonly extraDegradationFlags?: readonly AvwapDegradationFlag[];
 }
 
+export type ConfluenceContextInput = AvwapConfluenceInput;
+
 export interface AvwapConfluenceContext {
   readonly role: AvwapEmpiricalRole;
+  readonly polarity?: AvwapPolarity;
+  readonly derivativesSupported?: boolean;
+  readonly wApplicableBounce?: number;
+  readonly wApplicableBreakout?: number;
+  readonly wObservedBounce?: number;
+  readonly wObservedBreakout?: number;
+  readonly bounceApplicableCoverage?: number;
+  readonly bounceSystemCoverage?: number;
+  readonly breakoutApplicableCoverage?: number;
+  readonly breakoutSystemCoverage?: number;
   readonly bounceConfluenceScore: number;
   readonly breakoutConfluenceScore: number;
   /** `g = tanh(NetGEX / (0.01 * DollarVol_20d))`; NaN when NetGEX unavailable. */
@@ -280,6 +347,19 @@ export interface AvwapConfluenceContext {
   readonly flags: readonly AvwapDegradationFlag[];
   readonly bounceMultiplier: number;
   readonly breakoutMultiplier: number;
+}
+
+export interface ComputedAvwapConfluenceContext extends AvwapConfluenceContext {
+  readonly polarity: AvwapPolarity;
+  readonly derivativesSupported: boolean;
+  readonly wApplicableBounce: number;
+  readonly wApplicableBreakout: number;
+  readonly wObservedBounce: number;
+  readonly wObservedBreakout: number;
+  readonly bounceApplicableCoverage: number;
+  readonly bounceSystemCoverage: number;
+  readonly breakoutApplicableCoverage: number;
+  readonly breakoutSystemCoverage: number;
 }
 
 export interface InstitutionalVannaCharmInput {
@@ -383,7 +463,7 @@ export interface InstitutionalAvwapAnchor {
   readonly pinchPartnerId: string | null;
   readonly moments: WeightedMomentState;
   readonly bands: HybridBandSnapshot;
-  readonly iass: IassBreakdown;
+  readonly iass: InstitutionalAvwapAnchorIass;
   readonly confluence: AvwapConfluenceContext;
   readonly distanceToSpotAtr: number;
   readonly degradationFlags: readonly AvwapDegradationFlag[];

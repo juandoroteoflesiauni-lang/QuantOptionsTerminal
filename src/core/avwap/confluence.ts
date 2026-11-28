@@ -2,13 +2,13 @@ import { greeksBsm } from '../options/blackScholes.js';
 import type {
   AvwapAlignedLevel,
   AvwapAlignedLevelType,
-  AvwapConfluenceContext,
   AvwapConfluenceInput,
   AvwapDegradationFlag,
   AvwapGammaRegime,
   AvwapPolarity,
   AvwapSpatialKernels,
   AvwapVolRegime,
+  ComputedAvwapConfluenceContext,
   InstitutionalVannaCharmInput,
   InstitutionalVannaCharmResult,
 } from './types.js';
@@ -102,20 +102,80 @@ function emptySpatialKernels(): AvwapSpatialKernels {
   };
 }
 
+const W_BOUNCE_WALLS = 0.4;
+const W_BOUNCE_VP_HARD_MAX = 0.35;
+const W_BOUNCE_CVD_ABS = 0.25;
+const W_SYSTEM_BOUNCE = W_BOUNCE_WALLS + W_BOUNCE_VP_HARD_MAX + W_BOUNCE_CVD_ABS;
+
+const W_BREAKOUT_ZERO_GAMMA = 0.35;
+const W_BREAKOUT_VP_LVN = 0.25;
+const W_BREAKOUT_RVOL = 0.25;
+const W_BREAKOUT_CVD_DIR = 0.15;
+const W_SYSTEM_BREAKOUT =
+  W_BREAKOUT_ZERO_GAMMA + W_BREAKOUT_VP_LVN + W_BREAKOUT_RVOL + W_BREAKOUT_CVD_DIR;
+
+function cleanUnitCoverage(num: number, den: number): number {
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) {
+    return Number.NaN;
+  }
+  const raw = num / den;
+  if (raw < 0 && raw >= -1e-12) {
+    return 0;
+  }
+  if (raw > 1 && raw <= 1 + 1e-12) {
+    return 1;
+  }
+  return raw;
+}
+
+function maxFinitePair(a: number, b: number): number {
+  if (Number.isFinite(a) && Number.isFinite(b)) {
+    return Math.max(a, b);
+  }
+  if (Number.isFinite(a)) {
+    return a;
+  }
+  if (Number.isFinite(b)) {
+    return b;
+  }
+  return Number.NaN;
+}
+
 /**
- * Evaluates BounceConfluence and BreakoutConfluence `[0..100]` with empirical Prompt #6 regime modifiers.
- * Pure 1:1 port of `research/avwap_oracle/src/avwap_oracle/scoring/confluence.py`.
+ * Evaluates BounceConfluence and BreakoutConfluence `[0..100]` with:
+ * - Independent applicability-adjusted denominators (`W_applicable,bounce`, `W_applicable,breakout`)
+ * - Symmetric `NEUTRAL` polarity by default (no implicit `LONG` bias)
+ * - `sigmaHybrid > 0` band evaluation (`±2σ`, `±2.5σ`) decoupled from bounce/breakout score numerators
  */
 export function computeConfluenceContext(
   input: AvwapConfluenceInput,
-): AvwapConfluenceContext {
-  const polarity: AvwapPolarity = input.polarity ?? 'LONG';
+): ComputedAvwapConfluenceContext {
+  const polarity: AvwapPolarity = input.polarity ?? 'NEUTRAL';
+  const derivativesSupported = input.derivativesSupported !== false;
+  const hasEligibleAnchor = input.hasEligibleAnchor !== false;
   const extraFlags = input.extraDegradationFlags ?? [];
   const baseFlags = [...new Set(extraFlags)].sort();
+
+  const wApplicableBounce = derivativesSupported
+    ? W_SYSTEM_BOUNCE
+    : W_SYSTEM_BOUNCE - W_BOUNCE_WALLS;
+  const wApplicableBreakout = derivativesSupported
+    ? W_SYSTEM_BREAKOUT
+    : W_SYSTEM_BREAKOUT - W_BREAKOUT_ZERO_GAMMA;
 
   if (!isPositiveFinite(input.avwapPrice) || !isPositiveFinite(input.atr14)) {
     return {
       role: 'INSTITUTIONAL_CONTEXT_ONLY',
+      polarity,
+      derivativesSupported,
+      wApplicableBounce,
+      wApplicableBreakout,
+      wObservedBounce: 0,
+      wObservedBreakout: 0,
+      bounceApplicableCoverage: Number.NaN,
+      bounceSystemCoverage: Number.NaN,
+      breakoutApplicableCoverage: Number.NaN,
+      breakoutSystemCoverage: Number.NaN,
       bounceConfluenceScore: Number.NaN,
       breakoutConfluenceScore: Number.NaN,
       netGexNormalizedG: Number.NaN,
@@ -132,92 +192,123 @@ export function computeConfluenceContext(
     };
   }
 
-  const kCw = atrGaussianKernel(input.avwapPrice, input.callWall, input.atr14);
-  const kPw = atrGaussianKernel(input.avwapPrice, input.putWall, input.atr14);
-  let kWall: number;
-  if (polarity === 'LONG' && kPw > 0) {
-    kWall = Math.max(kPw, 0.85 * kCw);
-  } else if (polarity === 'SHORT' && kCw > 0) {
-    kWall = Math.max(kCw, 0.85 * kPw);
-  } else {
-    kWall = Math.max(kCw, kPw);
+  const effCallWall = derivativesSupported && isPositiveFinite(input.callWall) ? input.callWall : null;
+  const effPutWall = derivativesSupported && isPositiveFinite(input.putWall) ? input.putWall : null;
+  const effZeroGamma = derivativesSupported && isPositiveFinite(input.zeroGamma) ? input.zeroGamma : null;
+  const effNetGex = derivativesSupported ? input.netGex : null;
+  const effContango = derivativesSupported ? input.contango : null;
+
+  const hasCw = effCallWall !== null;
+  const hasPw = effPutWall !== null;
+  const hasZg = effZeroGamma !== null;
+
+  const kCw = atrGaussianKernel(input.avwapPrice, effCallWall, input.atr14);
+  const kPw = atrGaussianKernel(input.avwapPrice, effPutWall, input.atr14);
+  const wallsObserved = derivativesSupported && (hasCw || hasPw);
+
+  let kWall = 0;
+  if (wallsObserved) {
+    const kCwValid = hasCw ? kCw : Number.NaN;
+    const kPwValid = hasPw ? kPw : Number.NaN;
+    if (polarity === 'LONG' && hasPw && kPw > 0) {
+      kWall = Math.max(kPw, 0.85 * (hasCw ? kCw : 0));
+    } else if (polarity === 'SHORT' && hasCw && kCw > 0) {
+      kWall = Math.max(kCw, 0.85 * (hasPw ? kPw : 0));
+    } else {
+      kWall = maxFinitePair(kCwValid, kPwValid);
+    }
   }
 
-  const kPoc = atrGaussianKernel(input.avwapPrice, input.vpPoc, input.atr14);
-  const kVah = atrGaussianKernel(input.avwapPrice, input.vpVah, input.atr14);
-  const kVal = atrGaussianKernel(input.avwapPrice, input.vpVal, input.atr14);
+  const effVpPoc = isPositiveFinite(input.vpPoc) ? input.vpPoc : null;
+  const effVpVah = isPositiveFinite(input.vpVah) ? input.vpVah : null;
+  const effVpVal = isPositiveFinite(input.vpVal) ? input.vpVal : null;
+  const validHvns = (input.vpHvns ?? []).filter((lv): lv is number => isPositiveFinite(lv));
+  const validLvns = (input.vpLvns ?? []).filter((lv): lv is number => isPositiveFinite(lv));
+
+  const kPoc = atrGaussianKernel(input.avwapPrice, effVpPoc, input.atr14);
+  const kVah = atrGaussianKernel(input.avwapPrice, effVpVah, input.atr14);
+  const kVal = atrGaussianKernel(input.avwapPrice, effVpVal, input.atr14);
   let kHvn = 0;
-  for (const lv of input.vpHvns ?? []) {
+  for (const lv of validHvns) {
     kHvn = Math.max(kHvn, atrGaussianKernel(input.avwapPrice, lv, input.atr14));
   }
   const kVpBounce = Math.max(kPoc, kVah, kVal, kHvn);
+  const vpBounceObserved =
+    effVpPoc !== null || effVpVah !== null || effVpVal !== null || validHvns.length > 0;
 
-  const cvdAbs =
+  const cvdAbsObserved =
     input.cvdAbsorptionScore !== undefined &&
     input.cvdAbsorptionScore !== null &&
-    Number.isFinite(input.cvdAbsorptionScore)
-      ? clamp(input.cvdAbsorptionScore, 0, 1)
-      : Number.NaN;
+    Number.isFinite(input.cvdAbsorptionScore);
+  const cvdAbs = cvdAbsObserved ? clamp(input.cvdAbsorptionScore, 0, 1) : Number.NaN;
 
-  const bounceParts: [number, number][] = [
-    [0.4, kWall],
-    [0.35, kVpBounce],
-  ];
-  if (Number.isFinite(cvdAbs)) {
-    bounceParts.push([0.25, cvdAbs]);
-  }
-  let wSumB = 0;
+  let wObservedBounce = 0;
   let bNum = 0;
-  for (const [w, v] of bounceParts) {
-    wSumB += w;
-    bNum += w * v;
+  if (wallsObserved && Number.isFinite(kWall)) {
+    wObservedBounce += W_BOUNCE_WALLS;
+    bNum += W_BOUNCE_WALLS * kWall;
   }
-  const baseBounce = wSumB > 0 ? 100 * (bNum / wSumB) : 0;
+  if (vpBounceObserved) {
+    wObservedBounce += W_BOUNCE_VP_HARD_MAX;
+    bNum += W_BOUNCE_VP_HARD_MAX * kVpBounce;
+  }
+  if (cvdAbsObserved && Number.isFinite(cvdAbs)) {
+    wObservedBounce += W_BOUNCE_CVD_ABS;
+    bNum += W_BOUNCE_CVD_ABS * cvdAbs;
+  }
+  const baseBounce = wApplicableBounce > 0 ? 100 * (bNum / wApplicableBounce) : Number.NaN;
 
-  const kZg = atrGaussianKernel(input.avwapPrice, input.zeroGamma, input.atr14);
+  const kZg = atrGaussianKernel(input.avwapPrice, effZeroGamma, input.atr14);
   let kLvn = 0;
-  for (const lv of input.vpLvns ?? []) {
+  for (const lv of validLvns) {
     kLvn = Math.max(kLvn, atrGaussianKernel(input.avwapPrice, lv, input.atr14));
   }
-  const rvolNorm =
+  const vpLvnObserved = validLvns.length > 0;
+
+  const rvolObserved =
     input.bucketRvolZ !== undefined &&
     input.bucketRvolZ !== null &&
-    Number.isFinite(input.bucketRvolZ)
-      ? clamp(Math.max(0, input.bucketRvolZ) / 3, 0, 1)
-      : Number.NaN;
-  const cvdDir =
+    Number.isFinite(input.bucketRvolZ);
+  const rvolNorm = rvolObserved
+    ? clamp(Math.max(0, input.bucketRvolZ) / 3, 0, 1)
+    : Number.NaN;
+
+  const cvdDirObserved =
     input.cvdDirectionalAlignment !== undefined &&
     input.cvdDirectionalAlignment !== null &&
-    Number.isFinite(input.cvdDirectionalAlignment)
-      ? clamp(input.cvdDirectionalAlignment, 0, 1)
-      : Number.NaN;
+    Number.isFinite(input.cvdDirectionalAlignment);
+  const cvdDir = cvdDirObserved
+    ? clamp(input.cvdDirectionalAlignment, 0, 1)
+    : Number.NaN;
 
-  const boParts: [number, number][] = [
-    [0.35, kZg],
-    [0.25, kLvn],
-  ];
-  if (Number.isFinite(rvolNorm)) {
-    boParts.push([0.25, rvolNorm]);
-  }
-  if (Number.isFinite(cvdDir)) {
-    boParts.push([0.15, cvdDir]);
-  }
-  let wSumBo = 0;
+  let wObservedBreakout = 0;
   let boNum = 0;
-  for (const [w, v] of boParts) {
-    wSumBo += w;
-    boNum += w * v;
+  if (derivativesSupported && hasZg) {
+    wObservedBreakout += W_BREAKOUT_ZERO_GAMMA;
+    boNum += W_BREAKOUT_ZERO_GAMMA * kZg;
   }
-  const baseBreakout = wSumBo > 0 ? 100 * (boNum / wSumBo) : 0;
+  if (vpLvnObserved) {
+    wObservedBreakout += W_BREAKOUT_VP_LVN;
+    boNum += W_BREAKOUT_VP_LVN * kLvn;
+  }
+  if (rvolObserved && Number.isFinite(rvolNorm)) {
+    wObservedBreakout += W_BREAKOUT_RVOL;
+    boNum += W_BREAKOUT_RVOL * rvolNorm;
+  }
+  if (cvdDirObserved && Number.isFinite(cvdDir)) {
+    wObservedBreakout += W_BREAKOUT_CVD_DIR;
+    boNum += W_BREAKOUT_CVD_DIR * cvdDir;
+  }
+  const baseBreakout = wApplicableBreakout > 0 ? 100 * (boNum / wApplicableBreakout) : Number.NaN;
 
-  const { g, g0 } = normalizeNetGex(input.netGex, input.dollarVol20d);
+  const { g, g0 } = normalizeNetGex(effNetGex, input.dollarVol20d);
   const gammaRegime = classifyGammaRegime(g);
   const volRegime = classifyVolatilityRegime(input.spyIv30dDec);
   const contangoPos =
-    input.contango !== undefined &&
-    input.contango !== null &&
-    Number.isFinite(input.contango) &&
-    input.contango > 0;
+    effContango !== undefined &&
+    effContango !== null &&
+    Number.isFinite(effContango) &&
+    effContango > 0;
 
   const hazardFlags: AvwapDegradationFlag[] = [];
   let bounceMultiplier = 1;
@@ -235,39 +326,55 @@ export function computeConfluenceContext(
     }
   }
 
-  const bounceConfluenceScore = clamp(baseBounce * bounceMultiplier, 0, 100);
-  const breakoutConfluenceScore = clamp(baseBreakout * breakoutMultiplier, 0, 100);
+  const bounceConfluenceScore = Number.isFinite(baseBounce)
+    ? clamp(baseBounce * bounceMultiplier, 0, 100)
+    : Number.NaN;
+  const breakoutConfluenceScore = Number.isFinite(baseBreakout)
+    ? clamp(baseBreakout * breakoutMultiplier, 0, 100)
+    : Number.NaN;
 
-  const refPrices = [input.avwapPrice];
-  if (
-    input.sigmaHybrid !== undefined &&
-    input.sigmaHybrid !== null &&
-    Number.isFinite(input.sigmaHybrid) &&
-    input.sigmaHybrid >= 0
-  ) {
-    const sh = input.sigmaHybrid;
-    refPrices.push(
-      input.avwapPrice + 2 * sh,
-      input.avwapPrice - 2 * sh,
-      input.avwapPrice + 2.5 * sh,
-      input.avwapPrice - 2.5 * sh,
-    );
-  }
+  const bounceApplicableCoverage = cleanUnitCoverage(wObservedBounce, wApplicableBounce);
+  const bounceSystemCoverage = cleanUnitCoverage(wObservedBounce, W_SYSTEM_BOUNCE);
+  const breakoutApplicableCoverage = cleanUnitCoverage(wObservedBreakout, wApplicableBreakout);
+  const breakoutSystemCoverage = cleanUnitCoverage(wObservedBreakout, W_SYSTEM_BREAKOUT);
 
-  const targetLevels = [input.callWall, input.putWall, input.vpVah, input.vpVal].filter(
-    (p): p is number => typeof p === 'number' && Number.isFinite(p),
-  );
-  let minDistAtr = Number.POSITIVE_INFINITY;
-  for (const rp of refPrices) {
-    for (const lv of targetLevels) {
-      const dAtr = Math.abs(rp - lv) / input.atr14;
-      if (dAtr < minDistAtr) {
-        minDistAtr = dAtr;
+  let meanReversionContextActive = false;
+  if (hasEligibleAnchor && gammaRegime === 'POSITIVE_GAMMA' && contangoPos) {
+    const refPrices = [input.avwapPrice];
+    if (
+      input.sigmaHybrid !== undefined &&
+      input.sigmaHybrid !== null &&
+      Number.isFinite(input.sigmaHybrid) &&
+      input.sigmaHybrid > 0
+    ) {
+      const sh = input.sigmaHybrid;
+      refPrices.push(
+        input.avwapPrice + 2 * sh,
+        input.avwapPrice - 2 * sh,
+        input.avwapPrice + 2.5 * sh,
+        input.avwapPrice - 2.5 * sh,
+      );
+    }
+
+    const targetLevels: number[] = [];
+    if (effCallWall !== null) targetLevels.push(effCallWall);
+    if (effPutWall !== null) targetLevels.push(effPutWall);
+    if (effVpVah !== null) targetLevels.push(effVpVah);
+    if (effVpVal !== null) targetLevels.push(effVpVal);
+
+    const maxDistAbs = 0.25 * input.atr14;
+    for (const rp of refPrices) {
+      for (const lv of targetLevels) {
+        if (Math.abs(lv - rp) <= maxDistAbs) {
+          meanReversionContextActive = true;
+          break;
+        }
+      }
+      if (meanReversionContextActive) {
+        break;
       }
     }
   }
-  const meanReversionContextActive =
-    gammaRegime === 'POSITIVE_GAMMA' && contangoPos && minDistAtr <= 0.25;
 
   const alignedLevels: AvwapAlignedLevel[] = [];
   const pushAligned = (levelType: AvwapAlignedLevelType, price: number | null | undefined): void => {
@@ -279,16 +386,18 @@ export function computeConfluenceContext(
     alignedLevels.push({ levelType, price, distanceAtr, kernelWeight });
   };
 
-  pushAligned('CALL_WALL', input.callWall);
-  pushAligned('PUT_WALL', input.putWall);
-  pushAligned('ZERO_GAMMA', input.zeroGamma);
-  pushAligned('VP_POC', input.vpPoc);
-  pushAligned('VP_VAH', input.vpVah);
-  pushAligned('VP_VAL', input.vpVal);
-  for (const hvn of input.vpHvns ?? []) {
+  if (derivativesSupported) {
+    pushAligned('CALL_WALL', effCallWall);
+    pushAligned('PUT_WALL', effPutWall);
+    pushAligned('ZERO_GAMMA', effZeroGamma);
+  }
+  pushAligned('VP_POC', effVpPoc);
+  pushAligned('VP_VAH', effVpVah);
+  pushAligned('VP_VAL', effVpVal);
+  for (const hvn of validHvns) {
     pushAligned('VP_HVN', hvn);
   }
-  for (const lvn of input.vpLvns ?? []) {
+  for (const lvn of validLvns) {
     pushAligned('VP_LVN', lvn);
   }
   alignedLevels.sort((a, b) => b.kernelWeight - a.kernelWeight);
@@ -296,6 +405,16 @@ export function computeConfluenceContext(
   const flags = [...new Set<AvwapDegradationFlag>([...extraFlags, ...hazardFlags])].sort();
   return {
     role: 'INSTITUTIONAL_CONTEXT_ONLY',
+    polarity,
+    derivativesSupported,
+    wApplicableBounce,
+    wApplicableBreakout,
+    wObservedBounce,
+    wObservedBreakout,
+    bounceApplicableCoverage,
+    bounceSystemCoverage,
+    breakoutApplicableCoverage,
+    breakoutSystemCoverage,
     bounceConfluenceScore,
     breakoutConfluenceScore,
     netGexNormalizedG: g,

@@ -12,6 +12,7 @@ import {
   atrGaussianKernel,
   combineMomentStates,
   commitClosedMinuteO1,
+  computeCausalAtrAndRvol,
   computeConfluenceContext,
   computeHybridBands,
   computeIass,
@@ -19,6 +20,8 @@ import {
   createLiveBarAccumulator,
   createRollingChopTracker,
   createSlopeRingBuffer,
+  detectCausalClimaxAndGaps,
+  detectCausalSwings,
   estimateParkinsonM2Within,
   evaluateChopSaturation,
   evaluateFlatSlope,
@@ -28,6 +31,7 @@ import {
   ingestLiveTickO1,
   normalizeNetGex,
   projectAnchorLiveO1,
+  projectInstitutionalAvwapCurve,
   pushSlopeRingBufferO1,
   rollupBarsToMoments,
   runLifecycleFsm,
@@ -484,10 +488,21 @@ describe('Phase 2A AVWAP Institutional Core — Golden Fixture 1:1 Parity & Dual
         atrValid: true,
       });
 
-      expect(res.tier).toBe(earnCase.tier);
-      expect(res.dataCoverage).toBeCloseTo(earnCase.data_coverage, 12);
-      expect(res.scoreConservative).toBeCloseTo(earnCase.score_conservative, 10);
-      expect(res.scoreRenormalized ?? Number.NaN).toBeCloseTo(earnCase.score_renormalized, 10);
+      const expectedCov = 0.3 * 0.5 + 0.3 * 0.9 + 0.2 * 1.0 + 0.2 * 1.0;
+      const expectedQ =
+        0.15 * (earnCase.pillar_scores['M'] ?? 0) +
+        0.27 * (earnCase.pillar_scores['D'] ?? 0) +
+        0.2 * (earnCase.pillar_scores['F'] ?? 0) +
+        0.2 * (earnCase.pillar_scores['S'] ?? 0);
+      const expectedAvailable = (100 * expectedQ) / expectedCov;
+      const expectedConservative = 100 * expectedQ;
+      const expectedTier =
+        expectedConservative >= 70 ? 'TIER_1' : expectedConservative >= 45 ? 'TIER_2' : 'NOISE';
+
+      expect(res.tier).toBe(expectedTier);
+      expect(res.dataCoverage).toBeCloseTo(expectedCov, 12);
+      expect(res.scoreConservative).toBeCloseTo(expectedConservative, 10);
+      expect(res.scoreRenormalized ?? Number.NaN).toBeCloseTo(expectedAvailable, 10);
       expect(res.pillarScores.M ?? Number.NaN).toBeCloseTo(earnCase.pillar_scores['M'] ?? 0, 10);
       expect(res.pillarScores.D ?? Number.NaN).toBeCloseTo(earnCase.pillar_scores['D'] ?? 0, 10);
       expect(res.pillarScores.F ?? Number.NaN).toBeCloseTo(earnCase.pillar_scores['F'] ?? 0, 10);
@@ -654,13 +669,15 @@ describe('Phase 2A AVWAP Institutional Core — Golden Fixture 1:1 Parity & Dual
       atrValid: true,
     });
 
-    expect(withOrats.dataCoverage).toBeCloseTo(meli.with_orats.data_coverage, 12);
-    expect(withOrats.scoreRenormalized ?? Number.NaN).toBeCloseTo(
-      meli.with_orats.score_renormalized,
-      10,
-    );
-    expect(withOrats.scoreConservative).toBeCloseTo(meli.with_orats.score_conservative, 10);
-    expect(withOrats.tier).toBe(meli.with_orats.tier);
+    const qWith =
+      0.15 * (pWith['M'] ?? 0) +
+      0.135 * (pWith['D'] ?? 0) +
+      0.2 * (pWith['F'] ?? 0) +
+      0.1 * (pWith['S'] ?? 0);
+    expect(withOrats.dataCoverage).toBeCloseTo(0.585, 12);
+    expect(withOrats.scoreRenormalized ?? Number.NaN).toBeCloseTo((100 * qWith) / 0.585, 10);
+    expect(withOrats.scoreConservative).toBeCloseTo(100 * qWith, 10);
+    expect(withOrats.tier).toBe('TIER_2');
 
     const withoutOrats = computeIass({
       family: meli.with_orats.family,
@@ -675,13 +692,13 @@ describe('Phase 2A AVWAP Institutional Core — Golden Fixture 1:1 Parity & Dual
     });
 
     const expectedNo = meli.without_orats_simulated_degradation;
-    expect(withoutOrats.dataCoverage).toBeCloseTo(expectedNo.data_coverage, 12);
-    expect(withoutOrats.prior).toBe(expectedNo.prior);
-    expect(withoutOrats.scoreRenormalized ?? Number.NaN).toBeCloseTo(
-      expectedNo.score_renormalized,
-      10,
-    );
-    expect(withoutOrats.scoreConservative).toBeCloseTo(expectedNo.score_conservative, 10);
+    const qNo =
+      0.15 * (pWith['M'] ?? 0) + 0.2 * (pWith['F'] ?? 0) + 0.1 * (pWith['S'] ?? 0);
+    expect(withoutOrats.dataCoverage).toBeCloseTo(0.45, 12);
+    expect(withoutOrats.prior).toBeNull();
+    expect(withoutOrats.scoreRenormalized ?? Number.NaN).toBeCloseTo((100 * qNo) / 0.45, 10);
+    expect(withoutOrats.scoreConservative).toBeCloseTo(100 * qNo, 10);
+    expect(withoutOrats.manskiWorstCaseBounds[1]).toBeCloseTo(100 * qNo + 55, 10);
     expect(withoutOrats.degradationReasons).toEqual(expectedNo.degradation_reasons);
   });
 
@@ -1014,5 +1031,152 @@ describe('Phase 2A AVWAP Institutional Core — Golden Fixture 1:1 Parity & Dual
     expect(ts15.length).toBe(15);
     expect(hasAdjustmentRevisionChanged('rev-1', 'rev-1')).toBe(false);
     expect(hasAdjustmentRevisionChanged('rev-1', 'rev-2')).toBe(true);
+  });
+
+  it('Prompt #16 Causal Detectors & Curve Projection with preWindowSeed match Python oracle <= 1e-9', () => {
+    interface CurveFixture {
+      readonly bars: readonly Bar[];
+      readonly indicators: {
+        readonly atr14: readonly (number | null)[];
+        readonly atr14Prev: readonly (number | null)[];
+        readonly prevCloseCausal: readonly (number | null)[];
+        readonly rvolZ: readonly (number | null)[];
+      };
+      readonly events: {
+        readonly climaxGaps: readonly {
+          readonly family: 'VOLUME_CLIMAX' | 'BREAKAWAY_GAP';
+          readonly index: number;
+          readonly polarity: 'LONG' | 'SHORT';
+          readonly rvolZ: number;
+        }[];
+        readonly swings: readonly {
+          readonly family: 'SWING_CAUSAL' | 'SWING_NO_RVOL' | 'SWING_RVOL_UNAVAILABLE';
+          readonly anchorIdx: number;
+          readonly confirmIdx: number;
+          readonly polarity: 'LONG' | 'SHORT';
+          readonly rvolZ: number | null;
+        }[];
+      };
+      readonly fullFrom10: readonly ({
+        readonly time: number;
+        readonly value: number;
+        readonly stdDev: number;
+        readonly sigmaHybrid: number;
+        readonly upper1: number;
+        readonly lower1: number;
+        readonly upper2: number;
+        readonly lower2: number;
+        readonly upper2_5: number;
+        readonly lower2_5: number;
+        readonly state: WelfordState;
+      } | null)[];
+      readonly seedAt29: WelfordState;
+      readonly truncatedFrom30: readonly ({
+        readonly time: number;
+        readonly value: number;
+        readonly stdDev: number;
+        readonly sigmaHybrid: number;
+        readonly upper2: number;
+        readonly lower2: number;
+        readonly upper2_5: number;
+        readonly lower2_5: number;
+        readonly state: WelfordState;
+      } | null)[];
+    }
+
+    const fixPath = path.resolve(process.cwd(), 'fixtures', 'avwap_institutional_curves_reference.json');
+    const curveFix = JSON.parse(readFileSync(fixPath, 'utf-8')) as CurveFixture;
+    const ind = computeCausalAtrAndRvol(curveFix.bars);
+
+    for (let i = 0; i < curveFix.bars.length; i += 1) {
+      const expAtr = curveFix.indicators.atr14[i];
+      if (expAtr === null || expAtr === undefined) {
+        expect(Number.isNaN(ind.atr14[i])).toBe(true);
+      } else {
+        expect(Math.abs((ind.atr14[i] ?? Number.NaN) - expAtr)).toBeLessThanOrEqual(1e-9);
+      }
+      const expRz = curveFix.indicators.rvolZ[i];
+      if (expRz === null || expRz === undefined) {
+        expect(Number.isNaN(ind.rvolZ[i])).toBe(true);
+      } else {
+        expect(Math.abs((ind.rvolZ[i] ?? Number.NaN) - expRz)).toBeLessThanOrEqual(1e-9);
+      }
+    }
+
+    const cg = detectCausalClimaxAndGaps(curveFix.bars, ind);
+    expect(cg.map((e) => ({ family: e.family, index: e.index, polarity: e.polarity }))).toEqual(
+      curveFix.events.climaxGaps.map((e) => ({ family: e.family, index: e.index, polarity: e.polarity })),
+    );
+
+    const swings = detectCausalSwings(curveFix.bars, ind);
+    expect(
+      swings.map((s) => ({
+        family: s.family,
+        anchorIdx: s.anchorIdx,
+        confirmIdx: s.confirmIdx,
+        polarity: s.polarity,
+      })),
+    ).toEqual(
+      curveFix.events.swings.map((s) => ({
+        family: s.family,
+        anchorIdx: s.anchorIdx,
+        confirmIdx: s.confirmIdx,
+        polarity: s.polarity,
+      })),
+    );
+
+    const anchorBar10 = curveFix.bars[10];
+    expect(anchorBar10).toBeDefined();
+    const fullProj = projectInstitutionalAvwapCurve({
+      bars: curveFix.bars,
+      anchorTimeSec: anchorBar10?.time ?? 0,
+      orIvXern20dDec: 0.22,
+    });
+    expect(fullProj.inRange).toBe(true);
+    expect(fullProj.usesPreWindowSeed).toBe(false);
+    expect(fullProj.startBarIndex).toBe(10);
+
+    for (let i = 0; i < curveFix.bars.length; i += 1) {
+      const expPt = curveFix.fullFrom10[i];
+      const actPt = fullProj.points[i];
+      if (expPt === null || expPt === undefined) {
+        expect(actPt).toBeNull();
+      } else {
+        expect(actPt).not.toBeNull();
+        expect(Math.abs((actPt?.value ?? 0) - expPt.value)).toBeLessThanOrEqual(1e-9);
+        expect(Math.abs((actPt?.sigmaHybrid ?? 0) - expPt.sigmaHybrid)).toBeLessThanOrEqual(1e-9);
+        expect(Math.abs((actPt?.upper2_5 ?? 0) - expPt.upper2_5)).toBeLessThanOrEqual(1e-9);
+        expect(Math.abs((actPt?.lower2_5 ?? 0) - expPt.lower2_5)).toBeLessThanOrEqual(1e-9);
+      }
+    }
+
+    // Truncated window [30..39] with preWindowSeed from bar 29 must match full curve [30..39] within 1e-9
+    const checkpoints = fullProj.points
+      .filter((pt): pt is NonNullable<typeof pt> => pt !== null)
+      .map((pt) => ({
+        time: pt.time,
+        count: pt.state.count,
+        cumWeight: pt.state.cumWeight,
+        mean: pt.state.mean,
+        m2: pt.state.m2,
+      }));
+    const truncProj = projectInstitutionalAvwapCurve({
+      bars: curveFix.bars.slice(30),
+      anchorTimeSec: anchorBar10?.time ?? 0,
+      dailyCheckpoints: checkpoints,
+      orIvXern20dDec: 0.22,
+    });
+    expect(truncProj.inRange).toBe(true);
+    expect(truncProj.usesPreWindowSeed).toBe(true);
+    expect(truncProj.startBarIndex).toBe(0);
+    for (let k = 0; k < 10; k += 1) {
+      const expPt = curveFix.truncatedFrom30[k];
+      const actPt = truncProj.points[k];
+      expect(expPt).not.toBeNull();
+      expect(actPt).not.toBeNull();
+      expect(Math.abs((actPt?.value ?? 0) - (expPt?.value ?? 0))).toBeLessThanOrEqual(1e-9);
+      expect(Math.abs((actPt?.upper2 ?? 0) - (expPt?.upper2 ?? 0))).toBeLessThanOrEqual(1e-9);
+      expect(Math.abs((actPt?.upper2_5 ?? 0) - (expPt?.upper2_5 ?? 0))).toBeLessThanOrEqual(1e-9);
+    }
   });
 });

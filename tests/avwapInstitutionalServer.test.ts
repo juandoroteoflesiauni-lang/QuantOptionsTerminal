@@ -297,7 +297,7 @@ describe('Phase 2B Server AVWAP Layer (100% Offline)', () => {
     const diagMeli = await runtime.hydrateSymbol('MELI', { bars1d: meliBars });
     const ytdAnchor = diagMeli.committedAnchors.find((a) => a.family === 'CALENDAR_YTD');
     expect(ytdAnchor).toBeDefined();
-    expect(ytdAnchor?.iass.dataCoverage).toBeCloseTo(0.7, 12);
+    expect(ytdAnchor?.iass.dataCoverage).toBeCloseTo(0.3, 12);
     expect(diagMeli.degradationFlags).toContain('NO_ORATS_COVERAGE');
   });
 
@@ -756,5 +756,228 @@ describe('Phase 2B Server AVWAP Layer (100% Offline)', () => {
     });
     expect(climaxCohort.exemptApplied).toBe(false);
     expect(climaxCohort.triggered).toBe(true);
+  });
+
+  it('delivers populated anchors[], series, bandSeries, and cached SPY iv30dDec for ETF QQQ and non-SPY equities', async () => {
+    const seenOratsUrls: string[] = [];
+    let spyLiveCalls = 0;
+
+    const provider = new InstitutionalCatalystProvider({
+      oratsApiKeys: ['orats-key-1'],
+      excludedOratsKeys: ['orats-key-3'],
+      nowMsFn: () => Date.UTC(2026, 10, 25, 16, 0, 0),
+      oratsFetchFn: (url) => {
+        seenOratsUrls.push(url);
+        const u = new URL(url);
+        const ticker = u.searchParams.get('ticker');
+        if (u.pathname.endsWith('/live/summaries') && ticker === 'SPY') {
+          spyLiveCalls += 1;
+          return Promise.resolve(
+            jsonResp({
+              data: [
+                {
+                  ticker: 'SPY',
+                  tradeDate: '2026-11-25',
+                  stockPrice: 600,
+                  iv30d: 0.185,
+                  impliedEarningsMove: 0.0,
+                },
+              ],
+            }),
+          );
+        }
+        if (u.pathname.endsWith('/live/summaries') && ticker === 'QQQ') {
+          return Promise.resolve(
+            jsonResp({
+              data: [
+                {
+                  ticker: 'QQQ',
+                  tradeDate: '2026-11-25',
+                  stockPrice: 520,
+                  iv30d: 0.21,
+                  impliedEarningsMove: 0.0,
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResp({ data: [] }));
+      },
+    });
+
+    // Build 120 daily trading bars from early 2026-06 through 2026-11 including QTD + climax + swing pivot
+    const bars1d: { time: number; open: number; high: number; low: number; close: number; volume: number; vw: number }[] = [];
+    let t = Date.UTC(2026, 5, 1, 13, 30, 0) / 1000;
+    for (let i = 0; i < 120; i += 1) {
+      const base = (i >= 90 ? 510 : 500) + i * 0.25;
+      const isGapDay = i === 90;
+      const open = isGapDay ? base - 2.0 : base;
+      const close = isGapDay ? base + 3.0 : base + (i % 2 === 0 ? 1.0 : -0.5);
+      const high = Math.max(open, close) + (isGapDay ? 0.3 : 1.2);
+      const low = Math.min(open, close) - (isGapDay ? 0.5 : 1.1);
+      bars1d.push({
+        time: t,
+        open,
+        high,
+        low,
+        close,
+        volume: isGapDay ? 120_000_000 : 35_000_000 + (i % 5) * 1_000_000,
+        vw: (high + low + close) / 3,
+      });
+      t += 86_400;
+      // advance over weekend deterministically
+      const day = new Date(t * 1000).getUTCDay();
+      if (day === 6) t += 2 * 86_400;
+      else if (day === 0) t += 86_400;
+    }
+
+    const rt = new InstitutionalAvwapRuntime({
+      historicalService: null,
+      catalystProvider: provider,
+      nowMsFn: () => Date.UTC(2026, 10, 25, 16, 0, 0),
+    });
+
+    const spyIv1 = await rt.refreshSpyIv30dDec();
+    const spyIv2 = await rt.refreshSpyIv30dDec();
+    expect(spyIv1).toBeCloseTo(0.185, 6);
+    expect(spyIv2).toBeCloseTo(0.185, 6);
+    expect(spyLiveCalls).toBe(1); // 10-minute cached single-flight
+
+    await rt.hydrateSymbol('QQQ', {
+      bars1d,
+      extraFamilies: ['EARNINGS_INLINE', 'SWING_NO_RVOL', 'EX_DIVIDEND_REGULAR'],
+      forceRefresh: true,
+    });
+    const lastBar = bars1d[bars1d.length - 1];
+    if (lastBar === undefined) {
+      throw new Error('Expected non-empty bars1d fixture');
+    }
+    rt.updateMarketContext('QQQ', {
+      asOfUtcSec: lastBar.time,
+      spot: lastBar.close,
+      atr14: 4.5,
+      dollarVol20d: 18_000_000_000,
+      netGex: 90_000_000,
+      callWallStrike: lastBar.close + 5,
+      putWallStrike: lastBar.close - 5,
+      zeroGamma: lastBar.close - 2,
+      vpPoc: lastBar.close - 1,
+      vpVah: lastBar.close + 3,
+      vpVal: lastBar.close - 4,
+      vpHvns: [lastBar.close - 1],
+      vpLvns: [lastBar.close + 2],
+      cvdAbsorptionScore: 0.72,
+      cvdDirectionalAlignment: 0.65,
+      bucketRvolZ: 1.4,
+      contango: 0.15,
+      spyIv30dDec: rt.getCachedSpyIv30dDec(),
+      bars1d,
+    });
+
+    const snapCtx = rt.getSnapshotContext('QQQ', '1D');
+    expect(snapCtx).not.toBeNull();
+    if (snapCtx === null) {
+      throw new Error('Expected non-null snapCtx');
+    }
+    expect(snapCtx.volRegime).toBe('MID_VOL');
+    expect(snapCtx.anchors).toBeDefined();
+    const dtoAnchors = snapCtx.anchors;
+    expect(dtoAnchors.length >= 1).toBe(true);
+    const families = new Set(dtoAnchors.map((a) => a.family));
+    expect(families.has('CALENDAR_YTD')).toBe(true);
+    // Negative controls strictly excluded from DTO
+    expect(families.has('EARNINGS_INLINE')).toBe(false);
+    expect(families.has('SWING_NO_RVOL')).toBe(false);
+    expect(families.has('EX_DIVIDEND_REGULAR')).toBe(false);
+
+    const firstAnchor = dtoAnchors[0];
+    expect(firstAnchor).toBeDefined();
+    if (firstAnchor === undefined) {
+      throw new Error('Expected at least one DTO anchor');
+    }
+    expect(firstAnchor.anchorTsSec).toBeTypeOf('number');
+    expect(firstAnchor.dailyCheckpoints.length > 10).toBe(true);
+    expect(firstAnchor.series.length > 10).toBe(true);
+    expect((firstAnchor.bandSeries?.upper2_5 ?? []).length > 10).toBe(true);
+    expect(seenOratsUrls.every((u) => !u.includes('/live/cores'))).toBe(true);
+  });
+
+  it('never applies pre-anchor historical splits/special-divs or double-adjusts already split-adjusted bars', async () => {
+    const provider = new InstitutionalCatalystProvider({
+      oratsApiKeys: ['orats-key-1'],
+      fmpApiKey: 'fmp-key-1',
+      nowMsFn: () => Date.UTC(2026, 10, 25, 16, 0, 0),
+      oratsFetchFn: () => Promise.resolve(jsonResp({ data: [{ ticker: 'NVDA', tradeDate: '2026-11-25', iv30d: 0.45, impliedEarningsMove: 0.08 }] })),
+      stocksMassiveFetchFn: (url) => {
+        if (url.includes('/splits')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: JSON.stringify({
+              results: [
+                { execution_date: '2024-06-10', split_from: 1, split_to: 10 },
+                { execution_date: '2021-07-20', split_from: 1, split_to: 4 },
+              ],
+            }),
+            headers: {},
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: JSON.stringify({ results: [] }), headers: {} });
+      },
+      fmpFetchFn: (url) => {
+        if (url.includes('/stable/splits')) {
+          return Promise.resolve(
+            jsonResp([
+              { date: '2024-06-10', numerator: 10, denominator: 1 },
+              { date: '2021-07-20', numerator: 4, denominator: 1 },
+            ]),
+          );
+        }
+        return Promise.resolve(jsonResp([]));
+      },
+    });
+
+    const rt = new InstitutionalAvwapRuntime({
+      historicalService: null,
+      catalystProvider: provider,
+      nowMsFn: () => Date.UTC(2026, 10, 25, 16, 0, 0),
+    });
+
+    const bars2026 = buildDailyBars(Date.UTC(2026, 10, 2, 14, 30, 0) / 1000, 18, 180);
+    await rt.hydrateSymbol('NVDA', { bars1d: bars2026, forceRefresh: true });
+    const lastBar = bars2026[bars2026.length - 1];
+    if (lastBar === undefined) throw new Error('missing lastBar');
+    rt.updateMarketContext('NVDA', {
+      asOfUtcSec: lastBar.time,
+      spot: lastBar.close,
+      atr14: 4.5,
+      dollarVol20d: 25_000_000_000,
+      netGex: -50_000_000,
+      callWallStrike: 195,
+      putWallStrike: 175,
+      zeroGamma: 185,
+      vpPoc: 184,
+      vpVah: 188,
+      vpVal: 180,
+      vpHvns: [184],
+      vpLvns: [186],
+      cvdAbsorptionScore: 0.7,
+      cvdDirectionalAlignment: 0.6,
+      bucketRvolZ: 1.2,
+      contango: 0.1,
+      spyIv30dDec: 0.18,
+      bars1d: bars2026,
+    });
+
+    const snapCtx = rt.getSnapshotContext('NVDA', '1D');
+    expect(snapCtx).not.toBeNull();
+    if (snapCtx === null) throw new Error('Expected non-null snapCtx');
+    const first = snapCtx.anchors[0];
+    expect(first).toBeDefined();
+    if (first === undefined) throw new Error('Expected first anchor');
+    // Anchor mean must remain in the ~$180-$190 range rather than being divided by 40x (~$4.50)
+    expect(first.avwap ?? 0).toBeGreaterThan(170);
+    expect(first.avwap ?? 0).toBeLessThan(200);
+    expect(Math.abs(first.distanceAtr ?? 99)).toBeLessThan(3.0);
   });
 });
