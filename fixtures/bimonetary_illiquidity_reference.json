@@ -1,0 +1,3324 @@
+{
+  "gv06": {
+    "asOfUtcMs": 1732000000000,
+    "basket": [
+      {
+        "conversionRatio": 10.0,
+        "feedHealthy": true,
+        "isExCorporateAction": false,
+        "priceArsAsk": 6062.1,
+        "priceArsBid": 6037.9,
+        "priceArsMid": 6050.0,
+        "priceUsdAsk": 50.1,
+        "priceUsdBid": 49.9,
+        "priceUsdMid": 50.0,
+        "symbol": "GGAL",
+        "syncLagMs": 400.0,
+        "weight": 10.0
+      },
+      {
+        "conversionRatio": 1.0,
+        "feedHealthy": true,
+        "isExCorporateAction": false,
+        "priceArsAsk": 36222.3,
+        "priceArsBid": 36077.7,
+        "priceArsMid": 36150.0,
+        "priceUsdAsk": 30.06,
+        "priceUsdBid": 29.94,
+        "priceUsdMid": 30.0,
+        "symbol": "YPFD",
+        "syncLagMs": 600.0,
+        "weight": 8.0
+      },
+      {
+        "conversionRatio": 25.0,
+        "feedHealthy": true,
+        "isExCorporateAction": false,
+        "priceArsAsk": 2885.76,
+        "priceArsBid": 2874.24,
+        "priceArsMid": 2880.0,
+        "priceUsdAsk": 60.12,
+        "priceUsdBid": 59.88,
+        "priceUsdMid": 60.0,
+        "symbol": "PAMP",
+        "syncLagMs": 900.0,
+        "weight": 5.0
+      },
+      {
+        "conversionRatio": 10.0,
+        "feedHealthy": true,
+        "isExCorporateAction": false,
+        "priceArsAsk": 8557.08,
+        "priceArsBid": 8522.92,
+        "priceArsMid": 8540.0,
+        "priceUsdAsk": 70.14,
+        "priceUsdBid": 69.86,
+        "priceUsdMid": 70.0,
+        "symbol": "BMA",
+        "syncLagMs": 1100.0,
+        "weight": 4.0
+      },
+      {
+        "conversionRatio": 3.0,
+        "feedHealthy": true,
+        "isExCorporateAction": false,
+        "priceArsAsk": 4448.88,
+        "priceArsBid": 4431.12,
+        "priceArsMid": 4440.0,
+        "priceUsdAsk": 12.024000000000001,
+        "priceUsdBid": 11.975999999999999,
+        "priceUsdMid": 12.0,
+        "symbol": "BBAR",
+        "syncLagMs": 1200.0,
+        "weight": 2.0
+      },
+      {
+        "conversionRatio": 5.0,
+        "feedHealthy": true,
+        "isExCorporateAction": false,
+        "priceArsAsk": 2955.9,
+        "priceArsBid": 2944.1,
+        "priceArsMid": 2950.0,
+        "priceUsdAsk": 12.024000000000001,
+        "priceUsdBid": 11.975999999999999,
+        "priceUsdMid": 12.0,
+        "symbol": "SUPV",
+        "syncLagMs": 1400.0,
+        "weight": 1.5
+      }
+    ],
+    "bimonetaryLogVariance": {
+      "baseCase": {
+        "expected": {
+          "covUsdCcl": -0.00034559999999999994,
+          "exactSigma": 0.026847718711279733,
+          "exactVariance": 0.0007208,
+          "naiveSigma": 0.03757658845611187,
+          "naiveVariance": 0.0014119999999999998,
+          "sigmaOverestimationPct": 39.96194187003508,
+          "varianceOverestimationPct": 95.89345172031075
+        },
+        "input": {
+          "rhoCclBasis": 0.0,
+          "rhoUsdBasis": 0.0,
+          "rhoUsdCcl": -0.6,
+          "sigmaBasis": 0.008,
+          "sigmaCcl": 0.018,
+          "sigmaUsd": 0.032
+        }
+      },
+      "threeCorrCase": {
+        "expected": {
+          "exactSigma": 0.02606146580681908,
+          "exactVariance": 0.0006792,
+          "naiveSigma": 0.03757658845611187,
+          "naiveVariance": 0.0014119999999999998,
+          "sigmaOverestimationPct": 44.1844780897927,
+          "varianceOverestimationPct": 107.8916372202591
+        },
+        "input": {
+          "rhoCclBasis": 0.3,
+          "rhoUsdBasis": -0.25,
+          "rhoUsdCcl": -0.6,
+          "sigmaBasis": 0.008,
+          "sigmaCcl": 0.018,
+          "sigmaUsd": 0.032
+        }
+      }
+    },
+    "bimonetaryReturnShock": {
+      "expected": {
+        "crossTermsError": -0.0157,
+        "crossTermsErrorBps": -157.0,
+        "exactReturn": 0.01429999999999998,
+        "linearApproximation": 0.02999999999999999
+      },
+      "input": {
+        "rBasis": -0.02,
+        "rCcl": 0.15,
+        "rUsd": -0.1
+      }
+    },
+    "degraded3ValidLooGgal": {
+      "expected": {
+        "basketSizeEligible": 3,
+        "basketSizeValid": 3,
+        "cappedWeights": [
+          0.23529411764705882,
+          0.29411764705882354,
+          0.47058823529411764
+        ],
+        "cclExecutableBuyUsd": 1209.8296593186374,
+        "cclExecutableSellUsd": 1200.189620758483,
+        "madArs": 5.0,
+        "maxPairSyncLagMs": 1100.0,
+        "outlierSymbolsExcluded": [],
+        "robustSigmaArs": 7.412999999999999,
+        "status": "DEGRADED",
+        "targetImpliedCcl": 1210.0,
+        "targetIsOutlier": false,
+        "targetLogBasisBps": 41.40792666031387,
+        "weightedMedianCclMid": 1205.0
+      },
+      "pairs": [
+        {
+          "conversionRatio": 10.0,
+          "feedHealthy": true,
+          "isExCorporateAction": false,
+          "priceArsAsk": 6062.1,
+          "priceArsBid": 6037.9,
+          "priceArsMid": 6050.0,
+          "priceUsdAsk": 50.1,
+          "priceUsdBid": 49.9,
+          "priceUsdMid": 50.0,
+          "symbol": "GGAL",
+          "syncLagMs": 400.0,
+          "weight": 10.0
+        },
+        {
+          "conversionRatio": 1.0,
+          "feedHealthy": true,
+          "isExCorporateAction": false,
+          "priceArsAsk": 36222.3,
+          "priceArsBid": 36077.7,
+          "priceArsMid": 36150.0,
+          "priceUsdAsk": 30.06,
+          "priceUsdBid": 29.94,
+          "priceUsdMid": 30.0,
+          "symbol": "YPFD",
+          "syncLagMs": 600.0,
+          "weight": 8.0
+        },
+        {
+          "conversionRatio": 25.0,
+          "feedHealthy": true,
+          "isExCorporateAction": false,
+          "priceArsAsk": 2885.76,
+          "priceArsBid": 2874.24,
+          "priceArsMid": 2880.0,
+          "priceUsdAsk": 60.12,
+          "priceUsdBid": 59.88,
+          "priceUsdMid": 60.0,
+          "symbol": "PAMP",
+          "syncLagMs": 900.0,
+          "weight": 5.0
+        },
+        {
+          "conversionRatio": 10.0,
+          "feedHealthy": true,
+          "isExCorporateAction": false,
+          "priceArsAsk": 8557.08,
+          "priceArsBid": 8522.92,
+          "priceArsMid": 8540.0,
+          "priceUsdAsk": 70.14,
+          "priceUsdBid": 69.86,
+          "priceUsdMid": 70.0,
+          "symbol": "BMA",
+          "syncLagMs": 1100.0,
+          "weight": 4.0
+        }
+      ]
+    },
+    "globalCappedMax030": {
+      "basketSizeEligible": 6,
+      "basketSizeValid": 6,
+      "cappedWeights": [
+        0.06829268292682926,
+        0.13658536585365852,
+        0.3,
+        0.17073170731707316,
+        0.05121951219512195,
+        0.27317073170731704
+      ],
+      "cclExecutableBuyUsd": 1209.8296593186374,
+      "cclExecutableSellUsd": 1200.189620758483,
+      "madArs": 10.0,
+      "maxPairSyncLagMs": 1400.0,
+      "outlierSymbolsExcluded": [
+        "BBAR"
+      ],
+      "robustSigmaArs": 14.825999999999999,
+      "status": "VALID",
+      "targetImpliedCcl": null,
+      "targetIsOutlier": false,
+      "targetLogBasisBps": null,
+      "weightedMedianCclMid": 1205.0
+    },
+    "globalFull": {
+      "basketSizeEligible": 6,
+      "basketSizeValid": 6,
+      "cappedWeights": [
+        0.06557377049180328,
+        0.13114754098360656,
+        0.32786885245901637,
+        0.16393442622950818,
+        0.04918032786885246,
+        0.26229508196721313
+      ],
+      "cclExecutableBuyUsd": 1214.8496993987976,
+      "cclExecutableSellUsd": 1205.1696606786427,
+      "madArs": 10.0,
+      "maxPairSyncLagMs": 1400.0,
+      "outlierSymbolsExcluded": [
+        "BBAR"
+      ],
+      "robustSigmaArs": 14.825999999999999,
+      "status": "VALID",
+      "targetImpliedCcl": null,
+      "targetIsOutlier": false,
+      "targetLogBasisBps": null,
+      "weightedMedianCclMid": 1210.0
+    },
+    "invalid2ValidLooGgal": {
+      "expected": {
+        "basketSizeEligible": 2,
+        "basketSizeValid": 2,
+        "cclExecutableBuyUsd": null,
+        "cclExecutableSellUsd": null,
+        "madArs": null,
+        "maxPairSyncLagMs": null,
+        "outlierSymbolsExcluded": [],
+        "robustSigmaArs": null,
+        "status": "INVALID",
+        "targetImpliedCcl": null,
+        "targetIsOutlier": false,
+        "targetLogBasisBps": null,
+        "weightedMedianCclMid": null
+      },
+      "pairs": [
+        {
+          "conversionRatio": 10.0,
+          "feedHealthy": true,
+          "isExCorporateAction": false,
+          "priceArsAsk": 6062.1,
+          "priceArsBid": 6037.9,
+          "priceArsMid": 6050.0,
+          "priceUsdAsk": 50.1,
+          "priceUsdBid": 49.9,
+          "priceUsdMid": 50.0,
+          "symbol": "GGAL",
+          "syncLagMs": 400.0,
+          "weight": 10.0
+        },
+        {
+          "conversionRatio": 1.0,
+          "feedHealthy": true,
+          "isExCorporateAction": false,
+          "priceArsAsk": 36222.3,
+          "priceArsBid": 36077.7,
+          "priceArsMid": 36150.0,
+          "priceUsdAsk": 30.06,
+          "priceUsdBid": 29.94,
+          "priceUsdMid": 30.0,
+          "symbol": "YPFD",
+          "syncLagMs": 600.0,
+          "weight": 8.0
+        },
+        {
+          "conversionRatio": 25.0,
+          "feedHealthy": true,
+          "isExCorporateAction": false,
+          "priceArsAsk": 2885.76,
+          "priceArsBid": 2874.24,
+          "priceArsMid": 2880.0,
+          "priceUsdAsk": 60.12,
+          "priceUsdBid": 59.88,
+          "priceUsdMid": 60.0,
+          "symbol": "PAMP",
+          "syncLagMs": 900.0,
+          "weight": 5.0
+        }
+      ]
+    },
+    "looBbar": {
+      "basketSizeEligible": 5,
+      "basketSizeValid": 5,
+      "cappedWeights": [
+        0.14035087719298245,
+        0.3508771929824561,
+        0.17543859649122806,
+        0.05263157894736842,
+        0.2807017543859649
+      ],
+      "cclExecutableBuyUsd": 1214.8496993987976,
+      "cclExecutableSellUsd": 1205.1696606786427,
+      "madArs": 10.0,
+      "maxPairSyncLagMs": 1400.0,
+      "outlierSymbolsExcluded": [],
+      "robustSigmaArs": 14.825999999999999,
+      "status": "VALID",
+      "targetImpliedCcl": 1110.0,
+      "targetIsOutlier": true,
+      "targetLogBasisBps": -862.6034428440689,
+      "weightedMedianCclMid": 1210.0
+    },
+    "looGgal": {
+      "basketSizeEligible": 5,
+      "basketSizeValid": 5,
+      "cappedWeights": [
+        0.0975609756097561,
+        0.1951219512195122,
+        0.24390243902439024,
+        0.07317073170731707,
+        0.3902439024390244
+      ],
+      "cclExecutableBuyUsd": 1209.8296593186374,
+      "cclExecutableSellUsd": 1200.189620758483,
+      "madArs": 15.0,
+      "maxPairSyncLagMs": 1400.0,
+      "outlierSymbolsExcluded": [
+        "BBAR"
+      ],
+      "robustSigmaArs": 22.238999999999997,
+      "status": "VALID",
+      "targetImpliedCcl": 1210.0,
+      "targetIsOutlier": false,
+      "targetLogBasisBps": 41.40792666031387,
+      "weightedMedianCclMid": 1205.0
+    },
+    "zoneProjectionExample": {
+      "expected": {
+        "deltaArsTotalPct": 1.429999999999998,
+        "deltaFromBasisPct": -2.0000000000000018,
+        "deltaFromCclPct": 14.999999999999991,
+        "deltaFromUsdPct": -9.999999999999998,
+        "interactionResidualPct": -1.5699999999999985,
+        "projectedZoneArsAtCreation": 6000.0,
+        "projectedZoneArsCurrent": 6085.8
+      },
+      "input": {
+        "basisAtCreation": 0.0,
+        "basisCurrent": -0.02,
+        "cclAtCreation": 1200.0,
+        "cclCurrent": 1380.0,
+        "conversionRatio": 10.0,
+        "zoneUsdAtCreation": 50.0,
+        "zoneUsdCurrent": 45.0
+      }
+    }
+  },
+  "gv07": {
+    "bars": [
+      {
+        "cclRate": 1200.0,
+        "close": 101.0,
+        "dateIso": "2025-01-02",
+        "high": 103.0,
+        "isMissingBar": false,
+        "isOfficialTradingDay": true,
+        "low": 99.0,
+        "notionalVolumeArs": 50000000.0,
+        "open": 100.0
+      },
+      {
+        "cclRate": 1200.0,
+        "close": 103.0,
+        "dateIso": "2025-01-03",
+        "high": 105.0,
+        "isMissingBar": false,
+        "isOfficialTradingDay": true,
+        "low": 100.0,
+        "notionalVolumeArs": 40000000.0,
+        "open": 102.0
+      },
+      {
+        "cclRate": 1200.0,
+        "close": 104.0,
+        "dateIso": "2025-01-04",
+        "high": 106.0,
+        "isMissingBar": false,
+        "isOfficialTradingDay": true,
+        "low": 100.0,
+        "notionalVolumeArs": 60000000.0,
+        "open": 101.0
+      },
+      {
+        "cclRate": 1200.0,
+        "close": 105.0,
+        "dateIso": "2025-01-05",
+        "high": 108.0,
+        "isMissingBar": false,
+        "isOfficialTradingDay": true,
+        "low": 103.0,
+        "notionalVolumeArs": 35000000.0,
+        "open": 105.0
+      },
+      {
+        "cclRate": 1200.0,
+        "close": 106.0,
+        "dateIso": "2025-01-06",
+        "high": 107.0,
+        "isMissingBar": false,
+        "isOfficialTradingDay": true,
+        "low": 102.0,
+        "notionalVolumeArs": 45000000.0,
+        "open": 104.0
+      },
+      {
+        "cclRate": 1200.0,
+        "close": 109.0,
+        "dateIso": "2025-01-07",
+        "high": 111.0,
+        "isMissingBar": false,
+        "isOfficialTradingDay": true,
+        "low": 106.0,
+        "notionalVolumeArs": 55000000.0,
+        "open": 108.0
+      }
+    ],
+    "corwinSchultzOvernightGap": {
+      "bars": [
+        {
+          "close": 100.0,
+          "high": 102.0,
+          "low": 98.0,
+          "open": 100.0
+        },
+        {
+          "close": 109.0,
+          "high": 110.0,
+          "low": 106.0,
+          "open": 108.0
+        },
+        {
+          "close": 99.0,
+          "high": 102.0,
+          "low": 97.0,
+          "open": 100.0
+        }
+      ],
+      "expectedSpread": 0.0044888102905541885
+    },
+    "expected": {
+      "abdiRanaldoSpread": 0.000592110158438978,
+      "amihudUsdPer1M": 0.3978736917392132,
+      "corwinSchultzSpread": 0.015417043977932544,
+      "edgeSpread": 0.004551699816523884,
+      "timeScaledVolatility": {
+        "biasedNaiveDeletionDaily": 0.008307283848071154,
+        "meanReturnPerDay": 0.01524547307757686,
+        "observationCount": 5,
+        "sigmaTimeScaledAnnual": 0.13187404279451972,
+        "sigmaTimeScaledDaily": 0.008307283848071154,
+        "totalElapsedSessions": 5
+      },
+      "yangZhang": {
+        "kWeight": 0.11971830985915495,
+        "observationCount": 5,
+        "sigmaOpenCloseSq": 0.00012352299816832844,
+        "sigmaOvernightSq": 0.0002495335620301228,
+        "sigmaRogersSatchellSq": 0.0011301428287842617,
+        "yangZhangAnnual": 0.5633025143185754,
+        "yangZhangDaily": 0.0354847229948655
+      }
+    },
+    "fhtVectors": {
+      "sigma002": [
+        {
+          "fhtSpreadBps": 25.082711177285532,
+          "sigmaNonZero": 0.02,
+          "z": 0.05
+        },
+        {
+          "fhtSpreadBps": 101.33884125431992,
+          "sigmaNonZero": 0.02,
+          "z": 0.2
+        },
+        {
+          "fhtSpreadBps": 209.76020508321625,
+          "sigmaNonZero": 0.02,
+          "z": 0.4
+        },
+        {
+          "fhtSpreadBps": 336.64849342916574,
+          "sigmaNonZero": 0.02,
+          "z": 0.6
+        }
+      ],
+      "sigma0025": [
+        {
+          "fhtSpreadBps": 31.35338897160692,
+          "sigmaNonZero": 0.025,
+          "z": 0.05
+        },
+        {
+          "fhtSpreadBps": 126.67355156789989,
+          "sigmaNonZero": 0.025,
+          "z": 0.2
+        },
+        {
+          "fhtSpreadBps": 262.2002563540203,
+          "sigmaNonZero": 0.025,
+          "z": 0.4
+        },
+        {
+          "fhtSpreadBps": 420.8106167864573,
+          "sigmaNonZero": 0.025,
+          "z": 0.6
+        }
+      ]
+    },
+    "gateScenarios60Sessions": {
+      "abstainIlliquid": {
+        "bars": [
+          {
+            "cclRate": 1200.0,
+            "close": 1015.113065,
+            "dateIso": "2025-01-01",
+            "high": 1025.264196,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 990.0,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1000.0
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1015.113065,
+            "dateIso": "2025-01-02",
+            "high": 1015.113065,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1015.113065,
+            "notionalVolumeArs": 0.0,
+            "open": 1015.113065
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1036.655847,
+            "dateIso": "2025-01-03",
+            "high": 1047.022405,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1004.961934,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1015.113065
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1036.655847,
+            "dateIso": "2025-01-04",
+            "high": 1036.655847,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1036.655847,
+            "notionalVolumeArs": 0.0,
+            "open": 1036.655847
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1036.655847,
+            "dateIso": "2025-01-05",
+            "high": 1047.022405,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1026.289289,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1036.655847
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1036.655847,
+            "dateIso": "2025-01-06",
+            "high": 1036.655847,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1036.655847,
+            "notionalVolumeArs": 0.0,
+            "open": 1036.655847
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1051.271097,
+            "dateIso": "2025-01-07",
+            "high": 1061.783808,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1026.289289,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1036.655847
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1051.271097,
+            "dateIso": "2025-01-08",
+            "high": 1051.271097,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1051.271097,
+            "notionalVolumeArs": 0.0,
+            "open": 1051.271097
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1051.271097,
+            "dateIso": "2025-01-09",
+            "high": 1061.783808,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1040.758386,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1051.271097
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1051.271097,
+            "dateIso": "2025-01-10",
+            "high": 1051.271097,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1051.271097,
+            "notionalVolumeArs": 0.0,
+            "open": 1051.271097
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1062.898915,
+            "dateIso": "2025-01-11",
+            "high": 1073.527904,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1040.758386,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1051.271097
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1062.898915,
+            "dateIso": "2025-01-12",
+            "high": 1062.898915,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1062.898915,
+            "notionalVolumeArs": 0.0,
+            "open": 1062.898915
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1062.898915,
+            "dateIso": "2025-01-13",
+            "high": 1073.527904,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1052.269926,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1062.898915
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1062.898915,
+            "dateIso": "2025-01-14",
+            "high": 1062.898915,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1062.898915,
+            "notionalVolumeArs": 0.0,
+            "open": 1062.898915
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1076.806806,
+            "dateIso": "2025-01-15",
+            "high": 1087.574874,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1052.269926,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1062.898915
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1076.806806,
+            "dateIso": "2025-01-16",
+            "high": 1076.806806,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1076.806806,
+            "notionalVolumeArs": 0.0,
+            "open": 1076.806806
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1076.806806,
+            "dateIso": "2025-01-17",
+            "high": 1087.574874,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1066.038738,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1076.806806
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1076.806806,
+            "dateIso": "2025-01-18",
+            "high": 1076.806806,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1076.806806,
+            "notionalVolumeArs": 0.0,
+            "open": 1076.806806
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1094.174284,
+            "dateIso": "2025-01-19",
+            "high": 1105.116027,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1066.038738,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1076.806806
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1094.174284,
+            "dateIso": "2025-01-20",
+            "high": 1094.174284,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1094.174284,
+            "notionalVolumeArs": 0.0,
+            "open": 1094.174284
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1094.174284,
+            "dateIso": "2025-02-01",
+            "high": 1105.116027,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1083.232541,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1094.174284
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1094.174284,
+            "dateIso": "2025-02-02",
+            "high": 1094.174284,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1094.174284,
+            "notionalVolumeArs": 0.0,
+            "open": 1094.174284
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1117.394907,
+            "dateIso": "2025-02-03",
+            "high": 1128.568856,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1083.232541,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1094.174284
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1117.394907,
+            "dateIso": "2025-02-04",
+            "high": 1117.394907,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1117.394907,
+            "notionalVolumeArs": 0.0,
+            "open": 1117.394907
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1117.394907,
+            "dateIso": "2025-02-05",
+            "high": 1128.568856,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1106.220958,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1117.394907
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1117.394907,
+            "dateIso": "2025-02-06",
+            "high": 1117.394907,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1117.394907,
+            "notionalVolumeArs": 0.0,
+            "open": 1117.394907
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1133.148453,
+            "dateIso": "2025-02-07",
+            "high": 1144.479938,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1106.220958,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1117.394907
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1133.148453,
+            "dateIso": "2025-02-08",
+            "high": 1133.148453,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1133.148453,
+            "notionalVolumeArs": 0.0,
+            "open": 1133.148453
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1133.148453,
+            "dateIso": "2025-02-09",
+            "high": 1144.479938,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1121.816968,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1133.148453
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1133.148453,
+            "dateIso": "2025-02-10",
+            "high": 1133.148453,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1133.148453,
+            "notionalVolumeArs": 0.0,
+            "open": 1133.148453
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1145.681894,
+            "dateIso": "2025-02-11",
+            "high": 1157.138713,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1121.816968,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1133.148453
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1145.681894,
+            "dateIso": "2025-02-12",
+            "high": 1145.681894,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1145.681894,
+            "notionalVolumeArs": 0.0,
+            "open": 1145.681894
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1145.681894,
+            "dateIso": "2025-02-13",
+            "high": 1157.138713,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1134.225075,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1145.681894
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1145.681894,
+            "dateIso": "2025-02-14",
+            "high": 1145.681894,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1145.681894,
+            "notionalVolumeArs": 0.0,
+            "open": 1145.681894
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1160.67299,
+            "dateIso": "2025-02-15",
+            "high": 1172.27972,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1134.225075,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1145.681894
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1160.67299,
+            "dateIso": "2025-02-16",
+            "high": 1160.67299,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1160.67299,
+            "notionalVolumeArs": 0.0,
+            "open": 1160.67299
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1160.67299,
+            "dateIso": "2025-02-17",
+            "high": 1172.27972,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1149.06626,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1160.67299
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1160.67299,
+            "dateIso": "2025-02-18",
+            "high": 1160.67299,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1160.67299,
+            "notionalVolumeArs": 0.0,
+            "open": 1160.67299
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1179.39312,
+            "dateIso": "2025-02-19",
+            "high": 1191.187051,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1149.06626,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1160.67299
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1179.39312,
+            "dateIso": "2025-02-20",
+            "high": 1179.39312,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1179.39312,
+            "notionalVolumeArs": 0.0,
+            "open": 1179.39312
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1179.39312,
+            "dateIso": "2025-03-01",
+            "high": 1191.187051,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1167.599189,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1179.39312
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1179.39312,
+            "dateIso": "2025-03-02",
+            "high": 1179.39312,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1179.39312,
+            "notionalVolumeArs": 0.0,
+            "open": 1179.39312
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1204.422262,
+            "dateIso": "2025-03-03",
+            "high": 1216.466485,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1167.599189,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1179.39312
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1204.422262,
+            "dateIso": "2025-03-04",
+            "high": 1204.422262,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1204.422262,
+            "notionalVolumeArs": 0.0,
+            "open": 1204.422262
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1204.422262,
+            "dateIso": "2025-03-05",
+            "high": 1216.466485,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1192.378039,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1204.422262
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1204.422262,
+            "dateIso": "2025-03-06",
+            "high": 1204.422262,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1204.422262,
+            "notionalVolumeArs": 0.0,
+            "open": 1204.422262
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1221.40276,
+            "dateIso": "2025-03-07",
+            "high": 1233.616788,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1192.378039,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1204.422262
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1221.40276,
+            "dateIso": "2025-03-08",
+            "high": 1221.40276,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1221.40276,
+            "notionalVolumeArs": 0.0,
+            "open": 1221.40276
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1221.40276,
+            "dateIso": "2025-03-09",
+            "high": 1233.616788,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1209.188732,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1221.40276
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1221.40276,
+            "dateIso": "2025-03-10",
+            "high": 1221.40276,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1221.40276,
+            "notionalVolumeArs": 0.0,
+            "open": 1221.40276
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1234.912357,
+            "dateIso": "2025-03-11",
+            "high": 1247.261481,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1209.188732,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1221.40276
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1234.912357,
+            "dateIso": "2025-03-12",
+            "high": 1234.912357,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1234.912357,
+            "notionalVolumeArs": 0.0,
+            "open": 1234.912357
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1234.912357,
+            "dateIso": "2025-03-13",
+            "high": 1247.261481,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1222.563233,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1234.912357
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1234.912357,
+            "dateIso": "2025-03-14",
+            "high": 1234.912357,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1234.912357,
+            "notionalVolumeArs": 0.0,
+            "open": 1234.912357
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1251.071021,
+            "dateIso": "2025-03-15",
+            "high": 1263.581731,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1222.563233,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1234.912357
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1251.071021,
+            "dateIso": "2025-03-16",
+            "high": 1251.071021,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1251.071021,
+            "notionalVolumeArs": 0.0,
+            "open": 1251.071021
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1251.071021,
+            "dateIso": "2025-03-17",
+            "high": 1263.581731,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1238.560311,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1251.071021
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1251.071021,
+            "dateIso": "2025-03-18",
+            "high": 1251.071021,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1251.071021,
+            "notionalVolumeArs": 0.0,
+            "open": 1251.071021
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1271.249152,
+            "dateIso": "2025-03-19",
+            "high": 1283.961644,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1238.560311,
+            "notionalVolumeArs": 28800000.0,
+            "open": 1251.071021
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1271.249152,
+            "dateIso": "2025-03-20",
+            "high": 1271.249152,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1271.249152,
+            "notionalVolumeArs": 0.0,
+            "open": 1271.249152
+          }
+        ],
+        "expectedGateStatus": "ABSTAIN",
+        "expectedTradedDaysCount": 30,
+        "expectedTradedDaysFraction": 0.5,
+        "expectedYangZhangEligible": false
+      },
+      "degraded75Pct": {
+        "bars": [
+          {
+            "cclRate": 1200.0,
+            "close": 1015.113065,
+            "dateIso": "2025-01-01",
+            "high": 1030.339761,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 987.955,
+            "notionalVolumeArs": 96000000.0,
+            "open": 1003.0
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 997.004496,
+            "dateIso": "2025-01-02",
+            "high": 1026.630538,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 982.049428,
+            "notionalVolumeArs": 96000000.0,
+            "open": 1011.458658
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 997.004496,
+            "dateIso": "2025-01-03",
+            "high": 997.004496,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 997.004496,
+            "notionalVolumeArs": 0.0,
+            "open": 997.004496
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 985.11194,
+            "dateIso": "2025-01-04",
+            "high": 1009.53086,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 970.335261,
+            "notionalVolumeArs": 96000000.0,
+            "open": 994.611685
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1004.008011,
+            "dateIso": "2025-01-05",
+            "high": 1019.068131,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 974.022535,
+            "notionalVolumeArs": 96000000.0,
+            "open": 988.855365
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 982.161033,
+            "dateIso": "2025-01-06",
+            "high": 1014.584231,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 967.428617,
+            "notionalVolumeArs": 96000000.0,
+            "open": 999.590376
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 982.161033,
+            "dateIso": "2025-01-07",
+            "high": 982.161033,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 982.161033,
+            "notionalVolumeArs": 0.0,
+            "open": 982.161033
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 966.571505,
+            "dateIso": "2025-01-08",
+            "high": 993.703389,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 952.072933,
+            "notionalVolumeArs": 96000000.0,
+            "open": 979.018118
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 991.040379,
+            "dateIso": "2025-01-09",
+            "high": 1005.905985,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 956.833297,
+            "notionalVolumeArs": 96000000.0,
+            "open": 971.404363
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 972.388367,
+            "dateIso": "2025-01-10",
+            "high": 1002.083542,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 957.802542,
+            "notionalVolumeArs": 96000000.0,
+            "open": 987.274426
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 972.388367,
+            "dateIso": "2025-01-11",
+            "high": 972.388367,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 972.388367,
+            "notionalVolumeArs": 0.0,
+            "open": 972.388367
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 958.869781,
+            "dateIso": "2025-01-12",
+            "high": 984.210665,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 944.486734,
+            "notionalVolumeArs": 96000000.0,
+            "open": 969.66568
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 975.309912,
+            "dateIso": "2025-01-13",
+            "high": 989.939561,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 947.697989,
+            "notionalVolumeArs": 96000000.0,
+            "open": 962.129938
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 955.997482,
+            "dateIso": "2025-01-14",
+            "high": 985.979802,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 941.65752,
+            "notionalVolumeArs": 96000000.0,
+            "open": 971.408672
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 955.997482,
+            "dateIso": "2025-01-15",
+            "high": 955.997482,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 955.997482,
+            "notionalVolumeArs": 0.0,
+            "open": 955.997482
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 941.764534,
+            "dateIso": "2025-01-16",
+            "high": 967.426432,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 927.638066,
+            "notionalVolumeArs": 96000000.0,
+            "open": 953.12949
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 962.712941,
+            "dateIso": "2025-01-17",
+            "high": 977.153635,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 931.719673,
+            "notionalVolumeArs": 96000000.0,
+            "open": 945.908298
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 945.539136,
+            "dateIso": "2025-01-18",
+            "high": 973.635882,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 931.356049,
+            "notionalVolumeArs": 96000000.0,
+            "open": 959.247174
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 945.539136,
+            "dateIso": "2025-01-19",
+            "high": 945.539136,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 945.539136,
+            "notionalVolumeArs": 0.0,
+            "open": 945.539136
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 935.195201,
+            "dateIso": "2025-01-20",
+            "high": 957.610834,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 921.167273,
+            "notionalVolumeArs": 96000000.0,
+            "open": 943.45895
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 949.328867,
+            "dateIso": "2025-02-01",
+            "high": 963.568799,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 923.930775,
+            "notionalVolumeArs": 96000000.0,
+            "open": 938.000787
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 932.39382,
+            "dateIso": "2025-02-02",
+            "high": 960.099952,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 918.407913,
+            "notionalVolumeArs": 96000000.0,
+            "open": 945.911283
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 932.39382,
+            "dateIso": "2025-02-03",
+            "high": 932.39382,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 932.39382,
+            "notionalVolumeArs": 0.0,
+            "open": 932.39382
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 921.271959,
+            "dateIso": "2025-02-04",
+            "high": 944.108416,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 907.452879,
+            "notionalVolumeArs": 96000000.0,
+            "open": 930.156075
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 938.943474,
+            "dateIso": "2025-02-05",
+            "high": 953.027626,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 910.901201,
+            "notionalVolumeArs": 96000000.0,
+            "open": 924.772792
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 918.512285,
+            "dateIso": "2025-02-06",
+            "high": 948.834305,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 904.7346,
+            "notionalVolumeArs": 96000000.0,
+            "open": 934.812123
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 918.512285,
+            "dateIso": "2025-02-07",
+            "high": 918.512285,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 918.512285,
+            "notionalVolumeArs": 0.0,
+            "open": 918.512285
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 903.933033,
+            "dateIso": "2025-02-08",
+            "high": 929.306641,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 890.374038,
+            "notionalVolumeArs": 96000000.0,
+            "open": 915.573046
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 926.816207,
+            "dateIso": "2025-02-09",
+            "high": 940.71845,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 894.825908,
+            "notionalVolumeArs": 96000000.0,
+            "open": 908.452698
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 909.372935,
+            "dateIso": "2025-02-10",
+            "high": 937.14372,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 895.732341,
+            "notionalVolumeArs": 96000000.0,
+            "open": 923.294305
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 909.372935,
+            "dateIso": "2025-02-11",
+            "high": 909.372935,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 909.372935,
+            "notionalVolumeArs": 0.0,
+            "open": 909.372935
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 896.730418,
+            "dateIso": "2025-02-12",
+            "high": 920.429091,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 883.279462,
+            "notionalVolumeArs": 96000000.0,
+            "open": 906.826691
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 912.10515,
+            "dateIso": "2025-02-13",
+            "high": 925.786727,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 886.282612,
+            "notionalVolumeArs": 96000000.0,
+            "open": 899.779301
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 894.044258,
+            "dateIso": "2025-02-14",
+            "high": 922.08358,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 880.633594,
+            "notionalVolumeArs": 96000000.0,
+            "open": 908.456729
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 894.044258,
+            "dateIso": "2025-02-15",
+            "high": 894.044258,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 894.044258,
+            "notionalVolumeArs": 0.0,
+            "open": 894.044258
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 880.733673,
+            "dateIso": "2025-02-16",
+            "high": 904.732557,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 867.522668,
+            "notionalVolumeArs": 96000000.0,
+            "open": 891.362125
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 900.324523,
+            "dateIso": "2025-02-17",
+            "high": 913.829391,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 871.339768,
+            "notionalVolumeArs": 96000000.0,
+            "open": 884.608901
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 884.263663,
+            "dateIso": "2025-02-18",
+            "high": 910.539605,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 870.999708,
+            "notionalVolumeArs": 96000000.0,
+            "open": 897.083355
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 884.263663,
+            "dateIso": "2025-02-19",
+            "high": 884.263663,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 884.263663,
+            "notionalVolumeArs": 0.0,
+            "open": 884.263663
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 874.590065,
+            "dateIso": "2025-02-20",
+            "high": 895.553057,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 861.471214,
+            "notionalVolumeArs": 96000000.0,
+            "open": 882.318283
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 887.807801,
+            "dateIso": "2025-03-01",
+            "high": 901.124918,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 864.055628,
+            "notionalVolumeArs": 96000000.0,
+            "open": 877.213835
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 871.970226,
+            "dateIso": "2025-03-02",
+            "high": 897.880868,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 858.890673,
+            "notionalVolumeArs": 96000000.0,
+            "open": 884.611693
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 871.970226,
+            "dateIso": "2025-03-03",
+            "high": 871.970226,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 871.970226,
+            "notionalVolumeArs": 0.0,
+            "open": 871.970226
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 861.569115,
+            "dateIso": "2025-03-04",
+            "high": 882.92566,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 848.645578,
+            "notionalVolumeArs": 96000000.0,
+            "open": 869.877497
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 878.095431,
+            "dateIso": "2025-03-05",
+            "high": 891.266862,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 851.870431,
+            "notionalVolumeArs": 96000000.0,
+            "open": 864.843078
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 858.988281,
+            "dateIso": "2025-03-06",
+            "high": 887.345288,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 846.103457,
+            "notionalVolumeArs": 96000000.0,
+            "open": 874.231811
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 858.988281,
+            "dateIso": "2025-03-07",
+            "high": 858.988281,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 858.988281,
+            "notionalVolumeArs": 0.0,
+            "open": 858.988281
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 845.353835,
+            "dateIso": "2025-03-08",
+            "high": 869.083111,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 832.673527,
+            "notionalVolumeArs": 96000000.0,
+            "open": 856.239519
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 866.754069,
+            "dateIso": "2025-03-09",
+            "high": 879.75538,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 836.836895,
+            "notionalVolumeArs": 96000000.0,
+            "open": 849.580604
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 850.441205,
+            "dateIso": "2025-03-10",
+            "high": 876.41231,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 837.684587,
+            "notionalVolumeArs": 96000000.0,
+            "open": 863.460404
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 850.441205,
+            "dateIso": "2025-03-11",
+            "high": 850.441205,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 850.441205,
+            "notionalVolumeArs": 0.0,
+            "open": 850.441205
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 838.617984,
+            "dateIso": "2025-03-12",
+            "high": 860.780869,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 826.038714,
+            "notionalVolumeArs": 96000000.0,
+            "open": 848.05997
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 852.99636,
+            "dateIso": "2025-03-13",
+            "high": 865.791305,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 828.847246,
+            "notionalVolumeArs": 96000000.0,
+            "open": 841.469285
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 836.1059,
+            "dateIso": "2025-03-14",
+            "high": 862.32814,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 823.564312,
+            "notionalVolumeArs": 96000000.0,
+            "open": 849.584375
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 836.1059,
+            "dateIso": "2025-03-15",
+            "high": 836.1059,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 836.1059,
+            "notionalVolumeArs": 0.0,
+            "open": 836.1059
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 823.657905,
+            "dateIso": "2025-03-16",
+            "high": 846.101546,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 811.303036,
+            "notionalVolumeArs": 96000000.0,
+            "open": 833.597582
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 841.979174,
+            "dateIso": "2025-03-17",
+            "high": 854.608862,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 814.87277,
+            "notionalVolumeArs": 96000000.0,
+            "open": 827.282
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 826.959135,
+            "dateIso": "2025-03-18",
+            "high": 851.53227,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 814.554748,
+            "notionalVolumeArs": 96000000.0,
+            "open": 838.948049
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 826.959135,
+            "dateIso": "2025-03-19",
+            "high": 826.959135,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 826.959135,
+            "notionalVolumeArs": 0.0,
+            "open": 826.959135
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 817.912433,
+            "dateIso": "2025-03-20",
+            "high": 837.516922,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 805.643746,
+            "notionalVolumeArs": 96000000.0,
+            "open": 825.139825
+          }
+        ],
+        "expectedGateStatus": "DEGRADED",
+        "expectedTimeScaled": {
+          "biasedNaiveDeletionDaily": 0.017501917709801584,
+          "meanReturnPerDay": -0.003661016925601218,
+          "observationCount": 44,
+          "sigmaTimeScaledAnnual": 0.26550134727766267,
+          "sigmaTimeScaledDaily": 0.016725012801173597,
+          "totalElapsedSessions": 59
+        },
+        "expectedTradedDaysCount": 45,
+        "expectedTradedDaysFraction": 0.75,
+        "expectedYangZhangEligible": false
+      },
+      "enabled": {
+        "bars": [
+          {
+            "cclRate": 1200.0,
+            "close": 1015.113065,
+            "dateIso": "2025-01-01",
+            "high": 1027.294421,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 991.705,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1003.75
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 997.004496,
+            "dateIso": "2025-01-02",
+            "high": 1022.671597,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 985.040442,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1010.545056
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1018.162977,
+            "dateIso": "2025-01-03",
+            "high": 1030.380933,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 990.211904,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1002.23877
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1006.018037,
+            "dateIso": "2025-01-04",
+            "high": 1027.28979,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 993.94582,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1015.108488
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1025.315121,
+            "dateIso": "2025-01-05",
+            "high": 1037.618903,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 998.667063,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1010.796623
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1003.004505,
+            "dateIso": "2025-01-06",
+            "high": 1031.911998,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 990.968451,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1019.675888
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1017.145323,
+            "dateIso": "2025-01-07",
+            "high": 1029.351067,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 994.436841,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1006.515021
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1001.000501,
+            "dateIso": "2025-01-08",
+            "high": 1025.233663,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 988.988495,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1013.076742
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1026.340949,
+            "dateIso": "2025-01-09",
+            "high": 1038.657041,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 995.169673,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1007.256754
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1007.024558,
+            "dateIso": "2025-01-10",
+            "high": 1033.723419,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 994.940263,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1021.465829
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1018.162977,
+            "dateIso": "2025-01-11",
+            "high": 1030.380933,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 997.676349,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1009.793876
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1004.008011,
+            "dateIso": "2025-01-12",
+            "high": 1026.774599,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 991.959915,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1014.599407
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1021.222052,
+            "dateIso": "2025-01-13",
+            "high": 1033.476717,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 996.175745,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1008.275045
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1001.000501,
+            "dateIso": "2025-01-14",
+            "high": 1028.309333,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 988.988495,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1016.115942
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1014.09846,
+            "dateIso": "2025-01-15",
+            "high": 1026.267641,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 992.202708,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1004.253753
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 999.000501,
+            "dateIso": "2025-01-16",
+            "high": 1022.419138,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 987.012495,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1010.295591
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1021.222053,
+            "dateIso": "2025-01-17",
+            "high": 1033.476717,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 992.441064,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1004.495004
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1003.004506,
+            "dateIso": "2025-01-18",
+            "high": 1028.826072,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 990.968452,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1016.626554
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1019.18165,
+            "dateIso": "2025-01-19",
+            "high": 1031.41183,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 994.932326,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1007.016524
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1008.032087,
+            "dateIso": "2025-01-20",
+            "high": 1028.575447,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 995.935702,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1016.3789
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1023.266541,
+            "dateIso": "2025-02-01",
+            "high": 1035.54574,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 999.670461,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1011.812207
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1005.012522,
+            "dateIso": "2025-02-02",
+            "high": 1030.885784,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 992.952372,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1018.661842
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1026.34095,
+            "dateIso": "2025-02-03",
+            "high": 1038.657041,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 998.165372,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1010.288838
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1014.09846,
+            "dateIso": "2025-02-04",
+            "high": 1035.54107,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1001.929279,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1023.261927
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1033.55054,
+            "dateIso": "2025-02-05",
+            "high": 1045.953147,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1006.688443,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1018.915428
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1011.060723,
+            "dateIso": "2025-02-06",
+            "high": 1040.200404,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 998.927995,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1027.866012
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1025.315121,
+            "dateIso": "2025-02-07",
+            "high": 1037.618903,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1002.424242,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1014.599436
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1009.040622,
+            "dateIso": "2025-02-08",
+            "high": 1033.468427,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 996.932135,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1021.213861
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1034.584607,
+            "dateIso": "2025-02-09",
+            "high": 1046.999622,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1003.16296,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1015.347126
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1015.113065,
+            "dateIso": "2025-02-10",
+            "high": 1042.026374,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1002.931708,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1029.67033
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1026.340949,
+            "dateIso": "2025-02-11",
+            "high": 1038.65704,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1005.68977,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1017.904626
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1012.072289,
+            "dateIso": "2025-02-12",
+            "high": 1035.021741,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 999.927422,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1022.748756
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1029.424595,
+            "dateIso": "2025-02-13",
+            "high": 1041.77769,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1004.177113,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1016.373596
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1009.040622,
+            "dateIso": "2025-02-14",
+            "high": 1036.568802,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 996.932135,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1024.277472
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1022.243785,
+            "dateIso": "2025-02-15",
+            "high": 1034.51071,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1000.172164,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1012.320004
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1007.024558,
+            "dateIso": "2025-02-16",
+            "high": 1030.631295,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 994.940263,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1018.410371
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1029.424595,
+            "dateIso": "2025-02-17",
+            "high": 1041.77769,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1000.412435,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1012.563193
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1011.060723,
+            "dateIso": "2025-02-18",
+            "high": 1037.089691,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 998.927994,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1024.792184
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1027.367803,
+            "dateIso": "2025-02-19",
+            "high": 1039.696217,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1002.923706,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1015.104966
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1016.128686,
+            "dateIso": "2025-02-20",
+            "high": 1036.837052,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1003.935141,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1024.542542
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1031.485504,
+            "dateIso": "2025-03-01",
+            "high": 1043.863331,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1007.699899,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1019.939169
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1013.084867,
+            "dateIso": "2025-03-02",
+            "high": 1039.165945,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1000.927849,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1026.843819
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1034.584606,
+            "dateIso": "2025-03-03",
+            "high": 1046.999622,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1006.18272,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1018.403563
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1022.243784,
+            "dateIso": "2025-03-04",
+            "high": 1043.858622,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1009.976858,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1031.480852
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1041.852105,
+            "dateIso": "2025-03-05",
+            "high": 1054.35433,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1014.774249,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1027.099442
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1019.181648,
+            "dateIso": "2025-03-06",
+            "high": 1048.555381,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1006.951468,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1036.121918
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1033.550539,
+            "dateIso": "2025-03-07",
+            "high": 1045.953145,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1010.475798,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1022.748784
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1017.145322,
+            "dateIso": "2025-03-08",
+            "high": 1041.769333,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1004.939578,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1029.416337
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1042.894478,
+            "dateIso": "2025-03-09",
+            "high": 1055.409212,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1011.22045,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1023.50248
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1023.266539,
+            "dateIso": "2025-03-10",
+            "high": 1050.396018,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1010.98734,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1037.940729
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1034.584606,
+            "dateIso": "2025-03-11",
+            "high": 1046.999621,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1013.767556,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1026.080522
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1020.201339,
+            "dateIso": "2025-03-12",
+            "high": 1043.335123,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1007.958923,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1030.96356
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1037.69302,
+            "dateIso": "2025-03-13",
+            "high": 1050.145336,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1012.242748,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1024.537195
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1017.145322,
+            "dateIso": "2025-03-14",
+            "high": 1044.89461,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1004.939578,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1032.504555
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1030.454534,
+            "dateIso": "2025-03-15",
+            "high": 1042.819988,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1008.205632,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1020.451044
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1015.113065,
+            "dateIso": "2025-03-16",
+            "high": 1038.909413,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1002.931708,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1026.590329
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1037.693021,
+            "dateIso": "2025-03-17",
+            "high": 1050.145337,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1008.447833,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1020.696187
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1019.181649,
+            "dateIso": "2025-03-18",
+            "high": 1045.419683,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1006.951469,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1033.023402
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1035.619709,
+            "dateIso": "2025-03-19",
+            "high": 1048.047146,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1010.979275,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1023.258376
+          },
+          {
+            "cclRate": 1200.0,
+            "close": 1024.290318,
+            "dateIso": "2025-03-20",
+            "high": 1045.165016,
+            "isMissingBar": false,
+            "isOfficialTradingDay": true,
+            "low": 1011.998834,
+            "notionalVolumeArs": 240000000.0,
+            "open": 1032.771755
+          }
+        ],
+        "expectedAbdiRanaldoSpread": 0.016213427824760807,
+        "expectedAmihudUsdPer1M": 0.08469836608706144,
+        "expectedCorwinSchultzSpread": 0.025230518078568583,
+        "expectedEdgeSpread": 0.003696007905947366,
+        "expectedGateStatus": "ENABLED",
+        "expectedTimeScaled": {
+          "biasedNaiveDeletionDaily": 0.01750843492869415,
+          "meanReturnPerDay": 0.00015254236827498758,
+          "observationCount": 59,
+          "sigmaTimeScaledAnnual": 0.27793778800368973,
+          "sigmaTimeScaledDaily": 0.01750843492869415,
+          "totalElapsedSessions": 59
+        },
+        "expectedYangZhang": {
+          "kWeight": 0.14318907929131572,
+          "observationCount": 59,
+          "sigmaOpenCloseSq": 0.00017245167079249756,
+          "sigmaOvernightSq": 1.915245676348474e-05,
+          "sigmaRogersSatchellSq": 0.000592841412603401,
+          "yangZhangAnnual": 0.3728984575215538,
+          "yangZhangDaily": 0.02349039483051463
+        },
+        "expectedYangZhangEligible": true
+      }
+    },
+    "invNormCdfReference": [
+      {
+        "invNormCdf": -4.753424308822899,
+        "p": 1e-06
+      },
+      {
+        "invNormCdf": -3.090232306167813,
+        "p": 0.001
+      },
+      {
+        "invNormCdf": -1.9729610513118845,
+        "p": 0.02425
+      },
+      {
+        "invNormCdf": -1.2815515655446008,
+        "p": 0.1
+      },
+      {
+        "invNormCdf": -0.6744897501960817,
+        "p": 0.25
+      },
+      {
+        "invNormCdf": 0.0,
+        "p": 0.5
+      },
+      {
+        "invNormCdf": 0.6744897501960817,
+        "p": 0.75
+      },
+      {
+        "invNormCdf": 1.2815515655446008,
+        "p": 0.9
+      },
+      {
+        "invNormCdf": 1.9729610513118847,
+        "p": 0.97575
+      },
+      {
+        "invNormCdf": 3.090232306167813,
+        "p": 0.999
+      },
+      {
+        "invNormCdf": 4.753424308817089,
+        "p": 0.999999
+      }
+    ],
+    "timeScaledSparse40Pct": {
+      "bars": [
+        {
+          "cclRate": 1200.0,
+          "close": 1015.113065,
+          "dateIso": "2025-01-01",
+          "high": 1025.264196,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 990.0,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1000.0
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1015.113065,
+          "dateIso": "2025-01-02",
+          "high": 1015.113065,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1015.113065,
+          "notionalVolumeArs": 0.0,
+          "open": 1015.113065
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1045.712515,
+          "dateIso": "2025-01-03",
+          "high": 1056.16964,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1004.961934,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1015.113065
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1045.712515,
+          "dateIso": "2025-01-04",
+          "high": 1045.712515,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1045.712515,
+          "notionalVolumeArs": 0.0,
+          "open": 1045.712515
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1074.191777,
+          "dateIso": "2025-01-05",
+          "high": 1084.933695,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1035.25539,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1045.712515
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1050.817616,
+          "dateIso": "2025-01-06",
+          "high": 1084.933695,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1040.30944,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1074.191777
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1050.817616,
+          "dateIso": "2025-01-07",
+          "high": 1050.817616,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1050.817616,
+          "notionalVolumeArs": 0.0,
+          "open": 1050.817616
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1027.307319,
+          "dateIso": "2025-01-08",
+          "high": 1061.325792,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1017.034246,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1050.817616
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1027.307319,
+          "dateIso": "2025-01-09",
+          "high": 1027.307319,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1027.307319,
+          "notionalVolumeArs": 0.0,
+          "open": 1027.307319
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1000.071071,
+          "dateIso": "2025-01-10",
+          "high": 1037.580392,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 990.07036,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1027.307319
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1011.13258,
+          "dateIso": "2025-01-11",
+          "high": 1021.243906,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 990.07036,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1000.071071
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1011.13258,
+          "dateIso": "2025-01-12",
+          "high": 1011.13258,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1011.13258,
+          "notionalVolumeArs": 0.0,
+          "open": 1011.13258
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1035.736429,
+          "dateIso": "2025-01-13",
+          "high": 1046.093793,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1001.021254,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1011.13258
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1035.736429,
+          "dateIso": "2025-01-14",
+          "high": 1035.736429,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1035.736429,
+          "notionalVolumeArs": 0.0,
+          "open": 1035.736429
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1054.954329,
+          "dateIso": "2025-01-15",
+          "high": 1065.503872,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1025.379065,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1035.736429
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1039.248105,
+          "dateIso": "2025-01-16",
+          "high": 1065.503872,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1028.855624,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1054.954329
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1039.248105,
+          "dateIso": "2025-01-17",
+          "high": 1039.248105,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1039.248105,
+          "notionalVolumeArs": 0.0,
+          "open": 1039.248105
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1013.127045,
+          "dateIso": "2025-01-18",
+          "high": 1049.640586,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1002.995775,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1039.248105
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1013.127045,
+          "dateIso": "2025-01-19",
+          "high": 1013.127045,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1013.127045,
+          "notionalVolumeArs": 0.0,
+          "open": 1013.127045
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 997.488442,
+          "dateIso": "2025-01-20",
+          "high": 1023.258315,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 987.513558,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1013.127045
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1012.563549,
+          "dateIso": "2025-02-01",
+          "high": 1022.689184,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 987.513558,
+          "notionalVolumeArs": 120000000.0,
+          "open": 997.488442
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1012.563549,
+          "dateIso": "2025-02-02",
+          "high": 1012.563549,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1012.563549,
+          "notionalVolumeArs": 0.0,
+          "open": 1012.563549
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1043.086146,
+          "dateIso": "2025-02-03",
+          "high": 1053.517007,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1002.437914,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1012.563549
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1043.086146,
+          "dateIso": "2025-02-04",
+          "high": 1043.086146,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1043.086146,
+          "notionalVolumeArs": 0.0,
+          "open": 1043.086146
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1071.49388,
+          "dateIso": "2025-02-05",
+          "high": 1082.208819,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1032.655285,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1043.086146
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1048.178425,
+          "dateIso": "2025-02-06",
+          "high": 1082.208819,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1037.696641,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1071.49388
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1048.178425,
+          "dateIso": "2025-02-07",
+          "high": 1048.178425,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1048.178425,
+          "notionalVolumeArs": 0.0,
+          "open": 1048.178425
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1024.727176,
+          "dateIso": "2025-02-08",
+          "high": 1058.660209,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1014.479904,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1048.178425
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1024.727176,
+          "dateIso": "2025-02-09",
+          "high": 1024.727176,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1024.727176,
+          "notionalVolumeArs": 0.0,
+          "open": 1024.727176
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 997.559333,
+          "dateIso": "2025-02-10",
+          "high": 1034.974448,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 987.58374,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1024.727176
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1008.59306,
+          "dateIso": "2025-02-11",
+          "high": 1018.678991,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 987.58374,
+          "notionalVolumeArs": 120000000.0,
+          "open": 997.559333
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1008.59306,
+          "dateIso": "2025-02-12",
+          "high": 1008.59306,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1008.59306,
+          "notionalVolumeArs": 0.0,
+          "open": 1008.59306
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1033.135115,
+          "dateIso": "2025-02-13",
+          "high": 1043.466466,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 998.507129,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1008.59306
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1033.135115,
+          "dateIso": "2025-02-14",
+          "high": 1033.135115,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1033.135115,
+          "notionalVolumeArs": 0.0,
+          "open": 1033.135115
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1052.304748,
+          "dateIso": "2025-02-15",
+          "high": 1062.827795,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1022.803764,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1033.135115
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1036.637971,
+          "dateIso": "2025-02-16",
+          "high": 1062.827795,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1026.271591,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1052.304748
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1036.637971,
+          "dateIso": "2025-02-17",
+          "high": 1036.637971,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1036.637971,
+          "notionalVolumeArs": 0.0,
+          "open": 1036.637971
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1010.582515,
+          "dateIso": "2025-02-18",
+          "high": 1047.004351,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1000.47669,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1036.637971
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1010.582515,
+          "dateIso": "2025-02-19",
+          "high": 1010.582515,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1010.582515,
+          "notionalVolumeArs": 0.0,
+          "open": 1010.582515
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 994.983189,
+          "dateIso": "2025-02-20",
+          "high": 1020.68834,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 985.033357,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1010.582515
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1010.020434,
+          "dateIso": "2025-03-01",
+          "high": 1020.120638,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 985.033357,
+          "notionalVolumeArs": 120000000.0,
+          "open": 994.983189
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1010.020434,
+          "dateIso": "2025-03-02",
+          "high": 1010.020434,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1010.020434,
+          "notionalVolumeArs": 0.0,
+          "open": 1010.020434
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1040.466372,
+          "dateIso": "2025-03-03",
+          "high": 1050.871036,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 999.92023,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1010.020434
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1040.466372,
+          "dateIso": "2025-03-04",
+          "high": 1040.466372,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1040.466372,
+          "notionalVolumeArs": 0.0,
+          "open": 1040.466372
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1068.802759,
+          "dateIso": "2025-03-05",
+          "high": 1079.490787,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1030.061708,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1040.466372
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1045.545862,
+          "dateIso": "2025-03-06",
+          "high": 1079.490787,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1035.090403,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1068.802759
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1045.545862,
+          "dateIso": "2025-03-07",
+          "high": 1045.545862,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1045.545862,
+          "notionalVolumeArs": 0.0,
+          "open": 1045.545862
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1022.153512,
+          "dateIso": "2025-03-08",
+          "high": 1056.001321,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1011.931977,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1045.545862
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1022.153512,
+          "dateIso": "2025-03-09",
+          "high": 1022.153512,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1022.153512,
+          "notionalVolumeArs": 0.0,
+          "open": 1022.153512
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 995.053903,
+          "dateIso": "2025-03-10",
+          "high": 1032.375047,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 985.103364,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1022.153512
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1006.059918,
+          "dateIso": "2025-03-11",
+          "high": 1016.120517,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 985.103364,
+          "notionalVolumeArs": 120000000.0,
+          "open": 995.053903
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1006.059918,
+          "dateIso": "2025-03-12",
+          "high": 1006.059918,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1006.059918,
+          "notionalVolumeArs": 0.0,
+          "open": 1006.059918
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1030.540334,
+          "dateIso": "2025-03-13",
+          "high": 1040.845737,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 995.999319,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1006.059918
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1030.540334,
+          "dateIso": "2025-03-14",
+          "high": 1030.540334,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1030.540334,
+          "notionalVolumeArs": 0.0,
+          "open": 1030.540334
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1049.661821,
+          "dateIso": "2025-03-15",
+          "high": 1060.158439,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1020.234931,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1030.540334
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1034.034392,
+          "dateIso": "2025-03-16",
+          "high": 1060.158439,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1023.694048,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1049.661821
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1034.034392,
+          "dateIso": "2025-03-17",
+          "high": 1034.034392,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1034.034392,
+          "notionalVolumeArs": 0.0,
+          "open": 1034.034392
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1008.044376,
+          "dateIso": "2025-03-18",
+          "high": 1044.374736,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 997.963932,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1034.034392
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 1008.044376,
+          "dateIso": "2025-03-19",
+          "high": 1008.044376,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 1008.044376,
+          "notionalVolumeArs": 0.0,
+          "open": 1008.044376
+        },
+        {
+          "cclRate": 1200.0,
+          "close": 992.484229,
+          "dateIso": "2025-03-20",
+          "high": 1018.12482,
+          "isMissingBar": false,
+          "isOfficialTradingDay": true,
+          "low": 982.559387,
+          "notionalVolumeArs": 120000000.0,
+          "open": 1008.044376
+        }
+      ],
+      "expected": {
+        "biasedNaiveDeletionDaily": 0.022266751077349347,
+        "meanReturnPerDay": -0.0003821043576597274,
+        "observationCount": 35,
+        "sigmaTimeScaledAnnual": 0.2708451493436818,
+        "sigmaTimeScaledDaily": 0.017061640689798357,
+        "totalElapsedSessions": 59
+      }
+    }
+  },
+  "meta": {
+    "bodySha256": "7927fbe67d1955378f7aae688aa1e3f6bb06d88ea320a0c5b7ada2b26f83a8cf",
+    "goldenVectors": [
+      "GV-06",
+      "GV-07"
+    ],
+    "oracle": "Independent Python 3 stdlib (math + statistics + hashlib)",
+    "piece": "F2-2",
+    "schemaVersion": 1,
+    "tolerance": 1e-09
+  }
+}
