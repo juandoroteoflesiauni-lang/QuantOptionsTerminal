@@ -17,3 +17,4 @@ __pycache__/
 *.pyc
 research/empirical_audit/live_probe/
 data/pit_ledgers/
+data/microstructure_logger/

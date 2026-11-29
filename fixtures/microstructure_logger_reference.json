@@ -1,0 +1,649 @@
+{
+  "anytimeValid": {
+    "invalidCases": [
+      {
+        "alpha": 0.05,
+        "caseId": "n_eff_lt_2",
+        "expectedRadiusBps": null,
+        "nEff": 1.0,
+        "nTarget": 500.0,
+        "sigmaBps": 10.0
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "sigma_zero",
+        "expectedRadiusBps": null,
+        "nEff": 100.0,
+        "nTarget": 500.0,
+        "sigmaBps": 0.0
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "sigma_negative",
+        "expectedRadiusBps": null,
+        "nEff": 100.0,
+        "nTarget": 500.0,
+        "sigmaBps": -5.0
+      },
+      {
+        "alpha": 0.0,
+        "caseId": "alpha_zero",
+        "expectedRadiusBps": null,
+        "nEff": 100.0,
+        "nTarget": 500.0,
+        "sigmaBps": 10.0
+      },
+      {
+        "alpha": 1.0,
+        "caseId": "alpha_one",
+        "expectedRadiusBps": null,
+        "nEff": 100.0,
+        "nTarget": 500.0,
+        "sigmaBps": 10.0
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "n_target_zero",
+        "expectedRadiusBps": null,
+        "nEff": 100.0,
+        "nTarget": 0.0,
+        "sigmaBps": 10.0
+      }
+    ],
+    "validCases": [
+      {
+        "alpha": 0.05,
+        "caseId": "US_FULL_n50",
+        "expectedRadiusBps": 5.872733483364886,
+        "nEff": 50.0,
+        "nTarget": 500.0,
+        "rho": 83.45205017383351,
+        "sigmaBps": 10.0,
+        "universe": "US_FULL"
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "US_FULL_n294",
+        "expectedRadiusBps": 1.809808423173013,
+        "nEff": 294.0,
+        "nTarget": 500.0,
+        "rho": 83.45205017383351,
+        "sigmaBps": 10.0,
+        "universe": "US_FULL"
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "US_FULL_n661",
+        "expectedRadiusBps": 1.1805634423737152,
+        "nEff": 661.0,
+        "nTarget": 500.0,
+        "rho": 83.45205017383351,
+        "sigmaBps": 10.0,
+        "universe": "US_FULL"
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "US_FULL_n2641",
+        "expectedRadiusBps": 0.6084313007734339,
+        "nEff": 2641.0,
+        "nTarget": 500.0,
+        "rho": 83.45205017383351,
+        "sigmaBps": 10.0,
+        "universe": "US_FULL"
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "ADR_DUAL_n661",
+        "expectedRadiusBps": 2.9514086059342883,
+        "nEff": 661.0,
+        "nTarget": 500.0,
+        "rho": 83.45205017383351,
+        "sigmaBps": 25.0,
+        "universe": "ADR_DUAL"
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "BYMA_L2_n535",
+        "expectedRadiusBps": 5.914322624576473,
+        "nEff": 535.0,
+        "nTarget": 500.0,
+        "rho": 83.45205017383351,
+        "sigmaBps": 45.0,
+        "universe": "BYMA_LITE"
+      },
+      {
+        "alpha": 0.05,
+        "caseId": "BYMA_OPTIONS_n661",
+        "expectedRadiusBps": 17.70845163560573,
+        "nEff": 661.0,
+        "nTarget": 500.0,
+        "rho": 83.45205017383351,
+        "sigmaBps": 150.0,
+        "universe": "BYMA_OPTIONS"
+      }
+    ]
+  },
+  "eventIdCases": [
+    {
+      "caseId": "us_zone_touch_confirmed",
+      "expectedEventId": "023d62603cb8cfdf",
+      "input": {
+        "providerId": "TRADIER_WS",
+        "symbol": "AAPL",
+        "triggerClass": "ZONE_TOUCH_CONFIRMED",
+        "triggerUtcMs": 1732028400789,
+        "universe": "US_FULL",
+        "zoneId": "AVWAP_YTD_2025"
+      }
+    },
+    {
+      "caseId": "byma_l2_zone_touch_unconfirmed",
+      "expectedEventId": "8267532f36ee5b1c",
+      "input": {
+        "providerId": "PRIMARY_XOMS_WS",
+        "symbol": "GGAL",
+        "triggerClass": "ZONE_TOUCH_UNCONFIRMED",
+        "triggerUtcMs": 1732029000000,
+        "universe": "BYMA_LITE",
+        "zoneId": "ZONE_ARS_6000"
+      }
+    },
+    {
+      "caseId": "out_of_zone_control_no_zone",
+      "expectedEventId": "662022e5fa30f248",
+      "input": {
+        "providerId": "TRADIER_WS",
+        "symbol": "GGAL",
+        "triggerClass": "OUT_OF_ZONE_CONTROL",
+        "triggerUtcMs": 1732029123456,
+        "universe": "ADR_DUAL",
+        "zoneId": null
+      }
+    },
+    {
+      "caseId": "feed_anomaly_byma_options",
+      "expectedEventId": "1a5c6bc611ab0eb2",
+      "input": {
+        "providerId": "PRIMARY_XOMS_WS",
+        "symbol": "GFGC6000JU",
+        "triggerClass": "FEED_ANOMALY_EVENT",
+        "triggerUtcMs": 1732030000999,
+        "universe": "BYMA_OPTIONS",
+        "zoneId": null
+      }
+    }
+  ],
+  "markoutScenarios": [
+    {
+      "arrivalMidPrice": 100.0,
+      "expectedByPolicy": {
+        "ABSTENTION": {
+          "deltaIsVsBaselineBps": 106.99999999999972,
+          "executed": false,
+          "fillPrice": null,
+          "implementationShortfallTotalBps": 0.0,
+          "markoutExecBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          },
+          "markoutInfoBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          }
+        },
+        "BASELINE_TOUCH": {
+          "deltaIsVsBaselineBps": 0.0,
+          "executed": true,
+          "fillPrice": 100.05,
+          "implementationShortfallTotalBps": -106.99999999999972,
+          "markoutExecBps": {
+            "1m": -28.999999999999602,
+            "2d": -138.99999999999903,
+            "30m": -98.99999999999989,
+            "5m": -69.00000000000017,
+            "EOD": -108.99999999999932
+          },
+          "markoutInfoBps": {
+            "1m": -20.00000000000028,
+            "2d": -129.99999999999972,
+            "30m": -90.00000000000057,
+            "5m": -59.99999999999943,
+            "EOD": -100.0
+          }
+        },
+        "MICRO_CONFIRMED": {
+          "deltaIsVsBaselineBps": 106.99999999999972,
+          "executed": false,
+          "fillPrice": null,
+          "implementationShortfallTotalBps": 0.0,
+          "markoutExecBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          },
+          "markoutInfoBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          }
+        },
+        "TIME_MATCHED_CONTROL": {
+          "deltaIsVsBaselineBps": 9.999999999999417,
+          "executed": true,
+          "fillPrice": 99.95,
+          "implementationShortfallTotalBps": -97.0000000000003,
+          "markoutExecBps": {
+            "1m": -19.00000000000017,
+            "2d": -128.9999999999996,
+            "30m": -89.00000000000047,
+            "5m": -59.00000000000074,
+            "EOD": -98.99999999999989
+          },
+          "markoutInfoBps": {
+            "1m": -20.00000000000028,
+            "2d": -129.99999999999972,
+            "30m": -90.00000000000057,
+            "5m": -59.99999999999943,
+            "EOD": -100.0
+          }
+        }
+      },
+      "feeBps": 2.0,
+      "horizons": {
+        "1m": {
+          "exitAskFuture": 99.82,
+          "exitBidFuture": 99.78,
+          "midFuture": 99.8
+        },
+        "2d": {
+          "exitAskFuture": 98.72,
+          "exitBidFuture": 98.68,
+          "midFuture": 98.7
+        },
+        "30m": {
+          "exitAskFuture": 99.12,
+          "exitBidFuture": 99.08,
+          "midFuture": 99.1
+        },
+        "5m": {
+          "exitAskFuture": 99.42,
+          "exitBidFuture": 99.38,
+          "midFuture": 99.4
+        },
+        "EOD": {
+          "exitAskFuture": 99.02,
+          "exitBidFuture": 98.98,
+          "midFuture": 99.0
+        }
+      },
+      "intendedSide": 1,
+      "refTerminalPrice": 99.0,
+      "scenarioId": "buy_adverse_move_avoided_by_abstention"
+    },
+    {
+      "arrivalMidPrice": 100.0,
+      "expectedByPolicy": {
+        "ABSTENTION": {
+          "deltaIsVsBaselineBps": -113.00000000000057,
+          "executed": false,
+          "fillPrice": null,
+          "implementationShortfallTotalBps": 0.0,
+          "markoutExecBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          },
+          "markoutInfoBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          }
+        },
+        "BASELINE_TOUCH": {
+          "deltaIsVsBaselineBps": 0.0,
+          "executed": true,
+          "fillPrice": 100.05,
+          "implementationShortfallTotalBps": 113.00000000000057,
+          "markoutExecBps": {
+            "1m": 16.000000000000682,
+            "2d": 141.00000000000068,
+            "30m": 91.00000000000068,
+            "5m": 51.000000000000114,
+            "EOD": 111.00000000000097
+          },
+          "markoutInfoBps": {
+            "1m": 25.0,
+            "2d": 150.0,
+            "30m": 100.0,
+            "5m": 59.99999999999943,
+            "EOD": 120.00000000000028
+          }
+        },
+        "MICRO_CONFIRMED": {
+          "deltaIsVsBaselineBps": 3.999999999999204,
+          "executed": true,
+          "fillPrice": 100.01,
+          "implementationShortfallTotalBps": 116.99999999999977,
+          "markoutExecBps": {
+            "1m": 19.999999999999883,
+            "2d": 144.9999999999999,
+            "30m": 94.99999999999989,
+            "5m": 54.99999999999932,
+            "EOD": 115.00000000000017
+          },
+          "markoutInfoBps": {
+            "1m": 25.0,
+            "2d": 150.0,
+            "30m": 100.0,
+            "5m": 59.99999999999943,
+            "EOD": 120.00000000000028
+          }
+        },
+        "TIME_MATCHED_CONTROL": {
+          "deltaIsVsBaselineBps": -7.000000000000739,
+          "executed": true,
+          "fillPrice": 100.12,
+          "implementationShortfallTotalBps": 105.99999999999983,
+          "markoutExecBps": {
+            "1m": 8.999999999999941,
+            "2d": 133.99999999999994,
+            "30m": 83.99999999999994,
+            "5m": 43.999999999999375,
+            "EOD": 104.00000000000023
+          },
+          "markoutInfoBps": {
+            "1m": 25.0,
+            "2d": 150.0,
+            "30m": 100.0,
+            "5m": 59.99999999999943,
+            "EOD": 120.00000000000028
+          }
+        }
+      },
+      "feeBps": 2.0,
+      "horizons": {
+        "1m": {
+          "exitAskFuture": 100.27,
+          "exitBidFuture": 100.23,
+          "midFuture": 100.25
+        },
+        "2d": {
+          "exitAskFuture": 101.52,
+          "exitBidFuture": 101.48,
+          "midFuture": 101.5
+        },
+        "30m": {
+          "exitAskFuture": 101.02,
+          "exitBidFuture": 100.98,
+          "midFuture": 101.0
+        },
+        "5m": {
+          "exitAskFuture": 100.62,
+          "exitBidFuture": 100.58,
+          "midFuture": 100.6
+        },
+        "EOD": {
+          "exitAskFuture": 101.22,
+          "exitBidFuture": 101.18,
+          "midFuture": 101.2
+        }
+      },
+      "intendedSide": 1,
+      "refTerminalPrice": 101.2,
+      "scenarioId": "buy_favorable_rally_missed_trade_penalty"
+    },
+    {
+      "arrivalMidPrice": 6005.0,
+      "expectedByPolicy": {
+        "ABSTENTION": {
+          "deltaIsVsBaselineBps": -39.41673605328893,
+          "executed": false,
+          "fillPrice": null,
+          "implementationShortfallTotalBps": 0.0,
+          "markoutExecBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          },
+          "markoutInfoBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          }
+        },
+        "BASELINE_TOUCH": {
+          "deltaIsVsBaselineBps": 0.0,
+          "executed": true,
+          "fillPrice": 6000.0,
+          "implementationShortfallTotalBps": 39.41673605328893,
+          "markoutExecBps": {
+            "1m": -60.5,
+            "2d": 97.70149875104082,
+            "30m": 6.111157368859281,
+            "5m": -35.52081598667777,
+            "EOD": 31.09034138218152
+          },
+          "markoutInfoBps": {
+            "1m": 16.65278934221482,
+            "2d": 174.85428809325563,
+            "30m": 83.2639467110741,
+            "5m": 41.63197335553705,
+            "EOD": 108.24313072439635
+          }
+        },
+        "MICRO_CONFIRMED": {
+          "deltaIsVsBaselineBps": 6.661115736885932,
+          "executed": true,
+          "fillPrice": 6004.0,
+          "implementationShortfallTotalBps": 46.07785179017486,
+          "markoutExecBps": {
+            "1m": -53.83888426311407,
+            "2d": 104.36261448792672,
+            "30m": 12.772273105745214,
+            "5m": -28.859700249791842,
+            "EOD": 37.75145711906744
+          },
+          "markoutInfoBps": {
+            "1m": 16.65278934221482,
+            "2d": 174.85428809325563,
+            "30m": 83.2639467110741,
+            "5m": 41.63197335553705,
+            "EOD": 108.24313072439635
+          }
+        },
+        "TIME_MATCHED_CONTROL": {
+          "deltaIsVsBaselineBps": -4.995836802664456,
+          "executed": true,
+          "fillPrice": 5997.0,
+          "implementationShortfallTotalBps": 34.42089925062447,
+          "markoutExecBps": {
+            "1m": -65.49583680266444,
+            "2d": 92.70566194837636,
+            "30m": 1.115320566194832,
+            "5m": -40.51665278934222,
+            "EOD": 26.094504579517064
+          },
+          "markoutInfoBps": {
+            "1m": 16.65278934221482,
+            "2d": 174.85428809325563,
+            "30m": 83.2639467110741,
+            "5m": 41.63197335553705,
+            "EOD": 108.24313072439635
+          }
+        }
+      },
+      "feeBps": 60.5,
+      "horizons": {
+        "1m": {
+          "exitAskFuture": 6000.0,
+          "exitBidFuture": 5990.0,
+          "midFuture": 5995.0
+        },
+        "2d": {
+          "exitAskFuture": 5905.0,
+          "exitBidFuture": 5895.0,
+          "midFuture": 5900.0
+        },
+        "30m": {
+          "exitAskFuture": 5960.0,
+          "exitBidFuture": 5950.0,
+          "midFuture": 5955.0
+        },
+        "5m": {
+          "exitAskFuture": 5985.0,
+          "exitBidFuture": 5975.0,
+          "midFuture": 5980.0
+        },
+        "EOD": {
+          "exitAskFuture": 5945.0,
+          "exitBidFuture": 5935.0,
+          "midFuture": 5940.0
+        }
+      },
+      "intendedSide": -1,
+      "refTerminalPrice": 5940.0,
+      "scenarioId": "sell_byma_ggal_favorable_drop_and_abstention"
+    },
+    {
+      "arrivalMidPrice": 50.0,
+      "expectedByPolicy": {
+        "ABSTENTION": {
+          "deltaIsVsBaselineBps": 165.50000000000006,
+          "executed": false,
+          "fillPrice": null,
+          "implementationShortfallTotalBps": 0.0,
+          "markoutExecBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          },
+          "markoutInfoBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          }
+        },
+        "BASELINE_TOUCH": {
+          "deltaIsVsBaselineBps": 0.0,
+          "executed": true,
+          "fillPrice": 49.98,
+          "implementationShortfallTotalBps": -165.50000000000006,
+          "markoutExecBps": {
+            "1m": -37.49999999999994,
+            "2d": -207.5000000000002,
+            "30m": -127.5000000000005,
+            "5m": -77.50000000000051,
+            "EOD": -167.50000000000108
+          },
+          "markoutInfoBps": {
+            "1m": -29.999999999999716,
+            "2d": -200.0,
+            "30m": -120.00000000000028,
+            "5m": -70.00000000000028,
+            "EOD": -159.99999999999946
+          }
+        },
+        "MICRO_CONFIRMED": {
+          "deltaIsVsBaselineBps": 165.50000000000006,
+          "executed": false,
+          "fillPrice": null,
+          "implementationShortfallTotalBps": 0.0,
+          "markoutExecBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          },
+          "markoutInfoBps": {
+            "1m": null,
+            "2d": null,
+            "30m": null,
+            "5m": null,
+            "EOD": null
+          }
+        },
+        "TIME_MATCHED_CONTROL": {
+          "deltaIsVsBaselineBps": 8.00000000000125,
+          "executed": true,
+          "fillPrice": 50.02,
+          "implementationShortfallTotalBps": -157.4999999999988,
+          "markoutExecBps": {
+            "1m": -29.499999999998693,
+            "2d": -199.49999999999898,
+            "30m": -119.49999999999928,
+            "5m": -69.49999999999926,
+            "EOD": -159.49999999999983
+          },
+          "markoutInfoBps": {
+            "1m": -29.999999999999716,
+            "2d": -200.0,
+            "30m": -120.00000000000028,
+            "5m": -70.00000000000028,
+            "EOD": -159.99999999999946
+          }
+        }
+      },
+      "feeBps": 1.5,
+      "horizons": {
+        "1m": {
+          "exitAskFuture": 50.16,
+          "exitBidFuture": 50.14,
+          "midFuture": 50.15
+        },
+        "2d": {
+          "exitAskFuture": 51.01,
+          "exitBidFuture": 50.99,
+          "midFuture": 51.0
+        },
+        "30m": {
+          "exitAskFuture": 50.61,
+          "exitBidFuture": 50.59,
+          "midFuture": 50.6
+        },
+        "5m": {
+          "exitAskFuture": 50.36,
+          "exitBidFuture": 50.34,
+          "midFuture": 50.35
+        },
+        "EOD": {
+          "exitAskFuture": 50.81,
+          "exitBidFuture": 50.79,
+          "midFuture": 50.8
+        }
+      },
+      "intendedSide": -1,
+      "refTerminalPrice": 50.8,
+      "scenarioId": "sell_adverse_squeeze_avoided_by_abstention"
+    }
+  ],
+  "meta": {
+    "bodySha256": "ee010e922d22b57cfff29d689e71f3c382839e8443982b78a144c63d13831d24",
+    "oracle": "Independent Python 3 stdlib (math + hashlib)",
+    "piece": "F2-3",
+    "schemaVersion": 1,
+    "tolerance": 1e-09
+  }
+}

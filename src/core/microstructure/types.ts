@@ -222,7 +222,12 @@ export type ReasonCode =
   | 'US_OR_BYMA_NON_OVERLAP'
   | 'INSUFFICIENT_CCL_BASKET_COVERAGE'
   | 'ILLIQUID_LOT_GATE_BLOCKED'
-  | 'NO_INTRADAY_HISTORY';
+  | 'NO_INTRADAY_HISTORY'
+  | 'INSUFFICIENT_EFFECTIVE_SAMPLE'
+  | 'MIXED_EXECUTION_MODES'
+  | 'EX_ANTE_ZONE_CAUSALITY_VIOLATED'
+  | 'CONTROL_NOT_BEATEN'
+  | 'MDE_NOT_EXCEEDED';
 
 export type SizeUnit =
   | 'SHARES'
@@ -470,4 +475,104 @@ export function toDtoNullable(x: number): number | null {
     return null;
   }
   return Object.is(x, -0) ? 0 : x;
+}
+
+// ============================================================================
+// Pieza F2-3: Event-Triggered Logger, Contrafactuales y Secuencias Anytime-Valid
+// (Shadow Mode DR-8 — Gobernanza estricta EXPERIMENT_ONLY / executionAuthorized: false)
+// ============================================================================
+
+export type TriggerClass =
+  | 'ZONE_TOUCH_CONFIRMED'
+  | 'ZONE_TOUCH_UNCONFIRMED'
+  | 'OUT_OF_ZONE_CONTROL'
+  | 'REGIME_STRATIFIED_SAMPLE'
+  | 'FEED_ANOMALY_EVENT';
+
+export type ExecutionPolicy =
+  | 'BASELINE_TOUCH'
+  | 'TIME_MATCHED_CONTROL'
+  | 'MICRO_CONFIRMED'
+  | 'ABSTENTION';
+
+export type ExecutionMode = 'PAPER_SIMULATED' | 'LIVE_BROKER_FILL';
+
+export type MarkoutHorizon = '1m' | '5m' | '30m' | 'EOD' | '2d';
+
+export type IntendedSide = 1 | -1 | 0;
+
+export interface MicrostructureExperimentEvent {
+  readonly eventId: string;
+  readonly parentEpisodeId: string;
+  readonly touchOrdinal: number;
+  readonly universe: UniverseId;
+  readonly symbol: string;
+  readonly providerId: ProviderId;
+  readonly triggerClass: TriggerClass;
+  readonly intendedSide: IntendedSide;
+  readonly zoneId: string | null;
+  readonly zoneCreatedAtUtcMs: number | null;
+  readonly triggerUtcMs: number;
+  readonly preWindowSec: 120;
+  readonly postWindowSec: 300;
+  readonly feedStateAtTrigger: FeedState;
+  readonly refMidPrice: number | null;
+  readonly refSpreadBps: number | null;
+  readonly unclassifiedVolumeShare: number | null;
+  readonly metricsSnapshot: Readonly<Record<string, number | null>>;
+  readonly validityFlags: readonly MicrostructureMetricValidity[];
+  readonly regimeTag: 'EXPERIMENT_ONLY';
+  readonly executionAuthorized: false;
+}
+
+export interface ExecutionMarkout {
+  readonly eventId: string;
+  readonly policy: ExecutionPolicy;
+  readonly executionMode: ExecutionMode;
+  readonly executed: boolean;
+  readonly decisionUtcMs: number;
+  readonly fillUtcMs: number | null;
+  readonly waitTimeMs: number | null;
+  readonly arrivalMidPrice: number | null;
+  readonly fillPrice: number | null;
+  readonly feeBps: number;
+  readonly markoutInfoBps: Readonly<Record<MarkoutHorizon, number | null>>;
+  readonly markoutExecBps: Readonly<Record<MarkoutHorizon, number | null>>;
+  readonly implementationShortfallTotalBps: number | null;
+  readonly regimeTag: 'EXPERIMENT_ONLY';
+  readonly executionAuthorized: false;
+}
+
+export interface AnytimeValidEvaluation {
+  readonly nEff: number;
+  readonly meanDeltaIsBps: number;
+  readonly sigmaBps: number;
+  readonly alpha: number;
+  readonly nTarget: number;
+  readonly radiusBps: number;
+  readonly ciLowerBps: number;
+  readonly ciUpperBps: number;
+  readonly mdeTargetBps: number;
+  readonly statisticallySupported: boolean;
+  readonly status: MetricStatus;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly regimeTag: 'EXPERIMENT_ONLY';
+  readonly executionAuthorized: false;
+}
+
+export interface AnytimeValidEvaluationDto {
+  readonly nEff: number;
+  readonly meanDeltaIsBps: number | null;
+  readonly sigmaBps: number | null;
+  readonly alpha: number | null;
+  readonly nTarget: number | null;
+  readonly radiusBps: number | null;
+  readonly ciLowerBps: number | null;
+  readonly ciUpperBps: number | null;
+  readonly mdeTargetBps: number | null;
+  readonly statisticallySupported: boolean;
+  readonly status: MetricStatus;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly regimeTag: 'EXPERIMENT_ONLY';
+  readonly executionAuthorized: false;
 }
