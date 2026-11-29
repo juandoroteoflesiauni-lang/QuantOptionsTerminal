@@ -1,0 +1,1144 @@
+{
+  "feedPolicy": {
+    "bymaL2MinDepthLevels": 3,
+    "governance": {
+      "experimentalMetrics": [
+        "us_l1_ofi_tradier",
+        "us_l1_wmid",
+        "us_l1_leeready_cvd",
+        "byma_l2_multilevel_ofi_xoms",
+        "byma_l2_wobi_dist"
+      ],
+      "preTradeControls": {
+        "bbo_spread_state": "CONTEXT_ONLY",
+        "byma_l2_walk_the_book_cost": "PRODUCTION",
+        "feed_health_state": "PRODUCTION"
+      }
+    },
+    "lockedOrCrossedPersistenceLimitMs": 2000,
+    "ttlByUniverseMs": [
+      {
+        "instrumentKind": "EQUITY",
+        "providerId": "TRADIER_WS",
+        "ttlMs": 5000,
+        "universeId": "US_FULL"
+      },
+      {
+        "instrumentKind": "EQUITY",
+        "providerId": "TRADIER_WS",
+        "ttlMs": 15000,
+        "universeId": "ADR_DUAL"
+      },
+      {
+        "instrumentKind": "EQUITY",
+        "providerId": "PRIMARY_XOMS_WS",
+        "ttlMs": 30000,
+        "universeId": "BYMA_LITE"
+      },
+      {
+        "instrumentKind": "EQUITY",
+        "providerId": "PRIMARY_XOMS_WS",
+        "ttlMs": 30000,
+        "universeId": "GGAL_SPECIALIST"
+      },
+      {
+        "instrumentKind": "OPTION",
+        "providerId": "PRIMARY_XOMS_WS",
+        "ttlMs": 60000,
+        "universeId": "BYMA_OPTIONS"
+      },
+      {
+        "instrumentKind": "OPTION",
+        "providerId": "PRIMARY_XOMS_WS",
+        "ttlMs": 60000,
+        "universeId": "GGAL_SPECIALIST"
+      },
+      {
+        "instrumentKind": "EQUITY",
+        "providerId": "DATA912_REST",
+        "ttlMs": 25000,
+        "universeId": "BYMA_LITE"
+      },
+      {
+        "instrumentKind": "OPTION",
+        "providerId": "DATA912_REST",
+        "ttlMs": 25000,
+        "universeId": "BYMA_OPTIONS"
+      }
+    ],
+    "warmupPolicies": [
+      {
+        "maxLagMs": 1500,
+        "minValidUpdates": 20,
+        "minWarmupMs": 30000,
+        "providerId": "TRADIER_WS",
+        "universeId": "US_FULL"
+      },
+      {
+        "maxLagMs": 1500,
+        "minValidUpdates": 20,
+        "minWarmupMs": 30000,
+        "providerId": "TRADIER_WS",
+        "universeId": "ADR_DUAL"
+      },
+      {
+        "maxLagMs": 2500,
+        "minValidUpdates": 5,
+        "minWarmupMs": 60000,
+        "providerId": "PRIMARY_XOMS_WS",
+        "universeId": "BYMA_LITE"
+      },
+      {
+        "maxLagMs": 2500,
+        "minValidUpdates": 5,
+        "minWarmupMs": 60000,
+        "providerId": "PRIMARY_XOMS_WS",
+        "universeId": "BYMA_OPTIONS"
+      },
+      {
+        "maxLagMs": 2500,
+        "minValidUpdates": 5,
+        "minWarmupMs": 60000,
+        "providerId": "PRIMARY_XOMS_WS",
+        "universeId": "GGAL_SPECIALIST"
+      }
+    ]
+  },
+  "gv01": {
+    "antisymmetry": {
+      "expectedCumOfiThroughT5": -500.0,
+      "expectedOfiSteps": [
+        null,
+        -300.0,
+        -200.0,
+        -600.0,
+        200.0,
+        400.0,
+        null,
+        null
+      ],
+      "expectedQueueImbalanceSteps": [
+        0.2,
+        -0.07692307692307693,
+        0.5,
+        0.42857142857142855,
+        0.25,
+        0.14285714285714285,
+        null,
+        null
+      ],
+      "expectedWmidSteps": [
+        49.992,
+        49.98923076923077,
+        49.9875,
+        49.98428571428571,
+        49.98875,
+        49.99142857142857,
+        null,
+        null
+      ],
+      "mirrorMid": 50.0,
+      "reflectedQuotes": [
+        {
+          "askPrice": 50.0,
+          "askSize": 400.0,
+          "bidPrice": 49.98,
+          "bidSize": 600.0,
+          "label": "t0"
+        },
+        {
+          "askPrice": 50.0,
+          "askSize": 700.0,
+          "bidPrice": 49.98,
+          "bidSize": 600.0,
+          "label": "t1"
+        },
+        {
+          "askPrice": 49.99,
+          "askSize": 200.0,
+          "bidPrice": 49.98,
+          "bidSize": 600.0,
+          "label": "t2"
+        },
+        {
+          "askPrice": 49.99,
+          "askSize": 200.0,
+          "bidPrice": 49.97,
+          "bidSize": 500.0,
+          "label": "t3"
+        },
+        {
+          "askPrice": 50.0,
+          "askSize": 300.0,
+          "bidPrice": 49.97,
+          "bidSize": 500.0,
+          "label": "t4"
+        },
+        {
+          "askPrice": 50.0,
+          "askSize": 300.0,
+          "bidPrice": 49.98,
+          "bidSize": 400.0,
+          "label": "t5"
+        },
+        {
+          "askPrice": 49.98,
+          "askSize": 300.0,
+          "bidPrice": 49.98,
+          "bidSize": 400.0,
+          "label": "t6_locked"
+        },
+        {
+          "askPrice": 49.97,
+          "askSize": 300.0,
+          "bidPrice": 49.98,
+          "bidSize": 400.0,
+          "label": "t7_crossed"
+        }
+      ]
+    },
+    "expected": {
+      "cumOfiThroughT5": 500.0,
+      "ofiSteps": [
+        null,
+        300.0,
+        200.0,
+        600.0,
+        -200.0,
+        -400.0,
+        null,
+        null
+      ],
+      "queueImbalanceSteps": [
+        -0.2,
+        0.07692307692307693,
+        -0.5,
+        -0.42857142857142855,
+        -0.25,
+        -0.14285714285714285,
+        null,
+        null
+      ],
+      "wmidSteps": [
+        50.008,
+        50.01076923076923,
+        50.0125,
+        50.01571428571429,
+        50.01125,
+        50.00857142857143,
+        null,
+        null
+      ],
+      "wmidT1": 50.01076923076923
+    },
+    "quotes": [
+      {
+        "askPrice": 50.02,
+        "askSize": 600.0,
+        "bidPrice": 50.0,
+        "bidSize": 400.0,
+        "label": "t0"
+      },
+      {
+        "askPrice": 50.02,
+        "askSize": 600.0,
+        "bidPrice": 50.0,
+        "bidSize": 700.0,
+        "label": "t1"
+      },
+      {
+        "askPrice": 50.02,
+        "askSize": 600.0,
+        "bidPrice": 50.01,
+        "bidSize": 200.0,
+        "label": "t2"
+      },
+      {
+        "askPrice": 50.03,
+        "askSize": 500.0,
+        "bidPrice": 50.01,
+        "bidSize": 200.0,
+        "label": "t3"
+      },
+      {
+        "askPrice": 50.03,
+        "askSize": 500.0,
+        "bidPrice": 50.0,
+        "bidSize": 300.0,
+        "label": "t4"
+      },
+      {
+        "askPrice": 50.02,
+        "askSize": 400.0,
+        "bidPrice": 50.0,
+        "bidSize": 300.0,
+        "label": "t5"
+      },
+      {
+        "askPrice": 50.02,
+        "askSize": 400.0,
+        "bidPrice": 50.02,
+        "bidSize": 300.0,
+        "label": "t6_locked"
+      },
+      {
+        "askPrice": 50.02,
+        "askSize": 400.0,
+        "bidPrice": 50.03,
+        "bidSize": 300.0,
+        "label": "t7_crossed"
+      }
+    ],
+    "tick": 0.01
+  },
+  "gv02": {
+    "cancelCorrectionScenario": {
+      "expected": {
+        "cvd": -450.0,
+        "signs": [
+          1,
+          -1,
+          0,
+          -1,
+          0,
+          0
+        ],
+        "totalVolume": 1250.0,
+        "unclassifiedShare": 0.48,
+        "vBuy": 100.0,
+        "vSell": 550.0,
+        "vUnclass": 600.0
+      },
+      "trades": [
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.02,
+          "tradeSize": 100.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.01,
+          "tradeSize": 250.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.01,
+          "tradeSize": 150.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.0,
+          "tradeSize": 300.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.02,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.02,
+          "tradeSize": 200.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": true,
+          "quoteHealthy": true,
+          "tradePrice": 50.02,
+          "tradeSize": 250.0
+        }
+      ]
+    },
+    "expected": {
+      "cvd": -450.0,
+      "signs": [
+        1,
+        -1,
+        0,
+        -1,
+        0
+      ],
+      "totalVolume": 1000.0,
+      "unclassifiedShare": 0.35,
+      "vBuy": 100.0,
+      "vSell": 550.0,
+      "vUnclass": 350.0
+    },
+    "ieee754MidDiagnostic": {
+      "ask": 50.02,
+      "bid": 50.0,
+      "naiveMid": 50.010000000000005,
+      "naiveMidStrictlyGreaterThan5001": true,
+      "safeCmp5001VsNaiveMid": 0
+    },
+    "tick": 0.01,
+    "trades": [
+      {
+        "askPrice": 50.02,
+        "bidPrice": 50.0,
+        "isCancelOrCorrection": false,
+        "quoteHealthy": true,
+        "tradePrice": 50.02,
+        "tradeSize": 100.0
+      },
+      {
+        "askPrice": 50.02,
+        "bidPrice": 50.0,
+        "isCancelOrCorrection": false,
+        "quoteHealthy": true,
+        "tradePrice": 50.01,
+        "tradeSize": 250.0
+      },
+      {
+        "askPrice": 50.02,
+        "bidPrice": 50.0,
+        "isCancelOrCorrection": false,
+        "quoteHealthy": true,
+        "tradePrice": 50.01,
+        "tradeSize": 150.0
+      },
+      {
+        "askPrice": 50.02,
+        "bidPrice": 50.0,
+        "isCancelOrCorrection": false,
+        "quoteHealthy": true,
+        "tradePrice": 50.0,
+        "tradeSize": 300.0
+      },
+      {
+        "askPrice": 50.02,
+        "bidPrice": 50.02,
+        "isCancelOrCorrection": false,
+        "quoteHealthy": true,
+        "tradePrice": 50.02,
+        "tradeSize": 200.0
+      }
+    ],
+    "unhealthyQuoteScenario": {
+      "expected": {
+        "cvd": -450.0,
+        "signs": [
+          1,
+          -1,
+          0,
+          -1,
+          0,
+          0
+        ],
+        "totalVolume": 1100.0,
+        "unclassifiedShare": 0.4090909090909091,
+        "vBuy": 100.0,
+        "vSell": 550.0,
+        "vUnclass": 450.0
+      },
+      "trades": [
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.02,
+          "tradeSize": 100.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.01,
+          "tradeSize": 250.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.01,
+          "tradeSize": 150.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.0,
+          "tradeSize": 300.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.02,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": true,
+          "tradePrice": 50.02,
+          "tradeSize": 200.0
+        },
+        {
+          "askPrice": 50.02,
+          "bidPrice": 50.0,
+          "isCancelOrCorrection": false,
+          "quoteHealthy": false,
+          "tradePrice": 50.02,
+          "tradeSize": 100.0
+        }
+      ]
+    }
+  },
+  "gv03": {
+    "askWipeScenario": {
+      "expected": {
+        "askCeil": 6030.0,
+        "bidFloor": 5980.0,
+        "deltaAsk": -700.0,
+        "deltaBid": 0.0,
+        "mlofiAligned": 700.0,
+        "rejectedNaiveRankMlofi": 3700.0
+      },
+      "t1AsksWiped": [
+        {
+          "price": 6015.0,
+          "size": 900.0
+        },
+        {
+          "price": 6020.0,
+          "size": 600.0
+        },
+        {
+          "price": 6025.0,
+          "size": 500.0
+        },
+        {
+          "price": 6030.0,
+          "size": 1000.0
+        },
+        {
+          "price": 6035.0,
+          "size": 900.0
+        }
+      ]
+    },
+    "asks": [
+      {
+        "price": 6010.0,
+        "size": 700.0
+      },
+      {
+        "price": 6015.0,
+        "size": 900.0
+      },
+      {
+        "price": 6020.0,
+        "size": 600.0
+      },
+      {
+        "price": 6025.0,
+        "size": 500.0
+      },
+      {
+        "price": 6030.0,
+        "size": 1000.0
+      }
+    ],
+    "expected": {
+      "askCeil": 6030.0,
+      "bidFloor": 5980.0,
+      "deltaAsk": 0.0,
+      "deltaBid": -1000.0,
+      "mlofiAligned": -1000.0,
+      "rejectedNaiveRankMlofi": -3900.0
+    },
+    "l5BoundaryInvariance": {
+      "expected": {
+        "askCeil": 6030.0,
+        "bidFloor": 5980.0,
+        "deltaAsk": 0.0,
+        "deltaBid": -1000.0,
+        "mlofiAligned": -1000.0,
+        "rejectedNaiveRankMlofi": -3900.0
+      },
+      "t1BidsHugeL5": [
+        {
+          "price": 5995.0,
+          "size": 500.0
+        },
+        {
+          "price": 5990.0,
+          "size": 800.0
+        },
+        {
+          "price": 5985.0,
+          "size": 400.0
+        },
+        {
+          "price": 5980.0,
+          "size": 1200.0
+        },
+        {
+          "price": 5975.0,
+          "size": 999999.0
+        }
+      ]
+    },
+    "t0Bids": [
+      {
+        "price": 6000.0,
+        "size": 1000.0
+      },
+      {
+        "price": 5995.0,
+        "size": 500.0
+      },
+      {
+        "price": 5990.0,
+        "size": 800.0
+      },
+      {
+        "price": 5985.0,
+        "size": 400.0
+      },
+      {
+        "price": 5980.0,
+        "size": 1200.0
+      }
+    ],
+    "t1Bids": [
+      {
+        "price": 5995.0,
+        "size": 500.0
+      },
+      {
+        "price": 5990.0,
+        "size": 800.0
+      },
+      {
+        "price": 5985.0,
+        "size": 400.0
+      },
+      {
+        "price": 5980.0,
+        "size": 1200.0
+      },
+      {
+        "price": 5975.0,
+        "size": 600.0
+      }
+    ],
+    "tick": 0.01
+  },
+  "gv04": {
+    "asksIlliquid": [
+      {
+        "price": 6010.0,
+        "size": 700.0
+      },
+      {
+        "price": 6100.0,
+        "size": 900.0
+      },
+      {
+        "price": 6150.0,
+        "size": 600.0
+      },
+      {
+        "price": 6200.0,
+        "size": 500.0
+      },
+      {
+        "price": 6300.0,
+        "size": 1000.0
+      }
+    ],
+    "asksNormal": [
+      {
+        "price": 6010.0,
+        "size": 700.0
+      },
+      {
+        "price": 6015.0,
+        "size": 900.0
+      },
+      {
+        "price": 6020.0,
+        "size": 600.0
+      },
+      {
+        "price": 6025.0,
+        "size": 500.0
+      },
+      {
+        "price": 6030.0,
+        "size": 1000.0
+      }
+    ],
+    "bids": [
+      {
+        "price": 6000.0,
+        "size": 1000.0
+      },
+      {
+        "price": 5995.0,
+        "size": 500.0
+      },
+      {
+        "price": 5990.0,
+        "size": 800.0
+      },
+      {
+        "price": 5985.0,
+        "size": 400.0
+      },
+      {
+        "price": 5980.0,
+        "size": 1200.0
+      }
+    ],
+    "expectedIlliquid": {
+      "mid": 6005.0,
+      "wAsk": 461.96236247092855,
+      "wBid": 1331.6937695032698,
+      "wobiDist": 0.4848930581109023
+    },
+    "expectedNormal": {
+      "mid": 6005.0,
+      "wAsk": 1244.4199314549915,
+      "wBid": 1331.6937695032698,
+      "wobiDist": 0.033878100184713995
+    },
+    "lambdaBps": 0.05,
+    "rescaleFactors": [
+      0.01,
+      2.5,
+      1000.0
+    ]
+  },
+  "gv05": {
+    "caseA_ggalEquityFull": {
+      "expected": {
+        "arrivalMidPrice": 6005.0,
+        "coverage": 1.0,
+        "executableFull": true,
+        "executedQty": 1500.0,
+        "highLevel1ConcentrationAlert": false,
+        "isPartialLowerBound": false,
+        "level1ConcentrationRatio": 0.1891891891891892,
+        "notionalValue": 9019000.0,
+        "totalCostBps": 73.26713849569803,
+        "visibleSlippageBps": 12.76713849569803,
+        "vwapPrice": 6012.666666666667
+      },
+      "input": {
+        "asks": [
+          {
+            "price": 6010.0,
+            "size": 700.0
+          },
+          {
+            "price": 6015.0,
+            "size": 900.0
+          },
+          {
+            "price": 6020.0,
+            "size": 600.0
+          },
+          {
+            "price": 6025.0,
+            "size": 500.0
+          },
+          {
+            "price": 6030.0,
+            "size": 1000.0
+          }
+        ],
+        "bids": [
+          {
+            "price": 6000.0,
+            "size": 1000.0
+          },
+          {
+            "price": 5995.0,
+            "size": 500.0
+          },
+          {
+            "price": 5990.0,
+            "size": 800.0
+          },
+          {
+            "price": 5985.0,
+            "size": 400.0
+          },
+          {
+            "price": 5980.0,
+            "size": 1200.0
+          }
+        ],
+        "contractMultiplier": 1.0,
+        "feeBps": 60.5,
+        "side": "BUY",
+        "targetQty": 1500.0
+      }
+    },
+    "caseB_ggalEquityPartial": {
+      "expected": {
+        "arrivalMidPrice": 6005.0,
+        "coverage": 0.74,
+        "executableFull": false,
+        "executedQty": 3700.0,
+        "highLevel1ConcentrationAlert": false,
+        "isPartialLowerBound": true,
+        "level1ConcentrationRatio": 0.1891891891891892,
+        "notionalValue": 22275000.0,
+        "totalCostBps": 85.92925940094966,
+        "visibleSlippageBps": 25.429259400949658,
+        "vwapPrice": 6020.27027027027
+      },
+      "input": {
+        "asks": [
+          {
+            "price": 6010.0,
+            "size": 700.0
+          },
+          {
+            "price": 6015.0,
+            "size": 900.0
+          },
+          {
+            "price": 6020.0,
+            "size": 600.0
+          },
+          {
+            "price": 6025.0,
+            "size": 500.0
+          },
+          {
+            "price": 6030.0,
+            "size": 1000.0
+          }
+        ],
+        "bids": [
+          {
+            "price": 6000.0,
+            "size": 1000.0
+          },
+          {
+            "price": 5995.0,
+            "size": 500.0
+          },
+          {
+            "price": 5990.0,
+            "size": 800.0
+          },
+          {
+            "price": 5985.0,
+            "size": 400.0
+          },
+          {
+            "price": 5980.0,
+            "size": 1200.0
+          }
+        ],
+        "contractMultiplier": 1.0,
+        "feeBps": 60.5,
+        "side": "BUY",
+        "targetQty": 5000.0
+      }
+    },
+    "caseC_ggalOptionFull": {
+      "expected": {
+        "arrivalMidPrice": 245.0,
+        "coverage": 1.0,
+        "executableFull": true,
+        "executedQty": 80.0,
+        "highLevel1ConcentrationAlert": false,
+        "isPartialLowerBound": false,
+        "level1ConcentrationRatio": 0.1,
+        "notionalValue": 2060000.0,
+        "totalCostBps": 590.204081632653,
+        "visibleSlippageBps": 510.2040816326531,
+        "vwapPrice": 257.5
+      },
+      "input": {
+        "asks": [
+          {
+            "price": 250.0,
+            "size": 20.0
+          },
+          {
+            "price": 255.0,
+            "size": 30.0
+          },
+          {
+            "price": 265.0,
+            "size": 50.0
+          },
+          {
+            "price": 275.0,
+            "size": 40.0
+          },
+          {
+            "price": 290.0,
+            "size": 60.0
+          }
+        ],
+        "bids": [
+          {
+            "price": 240.0,
+            "size": 20.0
+          },
+          {
+            "price": 235.0,
+            "size": 30.0
+          },
+          {
+            "price": 225.0,
+            "size": 50.0
+          },
+          {
+            "price": 215.0,
+            "size": 40.0
+          },
+          {
+            "price": 200.0,
+            "size": 60.0
+          }
+        ],
+        "contractMultiplier": 100.0,
+        "feeBps": 80.0,
+        "side": "BUY",
+        "targetQty": 80.0
+      }
+    },
+    "caseD_quoteFadingStress": {
+      "expected": {
+        "arrivalMidPrice": 6005.0,
+        "coverage": 1.0,
+        "executableFull": true,
+        "executedQty": 1500.0,
+        "highLevel1ConcentrationAlert": false,
+        "isPartialLowerBound": false,
+        "level1ConcentrationRatio": 0.3,
+        "notionalValue": 9025500.0,
+        "totalCostBps": 80.48334721065778,
+        "visibleSlippageBps": 19.983347210657787,
+        "vwapPrice": 6017.0
+      },
+      "input": {
+        "arrivalMidPrice": 6005.0,
+        "asks": [
+          {
+            "price": 6015.0,
+            "size": 900.0
+          },
+          {
+            "price": 6020.0,
+            "size": 600.0
+          },
+          {
+            "price": 6025.0,
+            "size": 500.0
+          },
+          {
+            "price": 6030.0,
+            "size": 1000.0
+          }
+        ],
+        "bids": [
+          {
+            "price": 6000.0,
+            "size": 1000.0
+          },
+          {
+            "price": 5995.0,
+            "size": 500.0
+          },
+          {
+            "price": 5990.0,
+            "size": 800.0
+          },
+          {
+            "price": 5985.0,
+            "size": 400.0
+          },
+          {
+            "price": 5980.0,
+            "size": 1200.0
+          }
+        ],
+        "contractMultiplier": 1.0,
+        "feeBps": 60.5,
+        "side": "BUY",
+        "targetQty": 1500.0
+      },
+      "slippageDeltaVsCaseABps": 7.216208714959757
+    },
+    "caseE_sellSideHighL1Concentration": {
+      "expected": {
+        "arrivalMidPrice": 6005.0,
+        "coverage": 1.0,
+        "executableFull": true,
+        "executedQty": 1200.0,
+        "highLevel1ConcentrationAlert": true,
+        "isPartialLowerBound": false,
+        "level1ConcentrationRatio": 0.8,
+        "notionalValue": 7200000.0,
+        "totalCostBps": 68.82639467110741,
+        "visibleSlippageBps": 8.32639467110741,
+        "vwapPrice": 6000.0
+      },
+      "input": {
+        "asks": [
+          {
+            "price": 6010.0,
+            "size": 700.0
+          },
+          {
+            "price": 6015.0,
+            "size": 900.0
+          },
+          {
+            "price": 6020.0,
+            "size": 600.0
+          }
+        ],
+        "bids": [
+          {
+            "price": 6000.0,
+            "size": 1600.0
+          },
+          {
+            "price": 5995.0,
+            "size": 200.0
+          },
+          {
+            "price": 5990.0,
+            "size": 200.0
+          }
+        ],
+        "contractMultiplier": 1.0,
+        "feeBps": 60.5,
+        "side": "SELL",
+        "targetQty": 1200.0
+      }
+    },
+    "monotonicityLadder": [
+      {
+        "expected": {
+          "arrivalMidPrice": 6005.0,
+          "coverage": 1.0,
+          "executableFull": true,
+          "executedQty": 100.0,
+          "highLevel1ConcentrationAlert": false,
+          "isPartialLowerBound": false,
+          "level1ConcentrationRatio": 0.1891891891891892,
+          "notionalValue": 601000.0,
+          "totalCostBps": 68.82639467110741,
+          "visibleSlippageBps": 8.32639467110741,
+          "vwapPrice": 6010.0
+        },
+        "targetQty": 100.0
+      },
+      {
+        "expected": {
+          "arrivalMidPrice": 6005.0,
+          "coverage": 1.0,
+          "executableFull": true,
+          "executedQty": 700.0,
+          "highLevel1ConcentrationAlert": false,
+          "isPartialLowerBound": false,
+          "level1ConcentrationRatio": 0.1891891891891892,
+          "notionalValue": 4207000.0,
+          "totalCostBps": 68.82639467110741,
+          "visibleSlippageBps": 8.32639467110741,
+          "vwapPrice": 6010.0
+        },
+        "targetQty": 700.0
+      },
+      {
+        "expected": {
+          "arrivalMidPrice": 6005.0,
+          "coverage": 1.0,
+          "executableFull": true,
+          "executedQty": 1000.0,
+          "highLevel1ConcentrationAlert": false,
+          "isPartialLowerBound": false,
+          "level1ConcentrationRatio": 0.1891891891891892,
+          "notionalValue": 6011500.0,
+          "totalCostBps": 71.32431307243964,
+          "visibleSlippageBps": 10.824313072439633,
+          "vwapPrice": 6011.5
+        },
+        "targetQty": 1000.0
+      },
+      {
+        "expected": {
+          "arrivalMidPrice": 6005.0,
+          "coverage": 1.0,
+          "executableFull": true,
+          "executedQty": 1500.0,
+          "highLevel1ConcentrationAlert": false,
+          "isPartialLowerBound": false,
+          "level1ConcentrationRatio": 0.1891891891891892,
+          "notionalValue": 9019000.0,
+          "totalCostBps": 73.26713849569803,
+          "visibleSlippageBps": 12.76713849569803,
+          "vwapPrice": 6012.666666666667
+        },
+        "targetQty": 1500.0
+      },
+      {
+        "expected": {
+          "arrivalMidPrice": 6005.0,
+          "coverage": 1.0,
+          "executableFull": true,
+          "executedQty": 2200.0,
+          "highLevel1ConcentrationAlert": false,
+          "isPartialLowerBound": false,
+          "level1ConcentrationRatio": 0.1891891891891892,
+          "notionalValue": 13232500.0,
+          "totalCostBps": 76.77431685716448,
+          "visibleSlippageBps": 16.274316857164486,
+          "vwapPrice": 6014.772727272727
+        },
+        "targetQty": 2200.0
+      },
+      {
+        "expected": {
+          "arrivalMidPrice": 6005.0,
+          "coverage": 1.0,
+          "executableFull": true,
+          "executedQty": 3700.0,
+          "highLevel1ConcentrationAlert": false,
+          "isPartialLowerBound": false,
+          "level1ConcentrationRatio": 0.1891891891891892,
+          "notionalValue": 22275000.0,
+          "totalCostBps": 85.92925940094966,
+          "visibleSlippageBps": 25.429259400949658,
+          "vwapPrice": 6020.27027027027
+        },
+        "targetQty": 3700.0
+      }
+    ]
+  },
+  "meta": {
+    "goldenVectors": [
+      "GV-01",
+      "GV-02",
+      "GV-03",
+      "GV-04",
+      "GV-05"
+    ],
+    "oracle": "Independent Python 3 stdlib (fractions + math)",
+    "piece": "F2-1",
+    "schemaVersion": 1,
+    "tolerance": 1e-09
+  }
+}

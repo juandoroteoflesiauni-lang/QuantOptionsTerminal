@@ -174,3 +174,300 @@ export interface OpeningAuctionResult {
   readonly ibWidthAtr: number;
   readonly ibClassification: InitialBalanceClassification;
 }
+
+// ============================================================================
+// Pieza F2-1: Contratos de Salud de Feed (7 Estados), Gating y Microestructura
+// ============================================================================
+
+export type UniverseId =
+  | 'US_FULL'
+  | 'ADR_DUAL'
+  | 'BYMA_LITE'
+  | 'BYMA_OPTIONS'
+  | 'GGAL_SPECIALIST';
+
+export type ProviderId =
+  | 'TRADIER_WS'
+  | 'PRIMARY_XOMS_WS'
+  | 'DATA912_REST'
+  | 'IAMC_EOD';
+
+export type FeedState =
+  | 'CONNECTING'
+  | 'WARMUP'
+  | 'HEALTHY'
+  | 'DEGRADED'
+  | 'STALE'
+  | 'DISCONNECTED'
+  | 'RECOVERING';
+
+export type MetricStatus =
+  | 'VALID'
+  | 'DEGRADED'
+  | 'ABSTAIN'
+  | 'INVALID'
+  | 'DISABLED_UNSUPPORTED';
+
+export type ReasonCode =
+  | 'OK'
+  | 'FEED_NOT_HEALTHY'
+  | 'WARMUP_INCOMPLETE'
+  | 'LOCKED_OR_CROSSED_BOOK'
+  | 'STALE_TTL_EXCEEDED'
+  | 'SEQUENCE_GAP_OR_OUT_OF_ORDER'
+  | 'POLLING_OR_DELAYED_SOURCE'
+  | 'INSUFFICIENT_DEPTH_COVERAGE'
+  | 'HIGH_UNCLASSIFIED_VOLUME_SHARE'
+  | 'UNVERIFIED_SIZE_UNITS'
+  | 'US_OR_BYMA_NON_OVERLAP'
+  | 'INSUFFICIENT_CCL_BASKET_COVERAGE'
+  | 'ILLIQUID_LOT_GATE_BLOCKED'
+  | 'NO_INTRADAY_HISTORY';
+
+export type SizeUnit =
+  | 'SHARES'
+  | 'ROUND_LOTS_100'
+  | 'OPTION_CONTRACTS_100'
+  | 'NOTIONAL_ARS'
+  | 'UNVERIFIED';
+
+export type SessionPhase =
+  | 'PRE_OPEN_AUCTION'
+  | 'CONTINUOUS'
+  | 'CLOSE_AUCTION'
+  | 'POST_CLOSE_FIXED'
+  | 'CLOSED';
+
+export type MicrostructureRegimeTag =
+  | 'PRODUCTION'
+  | 'CONTEXT_ONLY'
+  | 'EXPERIMENT_ONLY';
+
+export type MicrostructureGovernanceLevel =
+  | 'LEVEL_1_PRE_TRADE_CONTROL'
+  | 'LEVEL_3_EXPERIMENTAL';
+
+export type ExperimentalMicrostructureMetricId =
+  | 'us_l1_ofi_tradier'
+  | 'us_l1_wmid'
+  | 'us_l1_leeready_cvd'
+  | 'byma_l2_multilevel_ofi_xoms'
+  | 'byma_l2_wobi_dist';
+
+export type PreTradeControlMetricId =
+  | 'feed_health_state'
+  | 'bbo_spread_state'
+  | 'byma_l2_walk_the_book_cost';
+
+export type MicrostructureMetricId =
+  | ExperimentalMicrostructureMetricId
+  | PreTradeControlMetricId;
+
+export type InstrumentKind = 'EQUITY' | 'OPTION';
+
+export type OrderSide = 'BUY' | 'SELL';
+
+export type MarketDataEventType = 'QUOTE' | 'BOOK_SNAPSHOT' | 'TRADE' | 'HEARTBEAT';
+
+export interface PriceLevel {
+  readonly price: number;
+  readonly size: number;
+}
+
+export interface L1Quote {
+  readonly bidPrice: number;
+  readonly bidSize: number;
+  readonly askPrice: number;
+  readonly askSize: number;
+}
+
+export interface PrevBookSnapshot {
+  readonly l1: L1Quote;
+  readonly bids: readonly PriceLevel[];
+  readonly asks: readonly PriceLevel[];
+  readonly eventTimeUtcMs: number;
+  readonly receiveTimeUtcMs: number;
+}
+
+export interface CvdState {
+  readonly vBuy: number;
+  readonly vSell: number;
+  readonly vUnclass: number;
+  readonly totalVolume: number;
+  readonly cvd: number;
+  readonly unclassifiedShare: number;
+  readonly prevTradePrice: number;
+  readonly lastSign: -1 | 0 | 1;
+}
+
+export interface MarketDataEventEnvelope {
+  readonly providerId: ProviderId;
+  readonly universeId: UniverseId;
+  readonly symbol: string;
+  readonly eventType: MarketDataEventType;
+  readonly eventTimeUtcMs: number;
+  readonly receiveTimeUtcMs: number;
+  readonly sessionPhase: SessionPhase;
+  readonly providerSeq?: number;
+  readonly isDelayedOrCached?: boolean;
+  readonly sizeUnit?: SizeUnit;
+  readonly bestBid?: number;
+  readonly bestAsk?: number;
+  readonly bestBidSize?: number;
+  readonly bestAskSize?: number;
+  readonly bids?: readonly PriceLevel[];
+  readonly asks?: readonly PriceLevel[];
+  readonly tradePrice?: number;
+  readonly tradeSize?: number;
+  readonly isCancelOrCorrection?: boolean;
+  readonly tickSize?: number;
+}
+
+export interface MicrostructureMetricValidity {
+  readonly metricId: MicrostructureMetricId;
+  readonly status: MetricStatus;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly regimeTag: MicrostructureRegimeTag;
+  readonly governanceLevel: MicrostructureGovernanceLevel;
+  readonly executionAuthorized: boolean;
+  readonly isPreTradeControl: boolean;
+  readonly providerId: ProviderId;
+  readonly feedState: FeedState;
+  readonly sizeUnit: SizeUnit;
+  readonly depthCoverage: number;
+  readonly evaluatedAtUtcMs: number;
+}
+
+export interface FeedTransitionState {
+  readonly key: string;
+  readonly providerId: ProviderId;
+  readonly universeId: UniverseId;
+  readonly symbol: string;
+  readonly instrumentKind: InstrumentKind;
+  readonly defaultTickSize: number;
+  readonly state: FeedState;
+  readonly previousState: FeedState | null;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly accumulatorsReset: boolean;
+  readonly lastTransitionUtcMs: number;
+  readonly warmupStartedUtcMs: number;
+  readonly validUpdateCount: number;
+  readonly lastEventTimeUtcMs: number;
+  readonly lastReceiveTimeUtcMs: number;
+  readonly lastValidUpdateReceiveUtcMs: number;
+  readonly lastObservedLagMs: number;
+  readonly lastProviderSeq: number;
+  readonly lockedOrCrossedSinceUtcMs: number;
+  readonly depthCoverage: number;
+  readonly sizeUnit: SizeUnit;
+  readonly sessionPhase: SessionPhase;
+  readonly isDelayedOrCached: boolean;
+  readonly rejectedCrossProviderCount: number;
+  readonly prevBook: PrevBookSnapshot | null;
+  readonly lastOfiStep: number;
+  readonly cumOfi: number;
+  readonly lastMlofi: number;
+  readonly cvdState: CvdState;
+}
+
+export interface BboSpreadStateResult {
+  readonly bidPrice: number;
+  readonly askPrice: number;
+  readonly bidSize: number;
+  readonly askSize: number;
+  readonly midPrice: number;
+  readonly spread: number;
+  readonly spreadBps: number;
+  readonly isLockedOrCrossed: boolean;
+}
+
+export interface WalkTheBookCostResult {
+  readonly executedQty: number;
+  readonly coverage: number;
+  readonly executableFull: boolean;
+  readonly vwapPrice: number;
+  readonly arrivalMidPrice: number;
+  readonly notionalValue: number;
+  readonly visibleSlippageBps: number;
+  readonly totalCostBps: number;
+  readonly level1ConcentrationRatio: number;
+  readonly isPartialLowerBound: boolean;
+  readonly highLevel1ConcentrationAlert: boolean;
+}
+
+export interface ScalarMicrostructureMetricDto {
+  readonly value: number | null;
+  readonly status: MetricStatus;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly regimeTag: MicrostructureRegimeTag;
+  readonly governanceLevel: MicrostructureGovernanceLevel;
+  readonly executionAuthorized: boolean;
+  readonly isPreTradeControl: boolean;
+  readonly validity: MicrostructureMetricValidity;
+}
+
+export interface CvdMetricDto {
+  readonly vBuy: number | null;
+  readonly vSell: number | null;
+  readonly vUnclass: number | null;
+  readonly totalVolume: number | null;
+  readonly cvd: number | null;
+  readonly unclassifiedShare: number | null;
+  readonly status: MetricStatus;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly regimeTag: MicrostructureRegimeTag;
+  readonly governanceLevel: MicrostructureGovernanceLevel;
+  readonly executionAuthorized: boolean;
+  readonly isPreTradeControl: boolean;
+  readonly validity: MicrostructureMetricValidity;
+}
+
+export interface WalkTheBookCostDto {
+  readonly executedQty: number | null;
+  readonly coverage: number | null;
+  readonly executableFull: boolean;
+  readonly vwapPrice: number | null;
+  readonly arrivalMidPrice: number | null;
+  readonly notionalValue: number | null;
+  readonly visibleSlippageBps: number | null;
+  readonly totalCostBps: number | null;
+  readonly level1ConcentrationRatio: number | null;
+  readonly isPartialLowerBound: boolean;
+  readonly highLevel1ConcentrationAlert: boolean;
+  readonly status: MetricStatus;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly regimeTag: MicrostructureRegimeTag;
+  readonly governanceLevel: MicrostructureGovernanceLevel;
+  readonly executionAuthorized: boolean;
+  readonly isPreTradeControl: boolean;
+  readonly validity: MicrostructureMetricValidity;
+}
+
+export interface BboSpreadStateDto {
+  readonly bidPrice: number | null;
+  readonly askPrice: number | null;
+  readonly bidSize: number | null;
+  readonly askSize: number | null;
+  readonly midPrice: number | null;
+  readonly spread: number | null;
+  readonly spreadBps: number | null;
+  readonly isLockedOrCrossed: boolean;
+  readonly status: MetricStatus;
+  readonly reasonCodes: readonly ReasonCode[];
+  readonly regimeTag: MicrostructureRegimeTag;
+  readonly governanceLevel: MicrostructureGovernanceLevel;
+  readonly executionAuthorized: boolean;
+  readonly isPreTradeControl: boolean;
+  readonly validity: MicrostructureMetricValidity;
+}
+
+/**
+ * Frontera única de serialización `NaN` / `±Infinity` -> `null`.
+ * Preserva todos los valores finitos (incluyendo `0`, normalizando `-0` a `0`).
+ */
+export function toDtoNullable(x: number): number | null {
+  if (!Number.isFinite(x)) {
+    return null;
+  }
+  return Object.is(x, -0) ? 0 : x;
+}
