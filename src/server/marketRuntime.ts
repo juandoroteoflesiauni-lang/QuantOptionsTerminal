@@ -2,6 +2,12 @@ import { computeMaSeriesPure, serializeMovingAverages, serializeWeeklyMovingAver
 import { US_MARKET_TIMEZONE } from '../core/resampleWeekly.js';
 import type { OratsMetadata } from '../core/oratsIntegrity.js';
 import { applyOpraEvent, type OpraContractLiveState } from '../core/opraOptionIntegrity.js';
+import { classifySessionRegime } from '../core/ggal/parityGap.js';
+import {
+  PitLedgersStore,
+  type IvOnlyLedgerEntry,
+  type PitLedgersDiagnostics,
+} from './pitLedgersStore.js';
 /**
  * Orquestador runtime local para QuantOptionsTerminal (Pieza 13).
  *
@@ -384,11 +390,12 @@ import { resolveMassiveStocksMode } from './massiveStocksStream.js';
 import {
   InstitutionalAvwapRuntime,
   InstitutionalCatalystProvider,
+  type InstitutionalAvwapSnapshotDto,
 } from './avwap/index.js';
-import type {
-  AvwapConfluenceContext,
-  AvwapTimeframe,
-  UsOptionsAvwapContextExportPayload,
+import {
+  computeCausalAtrAndRvol,
+  type AvwapTimeframe,
+  type UsOptionsAvwapContextExportPayload,
 } from '../core/avwap/index.js';
 
 /** Pieza 41: primer instante del gap electoral. */
@@ -765,6 +772,18 @@ export type UsContractValuationModel =
   | 'DEEP_ITM_INTRINSIC'
   | 'NONE';
 
+export type UsForwardSource =
+  | 'PARITY_IMPLIED'
+  | 'ANALYTICAL_NO_PARITY_FALLBACK'
+  | 'UNAVAILABLE';
+
+export type UsDividendYieldSource =
+  | 'PARITY_IMPLIED'
+  | 'UNVERIFIED_ZERO_FALLBACK'
+  | 'MISSING';
+
+export type UsParityModelLimitation = 'EUROPEAN_PARITY_ON_AMERICAN_OPTIONS';
+
 export interface SerializedVolSliceSummary {
   readonly expirySec: number;
   readonly expirationDate: string;
@@ -773,6 +792,13 @@ export interface SerializedVolSliceSummary {
   readonly forward: number | null;
   readonly rate: number | null;
   readonly dividendYield: number | null;
+  readonly impliedDividendYield?: number | null;
+  readonly contingencyDividendYield?: number | null;
+  readonly forwardSource?: UsForwardSource;
+  readonly dividendYieldSource?: UsDividendYieldSource;
+  readonly parityDegraded?: boolean;
+  readonly validParityPairsCount?: number;
+  readonly parityModelLimitation?: UsParityModelLimitation | null;
   readonly ivAtm: number | null;
   readonly delta25PutIv: number | null;
   readonly delta25CallIv: number | null;
@@ -955,6 +981,10 @@ export interface SerializedMarketContext {
     readonly sofr: number | null;
     readonly rate30d: number | null;
     readonly dividendYieldFront: number | null;
+    readonly forwardSourceFront?: UsForwardSource;
+    readonly dividendYieldSourceFront?: UsDividendYieldSource;
+    readonly parityDegradedFront?: boolean;
+    readonly parityModelLimitationFront?: UsParityModelLimitation | null;
   };
   readonly vixLevel: number | null;
   readonly vixSlope: number | null;
@@ -1160,7 +1190,7 @@ export interface TerminalSnapshotResponse {
   readonly usOptionsFeed?: UsOptionsFeedProvenance | undefined;
   readonly optionsChain?: UsOptionsChainMeta | null;
   readonly catalysts?: SerializedSymbolCatalystsDto | null;
-  readonly institutionalAvwapContext?: JsonSafeValue<AvwapConfluenceContext> | null;
+  readonly institutionalAvwapContext?: JsonSafeValue<InstitutionalAvwapSnapshotDto> | null;
   readonly dataQuality: SnapshotDataQuality;
 }
 
@@ -1362,6 +1392,8 @@ export interface MarketRuntimeDeps {
   /** Fase 2B: inyección opcional de runtime AVWAP institucional + habilitación explícita de refresh en harness. */
   readonly institutionalAvwapRuntime?: InstitutionalAvwapRuntime | null;
   readonly enableInstitutionalAvwapRefresh?: boolean;
+  readonly storageDir?: string | null;
+  readonly pitLedgers?: PitLedgersStore;
 }
 
 interface ParsedSymbol {
@@ -1377,8 +1409,8 @@ interface UsContractValuationParams {
   readonly nowSec: number;
   readonly isIndex: boolean;
   readonly quotePolicy?: UsSurfaceQuotePolicy;
-  readonly expiryParityMap: ReadonlyMap<number, ExpiryParityEvaluation>;
-  readonly fallbackParity: ExpiryParityEvaluation;
+  readonly expiryParityMap: ReadonlyMap<number, ExpiryParityBase>;
+  readonly fallbackParity: ExpiryParityBase;
   readonly contractOwnIvMap: ReadonlyMap<string, number>;
   readonly contractOwnIvStatusMap?: ReadonlyMap<string, UsOptionIvQualityStatus>;
   readonly expiryAtmIvMap: ReadonlyMap<number, number>;
@@ -1386,7 +1418,7 @@ interface UsContractValuationParams {
 }
 
 interface UsContractValuation {
-  readonly parity: ExpiryParityEvaluation;
+  readonly parity: ExpiryParityBase;
   readonly timeToExpiry: number;
   readonly mid: number;
   readonly cleanOwnIv: number;
@@ -1402,13 +1434,24 @@ interface UsContractValuation {
   readonly quoteTimestampUtcSec: number | null;
 }
 
-interface ExpiryParityEvaluation {
+export interface ExpiryParityBase {
   readonly expirySec: number;
   readonly expirationDate: string;
   readonly timeToExpiry: number;
   readonly rate: number;
   readonly forward: number;
+  /** Yield de contingencia interna (`q` implícita si `PARITY_IMPLIED`, `0` en contingencia analítica). */
   readonly dividendYield: number;
+}
+
+export interface ExpiryParityEvaluation extends ExpiryParityBase {
+  /** Yield estrictamente implícito por paridad (`NaN` si no provino de paridad). */
+  readonly impliedDividendYield: number;
+  readonly forwardSource: UsForwardSource;
+  readonly dividendYieldSource: UsDividendYieldSource;
+  readonly parityDegraded: boolean;
+  readonly validParityPairsCount: number;
+  readonly parityModelLimitation: UsParityModelLimitation | null;
 }
 
 interface SlicePackage {
@@ -2986,27 +3029,74 @@ function interpolateLiveRate(
   });
 }
 
-function evaluateParityForExpiry(
+export interface ResolveUsExpiryParityOptions {
+  readonly quotePolicy?: UsSurfaceQuotePolicy;
+  readonly canonicalSymbol?: string;
+  readonly isIndex?: boolean;
+}
+
+export function resolveUsExpiryParity(
   expirySec: number,
   expiryContracts: readonly OptionSnapshotContract[],
   nowSec: number,
   spot: number,
   treasuryObs: TreasuryYieldObservation | undefined,
   sofrRate: number,
-  quotePolicy: UsSurfaceQuotePolicy = 'RTH_STRICT_BBO',
-): ExpiryParityEvaluation | null {
+  options?: ResolveUsExpiryParityOptions,
+): ExpiryParityEvaluation {
+  const quotePolicy = options?.quotePolicy ?? 'RTH_STRICT_BBO';
+  const canonicalSymbol = options?.canonicalSymbol ?? '';
+  const isIndexHint = options?.isIndex ?? false;
   const first = expiryContracts[0];
-  if (first === undefined || !Number.isFinite(spot) || spot <= 0) {
-    return null;
+  const expirationDate = first?.expirationDate ?? '';
+  const timeToExpiry = resolveContractualTimeToExpiryYears(
+    nowSec,
+    expirySec,
+    MIN_CONTRACTUAL_EXPIRY_SEC,
+  );
+  const rate =
+    Number.isFinite(timeToExpiry) && timeToExpiry > 0
+      ? interpolateLiveRate(treasuryObs, sofrRate, timeToExpiry)
+      : Number.NaN;
+
+  if (
+    first === undefined ||
+    !Number.isFinite(spot) ||
+    spot <= 0 ||
+    !Number.isFinite(timeToExpiry) ||
+    timeToExpiry <= 0 ||
+    !Number.isFinite(rate)
+  ) {
+    return {
+      expirySec,
+      expirationDate,
+      timeToExpiry: Number.isFinite(timeToExpiry) && timeToExpiry > 0 ? timeToExpiry : Number.NaN,
+      rate: Number.isFinite(rate) ? rate : Number.NaN,
+      forward: Number.NaN,
+      dividendYield: Number.NaN,
+      impliedDividendYield: Number.NaN,
+      forwardSource: 'UNAVAILABLE',
+      dividendYieldSource: 'MISSING',
+      parityDegraded: true,
+      validParityPairsCount: 0,
+      parityModelLimitation: null,
+    };
   }
-  const timeToExpiry = resolveContractualTimeToExpiryYears(nowSec, expirySec, MIN_CONTRACTUAL_EXPIRY_SEC);
-  if (!Number.isFinite(timeToExpiry) || timeToExpiry <= 0) {
-    return null;
-  }
-  const rate = interpolateLiveRate(treasuryObs, sofrRate, timeToExpiry);
-  if (!Number.isFinite(rate)) {
-    return null;
-  }
+
+  const hasAmericanExercise = expiryContracts.some((c) => {
+    const assetTicker = c.underlyingAsset?.ticker.trim() ?? '';
+    const underlyingSymbol = assetTicker !== '' ? assetTicker : canonicalSymbol;
+    const identity = resolveUsOptionContractIdentity({
+      optionSymbol: c.ticker,
+      underlyingSymbol,
+      isIndexHint,
+      explicitExerciseStyle: c.exerciseStyle,
+      isBinary: c.isBinary,
+      isAdjusted: c.isAdjusted,
+      isNonStandard: c.isNonStandard,
+    });
+    return identity.exerciseStyle === 'AMERICAN';
+  });
 
   interface PairAccum {
     call?: OptionSnapshotContract;
@@ -3055,15 +3145,23 @@ function evaluateParityForExpiry(
       liquidityWeight: liqWeight,
     });
   }
+  const buildAnalyticalFallback = (validCount: number): ExpiryParityEvaluation => ({
+    expirySec,
+    expirationDate,
+    timeToExpiry,
+    rate,
+    forward: spot * Math.exp(rate * timeToExpiry),
+    dividendYield: 0,
+    impliedDividendYield: Number.NaN,
+    forwardSource: 'ANALYTICAL_NO_PARITY_FALLBACK',
+    dividendYieldSource: 'UNVERIFIED_ZERO_FALLBACK',
+    parityDegraded: true,
+    validParityPairsCount: validCount,
+    parityModelLimitation: null,
+  });
+
   if (pairs.length < 3) {
-    return {
-      expirySec,
-      expirationDate: first.expirationDate,
-      timeToExpiry,
-      rate,
-      forward: spot * Math.exp(rate * timeToExpiry),
-      dividendYield: 0,
-    };
+    return buildAnalyticalFallback(pairs.length);
   }
 
   const parity = inferForwardFromParityDetailed(pairs, Math.exp(-rate * timeToExpiry), {
@@ -3074,43 +3172,81 @@ function evaluateParityForExpiry(
     minValidPairs: 3,
   });
   if (!Number.isFinite(parity.forward) || parity.forward <= 0) {
+    return buildAnalyticalFallback(parity.validPairsCount);
+  }
+
+  const parityLimitation: UsParityModelLimitation | null = hasAmericanExercise
+    ? 'EUROPEAN_PARITY_ON_AMERICAN_OPTIONS'
+    : null;
+
+  if (timeToExpiry < MIN_SYNTHETIC_RATE_T - 1e-12) {
     return {
       expirySec,
-      expirationDate: first.expirationDate,
+      expirationDate,
       timeToExpiry,
       rate,
-      forward: spot * Math.exp(rate * timeToExpiry),
+      forward: parity.forward,
       dividendYield: 0,
+      impliedDividendYield: Number.NaN,
+      forwardSource: 'PARITY_IMPLIED',
+      dividendYieldSource: 'UNVERIFIED_ZERO_FALLBACK',
+      parityDegraded: true,
+      validParityPairsCount: parity.validPairsCount,
+      parityModelLimitation: parityLimitation,
     };
   }
-  const dividendYield =
-    timeToExpiry < MIN_SYNTHETIC_RATE_T - 1e-12
-      ? 0
-      : impliedDividendYieldFromForward({
-          spot,
-          forward: parity.forward,
-          timeToExpiry,
-          rate,
-        });
-  if (!Number.isFinite(dividendYield)) {
-    return {
-      expirySec,
-      expirationDate: first.expirationDate,
-      timeToExpiry,
-      rate,
-      forward: spot * Math.exp(rate * timeToExpiry),
-      dividendYield: 0,
-    };
+
+  const impliedDividendYield = impliedDividendYieldFromForward({
+    spot,
+    forward: parity.forward,
+    timeToExpiry,
+    rate,
+  });
+  if (!Number.isFinite(impliedDividendYield)) {
+    return buildAnalyticalFallback(parity.validPairsCount);
   }
 
   return {
     expirySec,
-    expirationDate: first.expirationDate,
+    expirationDate,
     timeToExpiry,
     rate,
     forward: parity.forward,
-    dividendYield,
+    dividendYield: impliedDividendYield,
+    impliedDividendYield,
+    forwardSource: 'PARITY_IMPLIED',
+    dividendYieldSource: 'PARITY_IMPLIED',
+    parityDegraded: false,
+    validParityPairsCount: parity.validPairsCount,
+    parityModelLimitation: parityLimitation,
   };
+}
+
+export function evaluateParityForExpiry(
+  expirySec: number,
+  expiryContracts: readonly OptionSnapshotContract[],
+  nowSec: number,
+  spot: number,
+  treasuryObs: TreasuryYieldObservation | undefined,
+  sofrRate: number,
+  quotePolicy: UsSurfaceQuotePolicy = 'RTH_STRICT_BBO',
+  canonicalSymbol = '',
+  isIndex = false,
+): ExpiryParityEvaluation | null {
+  const resolved = resolveUsExpiryParity(
+    expirySec,
+    expiryContracts,
+    nowSec,
+    spot,
+    treasuryObs,
+    sofrRate,
+    {
+      quotePolicy,
+      canonicalSymbol,
+      isIndex,
+    },
+  );
+  return resolved.forwardSource === 'UNAVAILABLE' ? null : resolved;
 }
 
 export interface SolvedContractOwnIvResult {
@@ -3287,7 +3423,14 @@ function serializeSlice(pkg: SlicePackage): SerializedVolSliceSummary {
     timeToExpiryDays: pkg.parity.timeToExpiry * 365,
     forward: sanitizeFinite(pkg.parity.forward),
     rate: sanitizeFinite(pkg.parity.rate),
-    dividendYield: sanitizeFinite(pkg.parity.dividendYield),
+    dividendYield: sanitizeFinite(pkg.parity.impliedDividendYield),
+    impliedDividendYield: sanitizeFinite(pkg.parity.impliedDividendYield),
+    contingencyDividendYield: sanitizeFinite(pkg.parity.dividendYield),
+    forwardSource: pkg.parity.forwardSource,
+    dividendYieldSource: pkg.parity.dividendYieldSource,
+    parityDegraded: pkg.parity.parityDegraded,
+    validParityPairsCount: pkg.parity.validParityPairsCount,
+    parityModelLimitation: pkg.parity.parityModelLimitation,
     ivAtm: sanitizeFinite(pkg.metrics.ivAtm),
     delta25PutIv: sanitizeFinite(pkg.metrics.delta25PutIv),
     delta25CallIv: sanitizeFinite(pkg.metrics.delta25CallIv),
@@ -4965,6 +5108,7 @@ export class MarketRuntime {
   private readonly tradierCreateSocketFn: TradierSocketFactory | undefined;
   private readonly tradierHttpFn: TradierHttpFn | undefined;
   private readonly oratsClient: OratsHybridClient | null;
+  private readonly pitLedgers: PitLedgersStore;
   private readonly usVolSurfaceCache = new Map<
     string,
     { readonly fetchedAtMs: number; readonly response: UsVolSurfaceResponse }
@@ -5692,6 +5836,12 @@ export class MarketRuntime {
     this.tradierQuotesFetchFn = deps.tradierQuotesFetchFn ?? fetchTradierQuotes;
     this.tradierCreateSocketFn = deps.tradierCreateSocketFn;
     this.tradierHttpFn = deps.tradierHttpFn;
+    this.pitLedgers =
+      deps.pitLedgers ??
+      new PitLedgersStore({
+        ...(deps.storageDir !== undefined ? { storageDir: deps.storageDir } : {}),
+        env: process.env,
+      });
     this.nowMsFn = deps.nowMsFn ?? ((): number => Date.now());
     this.secrets = [...secretSet];
     this.massiveKeyRouter = new MassiveKeyRouter(massiveEnvSource, {
@@ -6007,7 +6157,7 @@ export class MarketRuntime {
   public getInstitutionalAvwapContext(
     symbol: string,
     timeframe: AvwapTimeframe = '1D',
-  ): AvwapConfluenceContext | null {
+  ): InstitutionalAvwapSnapshotDto | null {
     return this.institutionalAvwapRuntime.getSnapshotContext(symbol, timeframe);
   }
 
@@ -8054,6 +8204,8 @@ export class MarketRuntime {
       latestTreasury,
       sofrRate,
       quotePolicy,
+      canonicalSymbol,
+      isIndex,
     );
     if (parity === null) {
       return null;
@@ -9462,6 +9614,8 @@ export class MarketRuntime {
             latestTreasury,
             sofrRate,
             surfaceQuotePolicy,
+            canonicalSymbol,
+            isIndex,
           );
     const parityImpliedSpot =
       frontAlignmentParity !== null &&
@@ -10979,13 +11133,28 @@ export class MarketRuntime {
       lastCvdEval !== undefined && lastCvdEval.absorptionTriggered && Number.isFinite(lastCvdEval.deltaPercentile)
         ? lastCvdEval.deltaPercentile / 100
         : null;
-    const spyIvRef =
+    const causalDailyInd = computeCausalAtrAndRvol(closedDailyUs);
+    let spyIvRef =
       cachedIvMap.get('SPY') ??
+      this.institutionalAvwapRuntime.getCachedSpyIv30dDec() ??
       (canonicalSymbol === 'SPY' && volSurfaceSummary?.iv30d !== undefined && volSurfaceSummary.iv30d !== null
         ? volSurfaceSummary.iv30d
         : Number.isFinite(vixLevel) && vixLevel > 0
           ? vixLevel / 100
           : null);
+    if (spyIvRef === null && this.enableInstitutionalAvwapRefresh) {
+      spyIvRef = await Promise.race([
+        this.institutionalAvwapRuntime.refreshSpyIv30dDec(),
+        new Promise<null>((resolve) => {
+          setTimeout(() => {
+            resolve(null);
+          }, 800);
+        }),
+      ]);
+      if (spyIvRef === null && Number.isFinite(vixLevel) && vixLevel > 0) {
+        spyIvRef = vixLevel / 100;
+      }
+    }
 
     this.institutionalAvwapRuntime.updateMarketContext(canonicalSymbol, {
       asOfUtcSec: evalSecUs,
@@ -11003,7 +11172,7 @@ export class MarketRuntime {
       vpLvns: vpLvnPrices,
       cvdAbsorptionScore: cvdAbsScore,
       cvdDirectionalAlignment: cvdSlopeSign > 0 ? 0.75 : cvdSlopeSign < 0 ? 0.25 : 0.5,
-      bucketRvolZ: null,
+      bucketRvolZ: Number.isFinite(causalDailyInd.lastRvolZ) ? causalDailyInd.lastRvolZ : null,
       contango: null,
       spyIv30dDec: spyIvRef,
       bars1d: closedDailyUs,
@@ -11046,7 +11215,11 @@ export class MarketRuntime {
           yield10Y: rateDecToPct(latestTreasury?.yield10Year),
           sofr: rateDecToPct(sofrRate),
           rate30d: sanitizeFinite(r30d),
-          dividendYieldFront: sanitizeFinite(frontSlicePkg?.parity.dividendYield),
+          dividendYieldFront: sanitizeFinite(frontSlicePkg?.parity.impliedDividendYield),
+          forwardSourceFront: frontSlicePkg?.parity.forwardSource ?? 'UNAVAILABLE',
+          dividendYieldSourceFront: frontSlicePkg?.parity.dividendYieldSource ?? 'MISSING',
+          parityDegradedFront: frontSlicePkg?.parity.parityDegraded ?? true,
+          parityModelLimitationFront: frontSlicePkg?.parity.parityModelLimitation ?? null,
         },
         vixLevel: sanitizeFinite(macroVol?.vixLevel ?? vixLevel),
         vixSlope: sanitizeFinite(macroVol?.vixSlope),
@@ -11094,8 +11267,33 @@ export class MarketRuntime {
       },
     };
 
+    const usSession = classifySessionRegime(nowSec);
+    this.pitLedgers.recordIvOnlyObservation({
+      asOfUtcSec: nowSec,
+      symbol: canonicalSymbol,
+      market: 'US',
+      sessionRegime: usSession.sessionRegime,
+      bymaScheduleEra: usSession.bymaScheduleEra,
+      settlementTerm: usSession.settlementTerm,
+      totalContracts: contracts.length,
+      ownSolvedIvContracts,
+      providerFallbackIvContracts,
+    });
+
     assertJsonSafeSerialized(response);
     return response;
+  }
+
+  public getIvOnlyLedgerEntries(): readonly IvOnlyLedgerEntry[] {
+    return this.pitLedgers.getIvOnlyEntries();
+  }
+
+  public getPitLedgersDiagnostics(): PitLedgersDiagnostics {
+    return this.pitLedgers.getDiagnostics();
+  }
+
+  public async flushPersistence(): Promise<void> {
+    await this.pitLedgers.flushPersistence();
   }
 
   /**
@@ -11362,6 +11560,8 @@ export class MarketRuntime {
             latestTreasury,
             sofrRate,
             surfaceQuotePolicy,
+            canonicalSymbol,
+            isIndex,
           )
         : null;
     const parityImpliedSpot =

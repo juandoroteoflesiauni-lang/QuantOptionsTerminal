@@ -16,3 +16,4 @@ fixtures/samples/SPY_*_2025-12-24.json
 __pycache__/
 *.pyc
 research/empirical_audit/live_probe/
+data/pit_ledgers/

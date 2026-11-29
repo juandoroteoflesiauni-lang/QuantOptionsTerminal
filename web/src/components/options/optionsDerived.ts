@@ -12,25 +12,26 @@ import {
   fmtMoneyCompact,
   fmtNum,
 } from '../../data/marketData';
+import { normCdf } from '../../../../src/core/options/math';
 import {
   DEFAULT_MIN_SPREAD_DEBIT,
   type LiquiditySemaphore,
 } from '../../../../src/core/options/verticalSpreads';
 import {
   COMMISSION_RATE,
-  Evaluation,
+  type Evaluation,
   LOT,
-  Market,
-  PricedLeg,
-  Strategy,
+  type Market,
+  type OptionExerciseStyle,
+  type PricedLeg,
+  type Strategy,
   atmIv,
-  bsPrice,
   candidatesForGoal,
   evaluate,
   fk,
   generateCandidates,
-  ncdf,
-  probAbove,
+  priceOptionCanonical,
+  resolveDefaultExerciseStyle,
 } from './engine';
 
 export type StrategyFamilyId =
@@ -169,6 +170,20 @@ export interface GreekComponentRow {
   stock: number;
 }
 
+export type PopMeasure = 'RISK_NEUTRAL_Q';
+
+export interface WinningPayoffInterval {
+  readonly lo: number;
+  readonly hi: number | null;
+  readonly probability: number;
+}
+
+export interface BuilderAnalyticsOptions {
+  readonly dividendYield?: number;
+  readonly rateCont?: number;
+  readonly exerciseStyle?: OptionExerciseStyle;
+}
+
 export interface BuilderAnalytics {
   payoffGrid: { spot: number; pnlFinish: number; pnlTheo: number }[];
   stressRows: { stepPct: number; projSpot: number; finishPnl: number; theoNow: number }[];
@@ -181,6 +196,8 @@ export interface BuilderAnalytics {
   unlimitedLoss: boolean;
   breakevens: number[];
   pop: number;
+  popMeasure: PopMeasure;
+  dividendYield: number;
   expectedMoveAbs: number;
   expectedMovePct: number;
   delta: GreekComponentRow;
@@ -795,18 +812,246 @@ function legBsValue(
   daysLeft: number,
   ivShiftPts: number,
   rateDec: number,
-  floorDays = 0
+  floorDays = 0,
+  dividendYield = 0,
+  exerciseStyle: OptionExerciseStyle = 'EUROPEAN',
 ): number {
+  if (!Number.isFinite(spot) || spot < 0) return Number.NaN;
   if (leg.type === 'Subyacente') return spot;
+  if (!Number.isFinite(leg.strike) || leg.strike <= 0) return Number.NaN;
   const optType = leg.type === 'Call' ? 'C' : 'P';
-  const sigma = Math.max(0.02, (leg.iv + ivShiftPts) / 100);
-  // Pieza 50.3: en 0DTE (simDaysLeft === 0) la valuación BS usa el piso intradiario real
+  // Pieza 50.3: en 0DTE (simDaysLeft === 0) la valuación teórica usa el piso intradiario real
   // (horas hasta el cierre 16:00 ET, mínima 1/(252·6.5) años) en lugar del intrínseco.
   const effectiveDays = daysLeft > 0 ? daysLeft : floorDays;
   if (effectiveDays <= 0) {
     return optType === 'C' ? Math.max(0, spot - leg.strike) : Math.max(0, leg.strike - spot);
   }
-  return bsPrice(optType, spot, leg.strike, effectiveDays, sigma, rateDec);
+  if (!Number.isFinite(leg.iv) || leg.iv <= 0 || !Number.isFinite(ivShiftPts)) {
+    return Number.NaN;
+  }
+  const shiftedIvPct = leg.iv + ivShiftPts;
+  if (shiftedIvPct <= 0) {
+    return Number.NaN;
+  }
+  const sigma = shiftedIvPct / 100;
+  return priceOptionCanonical(optType, spot, leg.strike, effectiveDays, sigma, rateDec, {
+    dividendYield,
+    exerciseStyle,
+  });
+}
+
+const BREAKEVEN_ZERO_EPS = 1e-12;
+const BREAKEVEN_DEDUP_TOL = 1e-9;
+
+/**
+ * Pieza P1-5: resolución analítica exacta de todas las raíces reales `S_T > 0`
+ * del payoff continuo lineal por tramos al vencimiento `Π(S_T) = 0`, incluyendo
+ * la semirrecta derecha `(K_m, +∞)` sin techo `1.85·S` ni piso `0.35·S`.
+ */
+export function solvePiecewiseLinearBreakevens(
+  legs: readonly BuilderLeg[],
+  pnlAtSpot: (spotAtExpiry: number) => number,
+): {
+  readonly breakevens: number[];
+  readonly tailSlope: number;
+  readonly nodes: readonly number[];
+  readonly hasValidPayoff: boolean;
+} {
+  if (legs.length === 0) {
+    return { breakevens: [], tailSlope: Number.NaN, nodes: [], hasValidPayoff: false };
+  }
+  for (const leg of legs) {
+    if (
+      !Number.isFinite(leg.premium) ||
+      !Number.isFinite(leg.qty) ||
+      leg.qty <= 0 ||
+      (leg.type !== 'Subyacente' && (!Number.isFinite(leg.strike) || leg.strike <= 0))
+    ) {
+      return { breakevens: [], tailSlope: Number.NaN, nodes: [], hasValidPayoff: false };
+    }
+  }
+
+  const strikes = [
+    ...new Set(
+      legs
+        .filter((leg) => leg.type !== 'Subyacente' && Number.isFinite(leg.strike) && leg.strike > 0)
+        .map((leg) => leg.strike),
+    ),
+  ].sort((a, b) => a - b);
+
+  const nodes: number[] = [0, ...strikes];
+  let tailSlope = 0;
+  for (const leg of legs) {
+    if (leg.type !== 'Put') {
+      const shares = leg.type === 'Call' ? leg.qty * LOT : leg.qty;
+      tailSlope += leg.side === 'Compra' ? shares : -shares;
+    }
+  }
+  if (!Number.isFinite(tailSlope)) {
+    return { breakevens: [], tailSlope: Number.NaN, nodes, hasValidPayoff: false };
+  }
+
+  const vals = nodes.map((x) => pnlAtSpot(x));
+  if (vals.some((v) => !Number.isFinite(v))) {
+    return { breakevens: [], tailSlope: Number.NaN, nodes, hasValidPayoff: false };
+  }
+
+  const allZero =
+    vals.every((v) => Math.abs(v) <= BREAKEVEN_ZERO_EPS) &&
+    Math.abs(tailSlope) <= BREAKEVEN_ZERO_EPS;
+
+  const rawRoots: number[] = [];
+  if (!allZero) {
+    for (let i = 0; i < nodes.length; i += 1) {
+      const xCurr = nodes[i];
+      const yCurr = vals[i];
+      if (xCurr === undefined || yCurr === undefined) continue;
+      if (xCurr > BREAKEVEN_ZERO_EPS && Math.abs(yCurr) <= BREAKEVEN_ZERO_EPS) {
+        rawRoots.push(xCurr);
+      }
+      if (i + 1 < nodes.length) {
+        const xNext = nodes[i + 1];
+        const yNext = vals[i + 1];
+        if (xNext === undefined || yNext === undefined) continue;
+        if (
+          Math.abs(yCurr) > BREAKEVEN_ZERO_EPS &&
+          Math.abs(yNext) > BREAKEVEN_ZERO_EPS &&
+          ((yCurr < 0 && yNext > 0) || (yCurr > 0 && yNext < 0))
+        ) {
+          const root = xCurr - (yCurr * (xNext - xCurr)) / (yNext - yCurr);
+          if (Number.isFinite(root) && root > BREAKEVEN_ZERO_EPS) {
+            rawRoots.push(root);
+          }
+        }
+      }
+    }
+
+    const xLast = nodes[nodes.length - 1];
+    const yLast = vals[vals.length - 1];
+    if (
+      xLast !== undefined &&
+      yLast !== undefined &&
+      Math.abs(yLast) > BREAKEVEN_ZERO_EPS &&
+      Math.abs(tailSlope) > BREAKEVEN_ZERO_EPS &&
+      ((yLast < 0 && tailSlope > 0) || (yLast > 0 && tailSlope < 0))
+    ) {
+      const rootTail = xLast - yLast / tailSlope;
+      if (Number.isFinite(rootTail) && rootTail > xLast + BREAKEVEN_ZERO_EPS) {
+        rawRoots.push(rootTail);
+      }
+    }
+  }
+
+  rawRoots.sort((a, b) => a - b);
+  const breakevens: number[] = [];
+  for (const r of rawRoots) {
+    const prev = breakevens[breakevens.length - 1];
+    if (prev === undefined || Math.abs(r - prev) > BREAKEVEN_DEDUP_TOL) {
+      breakevens.push(r);
+    }
+  }
+
+  return { breakevens, tailSlope, nodes, hasValidPayoff: true };
+}
+
+/**
+ * Pieza P1-5: integración lognormal multi-intervalo exacta sobre `0 = b_0 < b_1 < ... < b_k < +∞`
+ * bajo medida neutral al riesgo `ℚ` con drift `(r - q - 0.5·σ²)·T` y `normCdf` de precisión `erfc`.
+ */
+export function computeExactLognormalPop(params: {
+  readonly spot: number;
+  readonly timeToExpiryYears: number;
+  readonly rate: number;
+  readonly dividendYield: number;
+  readonly volatility: number;
+  readonly breakevens: readonly number[];
+  readonly nodes: readonly number[];
+  readonly hasValidPayoff: boolean;
+  readonly pnlAtSpot: (spotAtExpiry: number) => number;
+}): { readonly pop: number; readonly winningIntervals: readonly WinningPayoffInterval[] } {
+  const {
+    spot,
+    timeToExpiryYears,
+    rate,
+    dividendYield,
+    volatility,
+    breakevens,
+    nodes,
+    hasValidPayoff,
+    pnlAtSpot,
+  } = params;
+
+  if (
+    !hasValidPayoff ||
+    !Number.isFinite(spot) ||
+    spot <= 0 ||
+    !Number.isFinite(timeToExpiryYears) ||
+    timeToExpiryYears <= 0 ||
+    !Number.isFinite(volatility) ||
+    volatility <= 0 ||
+    !Number.isFinite(rate) ||
+    !Number.isFinite(dividendYield)
+  ) {
+    return { pop: Number.NaN, winningIntervals: [] };
+  }
+
+  const volSqrtT = volatility * Math.sqrt(timeToExpiryYears);
+  if (!Number.isFinite(volSqrtT) || volSqrtT <= 0) {
+    return { pop: Number.NaN, winningIntervals: [] };
+  }
+
+  const driftTerm = (rate - dividendYield - 0.5 * volatility * volatility) * timeToExpiryYears;
+  const zAt = (bound: number): number => (Math.log(bound / spot) - driftTerm) / volSqrtT;
+
+  const intervalProb = (lo: number, hi: number | null): number => {
+    if (hi !== null && hi <= lo) {
+      return 0;
+    }
+    if (lo <= 0) {
+      return hi === null ? 1 : Math.min(1, Math.max(0, normCdf(zAt(hi))));
+    }
+    const zLo = zAt(lo);
+    if (hi === null) {
+      return Math.min(1, Math.max(0, normCdf(-zLo)));
+    }
+    const zHi = zAt(hi);
+    // Evita cancelación catastrófica `1 - Φ` cuando ambos bordes están en la cola derecha (`z > 0`).
+    const rawDiff = zLo > 0 ? normCdf(-zLo) - normCdf(-zHi) : normCdf(zHi) - normCdf(zLo);
+    return Math.min(1, Math.max(0, rawDiff));
+  };
+
+  const boundaries: (number | null)[] = [0, ...breakevens, null];
+  const lastNode = nodes[nodes.length - 1] ?? 0;
+  const lastBe = breakevens[breakevens.length - 1] ?? 0;
+  const maxRef = Math.max(lastNode, lastBe, spot);
+
+  let popSum = 0;
+  const winningIntervals: WinningPayoffInterval[] = [];
+
+  for (let j = 0; j < boundaries.length - 1; j += 1) {
+    const loBound = boundaries[j];
+    const hiBound = boundaries[j + 1];
+    const loNum = loBound ?? 0;
+    const midSpot =
+      hiBound !== null && hiBound !== undefined
+        ? 0.5 * (loNum + hiBound)
+        : Math.max(loNum, maxRef) + Math.max(1, 0.25 * maxRef);
+    const pnlMid = pnlAtSpot(midSpot);
+    if (Number.isFinite(pnlMid) && pnlMid > BREAKEVEN_ZERO_EPS) {
+      const prob = intervalProb(loNum, hiBound ?? null);
+      popSum += prob;
+      winningIntervals.push({
+        lo: loNum,
+        hi: hiBound ?? null,
+        probability: prob,
+      });
+    }
+  }
+
+  return {
+    pop: Math.min(1, Math.max(0, popSum)),
+    winningIntervals,
+  };
 }
 
 export function computeBuilderAnalytics(
@@ -818,11 +1063,31 @@ export function computeBuilderAnalytics(
   baseSpot: number,
   baseDays: number,
   rows: readonly OptionChainRow[],
-  /** Pieza 50.3: piso de días para la valuación BS teórica cuando `simDaysLeft === 0` (0DTE). */
-  bsFloorDays = 0
+  /** Pieza 50.3: piso de días para la valuación teórica cuando `simDaysLeft === 0` (0DTE). */
+  bsFloorDays = 0,
+  options?: BuilderAnalyticsOptions,
 ): BuilderAnalytics {
-  const safeSpot = Number.isFinite(simSpot) && simSpot > 0 ? simSpot : Number.isFinite(baseSpot) && baseSpot > 0 ? baseSpot : 100;
-  const rateDec = Number.isFinite(simTlrPct) && simTlrPct >= 0 ? Math.log(1 + simTlrPct / 100) : 0;
+  const safeSpot =
+    Number.isFinite(simSpot) && simSpot > 0
+      ? simSpot
+      : Number.isFinite(baseSpot) && baseSpot > 0
+        ? baseSpot
+        : Number.NaN;
+  const rateDec =
+    options?.rateCont !== undefined
+      ? Number.isFinite(options.rateCont)
+        ? options.rateCont
+        : Number.NaN
+      : Number.isFinite(simTlrPct) && simTlrPct > -100
+        ? Math.log1p(simTlrPct / 100)
+        : Number.NaN;
+  const dividendYield =
+    options?.dividendYield !== undefined
+      ? Number.isFinite(options.dividendYield)
+        ? options.dividendYield
+        : Number.NaN
+      : 0;
+  const exerciseStyle: OptionExerciseStyle = options?.exerciseStyle ?? 'EUROPEAN';
 
   let netCash = 0;
   let totalCommission = 0;
@@ -847,19 +1112,19 @@ export function computeBuilderAnalytics(
     }
 
     const bucket = leg.type === 'Call' ? 'call' : 'put';
-    const dS = Math.max(0.01, safeSpot * 0.005);
-    const v0 = legBsValue(leg, safeSpot, simDaysLeft, simIvShiftPts, rateDec, bsFloorDays);
-    const vUp = legBsValue(leg, safeSpot + dS, simDaysLeft, simIvShiftPts, rateDec, bsFloorDays);
-    const vDn = legBsValue(leg, Math.max(0.01, safeSpot - dS), simDaysLeft, simIvShiftPts, rateDec, bsFloorDays);
-    const vIvUp = legBsValue(leg, safeSpot, simDaysLeft, simIvShiftPts + 1, rateDec, bsFloorDays);
-    const vNextDay = legBsValue(leg, safeSpot, Math.max(0, simDaysLeft - 1), simIvShiftPts, rateDec, bsFloorDays);
-    const vRateUp = legBsValue(leg, safeSpot, simDaysLeft, simIvShiftPts, rateDec + 0.01, bsFloorDays);
+    const dS = Number.isFinite(safeSpot) && safeSpot > 0 ? Math.max(0.01, safeSpot * 0.005) : Number.NaN;
+    const v0 = legBsValue(leg, safeSpot, simDaysLeft, simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
+    const vUp = legBsValue(leg, safeSpot + dS, simDaysLeft, simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
+    const vDn = legBsValue(leg, Math.max(0.01, safeSpot - dS), simDaysLeft, simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
+    const vIvUp = legBsValue(leg, safeSpot, simDaysLeft, simIvShiftPts + 1, rateDec, bsFloorDays, dividendYield, exerciseStyle);
+    const vNextDay = legBsValue(leg, safeSpot, Math.max(0, simDaysLeft - 1), simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
+    const vRateUp = legBsValue(leg, safeSpot, simDaysLeft, simIvShiftPts, rateDec + 0.01, bsFloorDays, dividendYield, exerciseStyle);
 
-    const dPerShare = Number.isFinite(vUp) && Number.isFinite(vDn) ? (vUp - vDn) / (2 * dS) : leg.delta;
-    const gPerShare = Number.isFinite(vUp) && Number.isFinite(vDn) && Number.isFinite(v0) ? (vUp - 2 * v0 + vDn) / (dS * dS) : 0;
-    const vegPerShare = Number.isFinite(vIvUp) && Number.isFinite(v0) ? vIvUp - v0 : 0;
+    const dPerShare = Number.isFinite(vUp) && Number.isFinite(vDn) && Number.isFinite(dS) ? (vUp - vDn) / (2 * dS) : leg.delta;
+    const gPerShare = Number.isFinite(vUp) && Number.isFinite(vDn) && Number.isFinite(v0) && Number.isFinite(dS) ? (vUp - 2 * v0 + vDn) / (dS * dS) : Number.NaN;
+    const vegPerShare = Number.isFinite(vIvUp) && Number.isFinite(v0) ? vIvUp - v0 : Number.NaN;
     const thPerShare = Number.isFinite(vNextDay) && Number.isFinite(v0) ? vNextDay - v0 : leg.theta;
-    const rhoPerShare = Number.isFinite(vRateUp) && Number.isFinite(v0) ? vRateUp - v0 : 0;
+    const rhoPerShare = Number.isFinite(vRateUp) && Number.isFinite(v0) ? vRateUp - v0 : Number.NaN;
 
     const lDelta = dir * shares * dPerShare;
     const lGamma = dir * shares * gPerShare;
@@ -884,7 +1149,7 @@ export function computeBuilderAnalytics(
     for (const leg of legs) {
       const dir = leg.side === 'Compra' ? 1 : -1;
       const shares = leg.type === 'Subyacente' ? leg.qty : leg.qty * LOT;
-      const valAtExp = legBsValue(leg, spotVal, 0, simIvShiftPts, rateDec);
+      const valAtExp = legBsValue(leg, spotVal, 0, simIvShiftPts, rateDec, 0, dividendYield, exerciseStyle);
       total += dir * (valAtExp - leg.premium) * shares;
     }
     return total;
@@ -895,7 +1160,7 @@ export function computeBuilderAnalytics(
     for (const leg of legs) {
       const dir = leg.side === 'Compra' ? 1 : -1;
       const shares = leg.type === 'Subyacente' ? leg.qty : leg.qty * LOT;
-      const valTheo = legBsValue(leg, spotVal, simDaysLeft, simIvShiftPts, rateDec, bsFloorDays);
+      const valTheo = legBsValue(leg, spotVal, simDaysLeft, simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
       total += dir * (valTheo - leg.premium) * shares;
     }
     return total;
@@ -938,99 +1203,64 @@ export function computeBuilderAnalytics(
     };
   });
 
-  // Al vencimiento la pendiente solo cambia en los strikes.
-  const expirySpots = new Set([0]);
-  let tailSlope = 0;
-  for (const leg of legs) {
-    if (leg.type !== 'Subyacente') expirySpots.add(leg.strike);
-    if (leg.type !== 'Put') {
-      const shares = leg.type === 'Call' ? leg.qty * LOT : leg.qty;
-      tailSlope += leg.side === 'Compra' ? shares : -shares;
-    }
-  }
+  const solved = solvePiecewiseLinearBreakevens(legs, pnlFinishAt);
   let maxGain = -Infinity;
   let maxLoss = Infinity;
-  for (const spot of expirySpots) {
-    const pnl = pnlFinishAt(spot);
-    maxGain = Math.max(maxGain, pnl);
-    maxLoss = Math.min(maxLoss, pnl);
-  }
-  const hasExpiryPayoff = legs.length > 0 &&
-    Number.isFinite(maxGain) && Number.isFinite(maxLoss) && Number.isFinite(tailSlope);
-  const unlimitedGain = hasExpiryPayoff && tailSlope > 0;
-  const unlimitedLoss = hasExpiryPayoff && tailSlope < 0;
-
-  // Escaneo para breakevens y PoP.
-  const scanLo = safeSpot * 0.35;
-  const scanHi = safeSpot * 1.85;
-  const scanN = 300;
-  const breakevens: number[] = [];
-  let prevS = scanLo;
-  let prevP = pnlFinishAt(scanLo);
-  for (let i = 1; i <= scanN; i += 1) {
-    const s = scanLo + ((scanHi - scanLo) * i) / scanN;
-    const p = pnlFinishAt(s);
-    if ((prevP <= 0 && p > 0) || (prevP >= 0 && p < 0)) {
-      const frac = Math.abs(prevP) / Math.max(1e-9, Math.abs(p - prevP));
-      breakevens.push(prevS + frac * (s - prevS));
+  if (solved.hasValidPayoff) {
+    for (const spotNode of solved.nodes) {
+      const pnl = pnlFinishAt(spotNode);
+      maxGain = Math.max(maxGain, pnl);
+      maxLoss = Math.min(maxLoss, pnl);
     }
-    prevS = s;
-    prevP = p;
   }
+  const hasExpiryPayoff =
+    solved.hasValidPayoff &&
+    Number.isFinite(maxGain) &&
+    Number.isFinite(maxLoss) &&
+    Number.isFinite(solved.tailSlope);
+  const unlimitedGain = hasExpiryPayoff && solved.tailSlope > 0;
+  const unlimitedLoss = hasExpiryPayoff && solved.tailSlope < 0;
+  const breakevens = solved.breakevens;
 
-  const avgIvPct =
-    legs.filter((l) => l.type !== 'Subyacente' && l.iv > 0).length > 0
-      ? legs
-          .filter((l) => l.type !== 'Subyacente' && l.iv > 0)
-          .reduce((a, l) => a + l.iv + simIvShiftPts, 0) /
-        legs.filter((l) => l.type !== 'Subyacente' && l.iv > 0).length
-      : Number.isFinite(atmIv(baseDays))
-        ? atmIv(baseDays) * 100 + simIvShiftPts
-        : Number.NaN;
-  const effIv = Number.isFinite(avgIvPct) ? Math.max(0.02, avgIvPct / 100) : Number.NaN;
-  const popDays = Math.max(1, baseDays);
+  const optionLegs = legs.filter((l) => l.type !== 'Subyacente');
+  let avgIvPct = Number.NaN;
+  if (optionLegs.length > 0) {
+    const allOptionIvsValid =
+      Number.isFinite(simIvShiftPts) &&
+      optionLegs.every((l) => Number.isFinite(l.iv) && l.iv > 0 && l.iv + simIvShiftPts > 0);
+    if (allOptionIvsValid) {
+      avgIvPct =
+        optionLegs.reduce((acc, l) => acc + l.iv + simIvShiftPts, 0) / optionLegs.length;
+    }
+  } else if (legs.length > 0 && Number.isFinite(simIvShiftPts)) {
+    const baseAtm = atmIv(baseDays);
+    if (Number.isFinite(baseAtm) && baseAtm > 0 && baseAtm * 100 + simIvShiftPts > 0) {
+      avgIvPct = baseAtm * 100 + simIvShiftPts;
+    }
+  }
+  const effIv = Number.isFinite(avgIvPct) && avgIvPct > 0 ? avgIvPct / 100 : Number.NaN;
+  const timeToExpiryYears =
+    Number.isFinite(baseDays) && baseDays > 0 ? baseDays / 365 : Number.NaN;
   const expectedMovePct =
-    Number.isFinite(effIv) && effIv > 0 ? effIv * Math.sqrt(popDays / 365) * 100 : Number.NaN;
+    Number.isFinite(effIv) && effIv > 0 && Number.isFinite(timeToExpiryYears)
+      ? effIv * Math.sqrt(timeToExpiryYears) * 100
+      : Number.NaN;
   const expectedMoveAbs =
-    Number.isFinite(expectedMovePct) && safeSpot > 0 ? (safeSpot * expectedMovePct) / 100 : Number.NaN;
+    Number.isFinite(expectedMovePct) && Number.isFinite(safeSpot) && safeSpot > 0
+      ? (safeSpot * expectedMovePct) / 100
+      : Number.NaN;
 
-  let pop = Number.NaN;
-  if (legs.length > 0 && Number.isFinite(effIv) && effIv > 0) {
-    const tmpMkt: Market = {
-      ticker: '',
-      spot: safeSpot,
-      days: popDays,
-      rate: rateDec,
-      expiryLabel: '',
-      expiryCode: '',
-      codePrefix: '',
-      step: 1,
-      strikes: [],
-      expiryDate: new Date(),
-    };
-    const b1 = breakevens[0];
-    const b2 = breakevens[1];
-    if (breakevens.length === 1 && b1 !== undefined) {
-      const winsAbove = pnlFinishAt(b1 * 1.05) > 0;
-      const pAbove = probAbove(tmpMkt, b1, popDays, effIv, rateDec);
-      pop = Number.isFinite(pAbove) ? (winsAbove ? pAbove : 1 - pAbove) : Number.NaN;
-    } else if (breakevens.length === 2 && b1 !== undefined && b2 !== undefined) {
-      const winsInside = pnlFinishAt((b1 + b2) / 2) > 0;
-      const p1 = probAbove(tmpMkt, b1, popDays, effIv, rateDec);
-      const p2 = probAbove(tmpMkt, b2, popDays, effIv, rateDec);
-      if (Number.isFinite(p1) && Number.isFinite(p2)) {
-        const inside = Math.max(0, p1 - p2);
-        pop = winsInside ? inside : 1 - inside;
-      }
-    } else if (legs.every((l) => l.type !== 'Subyacente')) {
-      const allPos = pnlFinishAt(safeSpot) > 0;
-      pop = allPos ? 1 : 0;
-    } else {
-      const be = legs[0]?.strike ?? safeSpot;
-      const driftTerm = ((rateDec - (effIv * effIv) / 2) * (popDays / 365)) / (effIv * Math.sqrt(popDays / 365));
-      pop = ncdf(Math.log(safeSpot / be) / (effIv * Math.sqrt(popDays / 365)) + driftTerm);
-    }
-  }
+  const popResult = computeExactLognormalPop({
+    spot: safeSpot,
+    timeToExpiryYears,
+    rate: rateDec,
+    dividendYield,
+    volatility: effIv,
+    breakevens,
+    nodes: solved.nodes,
+    hasValidPayoff: solved.hasValidPayoff,
+    pnlAtSpot: pnlFinishAt,
+  });
 
   return {
     payoffGrid,
@@ -1043,7 +1273,9 @@ export function computeBuilderAnalytics(
     unlimitedGain,
     unlimitedLoss,
     breakevens,
-    pop,
+    pop: popResult.pop,
+    popMeasure: 'RISK_NEUTRAL_Q',
+    dividendYield,
     expectedMoveAbs,
     expectedMovePct,
     delta,
@@ -1263,7 +1495,15 @@ export function buildEnrichedChainForExpiry(params: {
         ? atmIv(exp.daysToExpiry) * 100
         : Number.NaN;
   const atmIvDec = Number.isFinite(atmIvPct) && atmIvPct > 0 ? atmIvPct / 100 : Number.NaN;
-  const effRate = Number.isFinite(rateDec) ? rateDec : 0;
+  const effRate = rateDec;
+  const effDivYield =
+    liveOptions !== undefined && Number.isFinite(liveOptions.dividendYield)
+      ? liveOptions.dividendYield
+      : 0;
+  const effExerciseStyle = resolveDefaultExerciseStyle(
+    liveOptions?.underlying ?? '',
+    liveOptions?.market,
+  );
 
   let callLots = 0;
   let putLots = 0;
@@ -1337,12 +1577,18 @@ export function buildEnrichedChainForExpiry(params: {
     const callTheoreticalPrice = Number.isFinite(callBackendTheo)
       ? callBackendTheo
       : Number.isFinite(effSpot) && Number.isFinite(modelSigC) && exp.daysToExpiry > 0
-        ? bsPrice('C', effSpot, row.strike, exp.daysToExpiry, modelSigC, effRate)
+        ? priceOptionCanonical('C', effSpot, row.strike, exp.daysToExpiry, modelSigC, effRate, {
+            dividendYield: effDivYield,
+            exerciseStyle: effExerciseStyle,
+          })
         : Number.NaN;
     const putTheoreticalPrice = Number.isFinite(putBackendTheo)
       ? putBackendTheo
       : Number.isFinite(effSpot) && Number.isFinite(modelSigP) && exp.daysToExpiry > 0
-        ? bsPrice('P', effSpot, row.strike, exp.daysToExpiry, modelSigP, effRate)
+        ? priceOptionCanonical('P', effSpot, row.strike, exp.daysToExpiry, modelSigP, effRate, {
+            dividendYield: effDivYield,
+            exerciseStyle: effExerciseStyle,
+          })
         : Number.NaN;
 
     const callChangeRaw = toFiniteOrNaN(rawCall?.changePct);

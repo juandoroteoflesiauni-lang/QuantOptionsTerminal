@@ -51,12 +51,153 @@ const CLOSED = new Set([
 const EARLY = new Set(['2020-11-27', '2020-12-24', '2021-11-26', '2022-11-25', '2023-07-03', '2023-11-24', '2024-07-03', '2024-11-29', '2024-12-24',
   '2025-07-03', '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24', '2027-11-26', '2028-07-03', '2028-11-24']);
 
+export type UsCalendarDayStatus =
+  | 'REGULAR_SESSION'
+  | 'EARLY_CLOSE'
+  | 'FULL_HOLIDAY'
+  | 'WEEKEND'
+  | 'OUT_OF_COVERAGE'
+  | 'INVALID_DATE';
+
+export interface UsCalendarDayResolution {
+  readonly dateKey: string;
+  readonly status: UsCalendarDayStatus;
+  readonly isTradingDay: boolean;
+  readonly isEarlyCloseDay: boolean;
+  readonly openMinutesEt: number | null;
+  readonly effectiveCloseMinutesEt: number | null;
+  readonly isVerifiedCoverage: boolean;
+}
+
+/**
+ * Resuelve la condición del calendario oficial NYSE/Nasdaq (2020–2028) con precedencia estricta:
+ * 1. Feriado completo o fin de semana (`CLOSED` / `extraHolidays` prevalece siempre sobre `EARLY`).
+ * 2. Cierre anticipado oficial (`09:30–13:00 ET`).
+ * 3. Rueda regular (`09:30–16:00 ET`).
+ * 4. Fuera de cobertura verificada (`< 2020` o `> 2028`).
+ */
+export function resolveUsExchangeCalendarDay(
+  dateKey: string,
+  extraHolidays: ReadonlySet<string> = new Set<string>(),
+): UsCalendarDayResolution {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (match === null) {
+    return {
+      dateKey,
+      status: 'INVALID_DATE',
+      isTradingDay: false,
+      isEarlyCloseDay: false,
+      openMinutesEt: null,
+      effectiveCloseMinutesEt: null,
+      isVerifiedCoverage: false,
+    };
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const ms = Date.UTC(year, month - 1, day);
+  const check = new Date(ms);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() + 1 !== month ||
+    check.getUTCDate() !== day
+  ) {
+    return {
+      dateKey,
+      status: 'INVALID_DATE',
+      isTradingDay: false,
+      isEarlyCloseDay: false,
+      openMinutesEt: null,
+      effectiveCloseMinutesEt: null,
+      isVerifiedCoverage: false,
+    };
+  }
+
+  const inCoverage = year >= 2020 && year <= 2028;
+  const utcDay = check.getUTCDay(); // 0=Sun .. 6=Sat
+  if (utcDay === 0 || utcDay === 6) {
+    return {
+      dateKey,
+      status: 'WEEKEND',
+      isTradingDay: false,
+      isEarlyCloseDay: false,
+      openMinutesEt: null,
+      effectiveCloseMinutesEt: null,
+      isVerifiedCoverage: inCoverage,
+    };
+  }
+
+  if (extraHolidays.has(dateKey) || (inCoverage && CLOSED.has(dateKey))) {
+    return {
+      dateKey,
+      status: 'FULL_HOLIDAY',
+      isTradingDay: false,
+      isEarlyCloseDay: false,
+      openMinutesEt: null,
+      effectiveCloseMinutesEt: null,
+      isVerifiedCoverage: inCoverage,
+    };
+  }
+
+  if (!inCoverage) {
+    return {
+      dateKey,
+      status: 'OUT_OF_COVERAGE',
+      isTradingDay: false,
+      isEarlyCloseDay: false,
+      openMinutesEt: null,
+      effectiveCloseMinutesEt: null,
+      isVerifiedCoverage: false,
+    };
+  }
+
+  if (EARLY.has(dateKey)) {
+    return {
+      dateKey,
+      status: 'EARLY_CLOSE',
+      isTradingDay: true,
+      isEarlyCloseDay: true,
+      openMinutesEt: 570,
+      effectiveCloseMinutesEt: 780,
+      isVerifiedCoverage: true,
+    };
+  }
+
+  return {
+    dateKey,
+    status: 'REGULAR_SESSION',
+    isTradingDay: true,
+    isEarlyCloseDay: false,
+    openMinutesEt: 570,
+    effectiveCloseMinutesEt: 960,
+    isVerifiedCoverage: true,
+  };
+}
+
+/**
+ * Determina si una fecha civil ET (`YYYY-MM-DD`) corresponde a un cierre anticipado oficial US (13:00 ET),
+ * garantizando que un feriado completo jamás sea clasificado como cierre anticipado.
+ */
+export function isUsEarlyCloseDay(
+  dateKey: string,
+  extraHolidays: ReadonlySet<string> = new Set<string>(),
+): boolean {
+  return resolveUsExchangeCalendarDay(dateKey, extraHolidays).isEarlyCloseDay;
+}
+
 export function usHistoricalSession(time: number): UsSession | null {
   const p = getMarketParts(time, 'EQUITY');
   if (p.year < 2020 || p.year > 2028) throw new Error('HISTORICAL_CALENDAR_OUT_OF_COVERAGE: published 2020–2028');
-  if (p.weekday > 5 || CLOSED.has(p.dateKey)) return null;
+  const dayRes = resolveUsExchangeCalendarDay(p.dateKey);
+  if (!dayRes.isTradingDay || dayRes.effectiveCloseMinutesEt === null) return null;
   const wall = (minutes: number): number => etWallTimeToUtc(p.year, p.month, p.day, minutes);
-  return { dateKey: p.dateKey, open: wall(570), close: wall(EARLY.has(p.dateKey) ? 780 : 960), extendedOpen: wall(240), extendedClose: wall(EARLY.has(p.dateKey) ? 1020 : 1200) };
+  return {
+    dateKey: p.dateKey,
+    open: wall(570),
+    close: wall(dayRes.effectiveCloseMinutesEt),
+    extendedOpen: wall(240),
+    extendedClose: wall(dayRes.isEarlyCloseDay ? 1020 : 1200),
+  };
 }
 
 /** OHLCV validity is independent of optional VW; preserve numeric VW verbatim. */

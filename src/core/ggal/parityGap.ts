@@ -7,6 +7,17 @@
  */
 
 import { evaluateCclContemporaneity, type CclTemporalValuation } from '../temporalFeedIntegrity.js';
+import {
+  DEFAULT_SETTLEMENT_TERM,
+  evaluatePitMarketCalendar,
+  resolveBymaScheduleWindow,
+  type BymaCalendarDayStatus,
+  type BymaScheduleEra,
+  type MarketClosedReason,
+  type PitCalendarOptions,
+  type SettlementTerm,
+} from '../pitCalendar.js';
+import type { UsCalendarDayStatus } from '../usHistorical.js';
 import type { AdrQuoteQualityMode, NormalizedAdrMarketData } from './adrQuoteIntegrity.js';
 import { normCdf } from '../options/math.js';
 import {
@@ -28,18 +39,25 @@ import {
   DEFAULT_US_FEE_SCHEDULE,
   type DstMode,
   formatIsoUtcFromSec,
-  getBuenosAiresParts,
-  getNewYorkPartsAndDst,
   GGAL_ADR_RATIO,
   isPositiveFinite,
-  isTradingDayCivilIndex,
   isValidUtcSec,
-  parseCivilDateKey,
   quoteMid,
   quoteRelativeSpread,
   type BidAskQuote,
   type UsFeeSchedule,
 } from './types.js';
+
+export {
+  DEFAULT_SETTLEMENT_TERM,
+  evaluatePitMarketCalendar,
+  resolveBymaScheduleWindow,
+  type BymaCalendarDayStatus,
+  type BymaScheduleEra,
+  type MarketClosedReason,
+  type PitCalendarOptions,
+  type SettlementTerm,
+};
 
 export type SessionRegime =
   | 'BYMA_ONLY'
@@ -173,6 +191,7 @@ export interface ParityGapInput {
   readonly maxSyncSkewSec?: number;
   readonly arHolidays?: readonly string[];
   readonly usHolidays?: readonly string[];
+  readonly settlementTerm?: SettlementTerm;
   /** Override opcional de días calendario a liquidación 24hs AR y T+1 US. */
   readonly deltaAr1Days?: number;
   readonly deltaUs1Days?: number;
@@ -273,67 +292,57 @@ const DEFAULT_MIN_EDGE_BPS = 30;
 const DEFAULT_MAX_HALF_LIFE_DAYS = 5;
 const DEFAULT_NOTIONAL_FOR_FEES = 1_000_000;
 
-const PREMARKET_START_ART_MIN = 6 * 60; // 06:00 ART
-const BYMA_OPEN_ART_MIN = 11 * 60; // 11:00 ART
-const BYMA_CLOSE_ART_MIN = 17 * 60; // 17:00 ART
-const NASDAQ_OPEN_NY_MIN = 9 * 60 + 30; // 09:30 NY
-const NASDAQ_CLOSE_NY_MIN = 16 * 60; // 16:00 NY
+export interface SessionRegimeClassification {
+  readonly sessionRegime: SessionRegime;
+  readonly bymaScheduleEra: BymaScheduleEra;
+  readonly settlementTerm: SettlementTerm;
+  readonly dstMode: DstMode;
+  readonly arDateKey: string;
+  readonly nyDateKey: string;
+  readonly bymaOpen: boolean;
+  readonly nyOpen: boolean;
+  readonly hasEffectiveOverlap: boolean;
+  readonly inBymaPreMarket: boolean;
+  readonly isArTradingDay: boolean;
+  readonly isUsTradingDay: boolean;
+  readonly isUsEarlyCloseDay: boolean;
+  readonly bymaOpenMinutesArt: number;
+  readonly bymaCloseMinutesArt: number;
+  readonly usOpenMinutesEt: number;
+  readonly usEffectiveCloseMinutesEt: number | null;
+  readonly bymaCalendarStatus: BymaCalendarDayStatus;
+  readonly usCalendarStatus: UsCalendarDayStatus;
+  readonly bymaClosedReason: MarketClosedReason;
+  readonly usClosedReason: MarketClosedReason;
+  readonly isVerifiedSession: boolean;
+}
 
 export function classifySessionRegime(
   asOfUtcSec: number,
   arHolidays: readonly string[] = [],
   usHolidays: readonly string[] = [],
-): {
-  readonly sessionRegime: SessionRegime;
-  readonly dstMode: DstMode;
-  readonly arDateKey: string;
-  readonly nyDateKey: string;
-  readonly isArTradingDay: boolean;
-  readonly isUsTradingDay: boolean;
-} {
-  if (!isValidUtcSec(asOfUtcSec)) {
-    throw new Error(`asOfUtcSec must be valid integer UTC seconds (got ${String(asOfUtcSec)})`);
-  }
-  const art = getBuenosAiresParts(asOfUtcSec);
-  const ny = getNewYorkPartsAndDst(asOfUtcSec);
-  const arHolidaySet = new Set(arHolidays);
-  const usHolidaySet = new Set(usHolidays);
+  settlementTermOrOptions?:
+    | SettlementTerm
+    | {
+        readonly settlementTerm?: SettlementTerm;
+        readonly assumeValidSessionWhenUnverified?: boolean;
+      },
+): SessionRegimeClassification {
+  const settlementTerm: SettlementTerm =
+    typeof settlementTermOrOptions === 'string'
+      ? settlementTermOrOptions
+      : (settlementTermOrOptions?.settlementTerm ?? DEFAULT_SETTLEMENT_TERM);
+  const assumeValidSessionWhenUnverified =
+    settlementTermOrOptions !== undefined && typeof settlementTermOrOptions !== 'string'
+      ? settlementTermOrOptions.assumeValidSessionWhenUnverified === true
+      : false;
 
-  const arDayIdx = parseCivilDateKey(art.dateKey);
-  const nyDayIdx = parseCivilDateKey(ny.dateKey);
-  const isArTradingDay = Number.isFinite(arDayIdx) && isTradingDayCivilIndex(arDayIdx, arHolidaySet);
-  const isUsTradingDay = Number.isFinite(nyDayIdx) && isTradingDayCivilIndex(nyDayIdx, usHolidaySet);
-
-  const arOpen =
-    isArTradingDay && art.minutesOfDay >= BYMA_OPEN_ART_MIN && art.minutesOfDay < BYMA_CLOSE_ART_MIN;
-  const nyOpen =
-    isUsTradingDay && ny.minutesOfDay >= NASDAQ_OPEN_NY_MIN && ny.minutesOfDay < NASDAQ_CLOSE_NY_MIN;
-  const inArPreMarket =
-    isArTradingDay &&
-    art.minutesOfDay >= PREMARKET_START_ART_MIN &&
-    art.minutesOfDay < BYMA_OPEN_ART_MIN;
-
-  let sessionRegime: SessionRegime;
-  if (arOpen && nyOpen) {
-    sessionRegime = 'OVERLAP';
-  } else if (arOpen && !nyOpen) {
-    sessionRegime = 'BYMA_ONLY';
-  } else if (inArPreMarket) {
-    sessionRegime = 'PREMARKET_REPRICE';
-  } else if (!arOpen && nyOpen) {
-    sessionRegime = 'NASDAQ_SOLO_17_18';
-  } else {
-    sessionRegime = 'CLOSED';
-  }
-
-  return {
-    sessionRegime,
-    dstMode: ny.dstMode,
-    arDateKey: art.dateKey,
-    nyDateKey: ny.dateKey,
-    isArTradingDay,
-    isUsTradingDay,
-  };
+  return evaluatePitMarketCalendar(asOfUtcSec, {
+    arHolidays,
+    usHolidays,
+    settlementTerm,
+    assumeValidSessionWhenUnverified,
+  });
 }
 
 /**
@@ -810,6 +819,7 @@ export function evaluateParityGap(input: ParityGapInput): ParityGapOutput {
     input.asOfUtcSec,
     input.arHolidays ?? [],
     input.usHolidays ?? [],
+    input.settlementTerm,
   );
   const arHolidaySet = new Set(input.arHolidays ?? []);
   const usHolidaySet = new Set(input.usHolidays ?? []);
@@ -928,6 +938,9 @@ export function evaluateParityGap(input: ParityGapInput): ParityGapOutput {
     evaluationNowSec: input.asOfUtcSec,
     marketRegime: session.sessionRegime,
     isEodMode,
+    ...(input.arHolidays !== undefined ? { arHolidays: input.arHolidays } : {}),
+    ...(input.usHolidays !== undefined ? { usHolidays: input.usHolidays } : {}),
+    ...(input.settlementTerm !== undefined ? { settlementTerm: input.settlementTerm } : {}),
     ...(input.maxSyncSkewSec === undefined ? {} : { maxAllowedSkewSec: input.maxSyncSkewSec }),
     ...(input.maxData912StalenessSec === undefined && input.maxMassiveStalenessSec === undefined
       ? {} : { maxLegAgeSec: Math.min(input.maxData912StalenessSec ?? Infinity, input.maxMassiveStalenessSec ?? Infinity) }),

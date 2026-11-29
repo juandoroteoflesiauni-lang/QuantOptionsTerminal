@@ -34,6 +34,18 @@ export type {
   BymaStrikeResolutionStatus,
   BymaStrikeSource,
 } from '../core/ggal/bymaContractResolver.js';
+import { classifySessionRegime } from '../core/ggal/parityGap.js';
+import {
+  formatUtcSecForPitRatio,
+  resolveConversionRatioPit,
+  type ConversionRatioDiagnosticReason,
+  type ConversionRatioPitStatus,
+} from '../core/instruments/conversionRatiosPit.js';
+import {
+  PitLedgersStore,
+  type IvOnlyLedgerEntry,
+  type PitLedgersDiagnostics,
+} from './pitLedgersStore.js';
 /**
  * Cargador e integrador cuantitativo para el Mercado Argentino en Tiempo Real / Diferido
  * y Macro Local (`src/server/argentinaMarketLoader.ts`).
@@ -339,6 +351,8 @@ export interface ArgentinaRuntimeDeps {
     forceRefresh?: boolean,
   ) => Promise<CachedDailyBarsResult>;
   readonly arHolidays?: readonly string[];
+  readonly storageDir?: string | null;
+  readonly pitLedgers?: PitLedgersStore;
 }
 
 export interface GlobalIndicatorDto {
@@ -378,6 +392,9 @@ export interface ArStockDto {
   readonly signalText: string;
   readonly adrTicker?: string;
   readonly adrRatio?: number;
+  readonly conversionRatioPit?: number | null;
+  readonly conversionRatioStatus?: ConversionRatioPitStatus;
+  readonly conversionRatioReason?: ConversionRatioDiagnosticReason | null;
   readonly adrPrice?: number | null;
   readonly adrDeltaPct?: number | null;
   readonly cclImplicit?: number | null;
@@ -2373,9 +2390,10 @@ export function buildHistoricalCclByDate(sources: {
   readonly al30Bars?: readonly Bar[];
   readonly al30cBars?: readonly Bar[];
   readonly equityPairs?: ReadonlyArray<{
+    readonly symbol?: string;
     readonly arBars: readonly Bar[];
     readonly usBars: readonly Bar[];
-    readonly adrRatio: number;
+    readonly adrRatio?: number;
   }>;
 }): { readonly byDate: ReadonlyMap<string, number>; readonly timeByDate: ReadonlyMap<string, number> } {
   const candidates = new Map<string, number[]>();
@@ -2400,7 +2418,7 @@ export function buildHistoricalCclByDate(sources: {
   const addCross = (
     numBars: readonly Bar[] | undefined,
     denBars: readonly Bar[] | undefined,
-    multiplier: number,
+    resolveMultiplierForDate: (dateKey: string) => number,
   ): void => {
     if (numBars === undefined || denBars === undefined) {
       return;
@@ -2411,16 +2429,22 @@ export function buildHistoricalCclByDate(sources: {
     }
     for (const { dateKey, bar: n } of deduplicateBarsByDate(numBars)) {
       const d = denMap.get(dateKey);
-      if (d !== undefined && n.close > 0 && d.close > 0) {
-        pushCandidate(dateKey, n.time, (n.close * multiplier) / d.close);
+      const mult = resolveMultiplierForDate(dateKey);
+      if (d !== undefined && n.close > 0 && d.close > 0 && Number.isFinite(mult) && mult > 0) {
+        pushCandidate(dateKey, n.time, (n.close * mult) / d.close);
       }
     }
   };
 
-  addCross(sources.gd30Bars, sources.gd30cBars, 1);
-  addCross(sources.al30Bars, sources.al30cBars, 1);
+  addCross(sources.gd30Bars, sources.gd30cBars, () => 1);
+  addCross(sources.al30Bars, sources.al30cBars, () => 1);
   for (const eq of sources.equityPairs ?? []) {
-    addCross(eq.arBars, eq.usBars, eq.adrRatio);
+    addCross(eq.arBars, eq.usBars, (dateKey) => {
+      if (eq.symbol !== undefined && eq.symbol.trim() !== '') {
+        return resolveConversionRatioPit(eq.symbol, dateKey).conversionRatio;
+      }
+      return eq.adrRatio ?? Number.NaN;
+    });
   }
 
   const byDate = new Map<string, number>();
@@ -2444,9 +2468,10 @@ export function computeHistoricalCanjeSeries(sources: {
   readonly al30dBars: readonly Bar[];
   readonly al30cBars: readonly Bar[];
   readonly equityPairs?: ReadonlyArray<{
+    readonly symbol?: string;
     readonly arBars: readonly Bar[];
     readonly usBars: readonly Bar[];
-    readonly adrRatio: number;
+    readonly adrRatio?: number;
   }>;
 }): readonly RelationSeriesPoint[] {
   const ccl = buildHistoricalCclByDate(sources);
@@ -3781,6 +3806,7 @@ export class ArgentinaMarketRuntime {
   private readonly data912HttpTelemetryByEndpoint = new Map<string, Data912HttpTelemetry>();
   private readonly effectiveEnv: NodeJS.ProcessEnv;
   private arHolidays: readonly string[];
+  private readonly pitLedgers: PitLedgersStore;
 
   public constructor(deps: ArgentinaRuntimeDeps = {}) {
     this.fetchFn = deps.fetchFn ?? defaultArHttpFn;
@@ -3794,6 +3820,19 @@ export class ArgentinaMarketRuntime {
     const effectiveEnv: NodeJS.ProcessEnv =
       deps.env !== undefined ? deps.env : deps.fetchFn !== undefined ? {} : process.env;
     this.effectiveEnv = effectiveEnv;
+    this.pitLedgers =
+      deps.pitLedgers ??
+      new PitLedgersStore({
+        ...(deps.storageDir !== undefined ? { storageDir: deps.storageDir } : {}),
+        env:
+          deps.env !== undefined
+            ? {
+                ...(process.env['VITEST'] !== undefined ? { VITEST: process.env['VITEST'] } : {}),
+                ...(process.env['NODE_ENV'] !== undefined ? { NODE_ENV: process.env['NODE_ENV'] } : {}),
+                ...deps.env,
+              }
+            : process.env,
+      });
 
     const secretSet = new Set<string>(deps.secrets ?? []);
     for (const s of collectBrokerSecretsFromEnv(effectiveEnv)) {
@@ -4153,13 +4192,36 @@ export class ArgentinaMarketRuntime {
       (row) => row.symbol === stock.ticker,
     );
     if (merged === undefined) return stock;
+    const mergedQuoteSec = merged.quoteAsOfUtcSec ?? stock.quoteAsOfUtcSec ?? nowUtcSec;
+    const pit =
+      stock.adrTicker !== undefined
+        ? resolveConversionRatioPit(stock.ticker, formatUtcSecForPitRatio(mergedQuoteSec))
+        : null;
+    const effectiveRatio =
+      pit !== null && pit.status === 'VERIFIED_PIT' ? pit.conversionRatio : Number.NaN;
     const last = merged.last;
     const cclImplicit =
-      last !== null && last > 0 && stock.adrPrice !== null && stock.adrPrice !== undefined && stock.adrPrice > 0 && stock.adrRatio !== undefined
-        ? (last * stock.adrRatio) / stock.adrPrice
+      last !== null &&
+      last > 0 &&
+      stock.adrPrice !== null &&
+      stock.adrPrice !== undefined &&
+      stock.adrPrice > 0 &&
+      Number.isFinite(effectiveRatio) &&
+      effectiveRatio > 0
+        ? (last * effectiveRatio) / stock.adrPrice
         : null;
+    const { adrRatio: prevAdrRatio, ...stockWithoutRatio } = stock;
+    const baseStock = prevAdrRatio !== undefined ? stockWithoutRatio : stockWithoutRatio;
     return {
-      ...stock,
+      ...baseStock,
+      ...(Number.isFinite(effectiveRatio) && effectiveRatio > 0 ? { adrRatio: effectiveRatio } : {}),
+      ...(pit !== null
+        ? {
+            conversionRatioPit: pit.dtoConversionRatio,
+            conversionRatioStatus: pit.status,
+            conversionRatioReason: pit.diagnosticReason,
+          }
+        : {}),
       last: sanitizeFinite(last),
       bid: sanitizeFinite(merged.bid),
       ask: sanitizeFinite(merged.ask),
@@ -4834,6 +4896,7 @@ export class ArgentinaMarketRuntime {
     readonly fallbackCcl: number | null;
     readonly preferredMepMedian?: number | null;
     readonly preferredCclMedian?: number | null;
+    readonly asOfUtcSec?: number;
   }): {
     readonly mepMedian: number | null;
     readonly cclMedian: number | null;
@@ -4927,21 +4990,36 @@ export class ArgentinaMarketRuntime {
       }
     }
 
-    // 3. ADRs con ratio oficial
+    // 3. ADRs con ratio Point-in-Time verificado
+    const asOfIso = formatUtcSecForPitRatio(params.asOfUtcSec ?? Math.floor(this.nowMsFn() / 1_000));
     const equityCclRates: number[] = [];
     for (const meta of AR_STOCK_META) {
-      if (meta.adrTicker === undefined || meta.adrRatio === undefined) {
+      if (meta.adrTicker === undefined) {
         continue;
       }
-      const localPx = stockMap.get(meta.ticker)?.last ?? null;
+      const stockRow = stockMap.get(meta.ticker);
+      const localPx = stockRow?.last ?? null;
       const adrPx = adrMap.get(meta.adrTicker)?.last ?? usaMap.get(meta.adrTicker)?.last ?? null;
-      if (localPx !== null && localPx > 0 && adrPx !== null && adrPx > 0) {
-        const implied = (localPx * meta.adrRatio) / adrPx;
+      const rowIso =
+        stockRow?.quoteAsOfUtcSec !== null && stockRow?.quoteAsOfUtcSec !== undefined
+          ? formatUtcSecForPitRatio(stockRow.quoteAsOfUtcSec)
+          : asOfIso;
+      const pit = resolveConversionRatioPit(meta.ticker, rowIso);
+      if (
+        pit.status === 'VERIFIED_PIT' &&
+        Number.isFinite(pit.conversionRatio) &&
+        pit.conversionRatio > 0 &&
+        localPx !== null &&
+        localPx > 0 &&
+        adrPx !== null &&
+        adrPx > 0
+      ) {
+        const implied = (localPx * pit.conversionRatio) / adrPx;
         equityCclRates.push(implied);
         rawRows.push({
           symbol: `${meta.ticker}/${meta.adrTicker}`,
           category: 'ADR',
-          ratio: meta.adrRatio,
+          ratio: pit.conversionRatio,
           localArs: localPx,
           usdPrice: adrPx,
           impliedRate: implied,
@@ -4950,17 +5028,31 @@ export class ArgentinaMarketRuntime {
       }
     }
 
-    // 4. CEDEARs líquidos con ratio oficial Comafi
+    // 4. CEDEARs líquidos con ratio oficial Comafi Point-in-Time
     for (const [cedSym, info] of Object.entries(CEDEAR_RATIOS)) {
-      const cedPx = cedearMap.get(cedSym)?.last ?? null;
+      const cedRow = cedearMap.get(cedSym);
+      const cedPx = cedRow?.last ?? null;
       const usPx = usaMap.get(info.usTicker)?.last ?? adrMap.get(info.usTicker)?.last ?? null;
-      if (cedPx !== null && cedPx > 0 && usPx !== null && usPx > 0) {
-        const implied = (cedPx * info.ratio) / usPx;
+      const rowIso =
+        cedRow?.quoteAsOfUtcSec !== null && cedRow?.quoteAsOfUtcSec !== undefined
+          ? formatUtcSecForPitRatio(cedRow.quoteAsOfUtcSec)
+          : asOfIso;
+      const pit = resolveConversionRatioPit(cedSym, rowIso);
+      if (
+        pit.status === 'VERIFIED_PIT' &&
+        Number.isFinite(pit.conversionRatio) &&
+        pit.conversionRatio > 0 &&
+        cedPx !== null &&
+        cedPx > 0 &&
+        usPx !== null &&
+        usPx > 0
+      ) {
+        const implied = (cedPx * pit.conversionRatio) / usPx;
         equityCclRates.push(implied);
         rawRows.push({
           symbol: cedSym,
           category: 'CEDEAR',
-          ratio: info.ratio,
+          ratio: pit.conversionRatio,
           localArs: cedPx,
           usdPrice: usPx,
           impliedRate: implied,
@@ -5152,6 +5244,7 @@ export class ArgentinaMarketRuntime {
     readonly usaStocks: readonly NormalizedQuoteRow[];
     readonly cclMedian: number | null;
     readonly useBymaFallback: boolean;
+    readonly asOfUtcSec?: number;
   }): readonly ArStockDto[] {
     const d912Map = new Map(params.argStocks.map((r) => [r.symbol, r]));
     const bymaMap = new Map(params.bymaRows.map((r) => [r.symbol, r]));
@@ -5184,6 +5277,15 @@ export class ArgentinaMarketRuntime {
       const volumeArs = primary?.volumeArs ?? d912?.volumeArs ?? null;
       const volumeM = volumeArs !== null ? volumeArs / 1_000_000 : null;
 
+      const snapshotSec = params.asOfUtcSec ?? Math.floor(this.nowMsFn() / 1_000);
+      const quoteSec = primary?.quoteAsOfUtcSec ?? d912?.quoteAsOfUtcSec ?? snapshotSec;
+      const pit =
+        meta.adrTicker !== undefined
+          ? resolveConversionRatioPit(meta.ticker, formatUtcSecForPitRatio(quoteSec))
+          : null;
+      const resolvedAdrRatio =
+        pit !== null && pit.status === 'VERIFIED_PIT' ? pit.conversionRatio : undefined;
+
       let adrPrice: number | null = null;
       let adrDeltaPct: number | null = null;
       let cclImplicit: number | null = null;
@@ -5191,15 +5293,15 @@ export class ArgentinaMarketRuntime {
         const adrRow = adrMap.get(meta.adrTicker) ?? usaMap.get(meta.adrTicker);
         adrPrice = adrRow?.last ?? null;
         adrDeltaPct = adrRow?.deltaPct ?? null;
-        if (last !== null && last > 0 && adrPrice !== null && adrPrice > 0 && meta.adrRatio !== undefined) {
-          cclImplicit = (last * meta.adrRatio) / adrPrice;
+        if (last !== null && last > 0 && adrPrice !== null && adrPrice > 0 && resolvedAdrRatio !== undefined) {
+          cclImplicit = (last * resolvedAdrRatio) / adrPrice;
         }
       }
 
       const hasBymaOptions = BYMA_OPTION_UNDERLYINGS.has(meta.ticker);
       const parity = this.computeParityMismatchAndArb({
         usTicker: meta.adrTicker,
-        ratio: meta.adrRatio,
+        ratio: resolvedAdrRatio,
         localLast: last,
         usLast: adrPrice,
         cclImplicit,
@@ -5238,7 +5340,19 @@ export class ArgentinaMarketRuntime {
         volumeM: sanitizeFinite(volumeM),
         volMultiple: null,
         signalText: params.useBymaFallback && byma === undefined && d912 !== undefined ? `${signalText} (Data912)` : signalText,
-        ...(meta.adrTicker !== undefined ? { adrTicker: `${meta.adrTicker} US`, adrRatio: meta.adrRatio } : {}),
+        ...(meta.adrTicker !== undefined
+          ? {
+              adrTicker: `${meta.adrTicker} US`,
+              ...(resolvedAdrRatio !== undefined ? { adrRatio: resolvedAdrRatio } : {}),
+              ...(pit !== null
+                ? {
+                    conversionRatioPit: pit.dtoConversionRatio,
+                    conversionRatioStatus: pit.status,
+                    conversionRatioReason: pit.diagnosticReason,
+                  }
+                : {}),
+            }
+          : {}),
         adrPrice: sanitizeFinite(adrPrice),
         adrDeltaPct: sanitizeFinite(adrDeltaPct),
         cclImplicit: sanitizeFinite(cclImplicit),
@@ -5264,10 +5378,12 @@ export class ArgentinaMarketRuntime {
     readonly usaStocks: readonly NormalizedQuoteRow[];
     readonly usaAdrs: readonly NormalizedQuoteRow[];
     readonly cclMedian: number | null;
+    readonly asOfUtcSec?: number;
   }): readonly ArStockDto[] {
     const cedearMap = new Map(params.argCedears.map((r) => [r.symbol, r]));
     const usaMap = new Map(params.usaStocks.map((r) => [r.symbol, r]));
     const adrMap = new Map(params.usaAdrs.map((r) => [r.symbol, r]));
+    const snapshotSec = params.asOfUtcSec ?? Math.floor(this.nowMsFn() / 1_000);
 
     const cedearEntries = Object.entries(CEDEAR_RATIOS).filter(([ticker]) => {
       if (ticker === 'VISTA') {
@@ -5284,9 +5400,17 @@ export class ArgentinaMarketRuntime {
       const usRow = usaMap.get(info.usTicker) ?? adrMap.get(info.usTicker);
       const last = row?.last ?? null;
       const usLast = usRow?.last ?? null;
+      const quoteSec = row?.quoteAsOfUtcSec ?? snapshotSec;
+      const pit = resolveConversionRatioPit(ticker, formatUtcSecForPitRatio(quoteSec));
+      const resolvedRatio = pit.status === 'VERIFIED_PIT' ? pit.conversionRatio : undefined;
       const cclImplicit =
-        last !== null && last > 0 && usLast !== null && usLast > 0
-          ? (last * info.ratio) / usLast
+        last !== null &&
+        last > 0 &&
+        usLast !== null &&
+        usLast > 0 &&
+        resolvedRatio !== undefined &&
+        resolvedRatio > 0
+          ? (last * resolvedRatio) / usLast
           : null;
       const dayRangePos =
         last !== null &&
@@ -5298,7 +5422,7 @@ export class ArgentinaMarketRuntime {
           : null;
       const parity = this.computeParityMismatchAndArb({
         usTicker: info.usTicker,
-        ratio: info.ratio,
+        ratio: resolvedRatio,
         localLast: last,
         usLast,
         cclImplicit,
@@ -5323,9 +5447,17 @@ export class ArgentinaMarketRuntime {
         vwap: sanitizeFinite(row?.vwap),
         volumeM: row?.volumeArs !== null && row?.volumeArs !== undefined ? sanitizeFinite(row.volumeArs / 1_000_000) : null,
         volMultiple: null,
-        signalText: cclImplicit !== null ? `Ratio ${String(info.ratio)}:1 · Subyacente ${info.usTicker}` : 'Sin datos',
+        signalText:
+          cclImplicit !== null && resolvedRatio !== undefined
+            ? `Ratio ${String(resolvedRatio)}:1 · Subyacente ${info.usTicker}`
+            : pit.status !== 'VERIFIED_PIT'
+              ? `Ratio PIT no resuelto (${pit.diagnosticReason ?? pit.status})`
+              : 'Sin datos',
         adrTicker: `${info.usTicker} US`,
-        adrRatio: info.ratio,
+        ...(resolvedRatio !== undefined ? { adrRatio: resolvedRatio } : {}),
+        conversionRatioPit: pit.dtoConversionRatio,
+        conversionRatioStatus: pit.status,
+        conversionRatioReason: pit.diagnosticReason,
         adrPrice: sanitizeFinite(usLast),
         adrDeltaPct: sanitizeFinite(usRow?.deltaPct),
         cclImplicit: sanitizeFinite(cclImplicit),
@@ -5648,6 +5780,7 @@ export class ArgentinaMarketRuntime {
             argBonds: effectiveBonds,
             fallbackMep,
             fallbackCcl,
+            asOfUtcSec: nowSec,
           });
           if (preCheck.mepMedian === null || preCheck.cclMedian === null) {
             const directDolares = await this.fetchJsonSafe(`${this.argDatosBaseUrl}/v1/cotizaciones/dolares`);
@@ -5677,15 +5810,25 @@ export class ArgentinaMarketRuntime {
           const usaMap = new Map(usaStocksRes.rows.map((row) => [row.symbol, row]));
           for (const meta of AR_STOCK_META) {
             const local = liveStockMap.get(meta.ticker);
-            if (local?.quoteSource !== 'BMB_HOMEBROKER_BRIDGE' || local.last === null || local.last <= 0 || meta.adrTicker === undefined || meta.adrRatio === undefined) continue;
+            if (local?.quoteSource !== 'BMB_HOMEBROKER_BRIDGE' || local.last === null || local.last <= 0 || meta.adrTicker === undefined) continue;
+            const pit = resolveConversionRatioPit(
+              meta.ticker,
+              formatUtcSecForPitRatio(local.quoteAsOfUtcSec ?? nowSec),
+            );
+            if (pit.status !== 'VERIFIED_PIT' || !Number.isFinite(pit.conversionRatio) || pit.conversionRatio <= 0) continue;
             const usd = adrMap.get(meta.adrTicker)?.last ?? usaMap.get(meta.adrTicker)?.last ?? null;
-            if (usd !== null && usd > 0) bmbCclRates.push((local.last * meta.adrRatio) / usd);
+            if (usd !== null && usd > 0) bmbCclRates.push((local.last * pit.conversionRatio) / usd);
           }
           for (const [ticker, info] of Object.entries(CEDEAR_RATIOS)) {
             const local = liveCedearMap.get(ticker);
             if (local?.quoteSource !== 'BMB_HOMEBROKER_BRIDGE' || local.last === null || local.last <= 0) continue;
+            const pit = resolveConversionRatioPit(
+              ticker,
+              formatUtcSecForPitRatio(local.quoteAsOfUtcSec ?? nowSec),
+            );
+            if (pit.status !== 'VERIFIED_PIT' || !Number.isFinite(pit.conversionRatio) || pit.conversionRatio <= 0) continue;
             const usd = usaMap.get(info.usTicker)?.last ?? adrMap.get(info.usTicker)?.last ?? null;
-            if (usd !== null && usd > 0) bmbCclRates.push((local.last * info.ratio) / usd);
+            if (usd !== null && usd > 0) bmbCclRates.push((local.last * pit.conversionRatio) / usd);
           }
           for (const base of ['AL30', 'GD30', 'AL35', 'GD35']) {
             const ars = liveBondMap.get(base);
@@ -5709,6 +5852,7 @@ export class ArgentinaMarketRuntime {
           fallbackCcl,
           preferredMepMedian: computeMedian(bmbMepRates),
           preferredCclMedian: computeMedian(bmbCclRates),
+          asOfUtcSec: nowSec,
         });
 
         const useBymaFallback = bymaMerged.length === 0;
@@ -5719,6 +5863,7 @@ export class ArgentinaMarketRuntime {
           usaStocks: usaStocksRes.rows,
           cclMedian: matrix.cclMedian,
           useBymaFallback,
+          asOfUtcSec: nowSec,
         });
 
         const mervalStocks = allStocks.filter((s) => s.panel === 'Líder');
@@ -5728,6 +5873,7 @@ export class ArgentinaMarketRuntime {
           usaStocks: usaStocksRes.rows,
           usaAdrs: adrsRes.rows,
           cclMedian: matrix.cclMedian,
+          asOfUtcSec: nowSec,
         });
 
         const usaMap = new Map(usaStocksRes.rows.map((u) => [u.symbol, u]));
@@ -7707,7 +7853,14 @@ export class ArgentinaMarketRuntime {
     const stockMeta = STOCK_META_MAP.get(symbol);
     const cedearMeta = isCedear ? CEDEAR_RATIOS[symbol] : undefined;
     const adrUsTicker = stockMeta?.adrTicker ?? cedearMeta?.usTicker;
-    const adrUsRatio = stockMeta?.adrRatio ?? cedearMeta?.ratio;
+    const stockDetailPit =
+      adrUsTicker !== undefined
+        ? resolveConversionRatioPit(symbol, formatUtcSecForPitRatio(nowSec))
+        : null;
+    const adrUsRatio =
+      stockDetailPit !== null && stockDetailPit.status === 'VERIFIED_PIT'
+        ? stockDetailPit.conversionRatio
+        : undefined;
     const effectiveCclForAdr = stock?.cclImplicit ?? cclDiv;
     if (
       timeframe !== '1D' &&
@@ -7725,22 +7878,30 @@ export class ArgentinaMarketRuntime {
             forceRefresh,
           });
           if (usBarsRes.bars.length > 0) {
-            const convFactor = effectiveCclForAdr / adrUsRatio;
-            const convertedBars: ArHistoricalBarDto[] = usBarsRes.bars.map((b, idx) => {
+            const convertedBars: ArHistoricalBarDto[] = [];
+            for (let idx = 0; idx < usBarsRes.bars.length; idx += 1) {
+              const b = usBarsRes.bars[idx];
+              if (b === undefined) continue;
+              const barPit = resolveConversionRatioPit(symbol, formatUtcSecForPitRatio(b.time));
+              const barRatio =
+                barPit.status === 'VERIFIED_PIT' && Number.isFinite(barPit.conversionRatio) && barPit.conversionRatio > 0
+                  ? barPit.conversionRatio
+                  : adrUsRatio;
+              const convFactor = effectiveCclForAdr / barRatio;
               const prev = usBarsRes.bars[idx - 1];
               const ret = prev !== undefined && prev.close > 0 ? ((b.close - prev.close) / prev.close) * 100 : null;
-              return {
+              convertedBars.push({
                 time: b.time,
                 date: new Date(b.time * 1_000).toISOString().slice(0, 10),
                 open: b.open * convFactor,
                 high: b.high * convFactor,
                 low: b.low * convFactor,
                 close: b.close * convFactor,
-                closeDeflatedUsd: sanitizeFinite(b.close / adrUsRatio),
+                closeDeflatedUsd: sanitizeFinite(b.close / barRatio),
                 volume: b.volume,
                 dailyReturnPct: sanitizeFinite(ret),
-              };
-            });
+              });
+            }
             adrBars = {
               timeframe,
               source: 'MASSIVE_ADR_CONVERTED',
@@ -9593,7 +9754,11 @@ export class ArgentinaMarketRuntime {
           adrSnap: dualAdrSnap,
           adrBars: dualAdrBarsRes?.bars ?? [],
           adrTicker: dualAdrTicker,
-          adrRatio: dualMeta?.adrRatio ?? null,
+          adrRatio: (() => {
+            if (dualAdrTicker === null) return null;
+            const dualPit = resolveConversionRatioPit(underlying, formatUtcSecForPitRatio(Math.floor(nowSec)));
+            return dualPit.status === 'VERIFIED_PIT' ? dualPit.conversionRatio : null;
+          })(),
         });
 
         if (volAnalyticsSuiteBase !== null) {
@@ -9634,6 +9799,29 @@ export class ArgentinaMarketRuntime {
               : hasLiveBmbOptions
                 ? 'LIVE'
                 : overview.feedStatus;
+
+        let arTotalContracts = 0;
+        let arOwnSolvedIvContracts = 0;
+        for (const exp of expiries) {
+          for (const c of [...exp.calls, ...exp.puts]) {
+            arTotalContracts += 1;
+            if (c.iv !== null && Number.isFinite(c.iv) && c.iv > 0) {
+              arOwnSolvedIvContracts += 1;
+            }
+          }
+        }
+        const arSession = classifySessionRegime(Math.floor(nowSec), this.arHolidays);
+        this.pitLedgers.recordIvOnlyObservation({
+          asOfUtcSec: Math.floor(nowSec),
+          symbol: underlying,
+          market: 'AR',
+          sessionRegime: arSession.sessionRegime,
+          bymaScheduleEra: arSession.bymaScheduleEra,
+          settlementTerm: arSession.settlementTerm,
+          totalContracts: arTotalContracts,
+          ownSolvedIvContracts: arOwnSolvedIvContracts,
+          providerFallbackIvContracts: 0,
+        });
 
         return {
           asOfUtcSec: nowSec,
@@ -10004,17 +10192,17 @@ export class ArgentinaMarketRuntime {
           }),
         );
 
-        // CCL histórico mediano (bonos cable + ADRs NYSE vs. BYMA)
+        // CCL histórico mediano (bonos cable + ADRs NYSE vs. BYMA con resolución PIT por fecha de rueda)
         const cclSources = {
           gd30Bars,
           gd30cBars,
           al30Bars,
           al30cBars,
           equityPairs: [
-            { arBars: ggalAr, usBars: usBars('GGAL'), adrRatio: 10 },
-            { arBars: bmaAr, usBars: usBars('BMA'), adrRatio: 10 },
-            { arBars: ypfdAr, usBars: usBars('YPF'), adrRatio: 1 },
-            { arBars: pampAr, usBars: usBars('PAM'), adrRatio: 25 },
+            { symbol: 'GGAL', arBars: ggalAr, usBars: usBars('GGAL') },
+            { symbol: 'BMA', arBars: bmaAr, usBars: usBars('BMA') },
+            { symbol: 'YPFD', arBars: ypfdAr, usBars: usBars('YPF') },
+            { symbol: 'PAMP', arBars: pampAr, usBars: usBars('PAM') },
           ],
         } as const;
         const cclHistorical = buildHistoricalCclByDate(cclSources);
@@ -10247,5 +10435,17 @@ export class ArgentinaMarketRuntime {
       fairPrice,
       commissionWithVatArsPerLot,
     };
+  }
+
+  public getIvOnlyLedgerEntries(): readonly IvOnlyLedgerEntry[] {
+    return this.pitLedgers.getIvOnlyEntries();
+  }
+
+  public getPitLedgersDiagnostics(): PitLedgersDiagnostics {
+    return this.pitLedgers.getDiagnostics();
+  }
+
+  public async flushPersistence(): Promise<void> {
+    await this.pitLedgers.flushPersistence();
   }
 }

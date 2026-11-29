@@ -1,5 +1,8 @@
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { projectInstitutionalAvwapCurve } from '../src/core/avwap/index.js';
 
 const webRequire = createRequire(new URL('../web/package.json', import.meta.url));
 const reactRuntime = webRequire('react') as {
@@ -79,6 +82,7 @@ interface TestContextInput {
   readonly bounceMultiplier: number | null;
   readonly breakoutMultiplier: number | null;
   readonly activeAnchors?: readonly TestAnchorInput[];
+  readonly anchors?: readonly Record<string, unknown>[];
   readonly opexResetMarkerDates?: readonly string[];
 }
 
@@ -178,6 +182,50 @@ interface ViewModelModule {
       readonly showWeeklyBandsOverride?: boolean;
     };
   }): ViewModelResult;
+  projectVisualInstitutionalAvwapCurve(input: {
+    readonly bars: readonly {
+      readonly time: number;
+      readonly open: number;
+      readonly high: number;
+      readonly low: number;
+      readonly close: number;
+      readonly volume: number;
+    }[];
+    readonly anchorTimeSec: number | null | undefined;
+    readonly anchorDate?: string | null | undefined;
+    readonly preWindowSeed?: { count: number; cumWeight: number; mean: number; m2: number } | null;
+    readonly dailyCheckpoints?: readonly {
+      readonly time: number;
+      readonly count: number;
+      readonly cumWeight: number;
+      readonly mean: number;
+      readonly m2: number;
+    }[];
+    readonly timeframe?: string;
+    readonly orIvXern20dDec?: number | null;
+    readonly elapsedTradingDays?: number | null;
+    readonly tau0?: number;
+  }): {
+    readonly inRange: boolean;
+    readonly usesPreWindowSeed: boolean;
+    readonly effectiveAnchorTimeSec: number | null;
+    readonly startBarIndex: number;
+    readonly isIntraday: boolean;
+    readonly points: readonly ({
+      readonly time: number;
+      readonly value: number;
+      readonly elapsedTradingDays: number;
+      readonly bands: {
+        readonly upper1: number;
+        readonly lower1: number;
+        readonly upper2: number;
+        readonly lower2: number;
+        readonly upper2_5: number;
+        readonly lower2_5: number;
+        readonly sigmaHybrid: number;
+      };
+    } | null)[];
+  };
   formatAvwapNumber(v: number | null | undefined, d?: number): string;
   formatAvwapSignedNumber(v: number | null | undefined, d?: number, suffix?: string): string;
   formatAvwapPercent(v: number | null | undefined, isFraction?: boolean, d?: number): string;
@@ -574,5 +622,228 @@ describe('Phase 2C · Institutional AVWAP Context ViewModel & Panel (100% Offlin
     expect(fullHtml).toContain('non-PIT');
     expect(fullHtml).not.toContain('NaN');
     expect(fullHtml).not.toMatch(/\bLONG ENTRY\b|\bSHORT ENTRY\b/);
+
+    // defaultExpanded={false} starts collapsed while retaining regime, Vol, Bounce/Breakout, and slots summary in header
+    const collapsedHtml = reactDomServer.renderToStaticMarkup(
+      reactRuntime.createElement(panelMod.InstitutionalAvwapContextPanel, {
+        context: makeBaseContext({
+          bounceConfluenceScore: 44,
+          breakoutConfluenceScore: 68,
+          gammaRegime: 'POSITIVE_GAMMA',
+          volRegime: 'MID_VOL',
+        }),
+        activeTimeframe: '1D',
+        defaultExpanded: false,
+        anchors: [
+          makeAnchor({
+            anchorId: 'ytd-1',
+            family: 'CALENDAR_YTD',
+            lifecycleState: 'ACTIVE_PRIMARY',
+            avwap: 510.2,
+            distanceAtr: 0.4,
+          }),
+        ],
+      }),
+    );
+    expect(collapsedHtml).toContain('Expandir');
+    expect(collapsedHtml).toContain('1/3 slots');
+    expect(collapsedHtml).toContain('Bounce 44 / Breakout 68');
+    expect(collapsedHtml).not.toContain('Bounce / Absorption');
+  });
+
+  it('normalizes dto.anchors[], projects curves across 1D & 5m without YTD curve on 5m, and wires StockDetailView Quant UI', async () => {
+    const vmMod = (await import(/* @vite-ignore */ VIEW_MODEL_SPEC)) as ViewModelModule;
+
+    // 1. DTO anchors[] with anchorTsSec, dailyCheckpoints, series, bandSeries
+    const day0 = Math.floor(Date.UTC(2026, 10, 2, 14, 30, 0) / 1000);
+    const day1 = day0 + 86_400;
+    const day2 = day1 + 86_400;
+    const vmFromDto = vmMod.buildInstitutionalAvwapContextViewModel({
+      context: makeBaseContext({
+        anchors: [
+          {
+            anchorId: 'QQQ:CALENDAR_YTD:2026-11-02:0',
+            family: 'CALENDAR_YTD',
+            polarity: 'LONG',
+            anchorDate: '2026-11-02',
+            anchorTsSec: day0,
+            avwap: 505.5,
+            distanceAtr: 0.45,
+            lifecycleState: 'ACTIVE_PRIMARY',
+            dailyCheckpoints: [
+              { time: day0, count: 1, cumWeight: 1000, mean: 500, m2: 100 },
+              { time: day1, count: 2, cumWeight: 2500, mean: 503, m2: 250 },
+              { time: day2, count: 3, cumWeight: 4000, mean: 505.5, m2: 400 },
+            ],
+            series: [
+              { time: day0, value: 500 },
+              { time: day1, value: 503 },
+              { time: day2, value: 505.5 },
+            ],
+          },
+          {
+            anchorId: 'QQQ:VOLUME_CLIMAX:2026-11-03:1',
+            family: 'VOLUME_CLIMAX',
+            polarity: 'LONG',
+            anchorDate: '2026-11-03',
+            anchorTsSec: day1,
+            avwap: 506.0,
+            distanceAtr: 0.35,
+            lifecycleState: 'ACTIVE_SECONDARY',
+          },
+        ],
+      }),
+      activeTimeframe: '1D',
+    });
+
+    expect(vmFromDto.visibleAnchors).toHaveLength(2);
+    // Curve anchors must not emit redundant horizontal ANCHOR_LEVEL price lines
+    expect(vmFromDto.chartPriceLines.some((l) => l.kind === 'ANCHOR_LEVEL')).toBe(false);
+
+    // On 5m: CALENDAR_YTD (< 1.0 ATR) moves strictly to macroAxisRefs (DISCRETE_AXIS_LABEL) and never projects as curve
+    const vm5m = vmMod.buildInstitutionalAvwapContextViewModel({
+      context: makeBaseContext({
+        anchors: [
+          {
+            anchorId: 'ytd-5m',
+            family: 'CALENDAR_YTD',
+            polarity: 'LONG',
+            anchorDate: '2026-01-02',
+            anchorTsSec: day0,
+            avwap: 504.0,
+            distanceAtr: 0.55,
+            lifecycleState: 'ACTIVE_PRIMARY',
+          },
+          {
+            anchorId: 'clmx-5m',
+            family: 'VOLUME_CLIMAX',
+            polarity: 'LONG',
+            anchorDate: '2026-11-03',
+            anchorTsSec: day1,
+            avwap: 506.0,
+            distanceAtr: 0.25,
+            lifecycleState: 'ACTIVE_PRIMARY',
+          },
+        ],
+      }),
+      activeTimeframe: '5m',
+    });
+    expect(vm5m.visibleAnchors.map((a) => a.anchorId)).toEqual(['clmx-5m']);
+    expect(vm5m.macroAxisRefs.map((m) => m.anchorId)).toEqual(['ytd-5m']);
+
+    // 2. Curve continuity from preWindowSeed/dailyCheckpoints onto intraday window
+    const intradayBars = [
+      { time: day2, open: 505, high: 507, low: 504, close: 506.5, volume: 500 },
+      { time: day2 + 300, open: 506.5, high: 508, low: 506, close: 507.5, volume: 600 },
+    ];
+    const proj = projectInstitutionalAvwapCurve({
+      bars: intradayBars,
+      timeframe: '5m',
+      anchorTimeSec: day1,
+      anchorDate: '2026-11-03',
+      dailyCheckpoints: [
+        { time: day1, count: 1, cumWeight: 1000, mean: 502.0, m2: 400 },
+      ],
+      orIvXern20dDec: 0.25,
+    });
+    expect(proj.inRange).toBe(true);
+    expect(proj.usesPreWindowSeed).toBe(true);
+    expect(proj.points[0]?.value).toBeGreaterThan(502.0);
+    expect(proj.points[0]?.value).toBeLessThan(505.0);
+
+    // 3. Intraday band continuity (continuous RTH fraction without 16:00->09:30 cliff, skipping extended plateaus)
+    const d1CloseMinus5m = Math.floor(Date.UTC(2026, 10, 2, 20, 55, 0) / 1000); // 15:55 EST (RTH)
+    const d1AfterHours = Math.floor(Date.UTC(2026, 10, 2, 21, 5, 0) / 1000); // 16:05 EST (AFTER_HOURS)
+    const d2PreMarket = Math.floor(Date.UTC(2026, 10, 3, 13, 30, 0) / 1000); // 08:30 EST (PRE_MARKET)
+    const d2Open = Math.floor(Date.UTC(2026, 10, 3, 14, 30, 0) / 1000); // 09:30 EST (RTH)
+    const overnightBars = [
+      { time: day0, open: 500, high: 502, low: 499, close: 501, volume: 1000 },
+      { time: d1CloseMinus5m, open: 501, high: 503, low: 500, close: 502, volume: 1000 },
+      { time: d1AfterHours, open: 502, high: 502, low: 502, close: 502, volume: 10 },
+      { time: d2PreMarket, open: 502, high: 502, low: 502, close: 502, volume: 15 },
+      { time: d2Open, open: 502, high: 504, low: 501, close: 503, volume: 1200 },
+    ];
+    const smooth5m = vmMod.projectVisualInstitutionalAvwapCurve({
+      bars: overnightBars,
+      timeframe: '5m',
+      anchorTimeSec: day0,
+      anchorDate: '2026-11-02',
+      orIvXern20dDec: 0.25,
+    });
+    expect(smooth5m.inRange).toBe(true);
+    // Extended hours bars must be omitted when RTH bars exist
+    expect(smooth5m.points[2]).toBeNull();
+    expect(smooth5m.points[3]).toBeNull();
+    const closePt = smooth5m.points[1];
+    const openPt = smooth5m.points[4];
+    expect(closePt).not.toBeNull();
+    expect(openPt).not.toBeNull();
+    if (closePt !== null && closePt !== undefined && openPt !== null && openPt !== undefined) {
+      // Elapsed increments continuously (~385/390 -> 1.000), eliminating day-wide step jumps
+      expect(closePt.elapsedTradingDays).toBeCloseTo(385 / 390, 6);
+      expect(openPt.elapsedTradingDays).toBeCloseTo(1.0, 6);
+      expect(openPt.elapsedTradingDays - closePt.elapsedTradingDays).toBeCloseTo(5 / 390, 6);
+      expect(Math.abs(openPt.bands.sigmaHybrid - closePt.bands.sigmaHybrid)).toBeLessThan(0.35);
+    }
+
+    // 4. Same-anchorDate deduplication for non-PINCH_PAIR anchors (highest priority/IASS kept; frees slot)
+    const sameDateDedupVm = vmMod.buildInstitutionalAvwapContextViewModel({
+      context: makeBaseContext({
+        anchors: [
+          {
+            anchorId: 'macro-nov04',
+            family: 'MACRO_SHOCK',
+            polarity: 'LONG',
+            anchorDate: '2026-11-04',
+            anchorTsSec: day0,
+            avwap: 631.25,
+            distanceAtr: 0.18,
+            lifecycleState: 'ACTIVE_PRIMARY',
+            iass: { scoreConservative: 81 },
+          },
+          {
+            anchorId: 'clmx-nov04',
+            family: 'VOLUME_CLIMAX',
+            polarity: 'LONG',
+            anchorDate: '2026-11-04',
+            anchorTsSec: day0,
+            avwap: 631.25,
+            distanceAtr: 0.18,
+            lifecycleState: 'ACTIVE_SECONDARY',
+            iass: { scoreConservative: 59 },
+          },
+          {
+            anchorId: 'swg-nov10',
+            family: 'SWING_CAUSAL',
+            polarity: 'LONG',
+            anchorDate: '2026-11-10',
+            anchorTsSec: day2,
+            avwap: 638.4,
+            distanceAtr: -0.25,
+            lifecycleState: 'ACTIVE_SECONDARY',
+            iass: { scoreConservative: 56 },
+          },
+        ],
+      }),
+      activeTimeframe: '1D',
+    });
+    expect(sameDateDedupVm.visibleAnchors.map((a) => a.anchorId)).toEqual(['macro-nov04', 'swg-nov10']);
+
+    // 5. Structural wiring check in StockDetailView.tsx and quantAvwapChartSeries.ts (LineType.Curved)
+    const sdvSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'web/src/components/StockDetailView.tsx'),
+      'utf8',
+    );
+    const qSeriesSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'web/src/components/stock-detail/quantAvwapChartSeries.ts'),
+      'utf8',
+    );
+    expect(sdvSrc).toContain("'QUANT_INSTITUTIONAL'");
+    expect(sdvSrc).toContain("label: 'Cuantitativo (Institucional)'");
+    expect(sdvSrc).toContain("'Auto (Legacy SUP/RES/EVT)'");
+    expect(sdvSrc).toContain('projectVisualInstitutionalAvwapCurve');
+    expect(sdvSrc).toContain('instCurveRefs');
+    expect(sdvSrc).toContain('defaultExpanded={false}');
+    expect(qSeriesSrc).toContain('LineType.Curved');
   });
 });

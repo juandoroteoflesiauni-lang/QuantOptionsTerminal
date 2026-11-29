@@ -1,0 +1,3425 @@
+{
+  "calendarCases": [
+    {
+      "caseId": "S23_2025_07_24_1045_T1_24H",
+      "expected": {
+        "arDateKey": "2025-07-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "PRE_OPEN",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": true,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-24",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753364700,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-24T13:45:00Z",
+        "localArt": "2025-07-24T10:45:00-0300",
+        "localNy": "2025-07-24T09:45:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era pre-jul2025 EDT 10:45 ART: NY abierto (09:45 EDT), BYMA en preapertura (<11:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_07_24_1115_T1_24H",
+      "expected": {
+        "arDateKey": "2025-07-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-24",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753366500,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-24T14:15:00Z",
+        "localArt": "2025-07-24T11:15:00-0300",
+        "localNy": "2025-07-24T10:15:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era pre-jul2025 EDT 11:15 ART: OVERLAP",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_07_24_1705_T1_24H",
+      "expected": {
+        "arDateKey": "2025-07-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-24",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753387500,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-24T20:05:00Z",
+        "localArt": "2025-07-24T17:05:00-0300",
+        "localNy": "2025-07-24T16:05:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era pre-jul2025 EDT 17:05 ART: ambos cerrados (NY cerró 16:00 EDT = 17:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_11_12_1045_T1_24H",
+      "expected": {
+        "arDateKey": "2025-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-11-12",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1762955100,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-11-12T13:45:00Z",
+        "localArt": "2025-11-12T10:45:00-0300",
+        "localNy": "2025-11-12T08:45:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era jul2025-oct2026 EST 10:45 ART: BYMA abierto desde 10:30, NY aún cerrado (08:45 EST)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_11_12_1200_T1_24H",
+      "expected": {
+        "arDateKey": "2025-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1762959600,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-11-12T15:00:00Z",
+        "localArt": "2025-11-12T12:00:00-0300",
+        "localNy": "2025-11-12T10:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era jul2025-oct2026 EST 12:00 ART: OVERLAP",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_11_12_1730_T1_24H",
+      "expected": {
+        "arDateKey": "2025-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-11-12",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1762979400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-11-12T20:30:00Z",
+        "localArt": "2025-11-12T17:30:00-0300",
+        "localNy": "2025-11-12T15:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era jul2025-oct2026 EST 17:30 ART: BYMA cerró 17:00, NY sigue hasta 18:00 ART",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_07_24_1045_T0_CI",
+      "expected": {
+        "arDateKey": "2025-07-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "PRE_OPEN",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": true,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-24",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753364700,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-24T13:45:00Z",
+        "localArt": "2025-07-24T10:45:00-0300",
+        "localNy": "2025-07-24T09:45:00-0400",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Era pre-jul2025 EDT 10:45 ART: NY abierto (09:45 EDT), BYMA en preapertura (<11:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_07_24_1115_T0_CI",
+      "expected": {
+        "arDateKey": "2025-07-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-24",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753366500,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-24T14:15:00Z",
+        "localArt": "2025-07-24T11:15:00-0300",
+        "localNy": "2025-07-24T10:15:00-0400",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Era pre-jul2025 EDT 11:15 ART: OVERLAP",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_07_24_1705_T0_CI",
+      "expected": {
+        "arDateKey": "2025-07-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-24",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753387500,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-24T20:05:00Z",
+        "localArt": "2025-07-24T17:05:00-0300",
+        "localNy": "2025-07-24T16:05:00-0400",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Era pre-jul2025 EDT 17:05 ART: ambos cerrados (NY cerró 16:00 EDT = 17:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_11_12_1045_T0_CI",
+      "expected": {
+        "arDateKey": "2025-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-11-12",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1762955100,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-11-12T13:45:00Z",
+        "localArt": "2025-11-12T10:45:00-0300",
+        "localNy": "2025-11-12T08:45:00-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Era jul2025-oct2026 EST 10:45 ART: BYMA abierto desde 10:30, NY aún cerrado (08:45 EST)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_11_12_1200_T0_CI",
+      "expected": {
+        "arDateKey": "2025-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1762959600,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-11-12T15:00:00Z",
+        "localArt": "2025-11-12T12:00:00-0300",
+        "localNy": "2025-11-12T10:00:00-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Era jul2025-oct2026 EST 12:00 ART: OVERLAP",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2025_11_12_1730_T0_CI",
+      "expected": {
+        "arDateKey": "2025-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-11-12",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1762979400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-11-12T20:30:00Z",
+        "localArt": "2025-11-12T17:30:00-0300",
+        "localNy": "2025-11-12T15:30:00-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Era jul2025-oct2026 EST 17:30 ART: BYMA cerró 17:00, NY sigue hasta 18:00 ART",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2026_11_12_1730_T1_24H",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794515400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T20:30:00Z",
+        "localArt": "2026-11-12T17:30:00-0300",
+        "localNy": "2026-11-12T15:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Comunicación BYMA 19031 EST 17:30 ART T1_24H: BYMA opera hasta 18:00 y NY hasta 18:00 ART -> OVERLAP",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2026_11_12_1730_T0_CI",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794515400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T20:30:00Z",
+        "localArt": "2026-11-12T17:30:00-0300",
+        "localNy": "2026-11-12T15:30:00-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Comunicación BYMA 19031 EST 17:30 ART T0_CI: CI cerró 17:00 ART, NY abierto -> NASDAQ_SOLO_17_18",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2027_06_15_1730_T1_24H_CONDITIONED",
+      "expected": {
+        "arDateKey": "2027-06-15",
+        "bymaCalendarStatus": "CONDITIONED_UNVERIFIED_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": false,
+        "nyDateKey": "2027-06-15",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1813091400,
+        "assumeValidSessionWhenUnverified": true,
+        "isoUtc": "2027-06-15T20:30:00Z",
+        "localArt": "2027-06-15T17:30:00-0300",
+        "localNy": "2027-06-15T16:30:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "2027-06-15 EDT 17:30 ART T1_24H condicionado a rueda hábil BYMA: NY cerró 17:00 ART, BYMA sigue hasta 18:00",
+      "scenarioKind": "CONDITIONED_FUTURE"
+    },
+    {
+      "caseId": "S23_2027_06_15_1730_T0_CI_CONDITIONED",
+      "expected": {
+        "arDateKey": "2027-06-15",
+        "bymaCalendarStatus": "CONDITIONED_UNVERIFIED_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": false,
+        "nyDateKey": "2027-06-15",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1813091400,
+        "assumeValidSessionWhenUnverified": true,
+        "isoUtc": "2027-06-15T20:30:00Z",
+        "localArt": "2027-06-15T17:30:00-0300",
+        "localNy": "2027-06-15T16:30:00-0400",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "2027-06-15 EDT 17:30 ART T0_CI condicionado a rueda hábil BYMA: ambos cerrados a las 17:00 ART",
+      "scenarioKind": "CONDITIONED_FUTURE"
+    },
+    {
+      "caseId": "S23_2027_06_15_1200_UNVERIFIED_DEFAULT",
+      "expected": {
+        "arDateKey": "2027-06-15",
+        "bymaCalendarStatus": "OUT_OF_COVERAGE",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": "OUT_OF_CALENDAR_COVERAGE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": false,
+        "nyDateKey": "2027-06-15",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1813071600,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2027-06-15T15:00:00Z",
+        "localArt": "2027-06-15T12:00:00-0300",
+        "localNy": "2027-06-15T11:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Fecha futura fuera del calendario BYMA certificado 2024-2026 sin flag condicionado: no certifica apertura BYMA",
+      "scenarioKind": "OUT_OF_COVERAGE"
+    },
+    {
+      "caseId": "S23_2026_11_27_1515_T1_24H",
+      "expected": {
+        "arDateKey": "2026-11-27",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-27",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": "POST_EARLY_CLOSE",
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1795803300,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-27T18:15:00Z",
+        "localArt": "2026-11-27T15:15:00-0300",
+        "localNy": "2026-11-27T13:15:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Black Friday 2026-11-27 15:15 ART: NY cerró anticipadamente a las 13:00 EST (15:00 ART), BYMA abierto",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2026_11_27_1515_T0_CI",
+      "expected": {
+        "arDateKey": "2026-11-27",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-27",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": "POST_EARLY_CLOSE",
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1795803300,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-27T18:15:00Z",
+        "localArt": "2026-11-27T15:15:00-0300",
+        "localNy": "2026-11-27T13:15:00-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Black Friday 2026-11-27 15:15 ART: NY cerró anticipadamente a las 13:00 EST (15:00 ART), BYMA abierto",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2026_11_27_1730_T1_24H",
+      "expected": {
+        "arDateKey": "2026-11-27",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-27",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": "POST_EARLY_CLOSE",
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1795811400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-27T20:30:00Z",
+        "localArt": "2026-11-27T17:30:00-0300",
+        "localNy": "2026-11-27T15:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Black Friday 2026-11-27 17:30 ART T1_24H: BYMA_ONLY hasta las 18:00 ART",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2026_11_27_1730_T0_CI",
+      "expected": {
+        "arDateKey": "2026-11-27",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-27",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": "POST_EARLY_CLOSE",
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1795811400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-27T20:30:00Z",
+        "localArt": "2026-11-27T17:30:00-0300",
+        "localNy": "2026-11-27T15:30:00-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Black Friday 2026-11-27 17:30 ART T0_CI: ambos cerrados",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2026_07_03_1415_T1_24H",
+      "expected": {
+        "arDateKey": "2026-07-03",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-07-03",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "FULL_HOLIDAY",
+        "usClosedReason": "FULL_HOLIDAY",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1783098900,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-07-03T17:15:00Z",
+        "localArt": "2026-07-03T14:15:00-0300",
+        "localNy": "2026-07-03T13:15:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "2026-07-03 (viernes previo al 4-jul sábado): feriado completo NYSE, isUsEarlyCloseDay=False, BYMA_ONLY",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "S23_2026_07_03_1415_T0_CI",
+      "expected": {
+        "arDateKey": "2026-07-03",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-07-03",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "FULL_HOLIDAY",
+        "usClosedReason": "FULL_HOLIDAY",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1783098900,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-07-03T17:15:00Z",
+        "localArt": "2026-07-03T14:15:00-0300",
+        "localNy": "2026-07-03T13:15:00-0400",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "2026-07-03 (viernes previo al 4-jul sábado): feriado completo NYSE, isUsEarlyCloseDay=False, BYMA_ONLY",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "EDT_EARLY_2025_07_03_135959_ART",
+      "expected": {
+        "arDateKey": "2025-07-03",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-03",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1751561999,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-03T16:59:59Z",
+        "localArt": "2025-07-03T13:59:59-0300",
+        "localNy": "2025-07-03T12:59:59-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "1 segundo antes del cierre anticipado EDT 2025-07-03 (12:59:59 EDT = 13:59:59 ART): OVERLAP",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "EDT_EARLY_2025_07_03_140000_ART",
+      "expected": {
+        "arDateKey": "2025-07-03",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-03",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": "POST_EARLY_CLOSE",
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1751562000,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-03T17:00:00Z",
+        "localArt": "2025-07-03T14:00:00-0300",
+        "localNy": "2025-07-03T13:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Exactamente en el cierre anticipado EDT 2025-07-03 (13:00:00 EDT = 14:00:00 ART): NY cerrado -> BYMA_ONLY",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "EDT_EARLY_2025_07_03_141500_ART",
+      "expected": {
+        "arDateKey": "2025-07-03",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-03",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": "POST_EARLY_CLOSE",
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1751562900,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-03T17:15:00Z",
+        "localArt": "2025-07-03T14:15:00-0300",
+        "localNy": "2025-07-03T13:15:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Post cierre anticipado EDT 2025-07-03 14:15 ART: BYMA_ONLY",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "EST_EARLY_2026_12_24_145959_ART",
+      "expected": {
+        "arDateKey": "2026-12-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-12-24",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1798135199,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-12-24T17:59:59Z",
+        "localArt": "2026-12-24T14:59:59-0300",
+        "localNy": "2026-12-24T12:59:59-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "2026-12-24 14:59:59 ART (12:59:59 EST): último segundo de OVERLAP antes de cierre anticipado US",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "EST_EARLY_2026_12_24_150000_ART",
+      "expected": {
+        "arDateKey": "2026-12-24",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": true,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-12-24",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "EARLY_CLOSE",
+        "usClosedReason": "POST_EARLY_CLOSE",
+        "usEffectiveCloseMinutesEt": 780,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1798135200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-12-24T18:00:00Z",
+        "localArt": "2026-12-24T15:00:00-0300",
+        "localNy": "2026-12-24T13:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "2026-12-24 15:00:00 ART (13:00:00 EST): cierre anticipado US exacto",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "MATRIX_PREJUL25_EST_2025_01_15_104500",
+      "expected": {
+        "arDateKey": "2025-01-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "PRE_OPEN",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": true,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-01-15",
+        "nyOpen": false,
+        "sessionRegime": "PREMARKET_REPRICE",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1736948700,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-01-15T13:45:00Z",
+        "localArt": "2025-01-15T10:45:00-0300",
+        "localNy": "2025-01-15T08:45:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_PRE_JUL2025 durante EST (10:45:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "MATRIX_PREJUL25_EST_2025_01_15_111500",
+      "expected": {
+        "arDateKey": "2025-01-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-01-15",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1736950500,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-01-15T14:15:00Z",
+        "localArt": "2025-01-15T11:15:00-0300",
+        "localNy": "2025-01-15T09:15:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_PRE_JUL2025 durante EST (11:15:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "MATRIX_PREJUL25_EST_2025_01_15_120000",
+      "expected": {
+        "arDateKey": "2025-01-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-01-15",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1736953200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-01-15T15:00:00Z",
+        "localArt": "2025-01-15T12:00:00-0300",
+        "localNy": "2025-01-15T10:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_PRE_JUL2025 durante EST (12:00:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "MATRIX_PREJUL25_EST_2025_01_15_173000",
+      "expected": {
+        "arDateKey": "2025-01-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-01-15",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1736973000,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-01-15T20:30:00Z",
+        "localArt": "2025-01-15T17:30:00-0300",
+        "localNy": "2025-01-15T15:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_PRE_JUL2025 durante EST (17:30:00 ART)",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "MATRIX_JUL25OCT26_EDT_2026_07_15_093000",
+      "expected": {
+        "arDateKey": "2026-07-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "PRE_OPEN",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": true,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-07-15",
+        "nyOpen": false,
+        "sessionRegime": "PREMARKET_REPRICE",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1784118600,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-07-15T12:30:00Z",
+        "localArt": "2026-07-15T09:30:00-0300",
+        "localNy": "2026-07-15T08:30:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_JUL2025_OCT2026 durante EDT (09:30:00 ART)",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "MATRIX_JUL25OCT26_EDT_2026_07_15_103000",
+      "expected": {
+        "arDateKey": "2026-07-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-07-15",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1784122200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-07-15T13:30:00Z",
+        "localArt": "2026-07-15T10:30:00-0300",
+        "localNy": "2026-07-15T09:30:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_JUL2025_OCT2026 durante EDT (10:30:00 ART)",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "MATRIX_JUL25OCT26_EDT_2026_07_15_165959",
+      "expected": {
+        "arDateKey": "2026-07-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-07-15",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1784145599,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-07-15T19:59:59Z",
+        "localArt": "2026-07-15T16:59:59-0300",
+        "localNy": "2026-07-15T15:59:59-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_JUL2025_OCT2026 durante EDT (16:59:59 ART)",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "MATRIX_JUL25OCT26_EDT_2026_07_15_170000",
+      "expected": {
+        "arDateKey": "2026-07-15",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-07-15",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1784145600,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-07-15T20:00:00Z",
+        "localArt": "2026-07-15T17:00:00-0300",
+        "localNy": "2026-07-15T16:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Era BYMA_JUL2025_OCT2026 durante EDT (17:00:00 ART)",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_OPEN_1030_M1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": "PRE_OPEN",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": true,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": false,
+        "sessionRegime": "PREMARKET_REPRICE",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794490199,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T13:29:59Z",
+        "localArt": "2026-11-12T10:29:59-0300",
+        "localNy": "2026-11-12T08:29:59-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "1s antes apertura BYMA 10:30",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_OPEN_1030_0S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794490200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T13:30:00Z",
+        "localArt": "2026-11-12T10:30:00-0300",
+        "localNy": "2026-11-12T08:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Exacto apertura BYMA 10:30",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_OPEN_1030_P1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794490201,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T13:30:01Z",
+        "localArt": "2026-11-12T10:30:01-0300",
+        "localNy": "2026-11-12T08:30:01-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "1s después apertura BYMA 10:30",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_US_OPEN_EST_M1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794493799,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T14:29:59Z",
+        "localArt": "2026-11-12T11:29:59-0300",
+        "localNy": "2026-11-12T09:29:59-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "1s antes apertura US 09:30 EST",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_US_OPEN_EST_0S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794493800,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T14:30:00Z",
+        "localArt": "2026-11-12T11:30:00-0300",
+        "localNy": "2026-11-12T09:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Exacto apertura US 09:30 EST",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_US_OPEN_EST_P1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794493801,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T14:30:01Z",
+        "localArt": "2026-11-12T11:30:01-0300",
+        "localNy": "2026-11-12T09:30:01-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "1s después apertura US 09:30 EST",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_T0_CLOSE_M1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794513599,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T19:59:59Z",
+        "localArt": "2026-11-12T16:59:59-0300",
+        "localNy": "2026-11-12T14:59:59-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "1s antes cierre T0_CI 17:00 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_T0_CLOSE_0S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794513600,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T20:00:00Z",
+        "localArt": "2026-11-12T17:00:00-0300",
+        "localNy": "2026-11-12T15:00:00-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "Exacto cierre T0_CI 17:00 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_T0_CLOSE_P1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T0_CI",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794513601,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T20:00:01Z",
+        "localArt": "2026-11-12T17:00:01-0300",
+        "localNy": "2026-11-12T15:00:01-0500",
+        "settlementTerm": "T0_CI",
+        "usHolidays": []
+      },
+      "note": "1s después cierre T0_CI 17:00 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_T1_CLOSE_M1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794517199,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T20:59:59Z",
+        "localArt": "2026-11-12T17:59:59-0300",
+        "localNy": "2026-11-12T15:59:59-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "1s antes cierre T1_24H 18:00 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_T1_CLOSE_0S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794517200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T21:00:00Z",
+        "localArt": "2026-11-12T18:00:00-0300",
+        "localNy": "2026-11-12T16:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Exacto cierre T1_24H 18:00 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "BOUND_BYMA_T1_CLOSE_P1S",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794517201,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T21:00:01Z",
+        "localArt": "2026-11-12T18:00:01-0300",
+        "localNy": "2026-11-12T16:00:01-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "1s después cierre T1_24H 18:00 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "WEEKEND_ERA_TRANSITION_SAT_2025_07_26",
+      "expected": {
+        "arDateKey": "2025-07-26",
+        "bymaCalendarStatus": "WEEKEND",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "WEEKEND",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-26",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "WEEKEND",
+        "usClosedReason": "WEEKEND",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753542000,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-26T15:00:00Z",
+        "localArt": "2025-07-26T12:00:00-0300",
+        "localNy": "2025-07-26T11:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Sábado de transición entre BYMA_PRE_JUL2025 y BYMA_JUL2025_OCT2026",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "WEEKEND_ERA_TRANSITION_SUN_2026_11_01",
+      "expected": {
+        "arDateKey": "2026-11-01",
+        "bymaCalendarStatus": "WEEKEND",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "WEEKEND",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-01",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "WEEKEND",
+        "usClosedReason": "WEEKEND",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1793545200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-01T15:00:00Z",
+        "localArt": "2026-11-01T12:00:00-0300",
+        "localNy": "2026-11-01T10:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Domingo previo a entrada en vigor de Comunicación BYMA 19031",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "FULL_HOLIDAY_BOTH_2026_01_01",
+      "expected": {
+        "arDateKey": "2026-01-01",
+        "bymaCalendarStatus": "FULL_HOLIDAY",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "FULL_HOLIDAY",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-01-01",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "FULL_HOLIDAY",
+        "usClosedReason": "FULL_HOLIDAY",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1767283200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-01-01T16:00:00Z",
+        "localArt": "2026-01-01T13:00:00-0300",
+        "localNy": "2026-01-01T11:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Año Nuevo 2026-01-01: feriado completo en ambos mercados",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "ASYM_HOLIDAY_AR_CLOSED_US_OPEN_2026_03_24",
+      "expected": {
+        "arDateKey": "2026-03-24",
+        "bymaCalendarStatus": "FULL_HOLIDAY",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "FULL_HOLIDAY",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-03-24",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1774368000,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-03-24T16:00:00Z",
+        "localArt": "2026-03-24T13:00:00-0300",
+        "localNy": "2026-03-24T12:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "24 de marzo de 2026: feriado nacional argentino (BYMA cerrado), NYSE abierto",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "ASYM_HOLIDAY_US_CLOSED_AR_OPEN_2026_01_19",
+      "expected": {
+        "arDateKey": "2026-01-19",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-01-19",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "FULL_HOLIDAY",
+        "usClosedReason": "FULL_HOLIDAY",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1768838400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-01-19T16:00:00Z",
+        "localArt": "2026-01-19T13:00:00-0300",
+        "localNy": "2026-01-19T11:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "MLK Day 2026-01-19: NYSE cerrado, BYMA abierto",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "DST_SPRING_BEFORE_2026_03_06_1100_ART",
+      "expected": {
+        "arDateKey": "2026-03-06",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-03-06",
+        "nyOpen": false,
+        "sessionRegime": "BYMA_ONLY",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "PRE_OPEN",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1772805600,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-03-06T14:00:00Z",
+        "localArt": "2026-03-06T11:00:00-0300",
+        "localNy": "2026-03-06T09:00:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Viernes previo a cambio DST US (EST): 11:00 ART = 09:00 EST -> BYMA_ONLY",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "DST_SPRING_AFTER_2026_03_09_1100_ART",
+      "expected": {
+        "arDateKey": "2026-03-09",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-03-09",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1773064800,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-03-09T14:00:00Z",
+        "localArt": "2026-03-09T11:00:00-0300",
+        "localNy": "2026-03-09T10:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Lunes posterior a cambio DST US (EDT): 11:00 ART = 10:00 EDT -> OVERLAP",
+      "scenarioKind": "NORMATIVE_REAL"
+    },
+    {
+      "caseId": "ERA_SWITCH_2025_07_25_1045_ART",
+      "expected": {
+        "arDateKey": "2025-07-25",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "PRE_OPEN",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": true,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-25",
+        "nyOpen": true,
+        "sessionRegime": "NASDAQ_SOLO_17_18",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753451100,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-25T13:45:00Z",
+        "localArt": "2025-07-25T10:45:00-0300",
+        "localNy": "2025-07-25T09:45:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Última rueda BYMA_PRE_JUL2025 10:45 ART: BYMA aún cerrado",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "ERA_SWITCH_2025_07_28_1045_ART",
+      "expected": {
+        "arDateKey": "2025-07-28",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2025-07-28",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1753710300,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2025-07-28T13:45:00Z",
+        "localArt": "2025-07-28T10:45:00-0300",
+        "localNy": "2025-07-28T09:45:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Primera rueda BYMA_JUL2025_OCT2026 10:45 ART: BYMA abierto + NY EDT abierto -> OVERLAP",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "ERA_SWITCH_2026_10_30_1730_ART",
+      "expected": {
+        "arDateKey": "2026-10-30",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "POST_REGULAR_CLOSE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-10-30",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": "POST_REGULAR_CLOSE",
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1793392200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-10-30T20:30:00Z",
+        "localArt": "2026-10-30T17:30:00-0300",
+        "localNy": "2026-10-30T16:30:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Última rueda BYMA_JUL2025_OCT2026 (EDT): ambos cerrados a las 17:00 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "ERA_SWITCH_2026_11_02_1730_ART_T1",
+      "expected": {
+        "arDateKey": "2026-11-02",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-02",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1793651400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-02T20:30:00Z",
+        "localArt": "2026-11-02T17:30:00-0300",
+        "localNy": "2026-11-02T15:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Primera rueda BYMA_NOV2026_PLUS (EST, US cayó a EST 2026-11-01): T1_24H en OVERLAP a las 17:30 ART",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "UTC_DIFFERS_FROM_ART_DATE_2026_11_02_0130Z",
+      "expected": {
+        "arDateKey": "2026-11-01",
+        "bymaCalendarStatus": "WEEKEND",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "WEEKEND",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_JUL2025_OCT2026",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-01",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "WEEKEND",
+        "usClosedReason": "WEEKEND",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1793583000,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-02T01:30:00Z",
+        "localArt": "2026-11-01T22:30:00-0300",
+        "localNy": "2026-11-01T20:30:00-0500",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "2026-11-02T01:30:00Z corresponde a 2026-11-01 22:30 ART -> era BYMA_JUL2025_OCT2026, no BYMA_NOV2026_PLUS",
+      "scenarioKind": "BOUNDARY"
+    },
+    {
+      "caseId": "OUT_OF_COVERAGE_PAST_2019_06_12",
+      "expected": {
+        "arDateKey": "2019-06-12",
+        "bymaCalendarStatus": "OUT_OF_COVERAGE",
+        "bymaCloseMinutesArt": 1020,
+        "bymaClosedReason": "OUT_OF_CALENDAR_COVERAGE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 660,
+        "bymaScheduleEra": "BYMA_PRE_JUL2025",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": false,
+        "nyDateKey": "2019-06-12",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "OUT_OF_COVERAGE",
+        "usClosedReason": "OUT_OF_CALENDAR_COVERAGE",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1560355200,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2019-06-12T16:00:00Z",
+        "localArt": "2019-06-12T13:00:00-0300",
+        "localNy": "2019-06-12T12:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Año 2019 fuera de cobertura histórica US (2020-2028) y BYMA (2024-2026)",
+      "scenarioKind": "OUT_OF_COVERAGE"
+    },
+    {
+      "caseId": "OUT_OF_COVERAGE_FUTURE_2029_06_12",
+      "expected": {
+        "arDateKey": "2029-06-12",
+        "bymaCalendarStatus": "OUT_OF_COVERAGE",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": "OUT_OF_CALENDAR_COVERAGE",
+        "bymaOpen": false,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EDT",
+        "hasEffectiveOverlap": false,
+        "inBymaPreMarket": false,
+        "isArTradingDay": false,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": false,
+        "isVerifiedSession": false,
+        "nyDateKey": "2029-06-12",
+        "nyOpen": false,
+        "sessionRegime": "CLOSED",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "OUT_OF_COVERAGE",
+        "usClosedReason": "OUT_OF_CALENDAR_COVERAGE",
+        "usEffectiveCloseMinutesEt": null,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1875974400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2029-06-12T16:00:00Z",
+        "localArt": "2029-06-12T13:00:00-0300",
+        "localNy": "2029-06-12T12:00:00-0400",
+        "settlementTerm": "T1_24H",
+        "usHolidays": []
+      },
+      "note": "Año 2029 fuera de cobertura publicada NYSE 2020-2028 y BYMA",
+      "scenarioKind": "OUT_OF_COVERAGE"
+    },
+    {
+      "caseId": "DEFAULT_SETTLEMENT_TERM_OMITTED_2026_11_12_1730",
+      "expected": {
+        "arDateKey": "2026-11-12",
+        "bymaCalendarStatus": "REGULAR_SESSION",
+        "bymaCloseMinutesArt": 1080,
+        "bymaClosedReason": null,
+        "bymaOpen": true,
+        "bymaOpenMinutesArt": 630,
+        "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+        "dstMode": "EST",
+        "hasEffectiveOverlap": true,
+        "inBymaPreMarket": false,
+        "isArTradingDay": true,
+        "isUsEarlyCloseDay": false,
+        "isUsTradingDay": true,
+        "isVerifiedSession": true,
+        "nyDateKey": "2026-11-12",
+        "nyOpen": true,
+        "sessionRegime": "OVERLAP",
+        "settlementTerm": "T1_24H",
+        "usCalendarStatus": "REGULAR_SESSION",
+        "usClosedReason": null,
+        "usEffectiveCloseMinutesEt": 960,
+        "usOpenMinutesEt": 570
+      },
+      "input": {
+        "arHolidays": [],
+        "asOfUtcSec": 1794515400,
+        "assumeValidSessionWhenUnverified": false,
+        "isoUtc": "2026-11-12T20:30:00Z",
+        "localArt": "2026-11-12T17:30:00-0300",
+        "localNy": "2026-11-12T15:30:00-0500",
+        "settlementTerm": null,
+        "usHolidays": []
+      },
+      "note": "Omisión de settlementTerm verifica default T1_24H (OVERLAP a las 17:30 ART)",
+      "scenarioKind": "BOUNDARY"
+    }
+  ],
+  "ivOnlyReference": {
+    "invalidCases": [
+      {
+        "caseId": "IV_INVALID_NEGATIVE_TOTAL",
+        "expectedCode": "NEGATIVE_COUNTER",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 0,
+          "providerFallbackIvContracts": 0,
+          "totalContracts": -1
+        }
+      },
+      {
+        "caseId": "IV_INVALID_NEGATIVE_FALLBACK",
+        "expectedCode": "NEGATIVE_COUNTER",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 2,
+          "providerFallbackIvContracts": -1,
+          "totalContracts": 5
+        }
+      },
+      {
+        "caseId": "IV_INVALID_FLOAT_COUNTER",
+        "expectedCode": "NON_FINITE_OR_NON_INTEGER_COUNTER",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 3,
+          "providerFallbackIvContracts": 1.5,
+          "totalContracts": 10
+        }
+      },
+      {
+        "caseId": "IV_INVALID_FALLBACK_GT_TOTAL",
+        "expectedCode": "FALLBACK_EXCEEDS_TOTAL",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 0,
+          "providerFallbackIvContracts": 6,
+          "totalContracts": 5
+        }
+      },
+      {
+        "caseId": "IV_INVALID_OWN_GT_TOTAL",
+        "expectedCode": "OWN_SOLVED_EXCEEDS_TOTAL",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 6,
+          "providerFallbackIvContracts": 0,
+          "totalContracts": 5
+        }
+      },
+      {
+        "caseId": "IV_INVALID_SUM_GT_TOTAL",
+        "expectedCode": "MUTUALLY_EXCLUSIVE_SUM_EXCEEDS_TOTAL",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 3,
+          "providerFallbackIvContracts": 3,
+          "totalContracts": 5
+        }
+      },
+      {
+        "caseId": "IV_INVALID_NON_FINITE_NAN_DESCRIPTOR",
+        "expectedCode": "NON_FINITE_OR_NON_INTEGER_COUNTER",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 0,
+          "providerFallbackIvContracts": 0,
+          "totalContracts": "NaN"
+        }
+      },
+      {
+        "caseId": "IV_INVALID_NON_FINITE_INF_DESCRIPTOR",
+        "expectedCode": "NON_FINITE_OR_NON_INTEGER_COUNTER",
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "ownSolvedIvContracts": 0,
+          "providerFallbackIvContracts": 0,
+          "totalContracts": "Infinity"
+        }
+      }
+    ],
+    "validCases": [
+      {
+        "caseId": "IV_0_OF_10",
+        "expected": {
+          "bucketTs": 1794495600,
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "ivOnlyShare": 0.0,
+          "ok": true
+        },
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+          "market": "US",
+          "ownSolvedIvContracts": 8,
+          "providerFallbackIvContracts": 0,
+          "sessionRegime": "OVERLAP",
+          "settlementTerm": "T1_24H",
+          "symbol": "GGAL",
+          "totalContracts": 10
+        }
+      },
+      {
+        "caseId": "IV_1_OF_3",
+        "expected": {
+          "bucketTs": 1794495600,
+          "exactRational": {
+            "denominator": 3,
+            "numerator": 1
+          },
+          "ivOnlyShare": 0.3333333333333333,
+          "ok": true
+        },
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+          "market": "US",
+          "ownSolvedIvContracts": 2,
+          "providerFallbackIvContracts": 1,
+          "sessionRegime": "OVERLAP",
+          "settlementTerm": "T1_24H",
+          "symbol": "GGAL",
+          "totalContracts": 3
+        }
+      },
+      {
+        "caseId": "IV_5_OF_10",
+        "expected": {
+          "bucketTs": 1794495600,
+          "exactRational": {
+            "denominator": 2,
+            "numerator": 1
+          },
+          "ivOnlyShare": 0.5,
+          "ok": true
+        },
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+          "market": "US",
+          "ownSolvedIvContracts": 5,
+          "providerFallbackIvContracts": 5,
+          "sessionRegime": "OVERLAP",
+          "settlementTerm": "T1_24H",
+          "symbol": "GGAL",
+          "totalContracts": 10
+        }
+      },
+      {
+        "caseId": "IV_10_OF_10",
+        "expected": {
+          "bucketTs": 1794495600,
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "ivOnlyShare": 1.0,
+          "ok": true
+        },
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+          "market": "US",
+          "ownSolvedIvContracts": 0,
+          "providerFallbackIvContracts": 10,
+          "sessionRegime": "OVERLAP",
+          "settlementTerm": "T1_24H",
+          "symbol": "GGAL",
+          "totalContracts": 10
+        }
+      },
+      {
+        "caseId": "IV_0_OF_0_NULL",
+        "expected": {
+          "bucketTs": 1794495600,
+          "exactRational": null,
+          "ivOnlyShare": null,
+          "ok": true
+        },
+        "input": {
+          "asOfUtcSec": 1794495615,
+          "bymaScheduleEra": "BYMA_NOV2026_PLUS",
+          "market": "US",
+          "ownSolvedIvContracts": 0,
+          "providerFallbackIvContracts": 0,
+          "sessionRegime": "OVERLAP",
+          "settlementTerm": "T1_24H",
+          "symbol": "GGAL",
+          "totalContracts": 0
+        }
+      }
+    ]
+  },
+  "meta": {
+    "counts": {
+      "calendarCases": 63,
+      "canonicalRatioCases": 25,
+      "invalidRatioTableCases": 4,
+      "ivOnlyInvalidCases": 8,
+      "ivOnlyValidCases": 5,
+      "syntheticRatioQueries": 4
+    },
+    "normativeSources": [
+      "BYMA Comunicación Nº 19031 (vigente desde 2026-11-02: T1 24hs 10:30-18:00 ART, CI T0 10:30-17:00 ART)",
+      "BYMA cambio estructural de apertura 10:30-17:00 ART (vigente desde 2025-07-28 hasta 2026-10-30)",
+      "BYMA Calendario Bursátil y Ley Nacional 27.399 de feriados (2024-2026)",
+      "NYSE Group Official Holiday & Early Close Schedule (2020-2028; 2026-07-03 Independence Day Observed = FULL_HOLIDAY; 2025-07-03 EDT & 2026-11-27 / 2026-12-24 EST = EARLY_CLOSE 13:00 ET)",
+      "Banco Comafi / CNV Programas de CEDEARs (AAPL 10:1 -> 20:1 el 2024-01-24; MELI 60:1 -> 120:1 el 2024-01-24; NVDA 24:1 post-split 2024-06-10; SPY 20:1 desde 2022-01-18 -> 60:1 desde 2026-05-29; ABEV 1:3, ARCO 1:2, AXIAY 1:4)",
+      "SEC Forms F-1 / 20-F Deposit Agreements para programas ADR argentinos (GGAL 10:1, YPFD/YPF 1:1, PAMP/PAM 25:1, BMA 10:1)"
+    ],
+    "oracle": "Independent Python 3 stdlib (zoneinfo + fractions)",
+    "piece": "P1-4",
+    "schemaVersion": 1,
+    "timezones": {
+      "ar": "America/Argentina/Buenos_Aires",
+      "us": "America/New_York"
+    }
+  },
+  "ratioReference": {
+    "canonicalCases": [
+      {
+        "caseId": "RAT_GGAL_2026",
+        "expected": {
+          "cclDimensionalCheck": {
+            "expectedImpliedCcl": 1200.0,
+            "localArs": 6000.0,
+            "usUsd": 50.0
+          },
+          "diagnosticReason": null,
+          "dtoConversionRatio": 10.0,
+          "effectiveDateArt": "2026-11-18",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 10
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2000-07-25",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2026-11-18",
+          "symbol": "GGAL"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_YPFD_2025",
+        "expected": {
+          "cclDimensionalCheck": {
+            "expectedImpliedCcl": 1211.764705882353,
+            "localArs": 41200.0,
+            "usUsd": 34.0
+          },
+          "diagnosticReason": null,
+          "dtoConversionRatio": 1.0,
+          "effectiveDateArt": "2025-03-10",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "1993-06-29",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-03-10",
+          "symbol": "YPFD"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_PAMP_2025",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 25.0,
+          "effectiveDateArt": "2025-03-10",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 25
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2009-10-09",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-03-10",
+          "symbol": "PAMP"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_BMA_2025",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 10.0,
+          "effectiveDateArt": "2025-03-10",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 10
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2006-03-24",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-03-10",
+          "symbol": "BMA"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_AMZN_2025",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 144.0,
+          "effectiveDateArt": "2025-03-10",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 144
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2022-06-06",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-03-10",
+          "symbol": "AMZN"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_MELI_PRE_JAN2024",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 60.0,
+          "effectiveDateArt": "2024-01-23",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 60
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2020-08-18",
+          "validTo": "2024-01-24"
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-01-23",
+          "symbol": "MELI"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_MELI_POST_JAN2024",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 120.0,
+          "effectiveDateArt": "2024-01-24",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 120
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2024-01-24",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-01-24",
+          "symbol": "MELI"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_NVDA_BEFORE_SPLIT_UNRESOLVED",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": "BEFORE_VERIFIED_COVERAGE",
+          "dtoConversionRatio": null,
+          "effectiveDateArt": "2024-06-09",
+          "exactRational": null,
+          "status": "UNRESOLVED_BEFORE_COVERAGE",
+          "validFrom": null,
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-06-09",
+          "symbol": "NVDA"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_NVDA_AT_VALID_FROM",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 24.0,
+          "effectiveDateArt": "2024-06-10",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 24
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2024-06-10",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-06-10",
+          "symbol": "NVDA"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_SPY_BEFORE_LISTING",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": "BEFORE_VERIFIED_COVERAGE",
+          "dtoConversionRatio": null,
+          "effectiveDateArt": "2022-01-17",
+          "exactRational": null,
+          "status": "UNRESOLVED_BEFORE_COVERAGE",
+          "validFrom": null,
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2022-01-17",
+          "symbol": "SPY"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_SPY_20_TO_1_ERA",
+        "expected": {
+          "cclDimensionalCheck": {
+            "expectedImpliedCcl": 1214.9915966386554,
+            "localArs": 36146.0,
+            "usUsd": 595.0
+          },
+          "diagnosticReason": null,
+          "dtoConversionRatio": 20.0,
+          "effectiveDateArt": "2025-03-10",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 20
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2022-01-18",
+          "validTo": "2026-05-29"
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-03-10",
+          "symbol": "SPY"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_SPY_LAST_DAY_20_TO_1",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 20.0,
+          "effectiveDateArt": "2026-05-28",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 20
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2022-01-18",
+          "validTo": "2026-05-29"
+        },
+        "input": {
+          "asOfDateUtcIso": "2026-05-28",
+          "symbol": "SPY"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_SPY_AT_SPLIT_60_TO_1",
+        "expected": {
+          "cclDimensionalCheck": {
+            "expectedImpliedCcl": 1205.0,
+            "localArs": 12050.0,
+            "usUsd": 600.0
+          },
+          "diagnosticReason": null,
+          "dtoConversionRatio": 60.0,
+          "effectiveDateArt": "2026-05-29",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 60
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2026-05-29",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2026-05-29",
+          "symbol": "SPY"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_ABEV_FRACTIONAL",
+        "expected": {
+          "cclDimensionalCheck": {
+            "expectedImpliedCcl": 1200.0,
+            "localArs": 9000.0,
+            "usUsd": 2.5
+          },
+          "diagnosticReason": null,
+          "dtoConversionRatio": 0.3333333333333333,
+          "effectiveDateArt": "2025-06-02",
+          "exactRational": {
+            "denominator": 3,
+            "numerator": 1
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2024-01-24",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-06-02",
+          "symbol": "ABEV"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_ARCO_FRACTIONAL",
+        "expected": {
+          "cclDimensionalCheck": {
+            "expectedImpliedCcl": 1200.0,
+            "localArs": 24000.0,
+            "usUsd": 10.0
+          },
+          "diagnosticReason": null,
+          "dtoConversionRatio": 0.5,
+          "effectiveDateArt": "2025-06-02",
+          "exactRational": {
+            "denominator": 2,
+            "numerator": 1
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2024-01-24",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-06-02",
+          "symbol": "ARCO"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_AXIAY_FRACTIONAL",
+        "expected": {
+          "cclDimensionalCheck": {
+            "expectedImpliedCcl": 1200.0,
+            "localArs": 32000.0,
+            "usUsd": 6.666666666666667
+          },
+          "diagnosticReason": null,
+          "dtoConversionRatio": 0.25,
+          "effectiveDateArt": "2025-06-02",
+          "exactRational": {
+            "denominator": 4,
+            "numerator": 1
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2024-01-24",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-06-02",
+          "symbol": "AXIAY"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_AAPL_BEFORE_COVERAGE",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": "BEFORE_VERIFIED_COVERAGE",
+          "dtoConversionRatio": null,
+          "effectiveDateArt": "2020-08-30",
+          "exactRational": null,
+          "status": "UNRESOLVED_BEFORE_COVERAGE",
+          "validFrom": null,
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2020-08-30",
+          "symbol": "AAPL"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_AAPL_AT_FIRST_VALID_FROM",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 10.0,
+          "effectiveDateArt": "2020-08-31",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 10
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2020-08-31",
+          "validTo": "2024-01-24"
+        },
+        "input": {
+          "asOfDateUtcIso": "2020-08-31",
+          "symbol": "AAPL"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_AAPL_DAY_BEFORE_CORP_ACTION",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 10.0,
+          "effectiveDateArt": "2024-01-23",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 10
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2020-08-31",
+          "validTo": "2024-01-24"
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-01-23",
+          "symbol": "AAPL"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_AAPL_EXACT_VALID_TO_AND_NEW_VALID_FROM",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 20.0,
+          "effectiveDateArt": "2024-01-24",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 20
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2024-01-24",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-01-24",
+          "symbol": "AAPL"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_AAPL_UTC_NEXT_DAY_BUT_ART_PREV_DAY",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 10.0,
+          "effectiveDateArt": "2024-01-23",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 10
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2020-08-31",
+          "validTo": "2024-01-24"
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-01-24T01:30:00Z",
+          "symbol": "AAPL"
+        },
+        "scenarioKind": "BOUNDARY"
+      },
+      {
+        "caseId": "RAT_AAPL_UTC_EXACT_ART_MIDNIGHT",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": null,
+          "dtoConversionRatio": 20.0,
+          "effectiveDateArt": "2024-01-24",
+          "exactRational": {
+            "denominator": 1,
+            "numerator": 20
+          },
+          "status": "VERIFIED_PIT",
+          "validFrom": "2024-01-24",
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-01-24T03:00:00Z",
+          "symbol": "AAPL"
+        },
+        "scenarioKind": "BOUNDARY"
+      },
+      {
+        "caseId": "RAT_UNKNOWN_SYMBOL",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": "UNKNOWN_SYMBOL",
+          "dtoConversionRatio": null,
+          "effectiveDateArt": "2025-05-10",
+          "exactRational": null,
+          "status": "UNKNOWN_SYMBOL",
+          "validFrom": null,
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-05-10",
+          "symbol": "TICKER_INEXISTENTE_XYZ"
+        },
+        "scenarioKind": "NORMATIVE_REAL"
+      },
+      {
+        "caseId": "RAT_INVALID_FEB29_NON_LEAP",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": "INVALID_AS_OF_DATE",
+          "dtoConversionRatio": null,
+          "effectiveDateArt": null,
+          "exactRational": null,
+          "status": "UNRESOLVED_BEFORE_COVERAGE",
+          "validFrom": null,
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2025-02-29",
+          "symbol": "GGAL"
+        },
+        "scenarioKind": "BOUNDARY"
+      },
+      {
+        "caseId": "RAT_AMBIGUOUS_ISO_WITHOUT_TZ",
+        "expected": {
+          "cclDimensionalCheck": null,
+          "diagnosticReason": "AMBIGUOUS_TIMESTAMP_NO_TZ",
+          "dtoConversionRatio": null,
+          "effectiveDateArt": null,
+          "exactRational": null,
+          "status": "UNRESOLVED_BEFORE_COVERAGE",
+          "validFrom": null,
+          "validTo": null
+        },
+        "input": {
+          "asOfDateUtcIso": "2024-01-24T12:00:00",
+          "symbol": "AAPL"
+        },
+        "scenarioKind": "BOUNDARY"
+      }
+    ],
+    "invalidTableCases": [
+      {
+        "caseId": "INVALID_OVERLAPPING_INTERVALS",
+        "entries": [
+          {
+            "conversionRatio": 10,
+            "corporateActionNote": "Tramo A",
+            "instrumentType": "CEDEAR",
+            "sourceRef": "SYNTHETIC_INVALID",
+            "symbol": "OVLP",
+            "usSymbol": "OVLP",
+            "validFrom": "2022-01-01",
+            "validTo": "2024-02-01"
+          },
+          {
+            "conversionRatio": 20,
+            "corporateActionNote": "Tramo B solapado",
+            "instrumentType": "CEDEAR",
+            "sourceRef": "SYNTHETIC_INVALID",
+            "symbol": "OVLP",
+            "usSymbol": "OVLP",
+            "validFrom": "2024-01-24",
+            "validTo": null
+          }
+        ],
+        "expectedIssueCode": "OVERLAPPING_INTERVAL",
+        "scenarioKind": "VALIDATION_REJECT"
+      },
+      {
+        "caseId": "INVALID_INVERTED_INTERVAL",
+        "entries": [
+          {
+            "conversionRatio": 5,
+            "corporateActionNote": "Intervalo invertido",
+            "instrumentType": "ADR",
+            "sourceRef": "SYNTHETIC_INVALID",
+            "symbol": "INVT",
+            "usSymbol": "INVT",
+            "validFrom": "2024-06-10",
+            "validTo": "2024-01-24"
+          }
+        ],
+        "expectedIssueCode": "INVERTED_OR_EMPTY_INTERVAL",
+        "scenarioKind": "VALIDATION_REJECT"
+      },
+      {
+        "caseId": "INVALID_MULTIPLE_OPEN_INTERVALS",
+        "entries": [
+          {
+            "conversionRatio": 10,
+            "corporateActionNote": "Abierto 1",
+            "instrumentType": "CEDEAR",
+            "sourceRef": "SYNTHETIC_INVALID",
+            "symbol": "OPEN2",
+            "usSymbol": "OPEN2",
+            "validFrom": "2022-01-01",
+            "validTo": null
+          },
+          {
+            "conversionRatio": 20,
+            "corporateActionNote": "Abierto 2",
+            "instrumentType": "CEDEAR",
+            "sourceRef": "SYNTHETIC_INVALID",
+            "symbol": "OPEN2",
+            "usSymbol": "OPEN2",
+            "validFrom": "2024-01-24",
+            "validTo": null
+          }
+        ],
+        "expectedIssueCode": "MULTIPLE_OPEN_INTERVALS",
+        "scenarioKind": "VALIDATION_REJECT"
+      },
+      {
+        "caseId": "INVALID_NON_POSITIVE_RATIO",
+        "entries": [
+          {
+            "conversionRatio": 0,
+            "corporateActionNote": "Ratio cero prohibido",
+            "instrumentType": "ADR",
+            "sourceRef": "SYNTHETIC_INVALID",
+            "symbol": "ZERO",
+            "usSymbol": "ZERO",
+            "validFrom": "2024-01-01",
+            "validTo": null
+          }
+        ],
+        "expectedIssueCode": "INVALID_RATIO",
+        "scenarioKind": "VALIDATION_REJECT"
+      }
+    ],
+    "syntheticTable": {
+      "entries": [
+        {
+          "conversionRatio": 5,
+          "corporateActionNote": "Tramo sintético 1 antes de hueco documental",
+          "instrumentType": "CEDEAR",
+          "sourceRef": "SYNTHETIC_TEST_FIXTURE",
+          "symbol": "SYNT_GAP",
+          "usSymbol": "SYNT_GAP",
+          "validFrom": "2022-01-01",
+          "validTo": "2023-01-01"
+        },
+        {
+          "conversionRatio": 10,
+          "corporateActionNote": "Tramo sintético 2 con fin cerrado",
+          "instrumentType": "CEDEAR",
+          "sourceRef": "SYNTHETIC_TEST_FIXTURE",
+          "symbol": "SYNT_GAP",
+          "usSymbol": "SYNT_GAP",
+          "validFrom": "2024-01-01",
+          "validTo": "2025-01-01"
+        },
+        {
+          "conversionRatio": 8,
+          "corporateActionNote": "Tramo sintético con hora exacta de disponibilidad pública",
+          "instrumentType": "CEDEAR",
+          "knownFromUtcIso": "2024-05-01T14:00:00Z",
+          "sourceRef": "SYNTHETIC_TEST_FIXTURE",
+          "symbol": "SYNT_PUB",
+          "usSymbol": "SYNT_PUB",
+          "validFrom": "2024-05-01",
+          "validTo": null
+        }
+      ],
+      "queries": [
+        {
+          "caseId": "SYNT_COVERAGE_GAP",
+          "expected": {
+            "cclDimensionalCheck": null,
+            "diagnosticReason": "COVERAGE_GAP",
+            "dtoConversionRatio": null,
+            "effectiveDateArt": "2023-06-15",
+            "exactRational": null,
+            "status": "UNRESOLVED_BEFORE_COVERAGE",
+            "validFrom": null,
+            "validTo": null
+          },
+          "input": {
+            "asOfDateUtcIso": "2023-06-15",
+            "symbol": "SYNT_GAP"
+          },
+          "scenarioKind": "SYNTHETIC_ISOLATED"
+        },
+        {
+          "caseId": "SYNT_EXACT_VALID_TO_CLOSED",
+          "expected": {
+            "cclDimensionalCheck": null,
+            "diagnosticReason": "AFTER_COVERAGE_ENDED",
+            "dtoConversionRatio": null,
+            "effectiveDateArt": "2025-01-01",
+            "exactRational": null,
+            "status": "UNRESOLVED_BEFORE_COVERAGE",
+            "validFrom": null,
+            "validTo": null
+          },
+          "input": {
+            "asOfDateUtcIso": "2025-01-01",
+            "symbol": "SYNT_GAP"
+          },
+          "scenarioKind": "SYNTHETIC_ISOLATED"
+        },
+        {
+          "caseId": "SYNT_KNOWN_FROM_BEFORE_PUBLICATION",
+          "expected": {
+            "cclDimensionalCheck": null,
+            "diagnosticReason": "KNOWN_FROM_NOT_YET_AVAILABLE",
+            "dtoConversionRatio": null,
+            "effectiveDateArt": "2024-05-01",
+            "exactRational": null,
+            "status": "UNRESOLVED_BEFORE_COVERAGE",
+            "validFrom": null,
+            "validTo": null
+          },
+          "input": {
+            "asOfDateUtcIso": "2024-05-01T13:59:59Z",
+            "symbol": "SYNT_PUB"
+          },
+          "scenarioKind": "SYNTHETIC_ISOLATED"
+        },
+        {
+          "caseId": "SYNT_KNOWN_FROM_AT_PUBLICATION",
+          "expected": {
+            "cclDimensionalCheck": null,
+            "diagnosticReason": null,
+            "dtoConversionRatio": 8.0,
+            "effectiveDateArt": "2024-05-01",
+            "exactRational": {
+              "denominator": 1,
+              "numerator": 8
+            },
+            "status": "VERIFIED_PIT",
+            "validFrom": "2024-05-01",
+            "validTo": null
+          },
+          "input": {
+            "asOfDateUtcIso": "2024-05-01T14:00:00Z",
+            "symbol": "SYNT_PUB"
+          },
+          "scenarioKind": "SYNTHETIC_ISOLATED"
+        }
+      ]
+    }
+  }
+}

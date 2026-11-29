@@ -30,6 +30,11 @@ import {
   type AdrTradeCandidateInput,
   type NormalizedAdrMarketData,
 } from '../core/ggal/adrQuoteIntegrity.js';
+import {
+  PitLedgersStore,
+  type KappaOuLedgerEntry,
+  type PitLedgersDiagnostics,
+} from './pitLedgersStore.js';
 /**
  * Orquestador Backend — Sub-Sector "GGAL Specialist" (Pieza 21).
  *
@@ -56,6 +61,7 @@ import {
 import { isExtendedHoursPhase } from '../core/sessions.js';
 import { evaluateDualProbabilityDensity, type DualProbabilityOutput, type HistoricalDualObservation, type OptionSliceIvNode } from '../core/ggal/dualDensity.js';
 import {
+  classifySessionRegime,
   evaluateParityGap,
   type CausalSpreadObservation,
   type LocalOptionPreOpenInput,
@@ -268,6 +274,8 @@ export interface GgalSpecialistRuntimeDeps {
   readonly env?: NodeJS.ProcessEnv;
   readonly arFeedRouter?: ArFeedRouter;
   readonly oratsClient?: OratsHybridClient;
+  readonly storageDir?: string | null;
+  readonly pitLedgers?: PitLedgersStore;
 }
 
 export interface GgalTelemetryHeaderDto {
@@ -1596,6 +1604,7 @@ export class GgalSpecialistRuntime {
 
   private readonly anexoBReportsByDate = new Map<string, AnexoBStoredRecord>();
   private latestAnexoBReportDate: string | null = null;
+  private readonly pitLedgers: PitLedgersStore;
 
   private get anexoBStore(): AnexoBStoredRecord | null {
     return this.getAnexoBState();
@@ -1679,6 +1688,23 @@ export class GgalSpecialistRuntime {
         nowMsFn: this.nowMsFn,
         secrets: this.secrets,
       });
+    this.pitLedgers =
+      deps.pitLedgers ??
+      new PitLedgersStore({
+        ...(deps.storageDir !== undefined ? { storageDir: deps.storageDir } : {}),
+        env:
+          deps.env !== undefined
+            ? {
+                ...(process.env['VITEST'] !== undefined ? { VITEST: process.env['VITEST'] } : {}),
+                ...(process.env['NODE_ENV'] !== undefined ? { NODE_ENV: process.env['NODE_ENV'] } : {}),
+                ...deps.env,
+              }
+            : process.env,
+      });
+    const hydratedAnexoB = this.pitLedgers.getAllLatestAnexoBByDate();
+    for (const [, record] of hydratedAnexoB) {
+      this.applyAnexoBToMemoryAndArRuntime(record);
+    }
   }
 
   public startRecorder(): void {
@@ -1700,6 +1726,29 @@ export class GgalSpecialistRuntime {
       clearInterval(this.recorderTimer);
       this.recorderTimer = null;
     }
+  }
+
+  public async flushPersistence(): Promise<void> {
+    await Promise.all([
+      this.pitLedgers.flushPersistence(),
+      typeof this.arRuntime.flushPersistence === 'function'
+        ? this.arRuntime.flushPersistence()
+        : Promise.resolve(),
+      typeof this.runtime.flushPersistence === 'function'
+        ? this.runtime.flushPersistence()
+        : Promise.resolve(),
+    ]);
+  }
+
+  public getKappaOuLedgerEntries(filter?: {
+    readonly tradeDate?: string;
+    readonly sessionRegime?: string;
+  }): readonly KappaOuLedgerEntry[] {
+    return this.pitLedgers.getKappaOuEntries(filter);
+  }
+
+  public getPitLedgersDiagnostics(): PitLedgersDiagnostics {
+    return this.pitLedgers.getDiagnostics();
   }
 
   public getRecorderStatus(): GgalRecorderStatusDto {
@@ -1741,11 +1790,30 @@ export class GgalSpecialistRuntime {
     return reportDate === null ? null : this.anexoBReportsByDate.get(reportDate) ?? null;
   }
 
+  public getAnexoBCausalState(
+    effectiveTradeDate: string,
+    evaluationUtcSec?: number,
+  ): AnexoBStoredRecord | null {
+    return this.pitLedgers.resolveCausalAnexoB(effectiveTradeDate, {
+      ...(evaluationUtcSec !== undefined ? { evaluationUtcSec } : {}),
+    });
+  }
+
+  private resolveCausalAnexoBForUtcSec(asOfUtcSec: number): AnexoBStoredRecord | null {
+    if (!Number.isInteger(asOfUtcSec) || asOfUtcSec <= 0) {
+      return this.anexoBStore;
+    }
+    const effectiveTradeDate = getBuenosAiresParts(asOfUtcSec).dateKey;
+    return this.pitLedgers.resolveCausalAnexoB(effectiveTradeDate, {
+      evaluationUtcSec: asOfUtcSec,
+    });
+  }
+
   public getAnexoBByExpiry(reportDate?: string): AnexoBStoredRecord['byExpiry'] {
     return this.getAnexoBState(reportDate)?.byExpiry ?? {};
   }
 
-  private storeAnexoB(record: AnexoBStoredRecord): void {
+  private applyAnexoBToMemoryAndArRuntime(record: AnexoBStoredRecord): void {
     this.anexoBReportsByDate.set(record.asOfDate, record);
     if (this.latestAnexoBReportDate !== null && record.asOfDate < this.latestAnexoBReportDate) return;
     this.latestAnexoBReportDate = record.asOfDate;
@@ -1788,10 +1856,24 @@ export class GgalSpecialistRuntime {
     this.arRuntime.setAnexoBOpenInterest(byContract);
   }
 
-  public ingestAnexoB(body: AnexoBIngestRequest): GgalAnexoBIngestResponse {
+  private storeAnexoB(
+    record: AnexoBStoredRecord,
+    options: { readonly availableFromUtcSec?: number | null } = {},
+  ): void {
+    this.pitLedgers.recordAnexoBSnapshot(record, options);
+    this.applyAnexoBToMemoryAndArRuntime(record);
+  }
+
+  public ingestAnexoB(
+    body: AnexoBIngestRequest & { readonly availableFromUtcSec?: number | null },
+  ): GgalAnexoBIngestResponse {
     const nowUtcSec = Math.floor(this.nowMsFn() / 1_000);
     const parsed = parseAnexoBIamcInput(body, nowUtcSec, this.arHolidays);
-    this.storeAnexoB(parsed);
+    this.storeAnexoB(parsed, {
+      ...(body.availableFromUtcSec !== undefined
+        ? { availableFromUtcSec: body.availableFromUtcSec }
+        : {}),
+    });
     const { rows, ...metadata } = parsed;
     return { ok: true, record: { ...metadata, previewRows: rows.slice(0, 25) } };
   }
@@ -2441,8 +2523,9 @@ export class GgalSpecialistRuntime {
     const data912AgeSec = d912Ts === null ? Number.NaN : asOfUtcSec - d912Ts;
     const massiveAgeSec = massiveTs !== null ? asOfUtcSec - massiveTs : null;
 
+    const causalAnexoB = this.resolveCausalAnexoBForUtcSec(asOfUtcSec);
     const hasAnexoB =
-      anexoBPartitionMatch !== undefined ? anexoBPartitionMatch.matched : this.anexoBStore !== null;
+      anexoBPartitionMatch !== undefined ? anexoBPartitionMatch.matched : causalAnexoB !== null;
     const anexoBStatus: 'T-1 ANEXO B' | 'NO_DATA' = hasAnexoB ? 'T-1 ANEXO B' : 'NO_DATA';
 
     let feedStatus: GgalBadgeMode;
@@ -2539,7 +2622,7 @@ export class GgalSpecialistRuntime {
       anexoBAsOfDate:
         anexoBPartitionMatch !== undefined
           ? anexoBPartitionMatch.reportDate
-          : (this.anexoBStore?.asOfDate ?? null),
+          : (causalAnexoB?.asOfDate ?? null),
       anexoBLagTradingDays: overrideAnexoBLag ?? null,
       recorder: this.getRecorderStatus(),
       providerErrors: visibleErrors,
@@ -3255,6 +3338,34 @@ export class GgalSpecialistRuntime {
     };
 
     const output = evaluateParityGap(input);
+    const sessionMeta = classifySessionRegime(
+      bundle.asOfUtcSec,
+      this.arHolidays,
+      this.usHolidays,
+    );
+    const hasAl30 = Number.isFinite(output.ccl.cclAl30_24h) && output.ccl.cclAl30_24h > 0;
+    const hasGd30 = Number.isFinite(output.ccl.cclGd30_24h) && output.ccl.cclGd30_24h > 0;
+    const cclBenchmarkSource =
+      hasAl30 && hasGd30
+        ? 'SOVEREIGN_AL30_GD30_24H'
+        : hasAl30
+          ? 'SOVEREIGN_AL30_24H'
+          : hasGd30
+            ? 'SOVEREIGN_GD30_24H'
+            : spreadHist.observations.length > 0
+              ? 'HISTORICAL_SOVEREIGN_SPREAD_SERIES'
+              : 'UNAVAILABLE';
+    this.pitLedgers.recordKappaOuCalibration({
+      asOfUtcSec: bundle.asOfUtcSec,
+      tradeDate: sessionMeta.arDateKey,
+      sessionRegime: output.sessionRegime,
+      bymaScheduleEra: sessionMeta.bymaScheduleEra,
+      kappaPerDay: output.ouCalibration.kappaPerDay,
+      halfLifeDays: output.ouCalibration.halfLifeDays,
+      sampleSize: output.ouCalibration.observationsUsed,
+      phiHat: output.ouCalibration.phi,
+      cclBenchmarkSource,
+    });
     return {
       output,
       marketMode,
@@ -4278,13 +4389,14 @@ export class GgalSpecialistRuntime {
     const front = requested
       ? candidates.length === 1 ? candidates[0] ?? null : null
       : selectLiquidFrontAndBackExpiries(bundle.ggalOptions).front;
-    const partition = front === null ? null : selectAnexoBPartition(this.anexoBStore, {
+    const causalAnexoB = this.resolveCausalAnexoBForUtcSec(bundle.asOfUtcSec);
+    const partition = front === null ? null : selectAnexoBPartition(causalAnexoB, {
       contractualExpiry: front.expirationDate, expiryCode: front.expiryCode,
     }).partition;
     const responseMetadata = {
       dealerSignBasis: 'THEORETICAL_DEALER_PROXY' as const,
       targetExpiry: requested ?? front?.expirationDate ?? null,
-      anexoBByExpiry: this.getAnexoBByExpiry(),
+      anexoBByExpiry: causalAnexoB?.byExpiry ?? {},
     };
 
     const data912TotalOiFallback: GgalData912OiFallbackItemDto[] = [];
@@ -4676,9 +4788,10 @@ export class GgalSpecialistRuntime {
 
     const bymaChain: BymaStrategyOptionQuote[] = [];
     let optBasis: ExecutionPriceBasis = spots.basis;
+    const causalAnexoB = this.resolveCausalAnexoBForUtcSec(bundle.asOfUtcSec);
     const selectedExpiries = back !== null ? [front, back] : [front];
     for (const exp of selectedExpiries) {
-      const partition = selectAnexoBPartition(this.anexoBStore, {
+      const partition = selectAnexoBPartition(causalAnexoB, {
         contractualExpiry: exp.expirationDate, expiryCode: exp.expiryCode,
       }).partition;
       for (const c of [...exp.calls, ...exp.puts]) {
@@ -4751,12 +4864,12 @@ export class GgalSpecialistRuntime {
       filterThresholds: {
         ...(reqBody.minBymaOiNominals !== undefined
           ? { minBymaOiNominals: reqBody.minBymaOiNominals }
-          : this.anexoBStore === null || isEodMode
+          : causalAnexoB === null || isEodMode
             ? { minBymaOiNominals: 0 }
             : {}),
         ...(reqBody.minOpraOiContracts !== undefined
           ? { minOpraOiContracts: reqBody.minOpraOiContracts }
-          : this.anexoBStore === null || isEodMode
+          : causalAnexoB === null || isEodMode
             ? { minOpraOiContracts: 0 }
             : {}),
         ...(reqBody.minEvToCostMultiple !== undefined ? { minEvToRoundTripCostMultiple: reqBody.minEvToCostMultiple } : {}),
@@ -5127,7 +5240,8 @@ export class GgalSpecialistRuntime {
         : [];
 
     const tickSizeArs = Number.isFinite(optBid) && optBid < 100 ? 0.5 : 1.0;
-    const targetPartition = selectAnexoBPartition(this.anexoBStore, {
+    const causalAnexoB = this.resolveCausalAnexoBForUtcSec(bundle.asOfUtcSec);
+    const targetPartition = selectAnexoBPartition(causalAnexoB, {
       contractualExpiry: targetContract.expirationDate, expiryCode: targetContract.expiryCode,
     }).partition;
     const targetIdentity = targetPartition?.identities.find((entry) =>
@@ -5443,9 +5557,14 @@ export class GgalSpecialistRuntime {
       bymaClearingHealthy: bymaClearingConfigured && bundle.ggalOptions.expiries.length > 0,
       bymaClearingLastMsgUtcSec: bymaClearingConfigured ? bundle.asOfUtcSec : null,
       bymaClearingError: null,
-      anexoBLoaded: this.anexoBStore !== null,
-      anexoBLastMsgUtcSec: this.anexoBStore?.ingestedAtUtcSec ?? null,
-      anexoBError: this.anexoBStore === null ? this.anexoBBgLastError : null,
+      ...(() => {
+        const causalAnexoB = this.resolveCausalAnexoBForUtcSec(bundle.asOfUtcSec);
+        return {
+          anexoBLoaded: causalAnexoB !== null,
+          anexoBLastMsgUtcSec: causalAnexoB?.ingestedAtUtcSec ?? null,
+          anexoBError: causalAnexoB === null ? this.anexoBBgLastError : null,
+        };
+      })(),
       data912Reachable: bundle.liveStocks.length > 0 || bundle.ggalDetail.stock !== null,
       data912LastMsgUtcSec:
         bundle.liveStocks.length > 0 || bundle.ggalDetail.stock !== null
@@ -5800,7 +5919,8 @@ export class GgalSpecialistRuntime {
     });
 
     const { front } = selectLiquidFrontAndBackExpiries(bundle.ggalOptions);
-    const partition = front === null ? null : selectAnexoBPartition(this.anexoBStore, {
+    const causalAnexoBForRisk = this.resolveCausalAnexoBForUtcSec(bundle.asOfUtcSec);
+    const partition = front === null ? null : selectAnexoBPartition(causalAnexoBForRisk, {
       contractualExpiry: front.expirationDate, expiryCode: front.expiryCode,
     }).partition;
     const anexoTotals = partition?.totals;
@@ -6074,9 +6194,14 @@ export class GgalSpecialistRuntime {
       bymaClearingHealthy: false,
       bymaClearingLastMsgUtcSec: null,
       bymaClearingError: null,
-      anexoBLoaded: this.anexoBStore !== null,
-      anexoBLastMsgUtcSec: this.anexoBStore?.ingestedAtUtcSec ?? null,
-      anexoBError: this.anexoBStore === null ? this.anexoBBgLastError : null,
+      ...(() => {
+        const causalAnexoB = this.resolveCausalAnexoBForUtcSec(asOfUtcSec);
+        return {
+          anexoBLoaded: causalAnexoB !== null,
+          anexoBLastMsgUtcSec: causalAnexoB?.ingestedAtUtcSec ?? null,
+          anexoBError: causalAnexoB === null ? this.anexoBBgLastError : null,
+        };
+      })(),
       data912Reachable: liveStocksCount > 0,
       data912LastMsgUtcSec: liveStocksCount > 0 ? asOfUtcSec : null,
       data912Error: null,
@@ -6336,7 +6461,8 @@ export class GgalSpecialistRuntime {
     );
 
     const greekProfile: GgalStrikeGreekProfileRow[] = [];
-    const frontPartition = frontByma === null ? null : selectAnexoBPartition(this.anexoBStore, {
+    const causalAnexoB = this.resolveCausalAnexoBForUtcSec(Math.floor(this.nowMsFn() / 1_000));
+    const frontPartition = frontByma === null ? null : selectAnexoBPartition(causalAnexoB, {
       contractualExpiry: frontByma.expirationDate, expiryCode: frontByma.expiryCode,
     }).partition;
     const anexoByStrike = new Map((frontPartition?.rows ?? []).map((r) => [r.strikeArs, r]));

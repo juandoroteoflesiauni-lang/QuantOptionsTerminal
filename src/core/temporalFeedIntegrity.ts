@@ -1,5 +1,10 @@
 import { getBuenosAiresParts, GGAL_ADR_RATIO } from './ggal/types.js';
 import { getMarketParts } from './sessions.js';
+import {
+  evaluatePitMarketCalendar,
+  type PitMarketCalendarEvaluation,
+  type SettlementTerm,
+} from './pitCalendar.js';
 
 export const MIN_PLAUSIBLE_EPOCH_SEC = 946_684_800;
 export const MAX_PLAUSIBLE_EPOCH_SEC = 4_102_444_800;
@@ -135,22 +140,54 @@ export function evaluateCclContemporaneity(input: {
   readonly ratio?: number;
   readonly maxAllowedSkewSec?: number;
   readonly maxLegAgeSec?: number;
+  readonly arHolidays?: readonly string[];
+  readonly usHolidays?: readonly string[];
+  readonly settlementTerm?: SettlementTerm;
+  readonly assumeValidSessionWhenUnverified?: boolean;
 }): CclTemporalValuation {
   const { byma, adr, evaluationNowSec, marketRegime, ratio = GGAL_ADR_RATIO } = input;
+  const evalNowValid = validUtcSec(evaluationNowSec);
   const bymaTimestamp = validUtcSec(byma.timeSec);
   const adrTimestamp = validUtcSec(adr.timeSec);
-  const bymaAgeSec = bymaTimestamp === null ? null : evaluationNowSec - bymaTimestamp;
-  const adrAgeSec = adrTimestamp === null ? null : evaluationNowSec - adrTimestamp;
-  const eod = input.isEodMode === true || marketRegime === 'CLOSED';
-  const maxAllowedSkewSec = eod ? CCL_EOD_MAX_SKEW_SEC
-    : marketRegime === 'OVERLAP' ? input.maxAllowedSkewSec ?? CCL_OVERLAP_MAX_SKEW_SEC : null;
+  const bymaReceivedAt = validUtcSec(byma.receivedAtSec);
+  const adrReceivedAt = validUtcSec(adr.receivedAtSec);
+  const bymaAgeSec = bymaTimestamp === null || evalNowValid === null ? null : evaluationNowSec - bymaTimestamp;
+  const adrAgeSec = adrTimestamp === null || evalNowValid === null ? null : evaluationNowSec - adrTimestamp;
+
+  const calendarEval: PitMarketCalendarEvaluation | null =
+    evalNowValid !== null
+      ? evaluatePitMarketCalendar(evalNowValid, {
+          ...(input.arHolidays !== undefined ? { arHolidays: input.arHolidays } : {}),
+          ...(input.usHolidays !== undefined ? { usHolidays: input.usHolidays } : {}),
+          ...(input.settlementTerm !== undefined ? { settlementTerm: input.settlementTerm } : {}),
+          ...(input.assumeValidSessionWhenUnverified !== undefined
+            ? { assumeValidSessionWhenUnverified: input.assumeValidSessionWhenUnverified }
+            : {}),
+        })
+      : null;
+
+  const eod = input.isEodMode === true || (marketRegime === 'CLOSED' && input.isEodMode !== false);
+  // Condición necesaria estricta de solapamiento causal real (INV-05):
+  // requiere tanto régimen declarado OVERLAP como apertura efectiva simultánea BYMA + US en el calendario causal.
+  const hasVerifiedOverlap =
+    marketRegime === 'OVERLAP' &&
+    calendarEval !== null &&
+    calendarEval.bymaOpen &&
+    calendarEval.nyOpen &&
+    calendarEval.hasEffectiveOverlap;
+
+  const maxAllowedSkewSec = eod
+    ? CCL_EOD_MAX_SKEW_SEC
+    : hasVerifiedOverlap
+      ? (input.maxAllowedSkewSec ?? CCL_OVERLAP_MAX_SKEW_SEC)
+      : null;
   const maxLegAgeSec = input.maxLegAgeSec ?? CCL_OVERLAP_MAX_LEG_AGE_SEC;
   const legSkewSec = bymaTimestamp === null || adrTimestamp === null ? null : Math.abs(bymaTimestamp - adrTimestamp);
   const sameTradingDay = bymaTimestamp === null || adrTimestamp === null ? null
     : resolveGgalMarketSessionDateKey(bymaTimestamp, 'ARS') === resolveGgalMarketSessionDateKey(adrTimestamp, 'ADR');
   const base = {
     bymaTimestamp, adrTimestamp, bymaAgeSec, adrAgeSec, legSkewSec, sameTradingDay, maxAllowedSkewSec, marketRegime,
-    bymaReceivedAt: validUtcSec(byma.receivedAtSec), adrReceivedAt: validUtcSec(adr.receivedAtSec),
+    bymaReceivedAt, adrReceivedAt,
   };
   const missingByma = !Number.isFinite(byma.price) || byma.price <= 0;
   const missingAdr = !Number.isFinite(adr.price) || adr.price <= 0;
@@ -167,16 +204,24 @@ export function evaluateCclContemporaneity(input: {
   if (missingByma) return result('MISSING_LEG', 'MISSING_BYMA_LEG');
   if (missingAdr) return result('MISSING_LEG', 'MISSING_ADR_LEG');
   if (bymaTimestamp === null || adrTimestamp === null || legSkewSec === null ||
-    bymaAgeSec === null || adrAgeSec === null || validUtcSec(evaluationNowSec) === null || !Number.isFinite(value)) {
+    bymaAgeSec === null || adrAgeSec === null || evalNowValid === null || !Number.isFinite(value)) {
     return result('MISSING_LEG', 'INVALID_TIMESTAMP');
   }
-  if (bymaAgeSec < -5 || adrAgeSec < -5) return result('STALE_LEG', 'FUTURE_CLOCK_SKEW');
+  // Guarda anti-look-ahead estricta: ninguna observación posterior a evaluationNowSec es causalmente disponible.
+  if (
+    bymaAgeSec < 0 ||
+    adrAgeSec < 0 ||
+    (bymaReceivedAt !== null && bymaReceivedAt > evalNowValid) ||
+    (adrReceivedAt !== null && adrReceivedAt > evalNowValid)
+  ) {
+    return result('STALE_LEG', 'FUTURE_CLOCK_SKEW');
+  }
   const valuationTimestamp = Math.min(bymaTimestamp, adrTimestamp);
   if (!sameTradingDay || (eod && legSkewSec > CCL_EOD_MAX_SKEW_SEC)) {
     return result('SKEW_DEGRADED', 'CROSS_SESSION_DAY_MISMATCH');
   }
   if (eod) return result('EOD_CLOSE_REF', null, valuationTimestamp);
-  if (maxAllowedSkewSec === null) return result('SKEW_DEGRADED', 'NON_OVERLAP_REGIME');
+  if (!hasVerifiedOverlap || maxAllowedSkewSec === null) return result('SKEW_DEGRADED', 'NON_OVERLAP_REGIME');
   if (legSkewSec > maxAllowedSkewSec) return result('SKEW_DEGRADED', 'LEG_SKEW_EXCEEDED');
   if (bymaAgeSec > maxLegAgeSec) return result('STALE_LEG', 'BYMA_LEG_STALE');
   if (adrAgeSec > maxLegAgeSec) return result('STALE_LEG', 'ADR_LEG_STALE');

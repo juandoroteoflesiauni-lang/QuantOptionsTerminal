@@ -76,13 +76,14 @@ import {
   FX_EASE,
   HIST_MEDIAN_IV,
   LOT,
-  PricedLeg,
+  type PricedLeg,
   atmIv,
-  bsPrice,
   fk,
   makeMarket,
   ncdf,
   priceLegs,
+  priceOptionCanonical,
+  resolveDefaultExerciseStyle,
 } from './options/engine';
 
 const LazyVirtualizedOptionChainTable = createRegisteredLazyModule('opciones:cadena', () =>
@@ -2007,6 +2008,10 @@ export const OptionsModule: React.FC<{
   const vannaRegimeView = exposureSummaryView?.vannaRegime ?? null;
   const charmPinStrikeView = exposureSummaryView?.charmPinStrike ?? null;
 
+  const builderExerciseStyle = useMemo(
+    () => resolveDefaultExerciseStyle(upperUnderlying, underlyingMeta.market),
+    [upperUnderlying, underlyingMeta.market],
+  );
   const builderAnalytics = useMemo(
     () => activeSubView === 'armado'
       ? computeBuilderAnalytics(
@@ -2016,11 +2021,27 @@ export const OptionsModule: React.FC<{
         simIvShift,
         simTlr,
         displaySpot,
-        activeExpiry?.daysToExpiry ?? 30,
+        activeExpiry?.daysToExpiry ?? Number.NaN,
         activeExpiry?.rows ?? [],
-        bsZeroDteFloorDays
+        bsZeroDteFloorDays,
+        {
+          dividendYield: activeDividendYield,
+          exerciseStyle: builderExerciseStyle,
+        },
       ) : null,
-    [activeSubView, legs, simSpot, simDaysLeft, simIvShift, simTlr, displaySpot, activeExpiry, bsZeroDteFloorDays]
+    [
+      activeSubView,
+      legs,
+      simSpot,
+      simDaysLeft,
+      simIvShift,
+      simTlr,
+      displaySpot,
+      activeExpiry,
+      bsZeroDteFloorDays,
+      activeDividendYield,
+      builderExerciseStyle,
+    ]
   );
 
   const formatStrike = (value: number): string =>
@@ -4986,17 +5007,28 @@ export const OptionsModule: React.FC<{
                       const gross = (isBuy ? -1 : 1) * leg.premium * leg.qty * mult;
                       const fee = Math.abs(gross) * (leg.type === 'Subyacente' ? 0.0008 * 1.21 : COMMISSION_RATE);
                       const net = gross - fee;
-                      const rateDec = Number.isFinite(simTlr) && simTlr >= 0 ? Math.log(1 + simTlr / 100) : 0;
+                      const rateDec =
+                        Number.isFinite(simTlr) && simTlr > -100
+                          ? Math.log1p(simTlr / 100)
+                          : Number.NaN;
+                      const shiftedSigma =
+                        Number.isFinite(leg.iv) && leg.iv > 0 && leg.iv + simIvShift > 0
+                          ? (leg.iv + simIvShift) / 100
+                          : Number.NaN;
                       const bsTheoretical =
                         leg.type === 'Subyacente'
                           ? simSpot
-                          : bsPrice(
+                          : priceOptionCanonical(
                               leg.type === 'Call' ? 'C' : 'P',
                               Number.isFinite(simSpot) ? simSpot : displaySpot,
                               leg.strike,
                               Math.max(simDaysLeft, bsZeroDteFloorDays),
-                              Math.max(0.02, (leg.iv + simIvShift) / 100),
-                              rateDec
+                              shiftedSigma,
+                              rateDec,
+                              {
+                                dividendYield: activeDividendYield,
+                                exerciseStyle: builderExerciseStyle,
+                              },
                             );
                       const diffBs =
                         Number.isFinite(bsTheoretical) && bsTheoretical > 0 && leg.premium > 0
@@ -5163,18 +5195,18 @@ export const OptionsModule: React.FC<{
               </div>
 
               <div className="p-3 rounded-[10px] bg-[#0B0E14] border border-[#1E222D]">
-                <div className="text-[10px] font-mono-num uppercase text-[#787B86]">PROB. DE GANAR (PoP)</div>
+                <div className="text-[10px] font-mono-num uppercase text-[#787B86]">PROB. DE GANAR (PoP ℚ)</div>
                 <div className="font-mono-num text-[16px] font-bold text-[#FFFFFF] mt-0.5">
                   {Number.isFinite(builderAnalytics.pop) ? `${fmtNum(builderAnalytics.pop * 100, 1)} %` : '—'}
                 </div>
-                <div className="text-[10.5px] text-[#787B86]">Distribución log-normal</div>
+                <div className="text-[10.5px] text-[#787B86]">Medida neutral al riesgo ℚ (log-normal)</div>
               </div>
 
               <div className="p-3 rounded-[10px] bg-[#0B0E14] border border-[#1E222D]">
                 <div className="text-[10px] font-mono-num uppercase text-[#787B86]">PRECIOS DE EMPATE</div>
                 <div className="font-mono-num text-[15px] font-bold text-[#FFFFFF] mt-0.5 truncate">
                   {builderAnalytics.breakevens.length > 0
-                    ? builderAnalytics.breakevens.slice(0, 2).map((b) => `$${fmtNum(b, 0)}`).join(' · ')
+                    ? builderAnalytics.breakevens.map((b) => `$${fmtNum(b, 0)}`).join(' · ')
                     : '—'}
                 </div>
                 <div className="text-[10.5px] font-mono-num text-[#787B86]">

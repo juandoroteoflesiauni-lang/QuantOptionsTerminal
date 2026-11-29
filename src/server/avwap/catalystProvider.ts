@@ -179,6 +179,7 @@ export const WHAM_SUPPORTED_ETFS: ReadonlySet<string> = new Set(['SPY', 'QQQ', '
 export const DEFAULT_EOD_TTL_MS = 6 * 3_600 * 1_000;
 export const DEFAULT_GLOBAL_TTL_MS = 12 * 3_600 * 1_000;
 export const DEFAULT_LIVE_ORATS_TTL_MS = 90_000;
+export const DEFAULT_SPY_IV_TTL_MS = 10 * 60_000;
 export const DEFAULT_HIST_SUMMARY_TTL_MS = 24 * 3_600 * 1_000;
 const OPRA_OI_FLOOR_DATE = '2022-09-01';
 
@@ -751,6 +752,7 @@ export class InstitutionalCatalystProvider {
   private oratsCursor = 0;
   private readonly cache = new Map<string, TtlCacheRecord<unknown>>();
   private readonly inFlight = new Map<string, Promise<unknown>>();
+  private spyIv30dDecCache: { readonly value: number; readonly fetchedAtMs: number } | null = null;
 
   public constructor(deps: InstitutionalCatalystProviderDeps = {}) {
     const env = deps.env ?? {};
@@ -1016,6 +1018,50 @@ export class InstitutionalCatalystProvider {
     };
   }
 
+  public peekCachedSpyIv30dDec(): number | null {
+    if (this.spyIv30dDecCache === null) {
+      return null;
+    }
+    const { value, fetchedAtMs } = this.spyIv30dDecCache;
+    if (!Number.isFinite(value) || value <= 0) {
+      return null;
+    }
+    if (this.nowMsFn() - fetchedAtMs > DEFAULT_SPY_IV_TTL_MS) {
+      return null;
+    }
+    return value;
+  }
+
+  public async fetchSpyIv30dDec(): Promise<number | null> {
+    if (this.allowedOratsKeys.length === 0) {
+      return null;
+    }
+    try {
+      const iv = await this.getOrLoad(
+        'orats:spy_iv30d_dec',
+        DEFAULT_SPY_IV_TTL_MS,
+        false,
+        async () => {
+          const raw = await this.fetchOratsJson('/live/summaries?ticker=SPY');
+          const rows = extractRowsArray(raw);
+          const norm = rows[0] !== undefined ? normalizeOratsSummaryRow(rows[0]) : null;
+          if (norm !== null && Number.isFinite(norm.iv30dDec) && norm.iv30dDec > 0) {
+            this.spyIv30dDecCache = { value: norm.iv30dDec, fetchedAtMs: this.nowMsFn() };
+            return norm.iv30dDec;
+          }
+          return null;
+        },
+      );
+      if (iv !== null && Number.isFinite(iv) && iv > 0) {
+        this.spyIv30dDecCache = { value: iv, fetchedAtMs: this.nowMsFn() };
+        return iv;
+      }
+      return null;
+    } catch {
+      return this.peekCachedSpyIv30dDec();
+    }
+  }
+
   public async fetchHistoricalSummaryForDate(
     rawSymbol: string,
     tradeDate: string,
@@ -1150,6 +1196,9 @@ export class InstitutionalCatalystProvider {
       summaryRes.status === 'fulfilled' ? extractRowsArray(summaryRes.value) : [];
     const summary =
       summaryRows[0] !== undefined ? normalizeOratsSummaryRow(summaryRows[0]) : null;
+    if (symbol === 'SPY' && summary !== null && Number.isFinite(summary.iv30dDec) && summary.iv30dDec > 0) {
+      this.spyIv30dDecCache = { value: summary.iv30dDec, fetchedAtMs };
+    }
 
     const coresRows =
       coresRes.status === 'fulfilled' ? extractRowsArray(coresRes.value) : [];

@@ -11,11 +11,21 @@ import type {
 } from '../../../src/core/ggal/bymaContractResolver.js';
 import type {
   AvwapAlignedLevelType,
+  AvwapAnchorFamily,
   AvwapDegradationFlag,
   AvwapEmpiricalRole,
   AvwapGammaRegime,
+  AvwapLifecycleState,
+  AvwapPolarity,
+  AvwapTimeframe,
   AvwapVolRegime,
+  WelfordState,
 } from '../../../src/core/avwap/types.js';
+import type {
+  InstitutionalAvwapBandSeries,
+  InstitutionalAvwapCurvePoint,
+  InstitutionalAvwapWelfordCheckpoint,
+} from '../../../src/core/avwap/causalCandidates.js';
 
 export type FeedStatus = 'LIVE' | 'EOD_CIERRE' | 'DIFERIDO_20M' | 'PARTIAL' | 'NO_DATA';
 
@@ -1384,8 +1394,60 @@ export interface UsVolSliceSummaryDto {
   readonly quotePolicy?: 'RTH_STRICT_BBO' | 'EOD_CLOSE_REF';
 }
 
+export interface InstitutionalAvwapAnchorDto {
+  readonly anchorId: string;
+  readonly id?: string;
+  readonly family: AvwapAnchorFamily;
+  readonly category?: AvwapAnchorFamily;
+  readonly polarity?: AvwapPolarity;
+  readonly label?: string | null;
+  readonly anchorDate?: string | null;
+  readonly anchorTimeSec?: number | null;
+  readonly anchorTsSec?: number | null;
+  readonly anchorTsMs?: number | null;
+  readonly avwap: number | null;
+  readonly distanceAtr: number | null;
+  readonly zScorePath?: number | null;
+  readonly lifecycleState: AvwapLifecycleState;
+  readonly lifecycle?: AvwapLifecycleState;
+  readonly visibleOnChart?: boolean;
+  readonly pinchPartnerId?: string | null;
+  readonly decayReasons?: readonly ('COHORT_DECAY' | 'CHOP_SATURATION' | 'FLAT_SLOPE')[];
+  readonly cohortSurvival?: number | null;
+  readonly floatIsNonPit?: boolean;
+  readonly orIvXern20dDec?: number | null;
+  readonly elapsedTradingDays?: number | null;
+  readonly preWindowSeed?: WelfordState | null;
+  readonly dailyCheckpoints?: readonly InstitutionalAvwapWelfordCheckpoint[];
+  readonly series?: readonly InstitutionalAvwapCurvePoint[];
+  readonly bandSeries?: InstitutionalAvwapBandSeries;
+  readonly iass?: {
+    readonly scoreConservative?: number | null;
+    readonly dataCoverage?: number | null;
+    readonly pillarScores?: Readonly<{
+      readonly M?: number | null;
+      readonly D?: number | null;
+      readonly F?: number | null;
+      readonly S?: number | null;
+    }>;
+    readonly tier?: string | null;
+  } | null;
+  readonly bands?: {
+    readonly upper1?: number | null;
+    readonly lower1?: number | null;
+    readonly upper2?: number | null;
+    readonly lower2?: number | null;
+    readonly upper2_5?: number | null;
+    readonly lower2_5?: number | null;
+    readonly sigmaHybrid?: number | null;
+    readonly bandSource?: 'HYBRID_ORATS_WELFORD' | 'WELFORD_ONLY_FALLBACK' | null;
+  } | null;
+  readonly degradationFlags?: readonly AvwapDegradationFlag[];
+}
+
 export interface InstitutionalAvwapConfluenceContextDto {
   readonly role: AvwapEmpiricalRole;
+  readonly timeframe?: AvwapTimeframe;
   readonly bounceConfluenceScore: number | null;
   readonly breakoutConfluenceScore: number | null;
   readonly netGexNormalizedG: number | null;
@@ -1413,6 +1475,9 @@ export interface InstitutionalAvwapConfluenceContextDto {
   readonly flags: readonly AvwapDegradationFlag[];
   readonly bounceMultiplier: number | null;
   readonly breakoutMultiplier: number | null;
+  readonly anchors?: readonly InstitutionalAvwapAnchorDto[];
+  readonly opexResetMarkerDates?: readonly string[];
+  readonly degradationFlags?: readonly AvwapDegradationFlag[];
 }
 
 export interface UsSnapshotResponseDto {

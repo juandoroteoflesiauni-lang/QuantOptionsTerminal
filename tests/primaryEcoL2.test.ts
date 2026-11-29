@@ -282,11 +282,12 @@ describe('Primary Eco Valores XOMS — L2 BYMA 5 puntas (MERV) + curva ROFEX', (
       messageHandlers: [],
     };
     let authCalls = 0;
+    let testNowMs = TEST_NOW_MS;
     const marketdataGetPaths: string[] = [];
 
     const client = new PrimaryRofexClient({
       env: ECO_ENV,
-      nowMsFn: () => TEST_NOW_MS,
+      nowMsFn: () => testNowMs,
       wsFactory: createMockWsFactory(harness),
       fetchFn: async (url, init) => {
         await Promise.resolve();
@@ -341,7 +342,7 @@ describe('Primary Eco Valores XOMS — L2 BYMA 5 puntas (MERV) + curva ROFEX', (
     // Ticks ARS hacia el motor del GGAL Specialist (vela ARS + CCL implícito).
     const engineEvents: GgalBarTickEvent[] = [];
     const engine = new GgalTickStreamEngine({
-      nowMsFn: () => TEST_NOW_MS,
+      nowMsFn: () => testNowMs,
       emit: (event) => engineEvents.push(event),
     });
     client.setGgalArsTickListener((tick) => {
@@ -438,6 +439,7 @@ describe('Primary Eco Valores XOMS — L2 BYMA 5 puntas (MERV) + curva ROFEX', (
     expect(firstArs?.bar.close).toBe(7195);
     expect(firstArs?.bar.volume).toBe(100);
     // Frame book-only posterior: solo re-emite el último precio con size 0.
+    testNowMs = FIXTURE_FRAME_TS_MS + 3_500;
     injectMdFrame(harness.messageHandlers, {
       type: 'Md',
       timestamp: FIXTURE_FRAME_TS_MS + 3_000,

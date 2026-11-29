@@ -19,6 +19,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { createCanonicalMonthLiveState, updateCanonicalMonthLive, projectCanonicalMonthLive, quoteCanonicalMonthLive,
   canonicalMonthLiveBucket,
   type CanonicalMonthLiveState } from '../../../src/core/avwapCanonicalMonth';
+import type { AvwapTimeframe } from '../../../src/core/avwap/index';
 import type { Bar } from '../../../src/core/types';
 import { hydrateSessionKeyLevels, projectSessionKeyLevels, updateSessionKeyLevels, quoteSessionKeyLevels, filterAutoAvwapByProximity, institutionalRepresentation,
   type OpeningRangeMinutes, type AutoAvwapProximityMode, type ProximityMemory } from '../../../src/core/sessionKeyLevels';
@@ -76,8 +77,21 @@ import { GexStrikeProfileChart } from './stock-detail/GexStrikeProfileChart';
 import { SyncedLowerPaneChart } from './stock-detail/SyncedLowerPaneChart';
 import {
   buildInstitutionalAvwapContextViewModel,
+  projectVisualInstitutionalAvwapCurve,
   type InstitutionalAvwapChartPriceLine,
+  type ProjectVisualAvwapPoint,
 } from './stock-detail/avwapContextViewModel';
+import {
+  createQuantAvwapChartSlots,
+  EMPTY_QUANT_AVWAP_CURVES,
+  EMPTY_QUANT_CURVE_ENABLED,
+  paintQuantAvwapLiveBar,
+  QUANT_INSTITUTIONAL_CURVE_SLOTS,
+  syncQuantAvwapChartSlots,
+  type QuantAvwapChartSlots,
+  type QuantAvwapCurveRenderItem,
+  type QuantAvwapLinePoint,
+} from './stock-detail/quantAvwapChartSeries';
 import { InstitutionalAvwapContextPanel } from './stock-detail/InstitutionalAvwapContextPanel';
 import { CompanyLogo } from './common/CompanyLogo';
 import { LiveClockBadge } from './common/LiveClockBadge';
@@ -178,6 +192,7 @@ const CHART_TIMEFRAMES: readonly { readonly id: TerminalTimeframe; readonly labe
 ];
 
 type PanoramicAvwapAnchorMode =
+  | 'QUANT_INSTITUTIONAL'
   | 'AUTO_INSTITUTIONAL'
   | 'SESSION_START'
   | 'MONTH_START'
@@ -190,6 +205,7 @@ const PANORAMIC_AVWAP_MODES: readonly {
   readonly id: PanoramicAvwapAnchorMode;
   readonly label: string;
 }[] = [
+  { id: 'QUANT_INSTITUTIONAL', label: 'Cuantitativo (Institucional)' },
   { id: 'AUTO_INSTITUTIONAL', label: 'Auto (Institucional)' },
   { id: 'SESSION_START', label: 'Inicio Sesión' },
   { id: 'MONTH_START', label: 'Inicio Mes' },
@@ -198,6 +214,12 @@ const PANORAMIC_AVWAP_MODES: readonly {
   { id: 'RANGE_HIGH', label: 'Máximo Rango' },
   { id: 'CLICKED_CANDLE', label: 'Clic en Vela' },
 ];
+
+function mapUiTimeframeToAvwapTimeframe(tf: TerminalTimeframe): AvwapTimeframe {
+  if (tf === '1h') return '1H';
+  if (tf === '4h') return '4H';
+  return tf;
+}
 
 const AR_BYMA_OPTIONS_ELIGIBLE = new Set(['GGAL']);
 
@@ -508,7 +530,10 @@ export const StockDetailView: React.FC<{
   }, [cleanTicker, isArMarket]);
 
   const [timeframe, setTimeframe] = useState<TerminalTimeframe>('1D');
-  const [avwapMode, setAvwapMode] = useState<PanoramicAvwapAnchorMode>('MONTH_START');
+  const [avwapMode, setAvwapMode] = useState<PanoramicAvwapAnchorMode>(() =>
+    isArMarket ? 'MONTH_START' : 'QUANT_INSTITUTIONAL',
+  );
+  const prevIsArMarketRef = useRef<boolean>(isArMarket);
   const avwapModeRef = useRef(avwapMode);
   avwapModeRef.current = avwapMode;
   const [clickedAnchorTimeSec, setClickedAnchorTimeSec] = useState<number | null>(null);
@@ -528,8 +553,23 @@ export const StockDetailView: React.FC<{
   const [showVpNodes, setShowVpNodes] = useState<boolean>(true);
   const [intradayTriggersEnabled, setIntradayTriggersEnabled] = useState<boolean>(false);
   const [instAvwapFocusedAnchorId, setInstAvwapFocusedAnchorId] = useState<string | null>(null);
-  const [instAvwapShowFocusedBands, setInstAvwapShowFocusedBands] = useState<boolean>(false);
+  const [instAvwapShowFocusedBands, setInstAvwapShowFocusedBands] = useState<boolean>(true);
+  const [instAvwapWeeklyBandsOverride, setInstAvwapWeeklyBandsOverride] = useState<boolean>(false);
   const [instAvwapShowOpexMarker, setInstAvwapShowOpexMarker] = useState<boolean>(false);
+  const [quantCurveEnabled, setQuantCurveEnabled] = useState<Readonly<Record<string, boolean>>>(
+    EMPTY_QUANT_CURVE_ENABLED,
+  );
+  useEffect(() => {
+    if (prevIsArMarketRef.current !== isArMarket) {
+      prevIsArMarketRef.current = isArMarket;
+      setAvwapMode(isArMarket ? 'MONTH_START' : 'QUANT_INSTITUTIONAL');
+    }
+  }, [isArMarket]);
+  useEffect(() => {
+    setInstAvwapFocusedAnchorId(null);
+    setInstAvwapWeeklyBandsOverride(false);
+    setQuantCurveEnabled(EMPTY_QUANT_CURVE_ENABLED);
+  }, [currentStockKey]);
   const [overlays, setOverlays] = useState<OverlayVisibilityState>({
     emas: true,
     sessionVwap: true,
@@ -1057,10 +1097,11 @@ export const StockDetailView: React.FC<{
     () =>
       buildInstitutionalAvwapContextViewModel({
         context: !isArMarket ? (usSnap?.institutionalAvwapContext ?? null) : null,
-        activeTimeframe: effectiveChartTimeframe,
+        activeTimeframe: mapUiTimeframeToAvwapTimeframe(effectiveChartTimeframe),
         preferences: {
           focusedAnchorId: instAvwapFocusedAnchorId,
           showFocusedBands: instAvwapShowFocusedBands,
+          showWeeklyBandsOverride: instAvwapWeeklyBandsOverride,
           showOpexResetMarker: instAvwapShowOpexMarker,
         },
       }),
@@ -1070,6 +1111,7 @@ export const StockDetailView: React.FC<{
       effectiveChartTimeframe,
       instAvwapFocusedAnchorId,
       instAvwapShowFocusedBands,
+      instAvwapWeeklyBandsOverride,
       instAvwapShowOpexMarker,
     ],
   );
@@ -1250,7 +1292,7 @@ export const StockDetailView: React.FC<{
       bundleAvwapAnchorAvailable = canonical.anchorIndex >= 0;
       bundleAvwapEffectiveAnchorTimeSec = canonical.anchorTimeSec;
       bundleAvwapAnchorDateSec = monthCanonical.seed.anchorTimestamp;
-    } else if (!isAutoAvwapMode) {
+    } else if (avwapMode !== 'AUTO_INSTITUTIONAL' && avwapMode !== 'QUANT_INSTITUTIONAL') {
       // Pieza 50.7 (Bloque A+B): ancla única con fechas civiles del mercado,
       // cobertura acreditada y centro/bandas desde `calculateAnchoredVwap`
       // (HLC3 Welford); el primer punto efectivo fija ancla, fecha y marcador.
@@ -1638,7 +1680,95 @@ export const StockDetailView: React.FC<{
       : null;
   // Pieza 50.5: modo Auto-Institucional (bandas ±σ deshabilitadas; pills por rol).
   const isAutoAvwapMode = avwapMode === 'AUTO_INSTITUTIONAL';
+  const isQuantAvwapMode = !isArMarket && avwapMode === 'QUANT_INSTITUTIONAL';
   const autoAnchorTimeZone = isArMarket ? AR_MARKET_TIMEZONE : US_MARKET_TIMEZONE;
+
+  const quantAvwapCurves = useMemo<readonly QuantAvwapCurveRenderItem[]>(() => {
+    if (!isQuantAvwapMode || !chartBundle.barsAvailable || chartBundle.bars.length === 0) {
+      return EMPTY_QUANT_AVWAP_CURVES;
+    }
+    const visibleAnchors = institutionalAvwapVm.visibleAnchors.slice(0, QUANT_INSTITUTIONAL_CURVE_SLOTS);
+    if (visibleAnchors.length === 0) {
+      return EMPTY_QUANT_AVWAP_CURVES;
+    }
+    const coreBars = toWeeklyResampleBars(chartBundle.bars);
+    const avwapTf = mapUiTimeframeToAvwapTimeframe(effectiveChartTimeframe);
+    const isIntradayTf = avwapTf !== '1D' && avwapTf !== '1W';
+    const items: QuantAvwapCurveRenderItem[] = [];
+    for (const anchor of visibleAnchors) {
+      const proj = projectVisualInstitutionalAvwapCurve({
+        bars: coreBars,
+        timeframe: avwapTf,
+        anchorTimeSec: anchor.anchorTimeSec,
+        anchorDate: anchor.anchorDate,
+        preWindowSeed: anchor.preWindowSeed,
+        dailyCheckpoints: anchor.dailyCheckpoints,
+        serverSeries: anchor.series,
+        orIvXern20dDec: anchor.orIvXern20dDec,
+        elapsedTradingDays: anchor.elapsedTradingDays,
+        tau0: 2.0,
+      });
+      const lineData: QuantAvwapLinePoint[] = [];
+      const u1: QuantAvwapLinePoint[] = [];
+      const l1: QuantAvwapLinePoint[] = [];
+      const u2: QuantAvwapLinePoint[] = [];
+      const l2: QuantAvwapLinePoint[] = [];
+      const u25: QuantAvwapLinePoint[] = [];
+      const l25: QuantAvwapLinePoint[] = [];
+      const validPoints: ProjectVisualAvwapPoint[] = [];
+      for (const pt of proj.points) {
+        if (pt === null || !Number.isFinite(pt.value) || pt.value <= 0) continue;
+        const ts = pt.time as UTCTimestamp;
+        lineData.push({ time: ts, value: pt.value });
+        validPoints.push(pt);
+        if (Number.isFinite(pt.bands.upper1)) u1.push({ time: ts, value: pt.bands.upper1 });
+        if (Number.isFinite(pt.bands.lower1)) l1.push({ time: ts, value: pt.bands.lower1 });
+        if (Number.isFinite(pt.bands.upper2)) u2.push({ time: ts, value: pt.bands.upper2 });
+        if (Number.isFinite(pt.bands.lower2)) l2.push({ time: ts, value: pt.bands.lower2 });
+        if (Number.isFinite(pt.bands.upper2_5)) u25.push({ time: ts, value: pt.bands.upper2_5 });
+        if (Number.isFinite(pt.bands.lower2_5)) l25.push({ time: ts, value: pt.bands.lower2_5 });
+      }
+      if (lineData.length === 0) continue;
+      const lastValid = validPoints[validPoints.length - 1] ?? null;
+      const prevValid = validPoints.length >= 2 ? (validPoints[validPoints.length - 2] ?? null) : null;
+      items.push({
+        anchor,
+        lineData,
+        effectiveAnchorTimeSec: proj.effectiveAnchorTimeSec,
+        inWindowStart: proj.startBarIndex >= 0 && !proj.usesPreWindowSeed,
+        stateBeforeLastBar: prevValid !== null ? prevValid.state : null,
+        stateAtLastBar: lastValid !== null ? lastValid.state : null,
+        lastBarTimeSec: lastValid !== null ? lastValid.time : null,
+        lastElapsedTradingDays:
+          lastValid !== null ? lastValid.elapsedTradingDays : anchor.elapsedTradingDays ?? Math.max(0, lineData.length - 1),
+        isIntraday: isIntradayTf,
+        timeframe: avwapTf,
+        orIvXern20dDec: anchor.orIvXern20dDec,
+        bandsData: {
+          upper1: u1,
+          lower1: l1,
+          upper2: u2,
+          lower2: l2,
+          upper2_5: u25,
+          lower2_5: l25,
+        },
+      });
+    }
+    return items;
+  }, [
+    chartBundle.bars,
+    chartBundle.barsAvailable,
+    effectiveChartTimeframe,
+    institutionalAvwapVm.visibleAnchors,
+    isQuantAvwapMode,
+  ]);
+
+  const quantInstitutionalPriceLines = useMemo<readonly InstitutionalAvwapChartPriceLine[]>(() => {
+    if (!isQuantAvwapMode) {
+      return EMPTY_INSTITUTIONAL_AVWAP_PRICE_LINES;
+    }
+    return institutionalAvwapVm.chartPriceLines.filter((line) => line.kind === 'MACRO_AXIS_REF');
+  }, [institutionalAvwapVm.chartPriceLines, isQuantAvwapMode]);
 
   const { gexProfileStrikes, expectedMoveInfo } = useMemo(() => {
     const spot = contextInfo.spot;
@@ -2129,8 +2259,12 @@ export const StockDetailView: React.FC<{
               }}
               className="rounded border border-[#252536] bg-[#11111A] px-2 py-1 font-mono-num text-[10px] text-[#CBD0E4] outline-none"
             >
-              {PANORAMIC_AVWAP_MODES.map((mode) => (
-                <option key={mode.id} value={mode.id}>{mode.label}</option>
+              {PANORAMIC_AVWAP_MODES.filter((mode) => !isArMarket || mode.id !== 'QUANT_INSTITUTIONAL').map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {!isArMarket && mode.id === 'AUTO_INSTITUTIONAL'
+                    ? 'Auto (Legacy SUP/RES/EVT)'
+                    : mode.label}
+                </option>
               ))}
             </select>
             <ToolbarChip active={overlays.emas} label="Medias" onClick={() => handleToggleOverlay('emas')} />
@@ -2155,51 +2289,128 @@ export const StockDetailView: React.FC<{
             />
             <ToolbarChip
               active={overlays.avwap}
-              label={`${avwapDateLabel !== null ? `AVWAP · ${avwapDateLabel}` : `AVWAP · ${chartBundle.avwapAnchorModeLabel}`}${chartBundle.avwapCoverage === 'partial' ? ' (AVWAP parcial)' : ''}`}
-              title={`AVWAP (${chartBundle.avwapAnchorModeLabel})${avwapDateLabel !== null ? ` · Ancla: ${avwapDateLabel}` : ''}${chartBundle.avwapCoverage === 'partial' ? ' · AVWAP parcial' : ''}`}
+              label={
+                isQuantAvwapMode
+                  ? `AVWAP · Inst (${institutionalAvwapVm.visibleAnchors.length}/${institutionalAvwapVm.effectiveMaxCurves})`
+                  : `${avwapDateLabel !== null ? `AVWAP · ${avwapDateLabel}` : `AVWAP · ${chartBundle.avwapAnchorModeLabel}`}${chartBundle.avwapCoverage === 'partial' ? ' (AVWAP parcial)' : ''}`
+              }
+              title={
+                isQuantAvwapMode
+                  ? `AVWAP Cuantitativo Institucional (${institutionalAvwapVm.timeframe} · ${institutionalAvwapVm.visibleAnchors.length}/${institutionalAvwapVm.effectiveMaxCurves} anclas activas)`
+                  : `AVWAP (${chartBundle.avwapAnchorModeLabel})${avwapDateLabel !== null ? ` · Ancla: ${avwapDateLabel}` : ''}${chartBundle.avwapCoverage === 'partial' ? ' · AVWAP parcial' : ''}`
+              }
               className="min-w-[132px] font-mono-num tabular-nums text-center"
               onClick={() => handleToggleOverlay('avwap')}
             />
-            <ToolbarChip
-              active={!isAutoAvwapMode && showAvwapBands}
-              disabled={isAutoAvwapMode}
-              label="AVWAP ±1σ/±2σ"
-              title="Bandas ±1σ/±2σ disponibles solo en modos de ancla única"
-              onClick={() => setShowAvwapBands((visible) => !visible)}
-            />
-            {isAutoAvwapMode && chartBundle.autoAvwapLines.length > 0 && (
-              <div className="flex items-center gap-1">
-                {chartBundle.autoAvwapLines.map((line) => {
-                  const enabled = autoAnchorEnabled[line.role];
-                  const dateLabel = formatAvwapAnchorLabel(line.anchorTimeSec, autoAnchorTimeZone, false);
-                  const roleLabel = autoAnchorShortLabel(line.role);
-                  const detail = line.eventLabel !== null ? `${line.eventLabel} · ` : '';
-                  const tooltip = line.inRange
-                    ? `Auto-AVWAP ${line.role} · ${detail}${line.sources.join('/')} · score ${fmtNum(line.score, 0)}`
-                    : `Auto-AVWAP ${line.role}: ancla diaria fuera del rango intradiario cargado`;
-                  return (
-                    <button
-                      key={line.role}
-                      type="button"
-                      onClick={() =>
-                        setAutoAnchorEnabled((prev) => ({ ...prev, [line.role]: !prev[line.role] }))
-                      }
-                      title={tooltip}
-                      className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
-                        enabled
-                          ? 'border-[#2E3446] bg-[#14141F] text-white'
-                          : 'border-[#1D1D29] bg-[#111118] text-[#525870]'
-                      } ${line.inRange ? '' : 'opacity-60'}`}
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: enabled ? AUTO_ANCHOR_COLORS[line.role] : '#3A3A4A' }}
-                      />
-                      {`${roleLabel} ${dateLabel ?? '—'}`}
-                    </button>
-                  );
-                })}
-              </div>
+            {isQuantAvwapMode ? (
+              <>
+                <ToolbarChip
+                  active={overlays.avwap && institutionalAvwapVm.focusedBands.visible}
+                  disabled={institutionalAvwapVm.visibleAnchors.length === 0}
+                  label="AVWAP ±1σ/±2σ/±2.5σ"
+                  title={
+                    effectiveChartTimeframe === '1W'
+                      ? 'Bandas híbridas ocultas por defecto en 1W · clic para mostrar/ocultar sobre ancla enfocada'
+                      : 'Bandas híbridas ±1σ/±2σ/±2.5σ (~p95) alrededor del ancla enfocada'
+                  }
+                  onClick={() => {
+                    if (effectiveChartTimeframe === '1W') {
+                      setInstAvwapWeeklyBandsOverride((prev) => !prev);
+                    } else {
+                      setInstAvwapShowFocusedBands((prev) => !prev);
+                    }
+                  }}
+                />
+                {institutionalAvwapVm.visibleAnchors.length > 0 && (
+                  <div className="flex items-center gap-1">
+                    {institutionalAvwapVm.visibleAnchors.map((anchor) => {
+                      const curveOn = quantCurveEnabled[anchor.anchorId] !== false;
+                      const isFocused = institutionalAvwapVm.focusedBands.focusedAnchorId === anchor.anchorId;
+                      const dateShort = anchor.anchorDate ? anchor.anchorDate.slice(5).replace('-', '/') : '';
+                      const decayNote = anchor.decayReasons.length > 0 ? ' · DECAYING' : '';
+                      const tooltip = `${anchor.familyLabel} (${anchor.fsmBadgeLabel}${decayNote}) · Ancla ${anchor.anchorDate ?? '—'} · IASS ${anchor.iassConservativeFormatted} · Dist ${anchor.distanceAtrFormatted} · Clic para enfocar bandas ±σ`;
+                      return (
+                        <button
+                          key={anchor.anchorId}
+                          type="button"
+                          title={tooltip}
+                          onClick={() => {
+                            if (!curveOn) {
+                              setQuantCurveEnabled((prev) => ({ ...prev, [anchor.anchorId]: true }));
+                            }
+                            setInstAvwapFocusedAnchorId((prev) =>
+                              prev === anchor.anchorId ? null : anchor.anchorId,
+                            );
+                          }}
+                          onDoubleClick={() => {
+                            setQuantCurveEnabled((prev) => ({
+                              ...prev,
+                              [anchor.anchorId]: !(prev[anchor.anchorId] !== false),
+                            }));
+                          }}
+                          className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
+                            isFocused
+                              ? 'border-[#8B7CF6] bg-[#1A172B] text-white'
+                              : curveOn
+                                ? 'border-[#2E3446] bg-[#14141F] text-[#CBD0E4]'
+                                : 'border-[#1D1D29] bg-[#111118] text-[#525870] opacity-60'
+                          }`}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: curveOn ? anchor.style.color : '#3A3A4A' }}
+                          />
+                          <span>{dateShort ? `${anchor.shortTag} ${dateShort}` : anchor.shortTag}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <ToolbarChip
+                  active={!isAutoAvwapMode && showAvwapBands}
+                  disabled={isAutoAvwapMode}
+                  label="AVWAP ±1σ/±2σ"
+                  title="Bandas ±1σ/±2σ disponibles solo en modos de ancla única"
+                  onClick={() => setShowAvwapBands((visible) => !visible)}
+                />
+                {isAutoAvwapMode && chartBundle.autoAvwapLines.length > 0 && (
+                  <div className="flex items-center gap-1">
+                    {chartBundle.autoAvwapLines.map((line) => {
+                      const enabled = autoAnchorEnabled[line.role];
+                      const dateLabel = formatAvwapAnchorLabel(line.anchorTimeSec, autoAnchorTimeZone, false);
+                      const roleLabel = autoAnchorShortLabel(line.role);
+                      const detail = line.eventLabel !== null ? `${line.eventLabel} · ` : '';
+                      const tooltip = line.inRange
+                        ? `Auto-AVWAP ${line.role} · ${detail}${line.sources.join('/')} · score ${fmtNum(line.score, 0)}`
+                        : `Auto-AVWAP ${line.role}: ancla diaria fuera del rango intradiario cargado`;
+                      return (
+                        <button
+                          key={line.role}
+                          type="button"
+                          onClick={() =>
+                            setAutoAnchorEnabled((prev) => ({ ...prev, [line.role]: !prev[line.role] }))
+                          }
+                          title={tooltip}
+                          className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
+                            enabled
+                              ? 'border-[#2E3446] bg-[#14141F] text-white'
+                              : 'border-[#1D1D29] bg-[#111118] text-[#525870]'
+                          } ${line.inRange ? '' : 'opacity-60'}`}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: enabled ? AUTO_ANCHOR_COLORS[line.role] : '#3A3A4A' }}
+                          />
+                          {`${roleLabel} ${dateLabel ?? '—'}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
             <ToolbarChip
               active={overlays.volumeProfile}
@@ -2270,9 +2481,12 @@ export const StockDetailView: React.FC<{
           intradayTriggersEnabled={intradayTriggersEnabled}
           vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
           highlightedLevel={highlightedLevel}
-          institutionalAvwapPriceLines={
-            !isArMarket ? institutionalAvwapVm.chartPriceLines : EMPTY_INSTITUTIONAL_AVWAP_PRICE_LINES
-          }
+          isQuantAvwapMode={isQuantAvwapMode}
+          quantAvwapCurves={quantAvwapCurves}
+          quantFocusedAnchorId={institutionalAvwapVm.focusedBands.focusedAnchorId}
+          quantBandsVisible={institutionalAvwapVm.focusedBands.visible}
+          quantCurveEnabled={quantCurveEnabled}
+          institutionalAvwapPriceLines={quantInstitutionalPriceLines}
           onAnchorCandleClick={handleAnchorCandleClick}
           onLogicalRangeSync={handleMainRangeSync}
           onCrosshairTimeSync={handleMainCrosshairSync}
@@ -2299,14 +2513,25 @@ export const StockDetailView: React.FC<{
       {!isArMarket && (
         <InstitutionalAvwapContextPanel
           context={usSnap?.institutionalAvwapContext ?? null}
-          activeTimeframe={effectiveChartTimeframe}
+          activeTimeframe={mapUiTimeframeToAvwapTimeframe(effectiveChartTimeframe)}
           currencySymbol={contextInfo.currencySymbol}
           focusedAnchorId={instAvwapFocusedAnchorId}
           onSelectFocusAnchor={setInstAvwapFocusedAnchorId}
-          showFocusedBands={instAvwapShowFocusedBands}
-          onToggleFocusedBands={setInstAvwapShowFocusedBands}
+          showFocusedBands={
+            effectiveChartTimeframe === '1W'
+              ? instAvwapWeeklyBandsOverride
+              : instAvwapShowFocusedBands
+          }
+          onToggleFocusedBands={(next) => {
+            if (effectiveChartTimeframe === '1W') {
+              setInstAvwapWeeklyBandsOverride(next);
+            } else {
+              setInstAvwapShowFocusedBands(next);
+            }
+          }}
           showOpexResetMarker={instAvwapShowOpexMarker}
           onToggleOpexResetMarker={setInstAvwapShowOpexMarker}
+          defaultExpanded={false}
           viewModelOverride={institutionalAvwapVm}
         />
       )}
@@ -2432,6 +2657,11 @@ const PanoramicPriceChart: React.FC<{
   readonly intradayTriggersEnabled: boolean;
   readonly vpLiveSeed: MultiHorizonVpLiveSeed | null;
   readonly highlightedLevel: HighlightLevelId;
+  readonly isQuantAvwapMode?: boolean;
+  readonly quantAvwapCurves?: readonly QuantAvwapCurveRenderItem[];
+  readonly quantFocusedAnchorId?: string | null;
+  readonly quantBandsVisible?: boolean;
+  readonly quantCurveEnabled?: Readonly<Record<string, boolean>>;
   readonly institutionalAvwapPriceLines?: readonly InstitutionalAvwapChartPriceLine[];
   readonly onAnchorCandleClick: (timeSec: number) => void;
   readonly onLogicalRangeSync: (range: LogicalRangeAlias | null) => void;
@@ -2457,6 +2687,11 @@ const PanoramicPriceChart: React.FC<{
   intradayTriggersEnabled,
   vpLiveSeed,
   highlightedLevel,
+  isQuantAvwapMode = false,
+  quantAvwapCurves = EMPTY_QUANT_AVWAP_CURVES,
+  quantFocusedAnchorId = null,
+  quantBandsVisible = false,
+  quantCurveEnabled = EMPTY_QUANT_CURVE_ENABLED,
   institutionalAvwapPriceLines = EMPTY_INSTITUTIONAL_AVWAP_PRICE_LINES,
   onAnchorCandleClick,
   onLogicalRangeSync,
@@ -2482,6 +2717,8 @@ const PanoramicPriceChart: React.FC<{
   const vwapRef = useRef<ISeriesApi<'Line'> | null>(null);
   /** Pieza 50.5: slots fijos de AVWAP (ancla única + Auto por rol), sin re-crear series. */
   const avwapRefs = useRef<Partial<Record<AvwapSlotKey, ISeriesApi<'Line'>>>>({});
+  /** Slots fijos de curvas AVWAP Cuantitativo Institucional (máx 4 curvas + 6 bandas enfocadas). */
+  const instCurveRefs = useRef<QuantAvwapChartSlots | null>(null);
   const priceLineSlotsRef = useRef<{
     readonly poc: IPriceLine;
     readonly vah: IPriceLine;
@@ -2633,6 +2870,7 @@ const PanoramicPriceChart: React.FC<{
       auto_RESISTANCE: chart.addSeries(LineSeries, { autoscaleInfoProvider: () => null, color: '#FB7185', lineWidth: 2, lineStyle: LineStyle.Solid, priceLineVisible: false, lastValueVisible: false }),
       auto_EVENT: chart.addSeries(LineSeries, { autoscaleInfoProvider: () => null, color: '#F59E0B', lineWidth: 2, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false }),
     };
+    const quantCurveSlots = createQuantAvwapChartSlots(chart);
 
     const mtfEmaSeries=chart.addSeries(LineSeries,{autoscaleInfoProvider:()=>null,color:'#E879F9',lineWidth:2,lineType:LineType.WithSteps,visible:false,priceLineVisible:false,lastValueVisible:false});
     priceLineSlotsRef.current = {
@@ -2732,6 +2970,7 @@ const PanoramicPriceChart: React.FC<{
     emaRefs.current = [...emaSeries,mtfEmaSeries];
     vwapRef.current = vwap;
     avwapRefs.current = avwapSeriesSlots;
+    instCurveRefs.current = quantCurveSlots;
 
     const handleRangeChange = (range: LogicalRangeAlias | null): void => {
       if (
@@ -2848,6 +3087,7 @@ const PanoramicPriceChart: React.FC<{
       emaRefs.current = [];
       vwapRef.current = null;
       avwapRefs.current = {};
+      instCurveRefs.current = null;
       priceLineSlotsRef.current = null;
       lastPriceLineOptsRef.current = {};
       externalLogicalRangeRef.current = null;
@@ -3004,6 +3244,30 @@ const PanoramicPriceChart: React.FC<{
     }
   }, [bundle, ticker, timeframe]);
 
+  // Curvas históricas vela-a-vela del motor Cuantitativo Institucional (sin tocar candles/viewport).
+  useEffect(() => {
+    const slots = instCurveRefs.current;
+    if (slots === null) return;
+    syncQuantAvwapChartSlots({
+      slots,
+      isQuantAvwapMode,
+      barsAvailable: bundle.barsAvailable,
+      overlayVisible: overlays.avwap,
+      curves: quantAvwapCurves,
+      focusedAnchorId: quantFocusedAnchorId,
+      bandsVisible: quantBandsVisible,
+      curveEnabled: quantCurveEnabled,
+    });
+  }, [
+    bundle.barsAvailable,
+    isQuantAvwapMode,
+    overlays.avwap,
+    quantAvwapCurves,
+    quantBandsVisible,
+    quantCurveEnabled,
+    quantFocusedAnchorId,
+  ]);
+
   // Visibilidad de overlays sin ejecutar setData().
   useEffect(() => {
     emaRefs.current.forEach((series) => series.applyOptions({ visible: overlays.emas }));
@@ -3012,28 +3276,53 @@ const PanoramicPriceChart: React.FC<{
     });
     const slots = avwapRefs.current;
     const isAutoMode = bundle.isAutoAvwapMode;
-    slots['single_main']?.applyOptions({ visible: overlays.avwap && !isAutoMode });
-    slots['single_u1']?.applyOptions({ visible: overlays.avwap && !isAutoMode && showAvwapBands });
-    slots['single_l1']?.applyOptions({ visible: overlays.avwap && !isAutoMode && showAvwapBands });
-    slots['single_u2']?.applyOptions({ visible: overlays.avwap && !isAutoMode && showAvwapBands });
-    slots['single_l2']?.applyOptions({ visible: overlays.avwap && !isAutoMode && showAvwapBands });
+    slots['single_main']?.applyOptions({ visible: overlays.avwap && !isAutoMode && !isQuantAvwapMode });
+    slots['single_u1']?.applyOptions({ visible: overlays.avwap && !isAutoMode && !isQuantAvwapMode && showAvwapBands });
+    slots['single_l1']?.applyOptions({ visible: overlays.avwap && !isAutoMode && !isQuantAvwapMode && showAvwapBands });
+    slots['single_u2']?.applyOptions({ visible: overlays.avwap && !isAutoMode && !isQuantAvwapMode && showAvwapBands });
+    slots['single_l2']?.applyOptions({ visible: overlays.avwap && !isAutoMode && !isQuantAvwapMode && showAvwapBands });
     slots['auto_SUPPORT']?.applyOptions({
-      visible: overlays.avwap && isAutoMode && autoAnchorEnabled.SUPPORT,
+      visible: overlays.avwap && isAutoMode && !isQuantAvwapMode && autoAnchorEnabled.SUPPORT,
     });
     slots['auto_RESISTANCE']?.applyOptions({
-      visible: overlays.avwap && isAutoMode && autoAnchorEnabled.RESISTANCE,
+      visible: overlays.avwap && isAutoMode && !isQuantAvwapMode && autoAnchorEnabled.RESISTANCE,
     });
     slots['auto_EVENT']?.applyOptions({
-      visible: overlays.avwap && isAutoMode && autoAnchorEnabled.EVENT,
+      visible: overlays.avwap && isAutoMode && !isQuantAvwapMode && autoAnchorEnabled.EVENT,
     });
-  }, [overlays.emas, overlays.sessionVwap, overlays.avwap, showAvwapBands, bundle.isAutoAvwapMode, bundle.sessionVwapAvailable, autoAnchorEnabled]);
+  }, [overlays.emas, overlays.sessionVwap, overlays.avwap, showAvwapBands, bundle.isAutoAvwapMode, bundle.sessionVwapAvailable, autoAnchorEnabled, isQuantAvwapMode]);
 
-  // Pieza 50.4/50.5: marcadores `t0` vía plugin v5 (sin setData) — ancla única o Auto por rol.
+  // Pieza 50.4/50.5: marcadores `t0` vía plugin v5 (sin setData) — cuantitativo, ancla única o Auto por rol.
   useEffect(() => {
     const markersPlugin = candleMarkersRef.current;
     if (!markersPlugin) return;
     if (!overlays.avwap || !bundle.barsAvailable) {
       markersPlugin.setMarkers([]);
+      return;
+    }
+    if (isQuantAvwapMode) {
+      const markers: SeriesMarker<Time>[] = [];
+      for (const curve of quantAvwapCurves) {
+        if (
+          !curve.inWindowStart ||
+          curve.effectiveAnchorTimeSec === null ||
+          !Number.isFinite(curve.effectiveAnchorTimeSec) ||
+          quantCurveEnabled[curve.anchor.anchorId] === false
+        ) {
+          continue;
+        }
+        const isShort = curve.anchor.polarity === 'SHORT';
+        markers.push({
+          time: curve.effectiveAnchorTimeSec as UTCTimestamp,
+          position: isShort ? 'aboveBar' : 'belowBar',
+          shape: isShort ? 'arrowDown' : 'arrowUp',
+          color: curve.anchor.style.color,
+          text: curve.anchor.shortTag,
+          size: 1,
+        });
+      }
+      markers.sort((a, b) => (a.time as number) - (b.time as number));
+      markersPlugin.setMarkers(markers);
       return;
     }
     if (bundle.isAutoAvwapMode) {
@@ -3080,8 +3369,11 @@ const PanoramicPriceChart: React.FC<{
     bundle.avwapEffectiveAnchorTimeSec,
     bundle.barsAvailable,
     bundle.isAutoAvwapMode,
+    isQuantAvwapMode,
     overlays.avwap,
     autoAnchorEnabled,
+    quantAvwapCurves,
+    quantCurveEnabled,
   ]);
 
   // IPriceLine persistentes actualizadas in-place con applyOptions.
@@ -3702,6 +3994,80 @@ const PanoramicPriceChart: React.FC<{
       }
     };
   }, [bundle.barsAvailable, bundle.monthStartCanonicalAvwap, market, providerSymbol, timeframe]);
+
+  // Proyección O(1) incremental en tiempo real sobre las curvas Cuantitativo Institucionales.
+  useEffect(() => {
+    if (!isQuantAvwapMode || market !== 'US' || !bundle.barsAvailable || quantAvwapCurves.length === 0) {
+      return undefined;
+    }
+    const seed = bundle.bars[bundle.bars.length - 1];
+    if (seed === undefined) return undefined;
+    let activeBar = {
+      timeSec: seed.time,
+      open: seed.open,
+      high: seed.high,
+      low: seed.low,
+      close: seed.close,
+      volume: seed.volume,
+    };
+    let rafId: number | null = null;
+    const schedulePaint = (): void => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        paintQuantAvwapLiveBar({
+          slots: instCurveRefs.current,
+          enabled: true,
+          overlayVisible: overlays.avwap,
+          bandsVisible: quantBandsVisible,
+          focusedAnchorId: quantFocusedAnchorId,
+          curves: quantAvwapCurves,
+          curveEnabledMap: quantCurveEnabled,
+          bar: activeBar,
+        });
+      });
+    };
+    const offBar = subscribeLiveBarUpdate(providerSymbol, (ev) => {
+      const fb = ev.formingBar;
+      if (fb === null || !Number.isFinite(fb.close) || fb.close <= 0) return;
+      activeBar = {
+        timeSec: timeframe === '1D' || timeframe === '1W' ? activeBar.timeSec : fb.time,
+        open: fb.open,
+        high: Math.max(activeBar.high, fb.high),
+        low: Math.min(activeBar.low, fb.low),
+        close: fb.close,
+        volume: Math.max(activeBar.volume, fb.volume),
+      };
+      schedulePaint();
+    });
+    const offQuote = subscribeAtomicQuoteValue('US', providerSymbol, (q) => {
+      if (!Number.isFinite(q.price) || q.price <= 0) return;
+      activeBar = {
+        ...activeBar,
+        high: Math.max(activeBar.high, q.price),
+        low: Math.min(activeBar.low, q.price),
+        close: q.price,
+      };
+      schedulePaint();
+    });
+    return () => {
+      offBar();
+      offQuote();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [
+    bundle.bars,
+    bundle.barsAvailable,
+    isQuantAvwapMode,
+    market,
+    overlays.avwap,
+    providerSymbol,
+    quantAvwapCurves,
+    quantBandsVisible,
+    quantCurveEnabled,
+    quantFocusedAnchorId,
+    timeframe,
+  ]);
 
 
   return (

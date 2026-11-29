@@ -1,5 +1,22 @@
-import type { ArOptionContractDto, ArOptionsResponse } from '../../data/liveTypes';
+import type { ArOptionContractDto } from '../../data/liveTypes';
 import { fmtNum } from '../../data/marketData';
+import {
+  greeksAmericanFiniteDiffOrAnalytical,
+  priceAmericanBjerksund2002,
+} from '../../../../src/core/options/american';
+import { greeksBsm, priceBsm } from '../../../../src/core/options/blackScholes';
+import { normCdf } from '../../../../src/core/options/math';
+import type { OptionGreeksResult } from '../../../../src/core/options/types';
+import {
+  buildVolSlice,
+  buildVolSurface,
+  evaluateSliceIvAtStrike,
+  evaluateSurfaceIvAtStrike,
+  type VolQuoteInput,
+  type VolSlice,
+  type VolSliceInput,
+  type VolSurface,
+} from '../../../../src/core/options/volSurface';
 import {
   DEFAULT_MAX_BID_ASK_PCT_OF_MID,
   DEFAULT_MIN_SPREAD_DEBIT,
@@ -8,17 +25,53 @@ import {
   isValidButterflyStrikes,
   type LiquiditySemaphore,
 } from '../../../../src/core/options/verticalSpreads';
+import {
+  CURRENT_CURRENCY_PREFIX,
+  CURRENT_MARKET_IS_US,
+  CURRENT_SYNCED_TICKER,
+  HIST_IV_SAMPLES,
+  HIST_MEDIAN_IV,
+  HIST_VOL,
+  LIVE_CONTINUOUS_RATE,
+  LIVE_DIVIDEND_YIELD,
+  TERM_STRUCTURE,
+  liveExpiryCodesSet,
+  liveOptionContractIndex,
+  syncOptionEngineMarket,
+  syncedExpiriesByCode,
+  type LiveOptionQuoteEntry,
+  type SyncedChainExpirySnapshot,
+  type TermStructureNode,
+} from './optionsEngineState';
+
+export {
+  CURRENT_CURRENCY_PREFIX,
+  CURRENT_MARKET_IS_US,
+  CURRENT_SYNCED_TICKER,
+  HIST_IV_SAMPLES,
+  HIST_MEDIAN_IV,
+  HIST_VOL,
+  LIVE_CONTINUOUS_RATE,
+  LIVE_DIVIDEND_YIELD,
+  TERM_STRUCTURE,
+  syncOptionEngineMarket,
+  type LiveOptionQuoteEntry,
+  type SyncedChainExpirySnapshot,
+  type TermStructureNode,
+};
 
 /* ============================================================================
-   Motor cuantitativo compartido por la suite de Opciones.
-   Black-Scholes con sonrisa real calibrada a la cadena /api/ar/options,
-   payoff por pata, zonas de ganancia y probabilidad log-normal.
+   Motor cuantitativo compartido por la suite de Opciones (Pieza P1-5).
+   Unificado sobre BSM canónico con dividendo continuo `q` (`blackScholes.ts`),
+   Bjerksund-Stensland 2002 americano (`american.ts`), `normCdf` de precisión
+   `erfc` (`math.ts`) y superficie PCHIP en log-moneyness forward `k = ln(K/F)`.
    ============================================================================ */
+
+export type OptionExerciseStyle = 'EUROPEAN' | 'AMERICAN';
 
 export const LOT = 100;
 /** Derechos de mercado BYMA opciones (0,20 %) + IVA 21 % = 0,242 %. */
 export const COMMISSION_RATE = 0.0020 * 1.21;
-export let HIST_VOL = Number.NaN;
 /** Para "servir", lo que ganás en tu precio tiene que ser al menos este múltiplo de lo que arriesgás. */
 export const MIN_REWARD_RISK = 0.3;
 export const FX_EASE = [0.16, 1, 0.3, 1] as const;
@@ -31,6 +84,8 @@ export interface Market {
   spot: number;
   days: number;
   rate: number;
+  dividendYield?: number;
+  exerciseStyle?: OptionExerciseStyle;
   expiryLabel: string;
   expiryCode: string;
   codePrefix: string;
@@ -74,9 +129,19 @@ const KNOWN_US_OPTIONS_TICKERS = new Set([
   'IBIT',
 ]);
 
-export let CURRENT_MARKET_IS_US = false;
-export let CURRENT_CURRENCY_PREFIX: 'US$' | '$' = '$';
-let CURRENT_SYNCED_TICKER = '';
+const EUROPEAN_US_INDEX_ROOTS = new Set([
+  'SPX',
+  'SPXW',
+  'NDX',
+  'NDXP',
+  'NQX',
+  'RUT',
+  'MRUT',
+  'XSP',
+  'VIX',
+  'VIXW',
+  'DJX',
+]);
 
 export function isUsOptionsTicker(ticker: string, marketOverride?: 'US' | 'AR'): boolean {
   if (marketOverride !== undefined) {
@@ -87,6 +152,18 @@ export function isUsOptionsTicker(ticker: string, marketOverride?: 'US' | 'AR'):
     return CURRENT_MARKET_IS_US;
   }
   return KNOWN_US_OPTIONS_TICKERS.has(clean);
+}
+
+export function resolveDefaultExerciseStyle(
+  ticker: string,
+  marketOverride?: 'US' | 'AR',
+): OptionExerciseStyle {
+  const isUs = isUsOptionsTicker(ticker, marketOverride);
+  if (!isUs) {
+    return 'AMERICAN';
+  }
+  const cleanRoot = ticker.trim().toUpperCase().replace(/^I:/, '');
+  return EUROPEAN_US_INDEX_ROOTS.has(cleanRoot) ? 'EUROPEAN' : 'AMERICAN';
 }
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] as const;
@@ -206,57 +283,7 @@ export const pct = (p: number, decimals = 0) =>
   Number.isFinite(p) ? `${fmtNum(p * 100, decimals)}%` : '—';
 
 export function ncdf(x: number): number {
-  const t = 1 / (1 + 0.2316419 * Math.abs(x));
-  const d = 0.3989423 * Math.exp((-x * x) / 2);
-  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
-  return x > 0 ? 1 - p : p;
-}
-
-/* Estructura temporal de la VI ATM hidratada desde /api/ar/options */
-export const TERM_STRUCTURE: { days: number; label: string; atm: number }[] = [];
-export let HIST_MEDIAN_IV = Number.NaN;
-
-interface LiveOptionQuoteEntry {
-  readonly contract: ArOptionContractDto;
-}
-const liveOptionContractIndex = new Map<string, LiveOptionQuoteEntry>();
-const liveExpiryCodesSet = new Set<string>();
-
-export function syncOptionEngineMarket(res: ArOptionsResponse): void {
-  CURRENT_SYNCED_TICKER = (res.underlying ?? '').trim().toUpperCase();
-  CURRENT_MARKET_IS_US = res.market === 'US';
-  CURRENT_CURRENCY_PREFIX = CURRENT_MARKET_IS_US ? 'US$' : '$';
-
-  TERM_STRUCTURE.splice(
-    0,
-    TERM_STRUCTURE.length,
-    ...res.termStructure
-      .filter((pt) => Number.isFinite(pt.days) && pt.days > 0 && Number.isFinite(pt.atm) && pt.atm > 0)
-      .sort((a, b) => a.days - b.days)
-      .map((pt) => ({ days: pt.days, label: pt.label, atm: pt.atm }))
-  );
-
-  HIST_VOL =
-    res.realizedVol20d !== null && Number.isFinite(res.realizedVol20d)
-      ? res.realizedVol20d
-      : res.realizedVol60d !== null && Number.isFinite(res.realizedVol60d)
-      ? res.realizedVol60d
-      : Number.NaN;
-
-  HIST_MEDIAN_IV =
-    res.histMedianIv !== null && Number.isFinite(res.histMedianIv) ? res.histMedianIv : Number.NaN;
-
-  liveOptionContractIndex.clear();
-  liveExpiryCodesSet.clear();
-  for (const exp of res.expiries) {
-    liveExpiryCodesSet.add(exp.expiryCode);
-    for (const c of exp.calls) {
-      liveOptionContractIndex.set(`${exp.expiryCode}|C|${c.strike}`, { contract: c });
-    }
-    for (const p of exp.puts) {
-      liveOptionContractIndex.set(`${exp.expiryCode}|P|${p.strike}`, { contract: p });
-    }
-  }
+  return normCdf(x);
 }
 
 export function atmIv(days: number): number {
@@ -276,38 +303,323 @@ export function atmIv(days: number): number {
   return last ? last.atm : Number.NaN;
 }
 
-/** Sonrisa basada en VI ATM real interpolada o contrato vivo de la cadena. */
-export function smileIv(spot: number, K: number, days: number): number {
-  if (!Number.isFinite(spot) || spot <= 0 || !Number.isFinite(K) || K <= 0) return Number.NaN;
-  const baseAtm = atmIv(days);
-  if (!Number.isFinite(baseAtm)) return Number.NaN;
-  const m = Math.log(K / spot);
-  const curv = 0.8 * Math.sqrt(38 / Math.max(days, 10));
-  return baseAtm + curv * m * m + 0.05 * m;
+export interface SmileIvResolveOptions {
+  readonly slice?: VolSlice;
+  readonly surface?: VolSurface;
+  readonly expiryCode?: string;
+  readonly forward?: number;
+  readonly rate?: number;
+  readonly dividendYield?: number;
 }
 
-export function ivPercentile(iv: number): number {
-  if (!Number.isFinite(iv) || !Number.isFinite(HIST_MEDIAN_IV)) return Number.NaN;
-  return Math.max(3, Math.min(97, Math.round(50 + (iv - HIST_MEDIAN_IV) * 120)));
+function buildQuoteInputFromContract(
+  c: ArOptionContractDto,
+  contractType: 'call' | 'put',
+): VolQuoteInput | null {
+  if (c.iv === null || !Number.isFinite(c.iv) || c.iv <= 0 || !Number.isFinite(c.strike) || c.strike <= 0) {
+    return null;
+  }
+  const hasBbo =
+    c.bid !== null &&
+    c.ask !== null &&
+    Number.isFinite(c.bid) &&
+    c.bid > 0 &&
+    Number.isFinite(c.ask) &&
+    c.ask >= c.bid;
+  const refMid =
+    c.mark !== null && Number.isFinite(c.mark) && c.mark > 0
+      ? c.mark
+      : c.last !== null && Number.isFinite(c.last) && c.last > 0
+        ? c.last
+        : 1;
+  const oi = c.openInterest !== null && Number.isFinite(c.openInterest) && c.openInterest >= 0 ? c.openInterest : 0;
+  if (hasBbo && c.bid !== null && c.ask !== null) {
+    return {
+      strike: c.strike,
+      contractType,
+      iv: c.iv,
+      bid: c.bid,
+      ask: c.ask,
+      openInterest: oi,
+    };
+  }
+  return {
+    strike: c.strike,
+    contractType,
+    iv: c.iv,
+    bid: Number.NaN,
+    ask: Number.NaN,
+    mid: refMid,
+    openInterest: oi,
+  };
 }
 
-export type IvDiagnosis = 'Barata' | 'En rango' | 'Cara';
-export const diagnose = (p: number): IvDiagnosis =>
-  !Number.isFinite(p) ? 'En rango' : p < 25 ? 'Barata' : p > 75 ? 'Cara' : 'En rango';
+function buildSyncedSliceInput(
+  snap: SyncedChainExpirySnapshot,
+  spotOverride: number,
+  options?: SmileIvResolveOptions,
+): VolSliceInput | null {
+  if (!Number.isFinite(snap.daysToExpiry) || snap.daysToExpiry <= 0) {
+    return null;
+  }
+  const timeToExpiry = snap.daysToExpiry / 365;
+  const effSpot = Number.isFinite(spotOverride) && spotOverride > 0 ? spotOverride : snap.spot;
+  const effRate = options?.rate !== undefined ? options.rate : snap.continuousRate;
+  const effDiv =
+    options?.dividendYield !== undefined
+      ? options.dividendYield
+      : Number.isFinite(snap.dividendYield)
+        ? snap.dividendYield
+        : 0;
+  const effForward =
+    options?.forward !== undefined && Number.isFinite(options.forward) && options.forward > 0
+      ? options.forward
+      : Number.isFinite(effSpot) &&
+          effSpot > 0 &&
+          Number.isFinite(effRate) &&
+          Number.isFinite(effDiv)
+        ? effSpot * Math.exp((effRate - effDiv) * timeToExpiry)
+        : Number.NaN;
+  if (!Number.isFinite(effForward) || effForward <= 0) {
+    return null;
+  }
+
+  const quotes: VolQuoteInput[] = [];
+  for (const c of snap.calls) {
+    const q = buildQuoteInputFromContract(c, 'call');
+    if (q !== null) quotes.push(q);
+  }
+  for (const p of snap.puts) {
+    const q = buildQuoteInputFromContract(p, 'put');
+    if (q !== null) quotes.push(q);
+  }
+  if (quotes.length === 0) {
+    return null;
+  }
+
+  return {
+    timeToExpiry,
+    forward: effForward,
+    ...(Number.isFinite(effSpot) && effSpot > 0 ? { spot: effSpot } : {}),
+    ...(Number.isFinite(effRate) ? { rate: effRate } : {}),
+    ...(Number.isFinite(effDiv) ? { dividendYield: effDiv } : {}),
+    quotes,
+  };
+}
+
+/**
+ * Resuelve la IV desde una `VolSlice` / `VolSurface` PCHIP parametrizada en
+ * log-moneyness respecto al forward `k = ln(K / F)` o desde la cadena sincronizada.
+ * Sin parábola sintética de respaldo: devuelve `NaN` cuando no hay cadena/superficie válida.
+ */
+export function smileIv(
+  spot: number,
+  K: number,
+  days: number,
+  options?: SmileIvResolveOptions,
+): number {
+  if (!Number.isFinite(K) || K <= 0 || !Number.isFinite(days) || days <= 0) {
+    return Number.NaN;
+  }
+  if (options?.slice !== undefined) {
+    return evaluateSliceIvAtStrike(options.slice, K);
+  }
+  if (options?.surface !== undefined) {
+    return evaluateSurfaceIvAtStrike(options.surface, days / 365, K);
+  }
+  if (syncedExpiriesByCode.size === 0) {
+    return Number.NaN;
+  }
+
+  const filterOpts = {
+    allowReferenceMidWithoutBbo: true,
+    requirePositiveBid: false,
+    minOpenInterest: 0,
+    maxSpreadRatio: 1.0,
+    minPoints: 3,
+  } as const;
+
+  if (options?.expiryCode !== undefined) {
+    const exactSnap = syncedExpiriesByCode.get(options.expiryCode);
+    if (exactSnap !== undefined) {
+      const sliceInput = buildSyncedSliceInput(exactSnap, spot, options);
+      if (sliceInput !== null) {
+        const preferCall = K >= sliceInput.forward;
+        const primaryList = preferCall ? exactSnap.calls : exactSnap.puts;
+        const secondaryList = preferCall ? exactSnap.puts : exactSnap.calls;
+        const exactPrimary = primaryList.find(
+          (c) => Math.abs(c.strike - K) <= 1e-9 && c.iv !== null && Number.isFinite(c.iv) && c.iv > 0,
+        );
+        if (exactPrimary?.iv !== null && exactPrimary?.iv !== undefined) {
+          return exactPrimary.iv;
+        }
+        const exactSecondary = secondaryList.find(
+          (c) => Math.abs(c.strike - K) <= 1e-9 && c.iv !== null && Number.isFinite(c.iv) && c.iv > 0,
+        );
+        if (exactSecondary?.iv !== null && exactSecondary?.iv !== undefined) {
+          return exactSecondary.iv;
+        }
+        const builtSlice = buildVolSlice(sliceInput, {
+          ...filterOpts,
+          forward: sliceInput.forward,
+        });
+        return evaluateSliceIvAtStrike(builtSlice, K);
+      }
+    }
+  }
+
+  const sliceInputs: VolSliceInput[] = [];
+  for (const snap of syncedExpiriesByCode.values()) {
+    const inp = buildSyncedSliceInput(snap, spot, options);
+    if (inp !== null) {
+      sliceInputs.push(inp);
+    }
+  }
+  if (sliceInputs.length === 0) {
+    return Number.NaN;
+  }
+  const surface = buildVolSurface(sliceInputs, { filter: filterOpts });
+  return evaluateSurfaceIvAtStrike(surface, days / 365, K);
+}
+
+/**
+ * Percentil empírico exacto `100 * count(x <= iv) / N` sobre observaciones válidas (`x > 0`).
+ * Devuelve `NaN` si la muestra está vacía o si `iv` no es finito / positivo.
+ */
+export function ivPercentile(iv: number, sampleOverride?: readonly number[]): number {
+  if (!Number.isFinite(iv) || iv <= 0) {
+    return Number.NaN;
+  }
+  const sample = sampleOverride ?? HIST_IV_SAMPLES;
+  let validCount = 0;
+  let leCount = 0;
+  for (const x of sample) {
+    if (Number.isFinite(x) && x > 0) {
+      validCount += 1;
+      if (x <= iv) {
+        leCount += 1;
+      }
+    }
+  }
+  if (validCount === 0) {
+    return Number.NaN;
+  }
+  return (100 * leCount) / validCount;
+}
+
+export type IvDiagnosis = 'Barata' | 'En rango' | 'Cara' | '—';
+export const diagnose = (p: number | null | undefined): IvDiagnosis =>
+  p === null || p === undefined || !Number.isFinite(p)
+    ? '—'
+    : p < 25
+      ? 'Barata'
+      : p > 75
+        ? 'Cara'
+        : 'En rango';
 
 export type OptType = 'C' | 'P';
 
-export function bsPrice(type: OptType, S: number, K: number, days: number, sigma: number, r: number): number {
-  if (!Number.isFinite(S) || !Number.isFinite(K) || !Number.isFinite(sigma) || !Number.isFinite(r)) {
+export interface CanonicalOptionPricingOptions {
+  readonly dividendYield?: number;
+  readonly exerciseStyle?: OptionExerciseStyle;
+}
+
+const NAN_CANONICAL_GREEKS: OptionGreeksResult = Object.freeze({
+  price: Number.NaN,
+  delta: Number.NaN,
+  gamma: Number.NaN,
+  theta: Number.NaN,
+  thetaDaily: Number.NaN,
+  vega: Number.NaN,
+  vegaPer1Pct: Number.NaN,
+  rho: Number.NaN,
+  vanna: Number.NaN,
+  charm: Number.NaN,
+});
+
+/**
+ * Valuación canónica unificada: delega en `priceBsm` (`EUROPEAN`) o
+ * `priceAmericanBjerksund2002` (`AMERICAN`), preservando `dividendYield` (`q`) explícito
+ * y devolviendo `NaN` sin fallbacks ante parámetros inválidos o tasas no finitas.
+ */
+export function priceOptionCanonical(
+  type: OptType,
+  spot: number,
+  strike: number,
+  days: number,
+  volatility: number,
+  rate: number,
+  options?: CanonicalOptionPricingOptions,
+): number {
+  const dividendYield = options?.dividendYield !== undefined ? options.dividendYield : 0;
+  if (
+    !Number.isFinite(spot) ||
+    spot <= 0 ||
+    !Number.isFinite(strike) ||
+    strike <= 0 ||
+    !Number.isFinite(days) ||
+    days <= 0 ||
+    !Number.isFinite(volatility) ||
+    volatility <= 0 ||
+    !Number.isFinite(rate) ||
+    !Number.isFinite(dividendYield)
+  ) {
     return Number.NaN;
   }
-  const T = days / 365;
-  if (T <= 1e-6 || sigma <= 0) return type === 'C' ? Math.max(0, S - K) : Math.max(0, K - S);
-  const sq = sigma * Math.sqrt(T);
-  const d1 = (Math.log(S / K) + (r + (sigma * sigma) / 2) * T) / sq;
-  const d2 = d1 - sq;
-  const df = Math.exp(-r * T);
-  return type === 'C' ? S * ncdf(d1) - K * df * ncdf(d2) : K * df * ncdf(-d2) - S * ncdf(-d1);
+  const input = {
+    spot,
+    strike,
+    timeToExpiry: days / 365,
+    rate,
+    dividendYield,
+    volatility,
+    contractType: type === 'C' ? ('call' as const) : ('put' as const),
+  };
+  const style = options?.exerciseStyle ?? 'EUROPEAN';
+  return style === 'AMERICAN' ? priceAmericanBjerksund2002(input) : priceBsm(input);
+}
+
+/**
+ * Griegas canónicas unificadas: delega en `greeksBsm` (`EUROPEAN`) o
+ * `greeksAmericanFiniteDiffOrAnalytical` (`AMERICAN`), sin fallbacks silenciosos.
+ */
+export function greeksOptionCanonical(
+  type: OptType,
+  spot: number,
+  strike: number,
+  days: number,
+  volatility: number,
+  rate: number,
+  options?: CanonicalOptionPricingOptions,
+): OptionGreeksResult {
+  const dividendYield = options?.dividendYield !== undefined ? options.dividendYield : 0;
+  if (
+    !Number.isFinite(spot) ||
+    spot <= 0 ||
+    !Number.isFinite(strike) ||
+    strike <= 0 ||
+    !Number.isFinite(days) ||
+    days <= 0 ||
+    !Number.isFinite(volatility) ||
+    volatility <= 0 ||
+    !Number.isFinite(rate) ||
+    !Number.isFinite(dividendYield)
+  ) {
+    return NAN_CANONICAL_GREEKS;
+  }
+  const input = {
+    spot,
+    strike,
+    timeToExpiry: days / 365,
+    rate,
+    dividendYield,
+    volatility,
+    contractType: type === 'C' ? ('call' as const) : ('put' as const),
+  };
+  const style = options?.exerciseStyle ?? 'EUROPEAN';
+  return style === 'AMERICAN'
+    ? greeksAmericanFiniteDiffOrAnalytical(input)
+    : greeksBsm(input);
 }
 
 export interface StratLeg {
@@ -351,15 +663,27 @@ export interface PricedLeg extends StratLeg {
 }
 
 export function priceLegs(mkt: Market, legs: StratLeg[]): PricedLeg[] {
-  const rate = Number.isFinite(mkt.rate) ? mkt.rate : 0;
+  const rate = mkt.rate;
+  const dividendYield =
+    mkt.dividendYield !== undefined
+      ? mkt.dividendYield
+      : Number.isFinite(LIVE_DIVIDEND_YIELD)
+        ? LIVE_DIVIDEND_YIELD
+        : 0;
+  const exerciseStyle = mkt.exerciseStyle ?? resolveDefaultExerciseStyle(mkt.ticker, mkt.market);
+
   return legs.map((l) => {
     const legExpCode = l.expiryCode ?? mkt.expiryCode;
     const legDays = l.days !== undefined && Number.isFinite(l.days) && l.days > 0 ? l.days : mkt.days;
-    const live = liveOptionContractIndex.get(`${legExpCode}|${l.type}|${l.K}`)?.contract;
+    const live = liveOptionContractIndex.get(`${legExpCode}|${l.type}|${String(l.K)}`)?.contract;
     const iv =
-      live?.iv !== null && live?.iv !== undefined && Number.isFinite(live.iv)
+      live?.iv !== null && live?.iv !== undefined && Number.isFinite(live.iv) && live.iv > 0
         ? live.iv
-        : smileIv(mkt.spot, l.K, legDays);
+        : smileIv(mkt.spot, l.K, legDays, {
+            expiryCode: legExpCode,
+            rate,
+            dividendYield,
+          });
 
     const hasLiveBbo =
       live?.bid !== null &&
@@ -376,29 +700,27 @@ export function priceLegs(mkt: Market, legs: StratLeg[]): PricedLeg[] {
       live?.mark ??
       live?.last ??
       (live?.bid != null && live?.ask != null ? (live.bid + live.ask) / 2 : null);
-    const pModel = bsPrice(l.type, mkt.spot, l.K, legDays, iv, rate);
+
+    const modelGreeks = greeksOptionCanonical(l.type, mkt.spot, l.K, legDays, iv, rate, {
+      dividendYield,
+      exerciseStyle,
+    });
+    const pModel = modelGreeks.price;
     const premiumRaw = livePrice !== null && Number.isFinite(livePrice) ? livePrice : pModel;
     const legBidAskPct =
       live?.bid != null && live?.ask != null
         ? computeLegBidAskPctOfMid(live.bid, live.ask)
         : Number.NaN;
 
-    const pUp = bsPrice(l.type, mkt.spot * 1.001, l.K, legDays, iv, rate);
-    const pTomorrow = bsPrice(l.type, mkt.spot, l.K, Math.max(0, legDays - 1), iv, rate);
-
     const delta =
       live?.delta !== null && live?.delta !== undefined && Number.isFinite(live.delta)
         ? live.delta
-        : Number.isFinite(pUp) && Number.isFinite(pModel) && mkt.spot > 0
-        ? (pUp - pModel) / (mkt.spot * 0.001)
-        : Number.NaN;
+        : modelGreeks.delta;
 
     const thetaDay =
       live?.thetaDaily !== null && live?.thetaDaily !== undefined && Number.isFinite(live.thetaDaily)
         ? live.thetaDaily
-        : Number.isFinite(pTomorrow) && Number.isFinite(pModel)
-        ? pTomorrow - pModel
-        : Number.NaN;
+        : modelGreeks.thetaDaily;
 
     return {
       ...l,
@@ -416,11 +738,27 @@ export function priceLegs(mkt: Market, legs: StratLeg[]): PricedLeg[] {
 }
 
 function legValue(mkt: Market, l: PricedLeg, S: number, daysLeft: number): number {
+  if (!Number.isFinite(S) || S < 0) return Number.NaN;
   if (daysLeft <= 0) return l.type === 'C' ? Math.max(0, S - l.K) : Math.max(0, l.K - S);
-  const rate = Number.isFinite(mkt.rate) ? mkt.rate : 0;
-  const iv = Number.isFinite(l.iv) ? l.iv : smileIv(mkt.spot, l.K, daysLeft);
-  if (!Number.isFinite(iv)) return l.type === 'C' ? Math.max(0, S - l.K) : Math.max(0, l.K - S);
-  return bsPrice(l.type, S, l.K, daysLeft, iv, rate);
+  const dividendYield =
+    mkt.dividendYield !== undefined
+      ? mkt.dividendYield
+      : Number.isFinite(LIVE_DIVIDEND_YIELD)
+        ? LIVE_DIVIDEND_YIELD
+        : 0;
+  const exerciseStyle = mkt.exerciseStyle ?? resolveDefaultExerciseStyle(mkt.ticker, mkt.market);
+  const iv =
+    Number.isFinite(l.iv) && l.iv > 0
+      ? l.iv
+      : smileIv(mkt.spot, l.K, daysLeft, {
+          expiryCode: l.expiryCode ?? mkt.expiryCode,
+          rate: mkt.rate,
+          dividendYield,
+        });
+  return priceOptionCanonical(l.type, S, l.K, daysLeft, iv, mkt.rate, {
+    dividendYield,
+    exerciseStyle,
+  });
 }
 
 export interface Zone {
@@ -584,6 +922,13 @@ export function evaluate(mkt: Market, strategy: Strategy, target: number, elapse
     return tot > 0 ? w / tot : Number.NaN;
   };
 
+  const evalDivYield =
+    mkt.dividendYield !== undefined
+      ? mkt.dividendYield
+      : Number.isFinite(LIVE_DIVIDEND_YIELD)
+        ? LIVE_DIVIDEND_YIELD
+        : 0;
+
   return {
     strategy,
     legs,
@@ -593,7 +938,7 @@ export function evaluate(mkt: Market, strategy: Strategy, target: number, elapse
     maxLoss,
     zones,
     breakevens,
-    pop: prob(atmIv(mkt.days), Number.isFinite(mkt.rate) ? mkt.rate : 0),
+    pop: prob(atmIv(mkt.days), mkt.rate - evalDivYield),
     popHist: prob(HIST_VOL, 0),
     gainAtTarget: pnl(target),
     daysLeft,

@@ -465,7 +465,10 @@ describe('Pieza 20 — GGAL Specialist Core Engines', () => {
     it('detects EST NASDAQ_SOLO_17_18, July EDT CLOSED, pre-11:00 ART option repricing, STALE_DATA_LOCK and EOD_CIERRE', () => {
       const m1 = fx.motor1;
       const nasdaq = classifySessionRegime(m1.nasdaqSoloEst.asOfUtcSec);
-      expect(nasdaq.sessionRegime).toBe(m1.nasdaqSoloEst.sessionRegime);
+      expect(classifySessionRegime(m1.nasdaqSoloEst.asOfUtcSec).sessionRegime).toBe('OVERLAP');
+      expect(classifySessionRegime(m1.nasdaqSoloEst.asOfUtcSec, [], [], 'T0_CI').sessionRegime).toBe(
+        m1.nasdaqSoloEst.sessionRegime,
+      );
       expect(nasdaq.dstMode).toBe(m1.nasdaqSoloEst.dstMode);
 
       const julyClose = classifySessionRegime(m1.julyCloseEdt.asOfUtcSec);

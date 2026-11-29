@@ -21,6 +21,7 @@ export interface InstitutionalAvwapContextPanelProps {
   readonly showOpexResetMarker?: boolean;
   readonly onToggleOpexResetMarker?: (next: boolean) => void;
   readonly defaultCollapsed?: boolean;
+  readonly defaultExpanded?: boolean;
   readonly viewModelOverride?: InstitutionalAvwapContextViewModel;
 }
 
@@ -37,9 +38,11 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
   showOpexResetMarker,
   onToggleOpexResetMarker,
   defaultCollapsed = false,
+  defaultExpanded,
   viewModelOverride,
 }) => {
-  const [internalCollapsed, setInternalCollapsed] = useState<boolean>(defaultCollapsed);
+  const initialCollapsed = defaultExpanded !== undefined ? !defaultExpanded : defaultCollapsed;
+  const [internalCollapsed, setInternalCollapsed] = useState<boolean>(initialCollapsed);
   const [internalFocusedId, setInternalFocusedId] = useState<string | null>(null);
   const [internalShowBands, setInternalShowBands] = useState<boolean>(false);
   const [internalShowOpex, setInternalShowOpex] = useState<boolean>(false);
@@ -144,7 +147,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
             Context Only
           </span>
           <span className="rounded-full border border-[#252536] bg-[#0B0B12] px-2 py-0.5 font-mono-num tabular-nums text-[10px] text-[#7E85A3]">
-            {vm.timeframe} · máx {vm.effectiveMaxCurves}
+            {vm.timeframe} · {vm.visibleAnchors.length}/{vm.effectiveMaxCurves} slots
           </span>
           <span
             title={vm.gammaBadge.detail}
@@ -154,6 +157,9 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
           </span>
           <span className={`rounded-full border px-2 py-0.5 font-mono-num text-[10px] font-medium ${volToneClass}`}>
             {vm.volRegimeBadge.label}
+          </span>
+          <span className="rounded-full border border-[#252536] bg-[#0B0B12] px-2 py-0.5 font-mono-num tabular-nums text-[10px] text-[#CBD0E4]">
+            Bounce {vm.bounceScoreFormatted} / Breakout {vm.breakoutScoreFormatted}
           </span>
           {vm.shortGammaBounceHazard && (
             <span

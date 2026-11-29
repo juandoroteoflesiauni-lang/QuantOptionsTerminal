@@ -1,4 +1,21 @@
+import {
+  resolveInstitutionalBarPrice,
+  type InstitutionalAvwapBandSeries,
+  type InstitutionalAvwapCurvePoint,
+  type InstitutionalAvwapWelfordCheckpoint,
+} from '../../../../src/core/avwap/index';
+import type { AvwapTimeframe, Bar, WelfordState } from '../../../../src/core/avwap/types';
+import {
+  MAX_TIME_SECONDS,
+  RTH_END_MINUTES,
+  RTH_START_MINUTES,
+  getMarketParts,
+  sessionKey,
+  weekKey,
+} from '../../../../src/core/sessions';
+import { getWelfordOutput, updateWelford } from '../../../../src/core/welford';
 import type {
+  InstitutionalAvwapAnchorDto,
   InstitutionalAvwapConfluenceContextDto,
   TerminalTimeframe,
 } from '../../data/liveTypes';
@@ -69,11 +86,15 @@ export interface InstitutionalAvwapIassInput {
 
 export interface InstitutionalAvwapAnchorInput {
   readonly anchorId: string;
+  readonly id?: string;
   readonly family: AvwapUiAnchorFamily;
+  readonly category?: AvwapUiAnchorFamily;
   readonly polarity?: AvwapUiPolarity;
   readonly label?: string | null;
   readonly anchorDate?: string | null;
   readonly anchorTimeSec?: number | null;
+  readonly anchorTsSec?: number | null;
+  readonly anchorTsMs?: number | null;
   readonly avwap: number | null;
   readonly distanceAtr: number | null;
   readonly zScorePath?: number | null;
@@ -82,6 +103,12 @@ export interface InstitutionalAvwapAnchorInput {
   readonly decayReasons?: readonly AvwapDecayReason[];
   readonly cohortSurvival?: number | null;
   readonly floatIsNonPit?: boolean;
+  readonly orIvXern20dDec?: number | null;
+  readonly elapsedTradingDays?: number | null;
+  readonly preWindowSeed?: WelfordState | null;
+  readonly dailyCheckpoints?: readonly InstitutionalAvwapWelfordCheckpoint[];
+  readonly series?: readonly InstitutionalAvwapCurvePoint[];
+  readonly bandSeries?: InstitutionalAvwapBandSeries | null;
   readonly iass?: InstitutionalAvwapIassInput | null;
   readonly bands?: InstitutionalAvwapBandsInput | null;
   readonly degradationFlags?: readonly AvwapDegradationFlag[];
@@ -157,6 +184,13 @@ export interface AvwapAnchorViewItem {
   readonly polarity: AvwapUiPolarity;
   readonly label: string;
   readonly anchorDate: string | null;
+  readonly anchorTimeSec: number | null;
+  readonly preWindowSeed: WelfordState | null;
+  readonly orIvXern20dDec: number | null;
+  readonly elapsedTradingDays: number | null;
+  readonly dailyCheckpoints: readonly InstitutionalAvwapWelfordCheckpoint[];
+  readonly series: readonly InstitutionalAvwapCurvePoint[];
+  readonly bandSeries: InstitutionalAvwapBandSeries | null;
   readonly avwap: number | null;
   readonly avwapFormatted: string;
   readonly distanceAtr: number | null;
@@ -461,11 +495,11 @@ export function getFsmSemanticStyle(state: AvwapUiLifecycleState): AvwapFsmSeman
       return {
         state,
         badgeLabel: 'SECONDARY',
-        opacity: 0.75,
+        opacity: 0.85,
         lineWidth: 1,
         lineStyle: 'SOLID',
         color: '#A78BFA',
-        rgbaColor: 'rgba(167, 139, 250, 0.75)',
+        rgbaColor: 'rgba(167, 139, 250, 0.85)',
         emphasizeCorridor: false,
       };
     case 'PINCH_PAIR':
@@ -513,6 +547,105 @@ export function getFsmSemanticStyle(state: AvwapUiLifecycleState): AvwapFsmSeman
         emphasizeCorridor: false,
       };
   }
+}
+
+function resolveFamilyCurveColor(
+  family: AvwapUiAnchorFamily,
+  polarity: AvwapUiPolarity,
+  baseStyle: AvwapFsmSemanticStyle,
+): { readonly color: string; readonly rgbaColor: string } {
+  if (baseStyle.state === 'CANDIDATE' || baseStyle.state === 'ARCHIVED') {
+    return { color: baseStyle.color, rgbaColor: baseStyle.rgbaColor };
+  }
+  let hex = baseStyle.color;
+  let rgb = '56, 189, 248';
+  switch (family) {
+    case 'CALENDAR_YTD':
+      hex = '#F5B544';
+      rgb = '245, 181, 68';
+      break;
+    case 'EARNINGS_BLOWOUT':
+      hex = '#22D3EE';
+      rgb = '34, 211, 238';
+      break;
+    case 'VOLUME_CLIMAX':
+      hex = '#C084FC';
+      rgb = '192, 132, 252';
+      break;
+    case 'BREAKAWAY_GAP':
+      hex = '#E879F9';
+      rgb = '232, 121, 249';
+      break;
+    case 'MACRO_SHOCK':
+      hex = '#F472B6';
+      rgb = '244, 114, 182';
+      break;
+    case 'SWING_CAUSAL':
+      if (polarity === 'SHORT') {
+        hex = '#FB7185';
+        rgb = '251, 113, 133';
+      } else {
+        hex = '#2EDC7E';
+        rgb = '46, 220, 126';
+      }
+      break;
+    case 'CALENDAR_QTD':
+      hex = '#38BDF8';
+      rgb = '56, 189, 248';
+      break;
+    case 'IPO_DIRECT':
+      hex = '#FBBF24';
+      rgb = '251, 191, 36';
+      break;
+    case 'SESSION_VWAP':
+      hex = '#E2E8F0';
+      rgb = '226, 232, 240';
+      break;
+    default:
+      return { color: baseStyle.color, rgbaColor: baseStyle.rgbaColor };
+  }
+  return {
+    color: hex,
+    rgbaColor: `rgba(${rgb}, ${baseStyle.opacity.toFixed(2)})`,
+  };
+}
+
+function normalizeAnchorDto(dto: InstitutionalAvwapAnchorDto): InstitutionalAvwapAnchorInput {
+  const anchorTimeSec =
+    dto.anchorTimeSec ??
+    dto.anchorTsSec ??
+    (dto.anchorTsMs !== undefined && dto.anchorTsMs !== null && Number.isFinite(dto.anchorTsMs)
+      ? Math.floor(dto.anchorTsMs / 1_000)
+      : null);
+  return {
+    anchorId: dto.anchorId || dto.id || '',
+    id: dto.id ?? dto.anchorId,
+    family: dto.family ?? dto.category ?? 'SESSION_VWAP',
+    category: dto.category ?? dto.family,
+    polarity: dto.polarity ?? 'NEUTRAL',
+    label: dto.label ?? null,
+    anchorDate: dto.anchorDate ?? null,
+    anchorTimeSec,
+    anchorTsSec: dto.anchorTsSec ?? anchorTimeSec,
+    anchorTsMs: dto.anchorTsMs ?? null,
+    avwap: dto.avwap,
+    distanceAtr: dto.distanceAtr,
+    zScorePath: dto.zScorePath ?? null,
+    lifecycleState: dto.lifecycleState ?? dto.lifecycle ?? 'ACTIVE_SECONDARY',
+    pinchPartnerId: dto.pinchPartnerId ?? null,
+    decayReasons: dto.decayReasons ?? [],
+    cohortSurvival: dto.cohortSurvival ?? null,
+    floatIsNonPit: dto.floatIsNonPit ?? false,
+    orIvXern20dDec: dto.orIvXern20dDec ?? null,
+    elapsedTradingDays: dto.elapsedTradingDays ?? null,
+    preWindowSeed: dto.preWindowSeed ?? null,
+    dailyCheckpoints: dto.dailyCheckpoints ?? [],
+    series: dto.series ?? [],
+    bandSeries: dto.bandSeries ?? null,
+    iass: dto.iass ?? null,
+    bands: dto.bands ?? null,
+    degradationFlags: dto.degradationFlags ?? [],
+  };
 }
 
 export function mapDegradationFlag(flag: AvwapDegradationFlag): AvwapDegradationBadgeView {
@@ -645,6 +778,65 @@ function buildPinchPairs(
   return { partnerById, pairs };
 }
 
+function hasExplicitAnchorGeometry(anchor: InstitutionalAvwapAnchorInput): boolean {
+  return (
+    isFiniteNumber(anchor.anchorTimeSec) ||
+    isFiniteNumber(anchor.anchorTsSec) ||
+    isFiniteNumber(anchor.anchorTsMs) ||
+    (anchor.series !== undefined && anchor.series.length > 0) ||
+    (anchor.dailyCheckpoints !== undefined && anchor.dailyCheckpoints.length > 0)
+  );
+}
+
+/**
+ * Deduplicates non-PINCH_PAIR anchors that share an identical `anchorDate`, preserving only the
+ * highest-priority / highest-IASS anchor so duplicate same-day baselines never consume extra slots.
+ */
+function deduplicateSameAnchorDateNonPinch(
+  sortedCandidates: readonly InstitutionalAvwapAnchorInput[],
+): InstitutionalAvwapAnchorInput[] {
+  const out: InstitutionalAvwapAnchorInput[] = [];
+  const keptByDate = new Map<string, InstitutionalAvwapAnchorInput[]>();
+
+  for (const cand of sortedCandidates) {
+    if (cand.lifecycleState === 'PINCH_PAIR') {
+      out.push(cand);
+      continue;
+    }
+    const rawDate = cand.anchorDate?.trim().slice(0, 10) ?? '';
+    if (rawDate === '') {
+      out.push(cand);
+      continue;
+    }
+    const existingList = keptByDate.get(rawDate);
+    if (existingList === undefined) {
+      keptByDate.set(rawDate, [cand]);
+      out.push(cand);
+      continue;
+    }
+    const candGeom = hasExplicitAnchorGeometry(cand);
+    const isSameDateDuplicate = existingList.some((kept) => {
+      if (candGeom && hasExplicitAnchorGeometry(kept)) {
+        return true;
+      }
+      const sameDist =
+        isFiniteNumber(cand.distanceAtr) &&
+        isFiniteNumber(kept.distanceAtr) &&
+        Math.abs(cand.distanceAtr - kept.distanceAtr) <= 1e-4;
+      const sameAvwap =
+        isFiniteNumber(cand.avwap) &&
+        isFiniteNumber(kept.avwap) &&
+        Math.abs(cand.avwap - kept.avwap) <= 1e-4;
+      return sameDist && sameAvwap;
+    });
+    if (!isSameDateDuplicate) {
+      existingList.push(cand);
+      out.push(cand);
+    }
+  }
+  return out;
+}
+
 function buildGammaBadge(
   shortGammaBounceHazard: boolean,
   gammaRegime: AvwapGammaRegime,
@@ -764,7 +956,10 @@ export function buildInstitutionalAvwapContextViewModel(
     };
   }
 
-  const rawAnchors = input.anchors ?? ctx.activeAnchors ?? [];
+  const rawAnchors: readonly InstitutionalAvwapAnchorInput[] =
+    input.anchors ??
+    ctx.activeAnchors ??
+    (ctx.anchors !== undefined ? ctx.anchors.map(normalizeAnchorDto) : []);
   const rawOpexDates = input.opexResetMarkerDates ?? ctx.opexResetMarkerDates ?? [];
   const blockedSet = new Set<AvwapUiAnchorFamily>(BLOCKED_NEGATIVE_CONTROL_FAMILIES);
 
@@ -857,7 +1052,9 @@ export function buildInstitutionalAvwapContextViewModel(
       };
     });
 
-  const sortedCurvePool = curvePool.slice().sort(compareAnchorCandidates);
+  const sortedCurvePool = deduplicateSameAnchorDateNonPinch(
+    curvePool.slice().sort(compareAnchorCandidates),
+  );
   const { partnerById, pairs } = buildPinchPairs(sortedCurvePool);
   const hasActivePinchPair = pairs.length > 0;
   const effectiveMaxCurves =
@@ -905,8 +1102,16 @@ export function buildInstitutionalAvwapContextViewModel(
   }
 
   const visibleAnchors: AvwapAnchorViewItem[] = selectedRaw.map((anchor) => {
-    const familyMeta = ANCHOR_FAMILY_LABELS[anchor.family];
-    const style = getFsmSemanticStyle(anchor.lifecycleState);
+    const family = anchor.family;
+    const polarity = anchor.polarity ?? 'NEUTRAL';
+    const familyMeta = ANCHOR_FAMILY_LABELS[family];
+    const baseStyle = getFsmSemanticStyle(anchor.lifecycleState);
+    const famColors = resolveFamilyCurveColor(family, polarity, baseStyle);
+    const style: AvwapFsmSemanticStyle = {
+      ...baseStyle,
+      color: famColors.color,
+      rgbaColor: famColors.rgbaColor,
+    };
     const avwap = isFiniteNumber(anchor.avwap) ? anchor.avwap : null;
     const distanceAtr = isFiniteNumber(anchor.distanceAtr) ? anchor.distanceAtr : null;
     const absDistanceAtr = distanceAtr !== null ? Math.abs(distanceAtr) : null;
@@ -916,15 +1121,29 @@ export function buildInstitutionalAvwapContextViewModel(
     const scoreCons = isFiniteNumber(anchor.iass?.scoreConservative) ? anchor.iass.scoreConservative : null;
     const dataCov = isFiniteNumber(anchor.iass?.dataCoverage) ? anchor.iass.dataCoverage : null;
     const pillars = anchor.iass?.pillarScores;
+    const anchorTimeSec = isFiniteNumber(anchor.anchorTimeSec)
+      ? anchor.anchorTimeSec
+      : isFiniteNumber(anchor.anchorTsSec)
+        ? anchor.anchorTsSec
+        : isFiniteNumber(anchor.anchorTsMs)
+          ? Math.floor(anchor.anchorTsMs / 1_000)
+          : null;
 
     return {
       anchorId: anchor.anchorId,
-      family: anchor.family,
+      family,
       familyLabel: familyMeta.full,
       shortTag: familyMeta.short,
-      polarity: anchor.polarity ?? 'NEUTRAL',
+      polarity,
       label: anchor.label ?? familyMeta.full,
       anchorDate: anchor.anchorDate ?? null,
+      anchorTimeSec,
+      preWindowSeed: anchor.preWindowSeed ?? null,
+      orIvXern20dDec: isFiniteNumber(anchor.orIvXern20dDec) ? anchor.orIvXern20dDec : null,
+      elapsedTradingDays: isFiniteNumber(anchor.elapsedTradingDays) ? anchor.elapsedTradingDays : null,
+      dailyCheckpoints: anchor.dailyCheckpoints ?? [],
+      series: anchor.series ?? [],
+      bandSeries: anchor.bandSeries ?? null,
       avwap,
       avwapFormatted: formatAvwapNumber(avwap, 2),
       distanceAtr,
@@ -1059,7 +1278,9 @@ export function buildInstitutionalAvwapContextViewModel(
 
   const chartPriceLines: InstitutionalAvwapChartPriceLine[] = [];
   for (const item of visibleAnchors) {
-    if (isFiniteNumber(item.avwap) && item.avwap > 0) {
+    const hasCurveGeometry =
+      item.anchorTimeSec !== null || item.series.length > 0 || item.dailyCheckpoints.length > 0;
+    if (!hasCurveGeometry && isFiniteNumber(item.avwap) && item.avwap > 0) {
       chartPriceLines.push({
         id: `anchor:${item.anchorId}`,
         kind: 'ANCHOR_LEVEL',
@@ -1137,5 +1358,552 @@ export function buildInstitutionalAvwapContextViewModel(
     focusedBands,
     degradationBadges,
     chartPriceLines,
+  };
+}
+
+const VISUAL_TRADING_DAYS_PER_YEAR = 252;
+const VISUAL_PATH_BRIDGE_DENOM = 6;
+export const VISUAL_RTH_SESSION_MINUTES = 390;
+
+const INITIAL_VISUAL_WELFORD_STATE: WelfordState = Object.freeze({
+  count: 0,
+  cumWeight: 0,
+  mean: 0,
+  m2: 0,
+});
+
+export interface VisualProjectedBands {
+  readonly upper1: number;
+  readonly lower1: number;
+  readonly upper2: number;
+  readonly lower2: number;
+  readonly upper2_5: number;
+  readonly lower2_5: number;
+  readonly sigmaHybrid: number;
+}
+
+export interface ProjectVisualAvwapPoint {
+  readonly time: number;
+  readonly value: number;
+  readonly elapsedTradingDays: number;
+  readonly bands: VisualProjectedBands;
+  readonly state: WelfordState;
+}
+
+export interface ProjectVisualAvwapInput {
+  readonly bars: readonly Bar[];
+  readonly anchorTimeSec: number | null | undefined;
+  readonly anchorDate?: string | null | undefined;
+  readonly preWindowSeed?: WelfordState | null | undefined;
+  readonly dailyCheckpoints?: readonly InstitutionalAvwapWelfordCheckpoint[] | undefined;
+  readonly serverSeries?: readonly InstitutionalAvwapCurvePoint[] | undefined;
+  readonly timeframe?: AvwapTimeframe | undefined;
+  readonly orIvXern20dDec?: number | null | undefined;
+  readonly elapsedTradingDays?: number | null | undefined;
+  readonly tau0?: number | undefined;
+}
+
+export interface ProjectVisualAvwapResult {
+  readonly inRange: boolean;
+  readonly usesPreWindowSeed: boolean;
+  readonly effectiveAnchorTimeSec: number | null;
+  readonly startBarIndex: number;
+  readonly isIntraday: boolean;
+  readonly points: readonly (ProjectVisualAvwapPoint | null)[];
+  readonly latestPoint: ProjectVisualAvwapPoint | null;
+}
+
+export function getIntradayTfMinutes(timeframe: AvwapTimeframe): number | null {
+  switch (timeframe) {
+    case '1m':
+      return 1;
+    case '5m':
+      return 5;
+    case '15m':
+      return 15;
+    case '30m':
+      return 30;
+    case '65m':
+      return 65;
+    case '1H':
+      return 60;
+    case '4H':
+      return 240;
+    case '1D':
+    case '1W':
+      return null;
+  }
+}
+
+function toValidVisualWelfordSeed(seed: WelfordState | null | undefined): WelfordState | null {
+  if (
+    seed === null ||
+    seed === undefined ||
+    !Number.isFinite(seed.count) ||
+    seed.count <= 0 ||
+    !Number.isFinite(seed.cumWeight) ||
+    seed.cumWeight <= 0 ||
+    !Number.isFinite(seed.mean) ||
+    seed.mean <= 0 ||
+    !Number.isFinite(seed.m2) ||
+    seed.m2 < 0
+  ) {
+    return null;
+  }
+  return seed;
+}
+
+/**
+ * Smooth C^1 Brownian path bridge + Gaussian/exponential alpha blend for visual curve bands.
+ * Preserves pure `src/core/avwap/` values untouched while removing early t=0..3 elbows and steps.
+ */
+export function computeSmoothVisualHybridBands(params: {
+  readonly avwapMu: number;
+  readonly welfordSd: number;
+  readonly orIvXern20dDec: number | null;
+  readonly elapsedTradingDays: number;
+  readonly tau0?: number;
+}): VisualProjectedBands {
+  const { avwapMu, welfordSd, orIvXern20dDec, elapsedTradingDays } = params;
+  const tau0 = params.tau0 ?? 2.0;
+
+  if (
+    !Number.isFinite(avwapMu) ||
+    avwapMu <= 0 ||
+    !Number.isFinite(welfordSd) ||
+    welfordSd < 0 ||
+    !Number.isFinite(elapsedTradingDays) ||
+    elapsedTradingDays < 0 ||
+    !Number.isFinite(tau0) ||
+    tau0 <= 0
+  ) {
+    return {
+      upper1: Number.NaN,
+      lower1: Number.NaN,
+      upper2: Number.NaN,
+      lower2: Number.NaN,
+      upper2_5: Number.NaN,
+      lower2_5: Number.NaN,
+      sigmaHybrid: Number.NaN,
+    };
+  }
+
+  let sigmaHybrid = welfordSd;
+  if (orIvXern20dDec !== null && Number.isFinite(orIvXern20dDec) && orIvXern20dDec >= 0) {
+    const t = Math.max(0, elapsedTradingDays);
+    const expectedMove1d = avwapMu * (orIvXern20dDec / Math.sqrt(VISUAL_TRADING_DAYS_PER_YEAR));
+    const pathFactor =
+      t < 1.0
+        ? t * Math.sqrt((2.0 - t) / VISUAL_PATH_BRIDGE_DENOM)
+        : Math.sqrt(t / VISUAL_PATH_BRIDGE_DENOM);
+    const sigmaOratsPath = expectedMove1d * pathFactor;
+    const ratio = t / tau0;
+    const alphaVis = 0.5 * Math.exp(-ratio) + 0.5 * Math.exp(-0.5 * ratio * ratio);
+    sigmaHybrid = Math.sqrt(
+      alphaVis * sigmaOratsPath * sigmaOratsPath + (1 - alphaVis) * welfordSd * welfordSd,
+    );
+  }
+
+  return {
+    upper1: avwapMu + sigmaHybrid,
+    lower1: avwapMu - sigmaHybrid,
+    upper2: avwapMu + 2 * sigmaHybrid,
+    lower2: avwapMu - 2 * sigmaHybrid,
+    upper2_5: avwapMu + 2.5 * sigmaHybrid,
+    lower2_5: avwapMu - 2.5 * sigmaHybrid,
+    sigmaHybrid,
+  };
+}
+
+function buildVisualAvwapPoint(
+  time: number,
+  state: WelfordState,
+  orIvXern20dDec: number | null,
+  elapsedTradingDays: number,
+  tau0: number,
+): ProjectVisualAvwapPoint | null {
+  const out = getWelfordOutput(state);
+  if (!Number.isFinite(out.vwap) || out.vwap <= 0) {
+    return null;
+  }
+  const sd = Number.isFinite(out.stdDev) && out.stdDev >= 0 ? out.stdDev : 0;
+  const bands = computeSmoothVisualHybridBands({
+    avwapMu: out.vwap,
+    welfordSd: sd,
+    orIvXern20dDec,
+    elapsedTradingDays: Math.max(0, elapsedTradingDays),
+    tau0,
+  });
+  return {
+    time,
+    value: out.vwap,
+    elapsedTradingDays: Math.max(0, elapsedTradingDays),
+    bands,
+    state,
+  };
+}
+
+/**
+ * Pure visual projection across 1m..1W eliminating intraday session-boundary cliffs,
+ * extended-hours flat plateaus, and hard early-day band corners without mutating core math.
+ */
+export function projectVisualInstitutionalAvwapCurve(
+  input: ProjectVisualAvwapInput,
+): ProjectVisualAvwapResult {
+  const { bars, timeframe = '1D' } = input;
+  const n = bars.length;
+  const tfMinutes = getIntradayTfMinutes(timeframe);
+  const isIntraday = tfMinutes !== null;
+  const empty: ProjectVisualAvwapResult = {
+    inRange: false,
+    usesPreWindowSeed: false,
+    effectiveAnchorTimeSec: null,
+    startBarIndex: -1,
+    isIntraday,
+    points: new Array<ProjectVisualAvwapPoint | null>(n).fill(null),
+    latestPoint: null,
+  };
+  if (n === 0) {
+    return empty;
+  }
+
+  const tau0 = input.tau0 ?? 2.0;
+  const cleanOrIv =
+    input.orIvXern20dDec !== undefined &&
+    input.orIvXern20dDec !== null &&
+    Number.isFinite(input.orIvXern20dDec) &&
+    input.orIvXern20dDec > 0
+      ? input.orIvXern20dDec
+      : null;
+
+  const checkpoints = (input.dailyCheckpoints ?? [])
+    .slice()
+    .filter((cp) => Number.isFinite(cp.time) && Math.abs(cp.time) <= MAX_TIME_SECONDS && cp.cumWeight > 0)
+    .sort((a, b) => a.time - b.time);
+
+  // Weekly projection (1W): sample close-of-week cumulative Welford checkpoints in NY timezone
+  if (timeframe === '1W' && checkpoints.length > 0) {
+    const weekToCp = new Map<string, { cp: InstitutionalAvwapWelfordCheckpoint; idx: number }>();
+    for (let i = 0; i < checkpoints.length; i += 1) {
+      const cp = checkpoints[i];
+      if (cp === undefined) continue;
+      const wKey = weekKey(cp.time, 'EQUITY');
+      weekToCp.set(wKey, { cp, idx: i });
+    }
+    const points = new Array<ProjectVisualAvwapPoint | null>(n).fill(null);
+    let startBarIndex = -1;
+    let effectiveAnchorTimeSec: number | null = null;
+    let latestPoint: ProjectVisualAvwapPoint | null = null;
+    for (let i = 0; i < n; i += 1) {
+      const bar = bars[i];
+      if (bar === undefined) continue;
+      const wKey = weekKey(bar.time, 'EQUITY');
+      const match = weekToCp.get(wKey);
+      if (match === undefined) continue;
+      const st: WelfordState = {
+        count: match.cp.count,
+        cumWeight: match.cp.cumWeight,
+        mean: match.cp.mean,
+        m2: match.cp.m2,
+      };
+      const proj = buildVisualAvwapPoint(bar.time, st, cleanOrIv, match.idx, tau0);
+      if (proj === null) continue;
+      points[i] = proj;
+      latestPoint = proj;
+      if (startBarIndex < 0) {
+        startBarIndex = i;
+        effectiveAnchorTimeSec = bar.time;
+      }
+    }
+    if (startBarIndex >= 0) {
+      return {
+        inRange: true,
+        usesPreWindowSeed: false,
+        effectiveAnchorTimeSec,
+        startBarIndex,
+        isIntraday: false,
+        points,
+        latestPoint,
+      };
+    }
+  }
+
+  const firstBar = bars[0];
+  if (firstBar === undefined) {
+    return empty;
+  }
+  const firstBarDate = sessionKey(firstBar.time, 'EQUITY');
+  const rawAnchorTime =
+    input.anchorTimeSec !== null &&
+    input.anchorTimeSec !== undefined &&
+    Number.isFinite(input.anchorTimeSec) &&
+    Math.abs(input.anchorTimeSec) <= MAX_TIME_SECONDS
+      ? input.anchorTimeSec
+      : null;
+  const anchorEtDate =
+    input.anchorDate !== undefined && input.anchorDate !== null && input.anchorDate.length >= 10
+      ? input.anchorDate.slice(0, 10)
+      : rawAnchorTime !== null
+        ? sessionKey(rawAnchorTime, 'EQUITY')
+        : null;
+
+  // Daily projection (1D): align bars by date with adjusted server checkpoints + smooth bands
+  if (timeframe === '1D' && checkpoints.length > 0) {
+    const cpByDate = new Map<string, { cp: InstitutionalAvwapWelfordCheckpoint; idx: number }>();
+    for (let i = 0; i < checkpoints.length; i += 1) {
+      const cp = checkpoints[i];
+      if (cp === undefined) continue;
+      cpByDate.set(sessionKey(cp.time, 'EQUITY'), { cp, idx: i });
+    }
+    const points = new Array<ProjectVisualAvwapPoint | null>(n).fill(null);
+    let startBarIndex = -1;
+    let effectiveAnchorTimeSec: number | null = null;
+    let latestPoint: ProjectVisualAvwapPoint | null = null;
+    let tailState: WelfordState | null = null;
+    let tailElapsed = 0;
+
+    for (let i = 0; i < n; i += 1) {
+      const bar = bars[i];
+      if (bar === undefined) continue;
+      const bDate = sessionKey(bar.time, 'EQUITY');
+      const cpEntry = cpByDate.get(bDate);
+      if (cpEntry !== undefined) {
+        const st: WelfordState = {
+          count: cpEntry.cp.count,
+          cumWeight: cpEntry.cp.cumWeight,
+          mean: cpEntry.cp.mean,
+          m2: cpEntry.cp.m2,
+        };
+        const proj = buildVisualAvwapPoint(bar.time, st, cleanOrIv, cpEntry.idx, tau0);
+        if (proj === null) continue;
+        points[i] = proj;
+        latestPoint = proj;
+        tailState = st;
+        tailElapsed = cpEntry.idx;
+        if (startBarIndex < 0) {
+          startBarIndex = i;
+          effectiveAnchorTimeSec = bar.time;
+        }
+      } else if (tailState !== null && bar.time > (checkpoints[checkpoints.length - 1]?.time ?? 0)) {
+        const px = resolveInstitutionalBarPrice(bar);
+        const step: WelfordState =
+          Number.isFinite(px) && px > 0 && bar.volume > 0
+            ? updateWelford(tailState, px, bar.volume).state
+            : tailState;
+        tailState = step;
+        tailElapsed += 1;
+        const proj = buildVisualAvwapPoint(bar.time, step, cleanOrIv, tailElapsed, tau0);
+        if (proj !== null) {
+          points[i] = proj;
+          latestPoint = proj;
+        }
+      }
+    }
+    if (startBarIndex >= 0) {
+      return {
+        inRange: true,
+        usesPreWindowSeed: anchorEtDate !== null && anchorEtDate < firstBarDate,
+        effectiveAnchorTimeSec,
+        startBarIndex,
+        isIntraday: false,
+        points,
+        latestPoint,
+      };
+    }
+  }
+
+  let startBarIndex = -1;
+  let preWindowSeedUsed: WelfordState | null = null;
+  let elapsedBase = 0;
+  let usesPreWindowSeed = false;
+
+  const isInWindowByDate = anchorEtDate !== null && anchorEtDate >= firstBarDate;
+  if (isInWindowByDate) {
+    startBarIndex = bars.findIndex((b) => sessionKey(b.time, 'EQUITY') >= anchorEtDate);
+  } else if (rawAnchorTime !== null && rawAnchorTime >= firstBar.time) {
+    startBarIndex = bars.findIndex((b) => b.time >= rawAnchorTime);
+  } else {
+    const explicitSeed = toValidVisualWelfordSeed(input.preWindowSeed);
+    if (explicitSeed !== null) {
+      preWindowSeedUsed = explicitSeed;
+      startBarIndex = 0;
+      usesPreWindowSeed = true;
+      elapsedBase =
+        input.elapsedTradingDays !== undefined &&
+        input.elapsedTradingDays !== null &&
+        Number.isFinite(input.elapsedTradingDays) &&
+        input.elapsedTradingDays >= 0
+          ? Math.max(0, input.elapsedTradingDays)
+          : 0;
+    } else if (checkpoints.length > 0) {
+      let bestCp: InstitutionalAvwapWelfordCheckpoint | null = null;
+      let bestIdx = -1;
+      for (let i = 0; i < checkpoints.length; i += 1) {
+        const cp = checkpoints[i];
+        if (cp === undefined) continue;
+        if (sessionKey(cp.time, 'EQUITY') < firstBarDate) {
+          bestCp = cp;
+          bestIdx = i;
+        }
+      }
+      if (bestCp !== null) {
+        preWindowSeedUsed = {
+          count: bestCp.count,
+          cumWeight: bestCp.cumWeight,
+          mean: bestCp.mean,
+          m2: bestCp.m2,
+        };
+        startBarIndex = 0;
+        usesPreWindowSeed = true;
+        elapsedBase = bestIdx + 1;
+      }
+    }
+  }
+
+  if (startBarIndex < 0 && input.serverSeries !== undefined && input.serverSeries.length > 0) {
+    const seriesByDate = new Map<string, number>();
+    for (const sPt of input.serverSeries) {
+      if (Number.isFinite(sPt.time) && Number.isFinite(sPt.value) && sPt.value > 0) {
+        seriesByDate.set(sessionKey(sPt.time, 'EQUITY'), sPt.value);
+      }
+    }
+    const points = new Array<ProjectVisualAvwapPoint | null>(n).fill(null);
+    let firstIdx = -1;
+    let firstTs: number | null = null;
+    let latestPoint: ProjectVisualAvwapPoint | null = null;
+    for (let i = 0; i < n; i += 1) {
+      const bar = bars[i];
+      if (bar === undefined) continue;
+      const v = seriesByDate.get(sessionKey(bar.time, 'EQUITY'));
+      if (v === undefined) continue;
+      const pt: ProjectVisualAvwapPoint = {
+        time: bar.time,
+        value: v,
+        elapsedTradingDays: i,
+        bands: {
+          upper1: Number.NaN,
+          lower1: Number.NaN,
+          upper2: Number.NaN,
+          lower2: Number.NaN,
+          upper2_5: Number.NaN,
+          lower2_5: Number.NaN,
+          sigmaHybrid: Number.NaN,
+        },
+        state: { count: 1, cumWeight: Math.max(1, bar.volume), mean: v, m2: 0 },
+      };
+      points[i] = pt;
+      latestPoint = pt;
+      if (firstIdx < 0) {
+        firstIdx = i;
+        firstTs = bar.time;
+      }
+    }
+    if (firstIdx >= 0) {
+      return {
+        inRange: true,
+        usesPreWindowSeed: anchorEtDate !== null && anchorEtDate < firstBarDate,
+        effectiveAnchorTimeSec: firstTs,
+        startBarIndex: firstIdx,
+        isIntraday,
+        points,
+        latestPoint,
+      };
+    }
+    return empty;
+  }
+
+  if (startBarIndex < 0) {
+    return empty;
+  }
+
+  let hasAnyRthBar = false;
+  if (tfMinutes !== null) {
+    for (let i = startBarIndex; i < n; i += 1) {
+      const b = bars[i];
+      if (b === undefined) continue;
+      const parts = getMarketParts(b.time, 'EQUITY');
+      if (
+        parts.weekday >= 1 &&
+        parts.weekday <= 5 &&
+        parts.minutesOfDay < RTH_END_MINUTES &&
+        parts.minutesOfDay + tfMinutes > RTH_START_MINUTES
+      ) {
+        hasAnyRthBar = true;
+        break;
+      }
+    }
+  }
+
+  let state: WelfordState = preWindowSeedUsed ?? INITIAL_VISUAL_WELFORD_STATE;
+  const points = new Array<ProjectVisualAvwapPoint | null>(n).fill(null);
+  let effectiveAnchorTimeSec: number | null = null;
+  let effectiveStartIndex = -1;
+  let latestPoint: ProjectVisualAvwapPoint | null = null;
+  let prevDateKey: string | null = null;
+  let completedDaysInWindow = 0;
+  let anchorIntraOffset: number | null = null;
+
+  for (let i = startBarIndex; i < n; i += 1) {
+    const bar = bars[i];
+    if (bar === undefined) continue;
+    const parts = getMarketParts(bar.time, 'EQUITY');
+
+    if (tfMinutes !== null && hasAnyRthBar) {
+      const overlapsRth =
+        parts.weekday >= 1 &&
+        parts.weekday <= 5 &&
+        parts.minutesOfDay < RTH_END_MINUTES &&
+        parts.minutesOfDay + tfMinutes > RTH_START_MINUTES;
+      if (!overlapsRth) {
+        continue;
+      }
+    }
+
+    if (prevDateKey !== null && parts.dateKey !== prevDateKey) {
+      completedDaysInWindow += 1;
+    }
+    prevDateKey = parts.dateKey;
+
+    const px = resolveInstitutionalBarPrice(bar);
+    if (Number.isFinite(px) && px > 0 && Number.isFinite(bar.volume) && bar.volume > 0) {
+      state = updateWelford(state, px, bar.volume).state;
+    }
+
+    let elapsedDays: number;
+    if (tfMinutes !== null) {
+      const rthFraction = Math.max(
+        0,
+        Math.min(1, (parts.minutesOfDay - RTH_START_MINUTES) / VISUAL_RTH_SESSION_MINUTES),
+      );
+      if (anchorIntraOffset === null) {
+        anchorIntraOffset = usesPreWindowSeed ? 0 : rthFraction;
+      }
+      elapsedDays = Math.max(
+        0,
+        elapsedBase + completedDaysInWindow + rthFraction - anchorIntraOffset,
+      );
+    } else {
+      elapsedDays = elapsedBase + completedDaysInWindow;
+    }
+
+    const pt = buildVisualAvwapPoint(bar.time, state, cleanOrIv, elapsedDays, tau0);
+    if (pt !== null) {
+      points[i] = pt;
+      latestPoint = pt;
+      if (effectiveAnchorTimeSec === null) {
+        effectiveAnchorTimeSec = bar.time;
+        effectiveStartIndex = i;
+      }
+    }
+  }
+
+  return {
+    inRange: effectiveAnchorTimeSec !== null,
+    usesPreWindowSeed,
+    effectiveAnchorTimeSec,
+    startBarIndex: effectiveStartIndex >= 0 ? effectiveStartIndex : startBarIndex,
+    isIntraday,
+    points,
+    latestPoint,
   };
 }

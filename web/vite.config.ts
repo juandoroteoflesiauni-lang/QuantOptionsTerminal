@@ -65,7 +65,7 @@ export default defineConfig({
               test: (id: string) =>
                 /preload-helper/.test(id) ||
                 /[\\/]node_modules[\\/]lucide-react[\\/]/.test(id) ||
-                /[\\/]web[\\/]src[\\/](?:data[\\/](?:liveRuntimeBridge|marketData|visibilityLifecycle|feedsHealthStore|optionsUnderlying|snapshotPublication|expiryChainMerge|usBarsMemoryCache)|api[\\/]useMarketLiveStream|store[\\/]marketStoreSoa|perf[\\/](?:loafTelemetry|moduleRegistry)|components[\\/](?:DesignSystem|ImperativePriceCell|common[\\/](?:CompanyLogo|LiveClockBadge|ModuleViewFallback|ModuleLoadErrorBoundary)|options[\\/]engine|stock-detail[\\/]stockDetailRouting))\.(?:ts|tsx)$/.test(
+                /[\\/]web[\\/]src[\\/](?:data[\\/](?:liveRuntimeBridge|marketData|visibilityLifecycle|feedsHealthStore|optionsUnderlying|snapshotPublication|expiryChainMerge|usBarsMemoryCache)|api[\\/]useMarketLiveStream|store[\\/]marketStoreSoa|perf[\\/](?:loafTelemetry|moduleRegistry)|components[\\/](?:DesignSystem|ImperativePriceCell|common[\\/](?:CompanyLogo|LiveClockBadge|ModuleViewFallback|ModuleLoadErrorBoundary)|options[\\/]optionsEngineState|stock-detail[\\/]stockDetailRouting))\.(?:ts|tsx)$/.test(
                   id,
                 ) ||
                 /[\\/]src[\\/]core[\\/](?:ema|stockDetailStability)\.ts$/.test(id),
@@ -74,7 +74,7 @@ export default defineConfig({
             {
               name: 'core-options-quant',
               test: (id: string) =>
-                /[\\/]web[\\/]src[\\/]components[\\/]options[\\/](?:optionsDerived|activeExpiryBinding)\.ts$/.test(
+                /[\\/]web[\\/]src[\\/]components[\\/]options[\\/](?:engine|optionsDerived|activeExpiryBinding)\.ts$/.test(
                   id,
                 ) ||
                 /[\\/]src[\\/]core[\\/]terminal[\\/]structureOptimizer\.ts$/.test(id) ||

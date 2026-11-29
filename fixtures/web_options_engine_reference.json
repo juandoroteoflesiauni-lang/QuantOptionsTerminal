@@ -1,0 +1,790 @@
+{
+  "builderCases": [
+    {
+      "caseId": "BE_DEEP_OTM_CALL_ABOVE_185_SPOT",
+      "expected": {
+        "breakevens": [
+          220.52541
+        ],
+        "breakevensCount": 1,
+        "effectiveSigma": 0.45,
+        "pop": 5.4428285526375575e-06,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 2.541,
+        "winningIntervals": [
+          {
+            "hi": null,
+            "lo": 220.52541,
+            "probability": 5.4428285526375575e-06
+          }
+        ]
+      },
+      "input": {
+        "days": 60.0,
+        "dividendYield": 0.02,
+        "legs": [
+          {
+            "iv": 45.0,
+            "premium": 10.5,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 210.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.05,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "BE_DEEP_OTM_PUT_BELOW_035_SPOT",
+      "expected": {
+        "breakevens": [
+          24.782576
+        ],
+        "breakevensCount": 1,
+        "effectiveSigma": 0.5,
+        "pop": 4.929818922119307e-12,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 1.7424,
+        "winningIntervals": [
+          {
+            "hi": 24.782576,
+            "lo": 0.0,
+            "probability": 4.929818922119307e-12
+          }
+        ]
+      },
+      "input": {
+        "days": 60.0,
+        "dividendYield": 0.015,
+        "legs": [
+          {
+            "iv": 50.0,
+            "premium": 7.2,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 32.0,
+            "type": "Put"
+          }
+        ],
+        "rateCont": 0.05,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "BE_IRON_CONDOR_2_BREAKEVENS",
+      "expected": {
+        "breakevens": [
+          89.065125,
+          110.934875
+        ],
+        "breakevensCount": 2,
+        "effectiveSigma": 0.2375,
+        "pop": 0.8632544054410328,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 1.5125,
+        "winningIntervals": [
+          {
+            "hi": 110.934875,
+            "lo": 89.065125,
+            "probability": 0.8632544054410328
+          }
+        ]
+      },
+      "input": {
+        "days": 35.0,
+        "dividendYield": 0.018,
+        "legs": [
+          {
+            "iv": 26.0,
+            "premium": 0.85,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 85.0,
+            "type": "Put"
+          },
+          {
+            "iv": 24.0,
+            "premium": 2.35,
+            "qty": 1,
+            "side": "Venta",
+            "strike": 92.0,
+            "type": "Put"
+          },
+          {
+            "iv": 22.0,
+            "premium": 2.25,
+            "qty": 1,
+            "side": "Venta",
+            "strike": 108.0,
+            "type": "Call"
+          },
+          {
+            "iv": 23.0,
+            "premium": 0.8,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 115.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.045,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "BE_BUTTERFLY_SPREAD_2_BREAKEVENS",
+      "expected": {
+        "breakevens": [
+          94.545738,
+          105.454262
+        ],
+        "breakevensCount": 2,
+        "effectiveSigma": 0.24666666666666667,
+        "pop": 0.5598360189478785,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 4.5738,
+        "winningIntervals": [
+          {
+            "hi": 105.454262,
+            "lo": 94.545738,
+            "probability": 0.5598360189478785
+          }
+        ]
+      },
+      "input": {
+        "days": 30.0,
+        "dividendYield": 0.012,
+        "legs": [
+          {
+            "iv": 25.0,
+            "premium": 9.4,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 92.0,
+            "type": "Call"
+          },
+          {
+            "iv": 24.0,
+            "premium": 4.1,
+            "qty": 2,
+            "side": "Venta",
+            "strike": 100.0,
+            "type": "Call"
+          },
+          {
+            "iv": 25.0,
+            "premium": 1.3,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 108.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.04,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "BE_SHORT_STRANGLE_2_BREAKEVENS",
+      "expected": {
+        "breakevens": [
+          85.01209999999999,
+          114.9879
+        ],
+        "breakevensCount": 2,
+        "effectiveSigma": 0.26,
+        "pop": 0.9183335494807322,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 1.21,
+        "winningIntervals": [
+          {
+            "hi": 114.9879,
+            "lo": 85.01209999999999,
+            "probability": 0.9183335494807322
+          }
+        ]
+      },
+      "input": {
+        "days": 40.0,
+        "dividendYield": 0.02,
+        "legs": [
+          {
+            "iv": 27.0,
+            "premium": 2.6,
+            "qty": 1,
+            "side": "Venta",
+            "strike": 90.0,
+            "type": "Put"
+          },
+          {
+            "iv": 25.0,
+            "premium": 2.4,
+            "qty": 1,
+            "side": "Venta",
+            "strike": 110.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.048,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "BE_LONG_STRANGLE_OUTER_WINGS",
+      "expected": {
+        "breakevens": [
+          88.98790000000001,
+          111.0121
+        ],
+        "breakevensCount": 2,
+        "effectiveSigma": 0.25,
+        "pop": 0.1825956338392375,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 1.21,
+        "winningIntervals": [
+          {
+            "hi": 88.98790000000001,
+            "lo": 0.0,
+            "probability": 0.07994779963182863
+          },
+          {
+            "hi": null,
+            "lo": 111.0121,
+            "probability": 0.10264783420740886
+          }
+        ]
+      },
+      "input": {
+        "days": 40.0,
+        "dividendYield": 0.02,
+        "legs": [
+          {
+            "iv": 26.0,
+            "premium": 2.5,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 94.0,
+            "type": "Put"
+          },
+          {
+            "iv": 24.0,
+            "premium": 2.5,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 106.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.048,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "BE_CALL_RATIO_LADDER_3_BREAKEVENS",
+      "expected": {
+        "breakevens": [
+          93.194622,
+          103.402689,
+          138.194622
+        ],
+        "breakevensCount": 3,
+        "effectiveSigma": 0.27,
+        "pop": 0.4106686868260996,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 9.4622,
+        "winningIntervals": [
+          {
+            "hi": 103.402689,
+            "lo": 93.194622,
+            "probability": 0.4103637016140318
+          },
+          {
+            "hi": null,
+            "lo": 138.194622,
+            "probability": 0.0003049852120677876
+          }
+        ]
+      },
+      "input": {
+        "days": 45.0,
+        "dividendYield": 0.025,
+        "legs": [
+          {
+            "iv": 28.0,
+            "premium": 13.0,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 90.0,
+            "type": "Call"
+          },
+          {
+            "iv": 26.0,
+            "premium": 6.0,
+            "qty": 3,
+            "side": "Venta",
+            "strike": 100.0,
+            "type": "Call"
+          },
+          {
+            "iv": 27.0,
+            "premium": 2.7,
+            "qty": 3,
+            "side": "Compra",
+            "strike": 115.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.05,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "BE_MULTI_WING_4_BREAKEVENS",
+      "expected": {
+        "breakevens": [
+          80.60199,
+          93.39801,
+          103.300995,
+          135.39801
+        ],
+        "breakevensCount": 4,
+        "effectiveSigma": 0.2775,
+        "pop": 0.392256837093569,
+        "popMeasure": "RISK_NEUTRAL_Q",
+        "totalCommission": 9.801,
+        "winningIntervals": [
+          {
+            "hi": 80.60199,
+            "lo": 0.0,
+            "probability": 0.018688857596129746
+          },
+          {
+            "hi": 103.300995,
+            "lo": 93.39801,
+            "probability": 0.37207223563944625
+          },
+          {
+            "hi": null,
+            "lo": 135.39801,
+            "probability": 0.0014957438579930038
+          }
+        ]
+      },
+      "input": {
+        "days": 50.0,
+        "dividendYield": 0.02,
+        "legs": [
+          {
+            "iv": 30.0,
+            "premium": 2.2,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 84.0,
+            "type": "Put"
+          },
+          {
+            "iv": 28.0,
+            "premium": 12.5,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 90.0,
+            "type": "Call"
+          },
+          {
+            "iv": 26.0,
+            "premium": 6.2,
+            "qty": 3,
+            "side": "Venta",
+            "strike": 100.0,
+            "type": "Call"
+          },
+          {
+            "iv": 27.0,
+            "premium": 2.4,
+            "qty": 3,
+            "side": "Compra",
+            "strike": 114.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.045,
+        "spot": 100.0
+      }
+    }
+  ],
+  "invalidBuilderCases": [
+    {
+      "caseId": "INVALID_NAN_RATE",
+      "expectedPopIsNull": true,
+      "input": {
+        "days": 30.0,
+        "dividendYield": 0.01,
+        "legs": [
+          {
+            "iv": 25.0,
+            "premium": 4.0,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 100.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": "NaN",
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "INVALID_ZERO_IV",
+      "expectedPopIsNull": true,
+      "input": {
+        "days": 30.0,
+        "dividendYield": 0.01,
+        "legs": [
+          {
+            "iv": 0.0,
+            "premium": 4.0,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 100.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.04,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "INVALID_NON_POSITIVE_T",
+      "expectedPopIsNull": true,
+      "input": {
+        "days": 0.0,
+        "dividendYield": 0.01,
+        "legs": [
+          {
+            "iv": 25.0,
+            "premium": 4.0,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 100.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.04,
+        "spot": 100.0
+      }
+    },
+    {
+      "caseId": "INVALID_NEGATIVE_T",
+      "expectedPopIsNull": true,
+      "input": {
+        "days": -5.0,
+        "dividendYield": 0.01,
+        "legs": [
+          {
+            "iv": 25.0,
+            "premium": 4.0,
+            "qty": 1,
+            "side": "Compra",
+            "strike": 100.0,
+            "type": "Call"
+          }
+        ],
+        "rateCont": 0.04,
+        "spot": 100.0
+      }
+    }
+  ],
+  "ivPercentileCases": [
+    {
+      "caseId": "IVP_STANDARD_DISTINCT",
+      "expected": 50.0,
+      "iv": 0.28,
+      "sample": [
+        0.18,
+        0.22,
+        0.25,
+        0.28,
+        0.31,
+        0.35,
+        0.42,
+        0.5
+      ]
+    },
+    {
+      "caseId": "IVP_WITH_DUPLICATES",
+      "expected": 60.0,
+      "iv": 0.25,
+      "sample": [
+        0.2,
+        0.25,
+        0.25,
+        0.3,
+        0.4
+      ]
+    },
+    {
+      "caseId": "IVP_BELOW_MIN_ZERO",
+      "expected": 0.0,
+      "iv": 0.12,
+      "sample": [
+        0.18,
+        0.22,
+        0.27,
+        0.33
+      ]
+    },
+    {
+      "caseId": "IVP_ABOVE_MAX_HUNDRED",
+      "expected": 100.0,
+      "iv": 0.65,
+      "sample": [
+        0.18,
+        0.22,
+        0.27,
+        0.33
+      ]
+    },
+    {
+      "caseId": "IVP_EMPTY_SAMPLE_NULL",
+      "expected": null,
+      "iv": 0.25,
+      "sample": []
+    },
+    {
+      "caseId": "IVP_INVALID_IV_ZERO_NULL",
+      "expected": null,
+      "iv": 0.0,
+      "sample": [
+        0.2,
+        0.25,
+        0.3
+      ]
+    }
+  ],
+  "meta": {
+    "counts": {
+      "builderCases": 8,
+      "invalidBuilderCases": 4,
+      "ivPercentileCases": 6,
+      "normTailCases": 13,
+      "pricingCases": 8
+    },
+    "oracle": "Independent Python 3 stdlib (math.erfc + Genz GL20 BVN + exact piecewise-linear root solver)",
+    "piece": "P1-5",
+    "schemaVersion": 1
+  },
+  "normTailCases": [
+    {
+      "expectedCdf": 1.279812543885835e-12,
+      "x": -7.0
+    },
+    {
+      "expectedCdf": 9.865876450377016e-10,
+      "x": -6.0
+    },
+    {
+      "expectedCdf": 7.604960516488726e-08,
+      "x": -5.25
+    },
+    {
+      "expectedCdf": 3.1671241833119965e-05,
+      "x": -4.0
+    },
+    {
+      "expectedCdf": 0.006209665325776139,
+      "x": -2.5
+    },
+    {
+      "expectedCdf": 0.15865525393145707,
+      "x": -1.0
+    },
+    {
+      "expectedCdf": 0.5,
+      "x": 0.0
+    },
+    {
+      "expectedCdf": 0.8413447460685428,
+      "x": 1.0
+    },
+    {
+      "expectedCdf": 0.9937903346742238,
+      "x": 2.5
+    },
+    {
+      "expectedCdf": 0.9999683287581669,
+      "x": 4.0
+    },
+    {
+      "expectedCdf": 0.9999999239503948,
+      "x": 5.25
+    },
+    {
+      "expectedCdf": 0.9999999990134123,
+      "x": 6.0
+    },
+    {
+      "expectedCdf": 0.9999999999987201,
+      "x": 7.0
+    }
+  ],
+  "pricingCases": [
+    {
+      "caseId": "EUR_CALL_ATM_Q_POS",
+      "expected": {
+        "delta": 0.5296472727687682,
+        "gamma": 0.040345318783555684,
+        "price": 4.04726835057798,
+        "rho": 6.030919593653283,
+        "thetaDaily": -0.04616829209519449,
+        "vegaPer1Pct": 0.13927425114323333
+      },
+      "input": {
+        "contractType": "call",
+        "days": 45.0,
+        "dividendYield": 0.022,
+        "exerciseStyle": "EUROPEAN",
+        "rate": 0.045,
+        "spot": 100.0,
+        "strike": 100.0,
+        "volatility": 0.28
+      }
+    },
+    {
+      "caseId": "EUR_PUT_ITM_Q_POS",
+      "expected": {
+        "delta": -0.781262706575567,
+        "gamma": 0.022402580773233156,
+        "price": 13.15323333926078,
+        "rho": -15.004849972079581,
+        "thetaDaily": -0.02659268985141176,
+        "vegaPer1Pct": 0.11784371256056896
+      },
+      "input": {
+        "contractType": "put",
+        "days": 60.0,
+        "dividendYield": 0.03,
+        "exerciseStyle": "EUROPEAN",
+        "rate": 0.045,
+        "spot": 100.0,
+        "strike": 112.0,
+        "volatility": 0.32
+      }
+    },
+    {
+      "caseId": "EUR_CALL_EXTREME_OTM_TAIL",
+      "expected": {
+        "delta": 9.842937892002163e-64,
+        "gamma": 4.5510714070790453e-63,
+        "price": 2.116882106308399e-64,
+        "rho": 4.03634345381058e-63,
+        "thetaDaily": -2.0266461229900836e-63,
+        "vegaPer1Pct": 3.366545972359842e-63
+      },
+      "input": {
+        "contractType": "call",
+        "days": 15.0,
+        "dividendYield": 0.015,
+        "exerciseStyle": "EUROPEAN",
+        "rate": 0.04,
+        "spot": 100.0,
+        "strike": 185.0,
+        "volatility": 0.18
+      }
+    },
+    {
+      "caseId": "EUR_PUT_EXTREME_OTM_TAIL",
+      "expected": {
+        "delta": -4.853417743048092e-87,
+        "gamma": 2.369084043974851e-86,
+        "price": 9.938067559541644e-88,
+        "rho": -1.998639374222315e-86,
+        "thetaDaily": -1.2947930935128344e-86,
+        "vegaPer1Pct": 1.947192364910837e-86
+      },
+      "input": {
+        "contractType": "put",
+        "days": 15.0,
+        "dividendYield": 0.015,
+        "exerciseStyle": "EUROPEAN",
+        "rate": 0.04,
+        "spot": 100.0,
+        "strike": 45.0,
+        "volatility": 0.2
+      }
+    },
+    {
+      "caseId": "AMR_PUT_DEEP_ITM_EARLY_EX",
+      "expected": {
+        "earlyExercisePremium": 1.908573897283361,
+        "europeanBenchmarkPrice": 33.09142610271664,
+        "price": 35.0
+      },
+      "input": {
+        "contractType": "put",
+        "days": 120.0,
+        "dividendYield": 0.01,
+        "exerciseStyle": "AMERICAN",
+        "rate": 0.055,
+        "spot": 100.0,
+        "strike": 135.0,
+        "volatility": 0.26
+      }
+    },
+    {
+      "caseId": "AMR_CALL_HIGH_DIV_EARLY_EX",
+      "expected": {
+        "earlyExercisePremium": 0.6074057757572362,
+        "europeanBenchmarkPrice": 10.798293949919483,
+        "price": 11.405699725676719
+      },
+      "input": {
+        "contractType": "call",
+        "days": 180.0,
+        "dividendYield": 0.075,
+        "exerciseStyle": "AMERICAN",
+        "rate": 0.03,
+        "spot": 100.0,
+        "strike": 90.0,
+        "volatility": 0.24
+      }
+    },
+    {
+      "caseId": "AMR_PUT_ATM_BYMA_RATES",
+      "expected": {
+        "earlyExercisePremium": 16.989553576428534,
+        "europeanBenchmarkPrice": 357.3846632581931,
+        "price": 374.3742168346216
+      },
+      "input": {
+        "contractType": "put",
+        "days": 40.0,
+        "dividendYield": 0.012,
+        "exerciseStyle": "AMERICAN",
+        "rate": 0.295,
+        "spot": 6400.0,
+        "strike": 6400.0,
+        "volatility": 0.54
+      }
+    },
+    {
+      "caseId": "AMR_CALL_OTM_ZERO_DIV_MERTON",
+      "expected": {
+        "earlyExercisePremium": 0.0,
+        "europeanBenchmarkPrice": 4.792410263359926,
+        "price": 4.792410263359926
+      },
+      "input": {
+        "contractType": "call",
+        "days": 30.0,
+        "dividendYield": 0.0,
+        "exerciseStyle": "AMERICAN",
+        "rate": 0.043,
+        "spot": 595.0,
+        "strike": 620.0,
+        "volatility": 0.19
+      }
+    }
+  ]
+}
