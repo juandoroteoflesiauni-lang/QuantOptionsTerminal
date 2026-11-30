@@ -49,6 +49,8 @@ REDUNDANCY_MIN_SAMPLE_T = 60
 REDUNDANCY_VALID_SAMPLE_T = 252
 JACOBI_TOL = 1e-13
 PSD_NEG_EIG_TOL = -1e-12
+HIGHAM_TOL = 1e-12
+HIGHAM_MAX_ITER = 100
 
 
 def to_nullable(x: float) -> float | None:
@@ -530,7 +532,10 @@ def py_compute_structured_family_vector(
         "applicableCoverage": to_nullable(app_cov),
         "systemCoverage": to_nullable(sys_cov),
         "meanAvailableStrength01": to_nullable(mean_s),
+        "prior": None,
+        "manskiBoundsScale": "UNIT_0_1",
         "manskiBounds01": manski,
+        "manskiWorstCaseBounds": manski,
         "bullishFamiliesCount": bull_count,
         "bearishFamiliesCount": bear_count,
         "contradictionIndex": to_nullable(contradiction),
@@ -632,18 +637,23 @@ def py_jacobi_symmetric_eigen(
     return evals, evecs
 
 
-def py_project_psd_corr(
-    corr: list[list[float]],
-) -> tuple[list[list[float]], bool]:
-    n = len(corr)
-    evals, evecs = py_jacobi_symmetric_eigen(corr)
-    if evals[-1] >= PSD_NEG_EIG_TOL:
-        clean = [
-            [1.0 if i == j else max(-1.0, min(1.0, corr[i][j])) for j in range(n)]
-            for i in range(n)
-        ]
-        return clean, False
+def _py_symmetrize(mat: list[list[float]]) -> list[list[float]]:
+    n = len(mat)
+    sym = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        sym[i][i] = float(mat[i][i])
+        for j in range(i + 1, n):
+            avg = 0.5 * (float(mat[i][j]) + float(mat[j][i]))
+            sym[i][j] = avg
+            sym[j][i] = avg
+    return sym
 
+
+def _py_reconstruct_psd(
+    evals: list[float],
+    evecs: list[list[float]],
+) -> list[list[float]]:
+    n = len(evals)
     clipped = [max(0.0, lam) for lam in evals]
     x_mat = [[0.0] * n for _ in range(n)]
     for i in range(n):
@@ -651,21 +661,76 @@ def py_project_psd_corr(
             s = sum(evecs[i][k] * clipped[k] * evecs[j][k] for k in range(n))
             x_mat[i][j] = s
             x_mat[j][i] = s
+    return x_mat
 
-    inv_sqrt_d = [
-        (1.0 / math.sqrt(x_mat[i][i])) if x_mat[i][i] > 0.0 else 0.0
-        for i in range(n)
-    ]
-    y_mat = [
-        [
-            1.0
-            if i == j
-            else max(-1.0, min(1.0, x_mat[i][j] * inv_sqrt_d[i] * inv_sqrt_d[j]))
-            for j in range(n)
+
+def _py_frob_norm(mat: list[list[float]]) -> float:
+    return math.sqrt(sum(val * val for row in mat for val in row))
+
+
+def _py_frob_diff_norm(a: list[list[float]], b: list[list[float]]) -> float:
+    n = len(a)
+    total = 0.0
+    for i in range(n):
+        for j in range(n):
+            d = a[i][j] - b[i][j]
+            total += d * d
+    return math.sqrt(total)
+
+
+def py_project_psd_corr(
+    corr: list[list[float]],
+    tol: float = HIGHAM_TOL,
+    max_iter: int = HIGHAM_MAX_ITER,
+) -> tuple[list[list[float]], bool]:
+    n = len(corr)
+    a = _py_symmetrize(corr)
+    evals, _ = py_jacobi_symmetric_eigen(a)
+    diag_err = max(abs(a[i][i] - 1.0) for i in range(n)) if n > 0 else 0.0
+    if evals[-1] >= PSD_NEG_EIG_TOL and diag_err <= 1e-12:
+        clean = [
+            [1.0 if i == j else max(-1.0, min(1.0, a[i][j])) for j in range(n)]
+            for i in range(n)
         ]
+        return clean, False
+
+    y = [[a[i][j] for j in range(n)] for i in range(n)]
+    ds = [[0.0] * n for _ in range(n)]
+    for _ in range(max_iter):
+        r = [[y[i][j] - ds[i][j] for j in range(n)] for i in range(n)]
+        r_sym = _py_symmetrize(r)
+        w, v = py_jacobi_symmetric_eigen(r_sym)
+        x = _py_reconstruct_psd(w, v)
+        ds = [[x[i][j] - r[i][j] for j in range(n)] for i in range(n)]
+        y_next = [[1.0 if i == j else x[i][j] for j in range(n)] for i in range(n)]
+        if _py_frob_diff_norm(y_next, y) <= tol * max(1.0, _py_frob_norm(y_next)):
+            y = y_next
+            break
+        y = y_next
+
+    y = _py_symmetrize(y)
+    w_f, v_f = py_jacobi_symmetric_eigen(y)
+    if w_f[-1] < 0.0:
+        x_psd = _py_reconstruct_psd(w_f, v_f)
+        inv_sqrt_d = [
+            (1.0 / math.sqrt(max(x_psd[i][i], 1e-30))) if x_psd[i][i] > 0.0 else 0.0
+            for i in range(n)
+        ]
+        y = _py_symmetrize(
+            [
+                [
+                    1.0 if i == j else x_psd[i][j] * inv_sqrt_d[i] * inv_sqrt_d[j]
+                    for j in range(n)
+                ]
+                for i in range(n)
+            ]
+        )
+
+    final_mat = [
+        [1.0 if i == j else max(-1.0, min(1.0, y[i][j])) for j in range(n)]
         for i in range(n)
     ]
-    return y_mat, True
+    return final_mat, True
 
 
 def py_redundancy_from_corr(
@@ -692,12 +757,13 @@ def py_redundancy_from_corr(
             ],
         }
 
+    sym_corr = _py_symmetrize(corr)
     max_off = 0.0
     for i in range(f):
         for j in range(i + 1, f):
-            max_off = max(max_off, abs(corr[i][j]))
+            max_off = max(max_off, abs(sym_corr[i][j]))
 
-    psd_mat, projected = py_project_psd_corr(corr)
+    psd_mat, projected = py_project_psd_corr(sym_corr)
     alpha = max(0.0, min(1.0, shrinkage_alpha))
     shrunk = [
         [1.0 if i == j else (1.0 - alpha) * psd_mat[i][j] for j in range(f)]

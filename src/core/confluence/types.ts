@@ -45,13 +45,25 @@ export interface FeatureDefinition {
   readonly upstreamFeatureIds: readonly string[];
   readonly regimeTag: ConfluenceRegimeTag;
   readonly executionAuthorized: boolean;
+  /** Optional PIT availability timestamp in UTC seconds (strictly non-milliseconds). */
+  readonly availableAtUtcSec?: number;
+  /** Optional PIT signal emission timestamp in UTC seconds (strictly non-milliseconds). */
+  readonly emitUtcSec?: number;
+  /** Optional causal publication lag in UTC seconds (`>= 0`). */
+  readonly pitLagSec?: number;
+  /** Optional bar-closure flag; `false` triggers `PIT_CAUSALITY_VIOLATION`. */
+  readonly barClosed?: boolean;
 }
 
 export type DagValidationErrorCode =
+  | 'INVALID_FEATURE_ID'
+  | 'INVALID_FEATURE_VERSION'
+  | 'UNKNOWN_FEATURE_FAMILY'
   | 'DUPLICATE_FEATURE_ID'
   | 'UNKNOWN_UPSTREAM_FEATURE'
   | 'DOWNSTREAM_TO_PRIMARY_FORBIDDEN'
-  | 'CYCLE_DETECTED';
+  | 'CYCLE_DETECTED'
+  | 'PIT_CAUSALITY_VIOLATION';
 
 export interface DagValidationError {
   readonly code: DagValidationErrorCode;
@@ -65,6 +77,78 @@ export interface DagValidationResult {
   readonly topologicalOrder: readonly string[];
   readonly cycleNodes: readonly string[];
   readonly errors: readonly DagValidationError[];
+}
+
+export interface VersionedFeatureRegistrySchema {
+  readonly registryId: string;
+  readonly schemaVersion: string;
+  readonly registryVersion: string;
+  readonly timestampUnit: 'UTC_SECONDS';
+  readonly families: readonly EconomicFamilyId[];
+  readonly features: readonly FeatureDefinition[];
+}
+
+export interface VersionedFeatureRegistry {
+  readonly registryId: string;
+  readonly schemaVersion: string;
+  readonly registryVersion: string;
+  readonly timestampUnit: 'UTC_SECONDS';
+  readonly valid: boolean;
+  readonly featureCount: number;
+  readonly topologicalOrder: readonly string[];
+  readonly validation: DagValidationResult;
+  get(featureId: string): FeatureDefinition | undefined;
+  allSpecs(): readonly FeatureDefinition[];
+  familiesCovered(): readonly EconomicFamilyId[];
+  verifyDag(): DagValidationResult;
+}
+
+export type PitViolationCode =
+  | 'INVALID_HIGH_OR_LOW'
+  | 'HIGH_LT_LOW'
+  | 'OPEN_OUTSIDE_HL'
+  | 'CLOSE_OUTSIDE_HL'
+  | 'NEGATIVE_OR_INVALID_VOLUME'
+  | 'BAR_NOT_CLOSED'
+  | 'MISSING_PIT_TIMESTAMPS'
+  | 'NON_UTC_SECONDS_TIMESTAMP'
+  | 'FUTURE_LEAK_AVAIL_GT_EMIT';
+
+export interface PitBarRecord {
+  /** Optional canonical bar timestamp in UTC seconds (never milliseconds). */
+  readonly time?: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  readonly close?: number;
+  readonly volume?: number;
+  readonly barClosed?: boolean;
+  /** Causal availability timestamp in UTC seconds (aligned with `effective_avail_utc`). */
+  readonly effectiveAvailUtc?: number;
+  /** Alias for `effectiveAvailUtc` in UTC seconds (`available_at_utc_s`). */
+  readonly availableAtUtcSec?: number;
+  /** Signal emission timestamp in UTC seconds (aligned with `emit_utc`). */
+  readonly emitUtc?: number;
+  /** Alias for `emitUtc` in UTC seconds (`decision_ts_utc_s`). */
+  readonly decisionTsUtcSec?: number;
+}
+
+export interface PitValidationOptions {
+  /** Enforce `low <= open <= high` and `low <= close <= high` (default `true`). */
+  readonly strictOhlcEnvelope?: boolean;
+}
+
+export interface PitViolation {
+  readonly rowIndex: number;
+  readonly code: PitViolationCode;
+  readonly detail: string;
+}
+
+export interface PitValidationReport {
+  readonly valid: boolean;
+  readonly rowsChecked: number;
+  readonly violations: readonly PitViolation[];
+  readonly violationCounts: Readonly<Partial<Record<PitViolationCode, number>>>;
 }
 
 export interface FamilyObservation {
@@ -112,7 +196,13 @@ export interface StructuredConfluenceVector {
   readonly applicableCoverage: number;
   readonly systemCoverage: number;
   readonly meanAvailableStrength01: number;
+  /** Prior-free contract marker consistent with P0-3/P1-6 (no fixed prior shrinkage). */
+  readonly prior: null;
+  /** Explicit scale declaration: `manskiBounds01` and `manskiWorstCaseBounds` are in `[0, 1]` (never `[0, 100]`). */
+  readonly manskiBoundsScale: 'UNIT_0_1';
   readonly manskiBounds01: readonly [number, number];
+  /** Deterministic Manski worst-case bounds on `[0, 1]`, aligned with P0-3/P1-6 (`manski_worst_case_bounds`). */
+  readonly manskiWorstCaseBounds: readonly [number, number];
   readonly bullishFamiliesCount: number;
   readonly bearishFamiliesCount: number;
   readonly contradictionIndex: number;
@@ -127,7 +217,10 @@ export interface StructuredConfluenceVectorDto {
   readonly applicableCoverage: number | null;
   readonly systemCoverage: number | null;
   readonly meanAvailableStrength01: number | null;
+  readonly prior: null;
+  readonly manskiBoundsScale: 'UNIT_0_1';
   readonly manskiBounds01: readonly [number | null, number | null];
+  readonly manskiWorstCaseBounds: readonly [number | null, number | null];
   readonly bullishFamiliesCount: number;
   readonly bearishFamiliesCount: number;
   readonly contradictionIndex: number | null;

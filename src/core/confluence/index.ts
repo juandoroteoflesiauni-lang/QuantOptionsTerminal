@@ -25,6 +25,11 @@ export {
   type FeatureDefinition,
   type FeatureStratum,
   type MergedVisualZone,
+  type PitBarRecord,
+  type PitValidationOptions,
+  type PitValidationReport,
+  type PitViolation,
+  type PitViolationCode,
   type RawStructuralZone,
   type RedundancyDiagnostics,
   type RedundancyDiagnosticsDto,
@@ -32,6 +37,8 @@ export {
   type RedundancyReasonCode,
   type StructuredConfluenceVector,
   type StructuredConfluenceVectorDto,
+  type VersionedFeatureRegistry,
+  type VersionedFeatureRegistrySchema,
   type VisualPlane,
   type VisualZoneMergeReasonCode,
   type VisualZoneMergeResult,
@@ -41,7 +48,15 @@ export {
 
 export {
   CANONICAL_QOT_FEATURE_REGISTRY,
+  CANONICAL_QOT_FEATURE_REGISTRY_SCHEMA,
+  CANONICAL_QOT_REGISTRY_ID,
+  CANONICAL_QOT_REGISTRY_VERSION,
+  CANONICAL_QOT_SCHEMA_VERSION,
+  createFeatureRegistry,
+  isValidUtcSecondsTimestamp,
   validateFeatureDag,
+  validatePitInvariants,
+  type CreateFeatureRegistryOptions,
 } from './featureDag.js';
 
 export {
@@ -54,6 +69,8 @@ export {
   computeAverageRanks,
   computeEigenvalueNeffRedundancy,
   computeRedundancyFromCorrelationMatrix,
+  HIGHAM_MAX_ITERATIONS,
+  HIGHAM_PROJECTION_TOL,
   JACOBI_CONVERGENCE_TOL,
   jacobiSymmetricEigen,
   projectPsdCorrelationMatrix,
@@ -61,6 +78,8 @@ export {
   REDUNDANCY_MIN_SAMPLE_T,
   REDUNDANCY_VALID_SAMPLE_T,
   toRedundancyDiagnosticsDto,
+  type HighamProjectionOptions,
+  type PsdProjectionResult,
   type RedundancyComputationOptions,
   type SymmetricEigenResult,
 } from './redundancyDiagnostics.js';

@@ -244,7 +244,10 @@ export function computeStructuredFamilyVector(
     applicableCoverage,
     systemCoverage,
     meanAvailableStrength01,
+    prior: null,
+    manskiBoundsScale: 'UNIT_0_1',
     manskiBounds01,
+    manskiWorstCaseBounds: manskiBounds01,
     bullishFamiliesCount,
     bearishFamiliesCount,
     contradictionIndex,
@@ -273,6 +276,11 @@ export function toStructuredConfluenceVectorDto(
     };
   }
 
+  const manskiDto: readonly [number | null, number | null] = [
+    toDtoNullable(vector.manskiBounds01[0]),
+    toDtoNullable(vector.manskiBounds01[1]),
+  ];
+
   return {
     familyResults: familyDtos,
     applicableFamiliesCount: vector.applicableFamiliesCount,
@@ -280,9 +288,12 @@ export function toStructuredConfluenceVectorDto(
     applicableCoverage: toDtoNullable(vector.applicableCoverage),
     systemCoverage: toDtoNullable(vector.systemCoverage),
     meanAvailableStrength01: toDtoNullable(vector.meanAvailableStrength01),
-    manskiBounds01: [
-      toDtoNullable(vector.manskiBounds01[0]),
-      toDtoNullable(vector.manskiBounds01[1]),
+    prior: null,
+    manskiBoundsScale: vector.manskiBoundsScale,
+    manskiBounds01: manskiDto,
+    manskiWorstCaseBounds: [
+      toDtoNullable(vector.manskiWorstCaseBounds[0]),
+      toDtoNullable(vector.manskiWorstCaseBounds[1]),
     ],
     bullishFamiliesCount: vector.bullishFamiliesCount,
     bearishFamiliesCount: vector.bearishFamiliesCount,

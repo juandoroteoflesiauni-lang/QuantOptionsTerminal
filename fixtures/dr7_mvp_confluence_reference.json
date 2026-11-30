@@ -536,8 +536,14 @@
             0.1625,
             0.9125
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.1625,
+            0.9125
+          ],
           "meanAvailableStrength01": 0.65,
           "observedFamiliesCount": 2,
+          "prior": null,
           "reasonCodes": [
             "PARTIAL_APPLICABLE_COVERAGE"
           ],
@@ -684,8 +690,14 @@
             0.5,
             0.7857142857142857
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.5,
+            0.7857142857142857
+          ],
           "meanAvailableStrength01": 0.7,
           "observedFamiliesCount": 5,
+          "prior": null,
           "reasonCodes": [
             "PARTIAL_APPLICABLE_COVERAGE"
           ],
@@ -838,8 +850,14 @@
             0.7071428571428572,
             0.7071428571428572
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.7071428571428572,
+            0.7071428571428572
+          ],
           "meanAvailableStrength01": 0.7071428571428572,
           "observedFamiliesCount": 7,
+          "prior": null,
           "reasonCodes": [
             "OK"
           ],
@@ -992,8 +1010,14 @@
             0.725,
             0.725
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.725,
+            0.725
+          ],
           "meanAvailableStrength01": 0.725,
           "observedFamiliesCount": 8,
+          "prior": null,
           "reasonCodes": [
             "OK"
           ],
@@ -1154,8 +1178,14 @@
             0.55,
             0.55
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.55,
+            0.55
+          ],
           "meanAvailableStrength01": 0.55,
           "observedFamiliesCount": 8,
+          "prior": null,
           "reasonCodes": [
             "OK"
           ],
@@ -1316,8 +1346,14 @@
             0.5,
             0.5
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.5,
+            0.5
+          ],
           "meanAvailableStrength01": 0.5,
           "observedFamiliesCount": 2,
+          "prior": null,
           "reasonCodes": [
             "OK"
           ],
@@ -1430,8 +1466,14 @@
             0.55,
             0.55
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.55,
+            0.55
+          ],
           "meanAvailableStrength01": 0.55,
           "observedFamiliesCount": 8,
+          "prior": null,
           "reasonCodes": [
             "OK"
           ],
@@ -1592,8 +1634,14 @@
             0.6749999999999999,
             0.6749999999999999
           ],
+          "manskiBoundsScale": "UNIT_0_1",
+          "manskiWorstCaseBounds": [
+            0.6749999999999999,
+            0.6749999999999999
+          ],
           "meanAvailableStrength01": 0.6749999999999999,
           "observedFamiliesCount": 8,
+          "prior": null,
           "reasonCodes": [
             "INVALID_STRENGTH_IGNORED",
             "INTRA_FAMILY_DIRECTION_CONFLICT"
@@ -1715,17 +1763,17 @@
         ],
         "expected": {
           "eigenvalues": [
-            1.6653296289762745,
-            1.4756018140821021,
-            0.7590685569416241,
-            0.10000000000000003
+            1.7107847873707949,
+            1.479723775576828,
+            0.709491437052377,
+            0.09999999999999996
           ],
           "featureCountF": 4,
           "highamProjected": true,
           "ledWolfeShrinkageAlpha": 0.1,
           "maxOffDiagAbsCorr": 0.95,
-          "nEffParticipationRatio": 2.8896991567967527,
-          "nEntropyEffectiveRank": 3.1277224012593905,
+          "nEffParticipationRatio": 2.842046949237436,
+          "nEntropyEffectiveRank": 3.0960363698634783,
           "reasonCodes": [
             "HIGHAM_PSD_PROJECTED",
             "SHRINKAGE_APPLIED"
@@ -11612,7 +11660,7 @@
       }
     }
   },
-  "payloadSha256": "0c195e5074177599c85d0e52913b446b83cdaf3bc99cb67c48947384e1649ebf",
+  "payloadSha256": "619cc7b7e534f4e48fd733171ec2f15782138f7f54c5c917d218d9bc7e16aa0d",
   "schemaVersion": "dr7-mvp-confluence-reference-v1",
   "tolerance": 1e-09
 }

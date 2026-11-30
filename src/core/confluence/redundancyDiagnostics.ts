@@ -20,10 +20,26 @@ export const REDUNDANCY_MIN_SAMPLE_T = 60;
 export const REDUNDANCY_VALID_SAMPLE_T = 252;
 export const JACOBI_CONVERGENCE_TOL = 1e-13;
 export const PSD_NEGATIVE_EIG_TOL = -1e-12;
+export const HIGHAM_PROJECTION_TOL = 1e-12;
+export const HIGHAM_MAX_ITERATIONS = 100;
 
 export interface RedundancyComputationOptions {
   /** Override opcional de intensidad de contracción en `[0, 1]`; si se omite se calcula Ledoit-Wolf analítico. */
   readonly shrinkageAlphaOverride?: number;
+}
+
+export interface HighamProjectionOptions {
+  /** Tolerancia relativa de norma de Frobenius para convergencia de Higham-Dykstra (default `1e-12`). */
+  readonly tol?: number;
+  /** Máximo de iteraciones alternantes de Higham-Dykstra (default `100`). */
+  readonly maxIter?: number;
+}
+
+export interface PsdProjectionResult {
+  readonly matrix: readonly (readonly number[])[];
+  readonly projected: boolean;
+  readonly converged: boolean;
+  readonly iterations: number;
 }
 
 export interface SymmetricEigenResult {
@@ -212,27 +228,10 @@ export function jacobiSymmetricEigen(
   return { eigenvalues, eigenvectors };
 }
 
-/**
- * Proyecta una matriz simétrica de correlación al cono PSD con diagonal unitaria (tipo Higham):
- * clipping espectral `max(lambda_i, 0)` + renormalización simétrica `D * X * D` preservando PSD.
- */
-export function projectPsdCorrelationMatrix(
-  corrMatrix: readonly (readonly number[])[],
-): { readonly matrix: readonly (readonly number[])[]; readonly projected: boolean } {
-  const n = corrMatrix.length;
-  const eigen = jacobiSymmetricEigen(corrMatrix);
-  const minEig = eigen.eigenvalues[n - 1] ?? 0;
-
-  if (minEig >= PSD_NEGATIVE_EIG_TOL) {
-    return {
-      matrix: corrMatrix.map((row, i) =>
-        row.map((val, j) => (i === j ? 1 : Math.max(-1, Math.min(1, val)))),
-      ),
-      projected: false,
-    };
-  }
-
-  // Reconstruye X = V * diag(max(lambda, 0)) * V^T
+function reconstructPsdFromEigen(
+  eigen: SymmetricEigenResult,
+  n: number,
+): number[][] {
   const clipped = eigen.eigenvalues.map((lam) => Math.max(0, lam));
   const xMat: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   for (let i = 0; i < n; i += 1) {
@@ -255,24 +254,189 @@ export function projectPsdCorrelationMatrix(
       }
     }
   }
+  return xMat;
+}
 
-  // Congruencia simétrica D * X * D garantiza PSD exacto y diagonal unitaria
-  const invSqrtDiag = Array.from({ length: n }, (_, i) => {
-    const d = xMat[i]?.[i] ?? 0;
-    return d > 0 ? 1 / Math.sqrt(d) : 0;
-  });
-
-  const yMat: number[][] = Array.from({ length: n }, (_, i) =>
-    Array.from({ length: n }, (__, j) => {
-      if (i === j) {
-        return 1;
+function symmetrizeMatrix(mat: readonly (readonly number[])[], n: number): number[][] {
+  const sym: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+  for (let i = 0; i < n; i += 1) {
+    const rowI = sym[i];
+    if (rowI === undefined) {
+      continue;
+    }
+    rowI[i] = mat[i]?.[i] ?? 0;
+    for (let j = i + 1; j < n; j += 1) {
+      const avg = 0.5 * ((mat[i]?.[j] ?? 0) + (mat[j]?.[i] ?? 0));
+      rowI[j] = avg;
+      const rowJ = sym[j];
+      if (rowJ !== undefined) {
+        rowJ[i] = avg;
       }
-      const scaled = (xMat[i]?.[j] ?? 0) * (invSqrtDiag[i] ?? 0) * (invSqrtDiag[j] ?? 0);
-      return Math.max(-1, Math.min(1, scaled));
-    }),
+    }
+  }
+  return sym;
+}
+
+function frobeniusNorm(mat: readonly (readonly number[])[], n: number): number {
+  let sumSq = 0;
+  for (let i = 0; i < n; i += 1) {
+    const rowI = mat[i];
+    if (rowI === undefined) {
+      continue;
+    }
+    for (let j = 0; j < n; j += 1) {
+      const val = rowI[j] ?? 0;
+      sumSq += val * val;
+    }
+  }
+  return Math.sqrt(sumSq);
+}
+
+function frobeniusDiffNorm(
+  a: readonly (readonly number[])[],
+  b: readonly (readonly number[])[],
+  n: number,
+): number {
+  let sumSq = 0;
+  for (let i = 0; i < n; i += 1) {
+    const rowA = a[i];
+    const rowB = b[i];
+    if (rowA === undefined || rowB === undefined) {
+      continue;
+    }
+    for (let j = 0; j < n; j += 1) {
+      const d = (rowA[j] ?? 0) - (rowB[j] ?? 0);
+      sumSq += d * d;
+    }
+  }
+  return Math.sqrt(sumSq);
+}
+
+/**
+ * Proyecta una matriz simétrica de correlación al cono PSD con diagonal unitaria mediante
+ * proyecciones alternantes de Higham (2002) con corrección de Dykstra (`tol = 1e-12`,
+ * `maxIter = 100`) y salvaguarda PSD final (`D * X * D`), en paridad exacta con
+ * `research/validation_harness/dag.py::project_nearest_correlation_higham`.
+ */
+export function projectPsdCorrelationMatrix(
+  corrMatrix: readonly (readonly number[])[],
+  options: HighamProjectionOptions = {},
+): PsdProjectionResult {
+  const n = corrMatrix.length;
+  if (n === 0) {
+    return { matrix: [], projected: false, converged: false, iterations: 0 };
+  }
+
+  const tol = options.tol ?? HIGHAM_PROJECTION_TOL;
+  const maxIter = options.maxIter ?? HIGHAM_MAX_ITERATIONS;
+  const paramsValid =
+    Number.isFinite(tol) && tol >= 0 && Number.isInteger(maxIter) && maxIter >= 1;
+
+  let matrixValid = paramsValid;
+  if (matrixValid) {
+    for (let i = 0; i < n; i += 1) {
+      const row = corrMatrix[i];
+      if (row === undefined || row.length !== n) {
+        matrixValid = false;
+        break;
+      }
+      for (let j = 0; j < n; j += 1) {
+        if (!Number.isFinite(row[j])) {
+          matrixValid = false;
+          break;
+        }
+      }
+      if (!matrixValid) {
+        break;
+      }
+    }
+  }
+
+  if (!matrixValid) {
+    return {
+      matrix: Array.from({ length: n }, () => new Array<number>(n).fill(Number.NaN)),
+      projected: false,
+      converged: false,
+      iterations: 0,
+    };
+  }
+
+  const a = symmetrizeMatrix(corrMatrix, n);
+  const initialEigen = jacobiSymmetricEigen(a);
+  const minEig = initialEigen.eigenvalues[n - 1] ?? 0;
+  let maxDiagErr = 0;
+  for (let i = 0; i < n; i += 1) {
+    const err = Math.abs((a[i]?.[i] ?? 0) - 1);
+    if (err > maxDiagErr) {
+      maxDiagErr = err;
+    }
+  }
+
+  if (minEig >= PSD_NEGATIVE_EIG_TOL && maxDiagErr <= 1e-12) {
+    return {
+      matrix: a.map((row, i) =>
+        row.map((val, j) => (i === j ? 1 : Math.max(-1, Math.min(1, val)))),
+      ),
+      projected: false,
+      converged: true,
+      iterations: 0,
+    };
+  }
+
+  // Higham (2002) alternating projections with Dykstra correction
+  let y: number[][] = a.map((row) => [...row]);
+  let ds: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+  let converged = false;
+  let iterations = 0;
+
+  for (let iter = 1; iter <= maxIter; iter += 1) {
+    const r: number[][] = Array.from({ length: n }, (_, i) =>
+      Array.from({ length: n }, (__, j) => (y[i]?.[j] ?? 0) - (ds[i]?.[j] ?? 0)),
+    );
+    const rSym = symmetrizeMatrix(r, n);
+    const eigenStep = jacobiSymmetricEigen(rSym);
+    const x = reconstructPsdFromEigen(eigenStep, n);
+
+    const nextDs: number[][] = Array.from({ length: n }, (_, i) =>
+      Array.from({ length: n }, (__, j) => (x[i]?.[j] ?? 0) - (r[i]?.[j] ?? 0)),
+    );
+    const yNext: number[][] = x.map((row, i) => row.map((val, j) => (i === j ? 1 : val)));
+
+    const diffNorm = frobeniusDiffNorm(yNext, y, n);
+    const nextNorm = frobeniusNorm(yNext, n);
+    ds = nextDs;
+    y = yNext;
+    iterations = iter;
+
+    if (diffNorm <= tol * Math.max(1, nextNorm)) {
+      converged = true;
+      break;
+    }
+  }
+
+  // Final PSD safeguard: spectral clip + symmetric congruence D * X * D guarantees exact PSD & unit diagonal
+  y = symmetrizeMatrix(y, n);
+  const finalEigen = jacobiSymmetricEigen(y);
+  const finalMinEig = finalEigen.eigenvalues[n - 1] ?? 0;
+  if (finalMinEig < 0) {
+    const xPsd = reconstructPsdFromEigen(finalEigen, n);
+    const invSqrtDiag = Array.from({ length: n }, (_, i) => {
+      const d = xPsd[i]?.[i] ?? 0;
+      return d > 0 ? 1 / Math.sqrt(Math.max(d, 1e-30)) : 0;
+    });
+    const congruent: number[][] = Array.from({ length: n }, (_, i) =>
+      Array.from({ length: n }, (__, j) =>
+        i === j ? 1 : (xPsd[i]?.[j] ?? 0) * (invSqrtDiag[i] ?? 0) * (invSqrtDiag[j] ?? 0),
+      ),
+    );
+    y = symmetrizeMatrix(congruent, n);
+  }
+
+  const finalMat: number[][] = y.map((row, i) =>
+    row.map((val, j) => (i === j ? 1 : Math.max(-1, Math.min(1, val)))),
   );
 
-  return { matrix: yMat, projected: true };
+  return { matrix: finalMat, projected: true, converged, iterations };
 }
 
 /**
@@ -305,17 +469,18 @@ export function computeRedundancyFromCorrelationMatrix(
     return invalidRedundancy(sampleSizeT, f, ['INVALID_MATRIX_DIMENSIONS']);
   }
 
+  const symCorr = symmetrizeMatrix(corrMatrix, f);
   let maxOffDiagAbsCorr = 0;
   for (let i = 0; i < f; i += 1) {
     for (let j = i + 1; j < f; j += 1) {
-      const absR = Math.abs(corrMatrix[i]?.[j] ?? 0);
+      const absR = Math.abs(symCorr[i]?.[j] ?? 0);
       if (absR > maxOffDiagAbsCorr) {
         maxOffDiagAbsCorr = absR;
       }
     }
   }
 
-  const psd = projectPsdCorrelationMatrix(corrMatrix);
+  const psd = projectPsdCorrelationMatrix(symCorr);
   const alpha = Math.max(0, Math.min(1, shrinkageAlpha));
 
   const shrunk: number[][] = Array.from({ length: f }, (_, i) =>
