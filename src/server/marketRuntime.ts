@@ -235,6 +235,13 @@ import {
   assertJsonSafeSerialized,
   serializeTerminalSnapshot,
 } from '../core/terminal/serializer.js';
+import type { Dr7ConfluenceSnapshotDto } from '../core/confluence/index.js';
+import {
+  buildPitBarsFromClosedOhlcv,
+  computeEmaRibbonSignedScore,
+  Dr7ConfluenceRuntime,
+  mapRuntimeFeedStatusToF21FeedState,
+} from './confluence/dr7ConfluenceRuntime.js';
 import {
   computeStructureCostPercentile,
   detectSpatialConfluenceClusters,
@@ -1191,6 +1198,7 @@ export interface TerminalSnapshotResponse {
   readonly optionsChain?: UsOptionsChainMeta | null;
   readonly catalysts?: SerializedSymbolCatalystsDto | null;
   readonly institutionalAvwapContext?: JsonSafeValue<InstitutionalAvwapSnapshotDto> | null;
+  readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly dataQuality: SnapshotDataQuality;
 }
 
@@ -5137,6 +5145,7 @@ export class MarketRuntime {
   private readonly massiveStocksModeOverride: ReturnType<typeof resolveMassiveStocksMode> | null;
   private readonly injectedMarketHarness: boolean;
   private readonly institutionalAvwapRuntime: InstitutionalAvwapRuntime;
+  private readonly dr7ConfluenceRuntime = new Dr7ConfluenceRuntime();
   private readonly enableInstitutionalAvwapRefresh: boolean;
 
   private get fmpConfig(): FmpConfig {
@@ -11185,6 +11194,108 @@ export class MarketRuntime {
       '1D',
     );
 
+    const primaryUsAvwapAnchor =
+      institutionalAvwapCtx?.anchors.find(
+        (a) => a.lifecycleState === 'ACTIVE_PRIMARY' && a.avwap !== null && Number.isFinite(a.avwap),
+      ) ??
+      institutionalAvwapCtx?.anchors.find((a) => a.avwap !== null && Number.isFinite(a.avwap)) ??
+      null;
+    const macroUsAvwapAnchor =
+      institutionalAvwapCtx?.anchors.find(
+        (a) =>
+          (a.family === 'CALENDAR_YTD' || a.family === 'CALENDAR_QTD') &&
+          a.avwap !== null &&
+          Number.isFinite(a.avwap),
+      ) ?? null;
+    const usSymbolQuote = unifiedQuotes.find((q) => q.ticker === canonicalSymbol) ?? null;
+    const usFeedState = mapRuntimeFeedStatusToF21FeedState(feedMode);
+    const usEmaRibbonScore = computeEmaRibbonSignedScore(spot, [
+      mtf.ema21_15m,
+      mtf.sma50_4h,
+      mtf.sma200_1d,
+    ]);
+    const dr7Confluence = this.dr7ConfluenceRuntime.evaluate({
+      symbol: canonicalSymbol,
+      marketProfile: 'US_EQUITY_OPTIONS',
+      timeframe: '1D',
+      emitUtcSec: nowSec,
+      spot,
+      atr14: atrDaily14 ?? Number.NaN,
+      pitBars: buildPitBarsFromClosedOhlcv(closedDailyUs, nowSec, 5),
+      feedState: usFeedState,
+      quoteMode,
+      derivativesSupported: true,
+      f1: {
+        emaRibbonAlignmentSigned: usEmaRibbonScore,
+        mtfRegime: mtf.effectiveMacroRegime,
+        mtfTriggerActive: mtf.executionTriggerActive,
+      },
+      f2: {
+        rvolZ: Number.isFinite(causalDailyInd.lastRvolZ) ? causalDailyInd.lastRvolZ : null,
+        participationDirection: cvdSlopeSign > 0 ? 1 : cvdSlopeSign < 0 ? -1 : 0,
+      },
+      f3: {
+        primaryAvwapPrice: primaryUsAvwapAnchor?.avwap ?? null,
+        macroAvwapPrice: macroUsAvwapAnchor?.avwap ?? null,
+        ...(primaryUsAvwapAnchor !== null
+          ? { primaryAvwapPolarity: primaryUsAvwapAnchor.polarity }
+          : {}),
+        sessionLevels: {
+          pdh: referenceLevels?.pdh ?? null,
+          pdl: referenceLevels?.pdl ?? null,
+          pdc: referenceLevels?.pdc ?? null,
+          ibh: Number.isFinite(openingAuction.ibh) ? openingAuction.ibh : null,
+          ibl: Number.isFinite(openingAuction.ibl) ? openingAuction.ibl : null,
+          pmh: Number.isFinite(openingAuction.pmh) ? openingAuction.pmh : null,
+          pml: Number.isFinite(openingAuction.pml) ? openingAuction.pml : null,
+        },
+        volumeProfile: {
+          poc: vp252.poc ?? volumeProfileUs?.poc ?? null,
+          vah: vp252.vah ?? volumeProfileUs?.vah ?? null,
+          val: vp252.val ?? volumeProfileUs?.val ?? null,
+          hvnPrices: vpHvnPrices,
+        },
+      },
+      f4a: {
+        realizedVol5mAnnualized: Number.isFinite(realizedVol.realizedVolAnnualized)
+          ? realizedVol.realizedVolAnnualized
+          : null,
+      },
+      f4b: {
+        netGex: exposureResult?.netGex ?? null,
+        dollarVol20d: Number.isFinite(dollarVol20dUs) ? dollarVol20dUs : null,
+        callWallStrike: exposureResult?.callWallStrike ?? null,
+        putWallStrike: exposureResult?.putWallStrike ?? null,
+        zeroGammaStrike: exposureResult?.gammaFlipSpot ?? null,
+        iv30dDec: volSurfaceSummary?.iv30d ?? null,
+        vrpSpreadDec: Number.isFinite(confluenceSnapshot.metrics.vrpSpread)
+          ? confluenceSnapshot.metrics.vrpSpread
+          : null,
+      },
+      f5: {
+        vixPositionSizeMultiplier:
+          macroVol !== undefined && Number.isFinite(macroVol.positionSizeMultiplier)
+            ? macroVol.positionSizeMultiplier
+            : null,
+        vixLevel: Number.isFinite(macroVol?.vixLevel ?? vixLevel)
+          ? (macroVol?.vixLevel ?? vixLevel)
+          : null,
+        tailRiskAlert: macroVol?.tailRiskAlert ?? null,
+        cclApplicable: false,
+      },
+      f6: {
+        relativeStrengthExcessReturn:
+          relativeStrengthUs !== null && Number.isFinite(relativeStrengthUs.rsSpread)
+            ? relativeStrengthUs.rsSpread
+            : null,
+      },
+      f7: {
+        bestBid: usSymbolQuote?.bid ?? null,
+        bestAsk: usSymbolQuote?.ask ?? null,
+      },
+      featureHistoryMatrix: null,
+    });
+
     const response: TerminalSnapshotResponse = {
       status: envelope.envelopeStatus === 'OK' && warnings.length === 0 ? 'OK' : 'PARTIAL',
       feedMode,
@@ -11257,6 +11368,7 @@ export class MarketRuntime {
       ...(institutionalAvwapCtx !== null
         ? { institutionalAvwapContext: sanitizeJsonValue(institutionalAvwapCtx) }
         : {}),
+      dr7Confluence,
       dataQuality: {
         ownSolvedIvContracts,
         providerFallbackIvContracts,

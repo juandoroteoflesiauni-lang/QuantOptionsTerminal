@@ -59,6 +59,14 @@ import {
  */
 
 import { isExtendedHoursPhase } from '../core/sessions.js';
+import type { Dr7ConfluenceSnapshotDto } from '../core/confluence/index.js';
+import {
+  buildPitBarsFromClosedOhlcv,
+  computeEmaRibbonSignedScore,
+  Dr7ConfluenceRuntime,
+  evaluateBymaLiteGateFromArBars,
+  mapRuntimeFeedStatusToF21FeedState,
+} from './confluence/dr7ConfluenceRuntime.js';
 import { evaluateDualProbabilityDensity, type DualProbabilityOutput, type HistoricalDualObservation, type OptionSliceIvNode } from '../core/ggal/dualDensity.js';
 import {
   classifySessionRegime,
@@ -563,6 +571,7 @@ export interface GgalSpecialistOverviewResponse {
     readonly adrNetSignedUsd: number | null;
   };
   readonly topStrategies: JsonSafeValue<StrategySelectorOutput['rankedStrategies']>;
+  readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
 }
 
 export interface GgalAnexoBIngestResponse {
@@ -1605,6 +1614,7 @@ export class GgalSpecialistRuntime {
   private readonly anexoBReportsByDate = new Map<string, AnexoBStoredRecord>();
   private latestAnexoBReportDate: string | null = null;
   private readonly pitLedgers: PitLedgersStore;
+  private readonly dr7ConfluenceRuntime = new Dr7ConfluenceRuntime();
 
   private get anexoBStore(): AnexoBStoredRecord | null {
     return this.getAnexoBState();
@@ -5437,6 +5447,117 @@ export class GgalSpecialistRuntime {
 
     const strRes = structure.result;
 
+    const ggalDetail = bundle.ggalDetail;
+    const ggalBars = ggalDetail.historicalBars;
+    const ggalSpotArs =
+      sanitizeFinite(parity.output.spot.byma24hArs) ??
+      sanitizeFinite(ggalDetail.stock?.last) ??
+      Number.NaN;
+    const ggalAtr14Ars = ggalDetail.institutionalEngines?.atr14 ?? Number.NaN;
+    const ggalCclRef =
+      sanitizeFinite(parity.output.ccl.cclSovereignBenchmark) ??
+      sanitizeFinite(parity.output.ccl.cclGgal24h) ??
+      null;
+    const ggalBymaLiteGate = evaluateBymaLiteGateFromArBars(ggalBars, ggalCclRef);
+    const ggalFeedState = mapRuntimeFeedStatusToF21FeedState(telemetry.feedStatus, {
+      isStale:
+        telemetry.feedStatus === 'STALE_DATA_LOCK' ||
+        telemetry.feedBadges.includes('STALE_DATA_LOCK'),
+    });
+    const ggalEmaScore = computeEmaRibbonSignedScore(ggalSpotArs, [
+      ggalDetail.ema21,
+      ggalDetail.sma50,
+      ggalDetail.sma200,
+    ]);
+    const ggalAvwapSeries = ggalDetail.overlays?.avwap ?? [];
+    let ggalAvwapLast: number | null = null;
+    for (let i = ggalAvwapSeries.length - 1; i >= 0; i -= 1) {
+      const val = ggalAvwapSeries[i];
+      if (val !== undefined && val !== null && Number.isFinite(val) && val > 0) {
+        ggalAvwapLast = val;
+        break;
+      }
+    }
+    const ggalPrevBar =
+      ggalBars.length >= 2 ? (ggalBars[ggalBars.length - 2] ?? null) : null;
+    const ggalBook = ggalDetail.orderBook5Levels ?? null;
+    const ggalBymaIvDec =
+      vol.output !== null && Number.isFinite(vol.output.bymaAtmIvPct)
+        ? vol.output.bymaAtmIvPct / 100
+        : null;
+    const ggalRvDec =
+      ggalBymaLiteGate !== null &&
+      ggalBymaLiteGate.yangZhangEligible &&
+      Number.isFinite(ggalBymaLiteGate.yangZhangAnnual)
+        ? ggalBymaLiteGate.yangZhangAnnual
+        : ggalDetail.realizedVol20d;
+    const ggalVrpDec =
+      ggalBymaIvDec !== null && ggalRvDec !== null && Number.isFinite(ggalRvDec)
+        ? ggalBymaIvDec - ggalRvDec
+        : null;
+    const ggalGexUnavailable =
+      structure.gexStatus === 'UNAVAILABLE_MISSING_OI' ||
+      structure.gexStatus === 'INVALID_DATA_OR_MODEL';
+    const ggalDr7Confluence = this.dr7ConfluenceRuntime.evaluate({
+      symbol: 'GGAL',
+      marketProfile: 'GGAL_DUAL',
+      timeframe: '1D',
+      emitUtcSec: bundle.asOfUtcSec,
+      spot: ggalSpotArs,
+      atr14: ggalAtr14Ars,
+      pitBars: buildPitBarsFromClosedOhlcv(ggalBars, bundle.asOfUtcSec, 5),
+      feedState: ggalFeedState,
+      derivativesSupported: true,
+      f1: {
+        emaRibbonAlignmentSigned: ggalEmaScore,
+        mtfRegime: ggalDetail.mtfRegime,
+      },
+      f3: {
+        primaryAvwapPrice: ggalAvwapLast,
+        ...(ggalPrevBar !== null
+          ? {
+              sessionLevels: {
+                pdh: ggalPrevBar.high,
+                pdl: ggalPrevBar.low,
+                pdc: ggalPrevBar.close,
+              },
+            }
+          : {}),
+        volumeProfile: {
+          poc: ggalDetail.institutionalEngines?.volumeProfile?.poc ?? null,
+          vah: ggalDetail.institutionalEngines?.volumeProfile?.vah ?? null,
+          val: ggalDetail.institutionalEngines?.volumeProfile?.val ?? null,
+        },
+      },
+      f4a: {
+        yangZhangVolAnnualized: ggalRvDec,
+      },
+      f4b: {
+        ...(ggalGexUnavailable ? { availabilityOverride: 'MISSING' as const } : {}),
+        callWallStrike: strRes?.callWallArs ?? null,
+        putWallStrike: strRes?.putWallArs ?? null,
+        zeroGammaStrike: strRes?.zeroGammaLevelArs ?? null,
+        iv30dDec: ggalBymaIvDec,
+        vrpSpreadDec: ggalVrpDec,
+      },
+      f5: {
+        cclBasisZScore: sanitizeFinite(parity.output.ccl.zScore),
+        cclApplicable: true,
+      },
+      f6: {
+        relativeStrengthExcessReturn:
+          ggalDetail.institutionalEngines?.relativeStrength?.rsSpread ?? null,
+      },
+      f7: {
+        bestBid: ggalBook?.bestBid ?? ggalDetail.stock?.bid ?? null,
+        bestAsk: ggalBook?.bestAsk ?? ggalDetail.stock?.ask ?? null,
+        l2Bids: ggalBook?.bids ?? [],
+        l2Asks: ggalBook?.asks ?? [],
+        bymaLiteGate: ggalBymaLiteGate,
+      },
+      featureHistoryMatrix: null,
+    });
+
     return {
       telemetry,
       spot: {
@@ -5486,6 +5607,7 @@ export class GgalSpecialistRuntime {
         adrNetSignedUsd: strRes?.intradayFlow.adrNetSignedUsd ?? null,
       },
       topStrategies: strat.result?.rankedStrategies ?? [],
+      dr7Confluence: ggalDr7Confluence,
     };
   }
 

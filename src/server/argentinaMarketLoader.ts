@@ -213,6 +213,14 @@ import {
 import type { Bar } from '../core/types.js';
 import type { FetchResponse, Timeframe } from '../data/types.js';
 import { assertJsonSafeSerialized } from '../core/terminal/serializer.js';
+import type { Dr7ConfluenceSnapshotDto } from '../core/confluence/index.js';
+import {
+  buildPitBarsFromClosedOhlcv,
+  computeEmaRibbonSignedScore,
+  Dr7ConfluenceRuntime,
+  evaluateBymaLiteGateFromArBars,
+  mapRuntimeFeedStatusToF21FeedState,
+} from './confluence/dr7ConfluenceRuntime.js';
 import {
   BmbBridgeClient,
   collectBrokerSecretsFromEnv,
@@ -935,6 +943,7 @@ export interface ArStockDetailResponse {
   readonly orderBook5Levels?: OrderBook5LevelsDto | null;
   readonly orderBookCi?: OrderBook5LevelsDto | null;
   readonly rofexFrontContract?: PrimaryDlrContractDto | null;
+  readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly providerErrors: readonly string[];
 }
 
@@ -3807,6 +3816,7 @@ export class ArgentinaMarketRuntime {
   private readonly effectiveEnv: NodeJS.ProcessEnv;
   private arHolidays: readonly string[];
   private readonly pitLedgers: PitLedgersStore;
+  private readonly dr7ConfluenceRuntime = new Dr7ConfluenceRuntime();
 
   public constructor(deps: ArgentinaRuntimeDeps = {}) {
     this.fetchFn = deps.fetchFn ?? defaultArHttpFn;
@@ -8046,6 +8056,96 @@ export class ArgentinaMarketRuntime {
       macroIfPrimary?.rofxFutures?.find((c) => (c.category === 'OUTRIGHT' || c.category === 'MINI') && c.price !== null) ??
       null;
 
+    const arLastBar = historicalBars[historicalBars.length - 1] ?? null;
+    const arSpot =
+      sanitizePositive(normalizedStock?.last) ??
+      sanitizePositive(arLastBar?.close) ??
+      Number.NaN;
+    const arAtr14 = institutionalEngines.atr14 ?? Number.NaN;
+    const arCclForGate =
+      sanitizePositive(adrBars?.cclUsed) ??
+      sanitizePositive(normalizedStock?.cclImplicit) ??
+      null;
+    const arBymaLiteGate = evaluateBymaLiteGateFromArBars(historicalBars, arCclForGate);
+    const arDerivativesSupported = relatedOptionsCount > 0 && !isBond;
+    const arMarketProfile = arDerivativesSupported ? 'BYMA_FULL' : 'BYMA_LITE';
+    const arFeedState = mapRuntimeFeedStatusToF21FeedState(feedStatus);
+    const arLastAvwap = (() => {
+      const series = arIndicatorOverlays?.avwap ?? [];
+      for (let i = series.length - 1; i >= 0; i -= 1) {
+        const v = series[i];
+        if (v !== undefined && v !== null && Number.isFinite(v) && v > 0) {
+          return v;
+        }
+      }
+      return null;
+    })();
+    const arEmaRibbonScore = computeEmaRibbonSignedScore(arSpot, [
+      ema21Series[ema21Series.length - 1],
+      sma50Series[sma50Series.length - 1],
+      sma200Series[sma200Series.length - 1],
+    ]);
+    const arPrevBar =
+      historicalBars.length >= 2 ? (historicalBars[historicalBars.length - 2] ?? null) : null;
+    const dr7Confluence = this.dr7ConfluenceRuntime.evaluate({
+      symbol,
+      marketProfile: arMarketProfile,
+      timeframe: '1D',
+      emitUtcSec: nowSec,
+      spot: arSpot,
+      atr14: arAtr14,
+      pitBars: buildPitBarsFromClosedOhlcv(historicalBars, nowSec, 5),
+      feedState: arFeedState,
+      derivativesSupported: arDerivativesSupported,
+      f1: {
+        emaRibbonAlignmentSigned: arEmaRibbonScore,
+        mtfRegime: mtf?.regime1d ?? null,
+      },
+      f3: {
+        primaryAvwapPrice: arLastAvwap,
+        ...(arPrevBar !== null
+          ? {
+              sessionLevels: {
+                pdh: arPrevBar.high,
+                pdl: arPrevBar.low,
+                pdc: arPrevBar.close,
+              },
+            }
+          : {}),
+        volumeProfile: {
+          poc: institutionalEngines.volumeProfile?.poc ?? null,
+          vah: institutionalEngines.volumeProfile?.vah ?? null,
+          val: institutionalEngines.volumeProfile?.val ?? null,
+        },
+      },
+      f4a: {
+        yangZhangVolAnnualized:
+          arBymaLiteGate !== null &&
+          arBymaLiteGate.yangZhangEligible &&
+          Number.isFinite(arBymaLiteGate.yangZhangAnnual)
+            ? arBymaLiteGate.yangZhangAnnual
+            : Number.isFinite(rv20)
+              ? rv20
+              : null,
+      },
+      f5: {
+        cclBasisZScore: normalizedStock?.cclZScore ?? null,
+        cclApplicable: true,
+      },
+      f6: {
+        relativeStrengthExcessReturn:
+          institutionalEngines.relativeStrength?.rsSpread ?? null,
+      },
+      f7: {
+        bestBid: normalizedStock?.bid ?? orderBook5Levels?.bestBid ?? null,
+        bestAsk: normalizedStock?.ask ?? orderBook5Levels?.bestAsk ?? null,
+        l2Bids: orderBook5Levels?.bids ?? [],
+        l2Asks: orderBook5Levels?.asks ?? [],
+        bymaLiteGate: arBymaLiteGate,
+      },
+      featureHistoryMatrix: null,
+    });
+
     const response: ArStockDetailResponse = {
       asOfUtcSec: nowSec,
       feedStatus,
@@ -8083,6 +8183,7 @@ export class ArgentinaMarketRuntime {
       orderBook5Levels,
       orderBookCi: normalizedOrderBookCi,
       rofexFrontContract,
+      dr7Confluence,
       providerErrors,
     };
     if (!forceRefresh) {

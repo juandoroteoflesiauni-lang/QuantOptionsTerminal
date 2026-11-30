@@ -12,6 +12,9 @@
  *  - Cero scores escalares opacos ponderados hacia un prior fijo.
  */
 
+import type { BymaLiteIlliquiditySnapshot } from '../econometrics/types.js';
+import type { FeedState, PriceLevel } from '../microstructure/types.js';
+
 export const ECONOMIC_FAMILY_IDS = [
   'F1_PRICE_TREND',
   'F2_VOLUME_PARTICIPATION',
@@ -324,6 +327,207 @@ export interface VisualZoneMergeResult {
   readonly mergedClusterCount: number;
   readonly droppedCount: number;
   readonly reasonCodes: readonly VisualZoneMergeReasonCode[];
+}
+
+export type Dr7MarketProfile = 'US_EQUITY_OPTIONS' | 'BYMA_FULL' | 'BYMA_LITE' | 'GGAL_DUAL';
+
+export type Dr7ConfluenceStatus = 'VALID' | 'DEGRADED' | 'ABSTAIN';
+
+export type Dr7ConfluenceReasonCode =
+  | 'OK'
+  | 'PIT_CAUSALITY_BLOCKED'
+  | 'NON_UTC_SECONDS_TIMESTAMP'
+  | 'FEATURE_DAG_INVALID'
+  | 'INVALID_SPOT_OR_ATR'
+  | 'PARTIAL_FAMILY_COVERAGE'
+  | 'NO_OBSERVED_FAMILIES'
+  | 'F7_FEED_STALE'
+  | 'F7_FEED_NOT_SYNCHRONIZED'
+  | 'F7_LOCKED_OR_CROSSED_BBO'
+  | 'F7_BYMA_LITE_DEGRADED'
+  | 'F7_BYMA_LITE_ABSTAIN'
+  | 'VISUAL_ZONES_ABSTAIN'
+  | 'REDUNDANCY_INSUFFICIENT_SAMPLE'
+  | 'REDUNDANCY_LOW_SAMPLE_WARNING';
+
+export interface Dr7ConfluenceGovernanceMeta {
+  readonly level1ControlsOnly: true;
+  readonly experimentOnlyExcluded: true;
+  readonly executionAuthorized: false;
+}
+
+export interface Dr7BridgeF1Input {
+  readonly emaRibbonAlignmentSigned?: number | null;
+  readonly mtfRegime?: string | null;
+  readonly mtfTriggerActive?: boolean;
+  readonly stale?: boolean;
+}
+
+export interface Dr7BridgeF2Input {
+  readonly rvolZ?: number | null;
+  readonly participationDirection?: FamilyDirection;
+  readonly vwmaDeltaAtr?: number | null;
+  readonly stale?: boolean;
+}
+
+export interface Dr7BridgeF3SessionLevels {
+  readonly pdh?: number | null;
+  readonly pdl?: number | null;
+  readonly pdc?: number | null;
+  readonly ibh?: number | null;
+  readonly ibl?: number | null;
+  readonly pmh?: number | null;
+  readonly pml?: number | null;
+}
+
+export interface Dr7BridgeF3VolumeProfile {
+  readonly poc?: number | null;
+  readonly vah?: number | null;
+  readonly val?: number | null;
+  readonly hvnPrices?: readonly number[];
+}
+
+export interface Dr7BridgeF3Input {
+  readonly primaryAvwapPrice?: number | null;
+  readonly macroAvwapPrice?: number | null;
+  readonly primaryAvwapPolarity?: 'LONG' | 'SHORT' | 'NEUTRAL';
+  readonly sessionLevels?: Dr7BridgeF3SessionLevels;
+  readonly volumeProfile?: Dr7BridgeF3VolumeProfile;
+  readonly stale?: boolean;
+}
+
+export interface Dr7BridgeF4aInput {
+  readonly realizedVol5mAnnualized?: number | null;
+  readonly yangZhangVolAnnualized?: number | null;
+  readonly stale?: boolean;
+}
+
+export interface Dr7BridgeF4bInput {
+  readonly netGexNormalized?: number | null;
+  readonly netGex?: number | null;
+  readonly dollarVol20d?: number | null;
+  readonly callWallStrike?: number | null;
+  readonly putWallStrike?: number | null;
+  readonly zeroGammaStrike?: number | null;
+  readonly iv30dDec?: number | null;
+  readonly vrpSpreadDec?: number | null;
+  readonly availabilityOverride?: Exclude<FeatureAvailability, 'OBSERVED'>;
+  readonly stale?: boolean;
+}
+
+export interface Dr7BridgeF5Input {
+  readonly vixPositionSizeMultiplier?: number | null;
+  readonly vixLevel?: number | null;
+  readonly tailRiskAlert?: boolean | null;
+  readonly cclBasisZScore?: number | null;
+  readonly cclApplicable?: boolean;
+  readonly stale?: boolean;
+}
+
+export interface Dr7BridgeF6Input {
+  readonly relativeStrengthExcessReturn?: number | null;
+  readonly stale?: boolean;
+}
+
+/**
+ * Controles Nivel 1 exclusivos para `F7_MICROSTRUCTURE_LIQUIDITY`.
+ * Prohibido inyectar señales `EXPERIMENT_ONLY` (L1 OFI, WMid, Lee-Ready CVD, MLOFI, WOBI).
+ */
+export interface Dr7BridgeF7Level1Input {
+  readonly bestBid?: number | null;
+  readonly bestAsk?: number | null;
+  readonly bboSpreadBps?: number | null;
+  readonly l2Bids?: readonly PriceLevel[];
+  readonly l2Asks?: readonly PriceLevel[];
+  readonly wtbTargetQty?: number;
+  readonly walkTheBookCostBps?: number | null;
+  readonly bymaLiteGate?: BymaLiteIlliquiditySnapshot | null;
+  readonly stale?: boolean;
+}
+
+export interface Dr7ConfluenceBridgeInput {
+  readonly symbol: string;
+  readonly marketProfile: Dr7MarketProfile;
+  readonly timeframe: string;
+  /** Timestamp de emisión en segundos UTC (prohibido milisegundos). */
+  readonly emitUtcSec: number;
+  readonly spot: number;
+  readonly atr14: number;
+  readonly pitBars?: readonly PitBarRecord[];
+  /** Timestamp de disponibilidad causal en segundos UTC (`<= emitUtcSec`). */
+  readonly featureAvailableAtUtcSec?: number;
+  /** Indicador de cierre de barra; `false` dispara bloqueo PIT fail-closed. */
+  readonly barClosed?: boolean;
+  readonly feedState?: FeedState;
+  readonly quoteMode?: 'LIVE_NBBO' | 'EOD_CLOSE_REF';
+  readonly derivativesSupported?: boolean;
+  readonly f1?: Dr7BridgeF1Input;
+  readonly f2?: Dr7BridgeF2Input;
+  readonly f3?: Dr7BridgeF3Input;
+  readonly f4a?: Dr7BridgeF4aInput;
+  readonly f4b?: Dr7BridgeF4bInput;
+  readonly f5?: Dr7BridgeF5Input;
+  readonly f6?: Dr7BridgeF6Input;
+  readonly f7?: Dr7BridgeF7Level1Input;
+  /** Matriz histórica real `T x F` para `N_eff`; si falta o `T < 60` -> `INSUFFICIENT_SAMPLE` sin síntesis. */
+  readonly featureHistoryMatrix?: readonly (readonly number[])[] | null;
+  readonly prevSelectedZoneIds?: readonly string[];
+  readonly mergeDistAtr?: number;
+  readonly maxTacticalZones?: number;
+  readonly maxMacroZones?: number;
+  readonly hysteresisBonus?: number;
+}
+
+export interface Dr7ConfluenceSnapshot {
+  readonly schemaVersion: 'dr7-confluence-snapshot-v1';
+  readonly registryId: string;
+  readonly registryVersion: string;
+  readonly timestampUnit: 'UTC_SECONDS';
+  readonly symbol: string;
+  readonly marketProfile: Dr7MarketProfile;
+  readonly timeframe: string;
+  readonly emitUtcSec: number;
+  readonly status: Dr7ConfluenceStatus;
+  readonly prior: null;
+  readonly manskiBoundsScale: 'UNIT_0_1';
+  readonly governance: Dr7ConfluenceGovernanceMeta;
+  readonly pitValid: boolean;
+  readonly pitReport: PitValidationReport;
+  readonly dagValid: boolean;
+  readonly dagFeatureCount: number;
+  readonly dagTopologicalOrderLength: number;
+  readonly feedState: FeedState;
+  readonly familyVector: StructuredConfluenceVector;
+  readonly redundancy: RedundancyDiagnostics;
+  readonly visualZones: VisualZoneMergeResult;
+  readonly f7EffectiveCostBps: number;
+  readonly reasonCodes: readonly Dr7ConfluenceReasonCode[];
+}
+
+export interface Dr7ConfluenceSnapshotDto {
+  readonly schemaVersion: 'dr7-confluence-snapshot-v1';
+  readonly registryId: string;
+  readonly registryVersion: string;
+  readonly timestampUnit: 'UTC_SECONDS';
+  readonly symbol: string;
+  readonly marketProfile: Dr7MarketProfile;
+  readonly timeframe: string;
+  readonly emitUtcSec: number | null;
+  readonly status: Dr7ConfluenceStatus;
+  readonly prior: null;
+  readonly manskiBoundsScale: 'UNIT_0_1';
+  readonly governance: Dr7ConfluenceGovernanceMeta;
+  readonly pitValid: boolean;
+  readonly pitReport: PitValidationReport;
+  readonly dagValid: boolean;
+  readonly dagFeatureCount: number;
+  readonly dagTopologicalOrderLength: number;
+  readonly feedState: FeedState;
+  readonly familyVector: StructuredConfluenceVectorDto;
+  readonly redundancy: RedundancyDiagnosticsDto;
+  readonly visualZones: VisualZoneMergeResult;
+  readonly f7EffectiveCostBps: number | null;
+  readonly reasonCodes: readonly Dr7ConfluenceReasonCode[];
 }
 
 /**
