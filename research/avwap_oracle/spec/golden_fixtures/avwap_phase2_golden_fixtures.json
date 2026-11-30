@@ -18,7 +18,7 @@
           "S_disp": 0.5112312282892321,
           "S_gap": 0.9686263097807535
         },
-        "data_coverage": 1.0,
+        "data_coverage": 0.8200000000000001,
         "degradation_reasons": [],
         "family": "EARNINGS_BLOWOUT",
         "is_negative_control": false,
@@ -30,9 +30,9 @@
         },
         "polarity": "LONG",
         "react_date": "2024-02-22",
-        "score_conservative": 78.39161110487932,
-        "score_renormalized": 78.39161110487932,
-        "tier": "TIER_1"
+        "score_conservative": 61.744128547128994,
+        "score_renormalized": 75.29771774040121,
+        "tier": "TIER_2"
       },
       "inline_2024_11_20_amc": {
         "activated_idx": 970,
@@ -51,7 +51,7 @@
           "S_disp": 0.2517608550088201,
           "S_gap": 0.44417558433549853
         },
-        "data_coverage": 1.0,
+        "data_coverage": 0.8200000000000001,
         "degradation_reasons": [],
         "family": "EARNINGS_INLINE",
         "is_negative_control": true,
@@ -63,9 +63,9 @@
         },
         "polarity": "LONG",
         "react_date": "2024-11-21",
-        "score_conservative": 59.973720163411905,
-        "score_renormalized": 59.973720163411905,
-        "tier": "TIER_2"
+        "score_conservative": 44.07238282854492,
+        "score_renormalized": 53.746808327493795,
+        "tier": "NOISE"
       }
     },
     "split_window_2024_06_05_to_12": {
@@ -595,28 +595,38 @@
     "asset_class": "US_ADR",
     "ticker": "MELI",
     "with_orats": {
-      "data_coverage": 1.0,
+      "applicable_coverage": 0.8200000000000001,
+      "data_coverage": 0.8200000000000001,
       "family": "EARNINGS_BLOWOUT",
+      "manski_worst_case_bounds": [
+        61.41146875897894,
+        79.41146875897894
+      ],
       "pillar_scores": {
         "D": 0.695976010175606,
         "F": 0.7,
         "M": 0.9999972591356369,
         "S": 0.6810078798601509
       },
-      "score_conservative": 78.49935567654029,
-      "score_renormalized": 78.49935567654029,
-      "tier": "TIER_1"
+      "prior": null,
+      "score_conservative": 61.41146875897894,
+      "score_renormalized": 74.89203507192553,
+      "tier": "TIER_2"
     },
     "without_orats_simulated_degradation": {
-      "data_coverage": 0.7,
+      "applicable_coverage": 0.55,
+      "data_coverage": 0.55,
       "degradation_flag": "NO_ORATS_COVERAGE",
       "degradation_reasons": [
         "MISSING_ORATS_OPRA_COVERAGE"
       ],
-      "expected_bayesian_shrinkage": 68.12007537127212,
-      "prior": 35.0,
-      "score_conservative": 68.12007537127212,
-      "score_renormalized": 82.3143933875316
+      "manski_worst_case_bounds": [
+        42.62011648423757,
+        87.62011648423757
+      ],
+      "prior": null,
+      "score_conservative": 42.62011648423757,
+      "score_renormalized": 77.49112088043194
     }
   },
   "case4_cost_special_vs_regular_dividend": {

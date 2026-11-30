@@ -237,12 +237,19 @@ def test_golden_fixtures_strict_json_size_secrets_and_cases() -> None:
     assert math.isfinite(c2["bsm_second_order_greeks"]["call_720"]["vanna"])
     assert math.isfinite(c2["bsm_second_order_greeks"]["put_720"]["charm"])
 
-    # Case 3: MELI US_ADR Bayesian shrinkage (dataCoverage=0.70, prior=35.0)
+    # Case 3: MELI US_ADR P0-3 intra-pillar coverage & prior-free Manski bounds (prior=None)
     c3 = gf["case3_meli_adr_bayesian_degradation"]
-    assert c3["with_orats"]["data_coverage"] == 1.0
+    assert math.isclose(c3["with_orats"]["data_coverage"], 0.82, abs_tol=1e-9)
     wo = c3["without_orats_simulated_degradation"]
-    assert math.isclose(wo["data_coverage"], 0.70, abs_tol=1e-9)
-    assert math.isclose(wo["score_conservative"], 0.70 * wo["score_renormalized"] + 0.30 * 35.0, abs_tol=1e-9)
+    assert math.isclose(wo["data_coverage"], 0.55, abs_tol=1e-9)
+    assert math.isclose(wo["score_conservative"], wo["data_coverage"] * wo["score_renormalized"], abs_tol=1e-9)
+    assert wo["prior"] is None
+    assert math.isclose(wo["manski_worst_case_bounds"][0], wo["score_conservative"], abs_tol=1e-9)
+    assert math.isclose(
+        wo["manski_worst_case_bounds"][1],
+        wo["score_conservative"] + (1.0 - wo["data_coverage"]) * 100.0,
+        abs_tol=1e-9,
+    )
 
     # Case 4: COST special dividend $15 vs regular $1.47
     c4 = gf["case4_cost_special_vs_regular_dividend"]

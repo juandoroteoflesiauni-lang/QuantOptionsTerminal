@@ -10,7 +10,9 @@ Implements:
 
 from __future__ import annotations
 
+import bisect
 import concurrent.futures
+import datetime as dt
 import math
 from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, Sequence
@@ -21,8 +23,24 @@ from scipy import stats
 from scipy.special import ndtr
 
 from avwap_oracle.math_core.corp_actions import CorporateSplitEvent
+from avwap_oracle.math_core.nyse_calendar import get_session_bounds
 from avwap_oracle.oracle.candidates import CandidateAnchor
 from avwap_oracle.oracle.touches import AnchorTouchSummary
+
+GapMatchMode = Literal["TOLERANCE", "BUCKET"]
+GapBucket = Literal["LOW", "MID", "HIGH"]
+VolQuartileStatus = Literal["OBSERVED", "FORWARD_FILLED", "STALE", "UNDETERMINED"]
+PermutationVerdict = Literal["EVALUATED", "INCONCLUSIVE", "NO_EVENTS", "INSUFFICIENT_SAMPLE", "INSUFFICIENT_MATCHES"]
+
+
+@dataclass(frozen=True)
+class SpyVolQuartileAssignment:
+    quartiles: dict[str, int | None]
+    statuses: dict[str, VolQuartileStatus]
+    mode: str
+    cutoffs: tuple[float, float, float] | None
+    max_iv_staleness_sessions: int
+    min_warmup_sessions: int
 
 
 @dataclass(frozen=True)
@@ -54,6 +72,10 @@ class PermutationFamilyResult:
     status: Literal["EVALUATED", "NO_EVENTS", "INSUFFICIENT_MATCHES", "INSUFFICIENT_SAMPLE"]
     null_std_aer_h5: float | None = None
     z_lift_aer_h5: float | None = None
+    unmatched_rate: float | None = None
+    gap_discrepancy_mean_atr: float | None = None
+    verdict: PermutationVerdict = "EVALUATED"
+    verdict_reason: str = "OK"
 
 
 @dataclass(frozen=True)
@@ -65,6 +87,11 @@ class MatchedPermutationSummary:
     primary_endpoint: str
     directional_results: dict[tuple[str, Literal["LONG", "SHORT"]], PermutationFamilyResult] = field(default_factory=dict)
     workers: int = 1
+    gap_match_mode: GapMatchMode = "TOLERANCE"
+    gap_atr_tol: float | None = 0.50
+    max_unmatched_rate: float = 0.15
+    max_iv_staleness_sessions: int = 5
+    min_iv_warmup_sessions: int = 60
 
 
 @dataclass(frozen=True)
@@ -91,59 +118,253 @@ class RomanoWolfResult:
     seed: int
 
 
+def classify_opening_gap_bucket(gap_atr: float) -> GapBucket | None:
+    """Classify causal opening gap in prior ATR units: LOW < 0.5, MID [0.5, 1.5), HIGH >= 1.5."""
+    if not math.isfinite(gap_atr) or gap_atr < 0.0:
+        return None
+    if gap_atr < 0.5:
+        return "LOW"
+    if gap_atr < 1.5:
+        return "MID"
+    return "HIGH"
+
+
+def _count_trading_sessions_elapsed(
+    start_exclusive: str,
+    end_inclusive: str,
+    *,
+    max_cap: int,
+    date_pos: Mapping[str, int] | None = None,
+) -> int:
+    if end_inclusive <= start_exclusive:
+        return 0
+    if date_pos is not None and start_exclusive in date_pos and end_inclusive in date_pos:
+        return date_pos[end_inclusive] - date_pos[start_exclusive]
+    d0 = dt.date.fromisoformat(start_exclusive)
+    d1 = dt.date.fromisoformat(end_inclusive)
+    cnt = 0
+    cur = d0 + dt.timedelta(days=1)
+    while cur <= d1:
+        if get_session_bounds(cur) is not None:
+            cnt += 1
+            if cnt > max_cap:
+                return cnt
+        cur += dt.timedelta(days=1)
+    return cnt
+
+
+def _quartile_from_cutoffs(iv: float, cutoffs: tuple[float, float, float]) -> int:
+    q25, q50, q75 = cutoffs
+    if iv <= q25:
+        return 1
+    if iv <= q50:
+        return 2
+    if iv <= q75:
+        return 3
+    return 4
+
+
+def fit_spy_vol_quartile_cutoffs(
+    spy_cores_df: pl.DataFrame | None,
+    *,
+    train_end_date: str,
+    train_start_date: str | None = None,
+    min_obs: int = 4,
+) -> tuple[float, float, float] | None:
+    """Fit SPY 30d ATM IV quartile cutoffs ``(q25, q50, q75)`` strictly on a training slice."""
+    if spy_cores_df is None or spy_cores_df.height == 0 or "iv_30d_dec" not in spy_cores_df.columns:
+        return None
+    valid = spy_cores_df.filter(
+        pl.col("iv_30d_dec").is_not_null()
+        & pl.col("iv_30d_dec").is_finite()
+        & (pl.col("iv_30d_dec") > 0.0)
+        & (pl.col("trade_date") <= train_end_date)
+    )
+    if train_start_date is not None:
+        valid = valid.filter(pl.col("trade_date") >= train_start_date)
+    if valid.height < min_obs:
+        return None
+    q25, q50, q75 = np.quantile(valid["iv_30d_dec"].to_numpy(), [0.25, 0.50, 0.75])
+    return (float(q25), float(q50), float(q75))
+
+
+def assign_spy_vol_quartiles_detailed(
+    trade_dates: Sequence[str],
+    spy_cores_df: pl.DataFrame | None = None,
+    *,
+    train_end_date: str | None = None,
+    train_start_date: str | None = None,
+    train_cutoffs: tuple[float, float, float] | None = None,
+    max_iv_staleness_sessions: int = 5,
+    min_warmup_sessions: int = 60,
+    allow_retrospective_exploratory: bool = False,
+) -> SpyVolQuartileAssignment:
+    """Strictly causal SPY IV30 volatility quartile assignment with zero future back-fill and staleness SLA.
+
+    Modes:
+    - ``TRAIN_FOLD_CAUSAL_MATCH``: when ``train_cutoffs`` or ``train_end_date`` is supplied.
+    - ``EXPANDING_CAUSAL_MATCH``: default causal expanding quantiles on strictly prior ``<= t - 1``
+      observations requiring ``min_warmup_sessions`` (default 60; ``None`` / ``UNDETERMINED`` during warmup).
+    - ``FULL_SAMPLE_RETROSPECTIVE_MATCH``: forbidden unless ``allow_retrospective_exploratory=True``.
+    """
+    if max_iv_staleness_sessions < 0:
+        raise ValueError(f"max_iv_staleness_sessions must be >= 0, got {max_iv_staleness_sessions}")
+    if min_warmup_sessions < 1:
+        raise ValueError(f"min_warmup_sessions must be >= 1, got {min_warmup_sessions}")
+
+    ordered_dates = sorted(set(str(td)[:10] for td in trade_dates))
+    date_pos = {d: i for i, d in enumerate(ordered_dates)}
+
+    if spy_cores_df is None or spy_cores_df.height == 0 or "iv_30d_dec" not in spy_cores_df.columns:
+        return SpyVolQuartileAssignment(
+            quartiles={td: None for td in ordered_dates},
+            statuses={td: "UNDETERMINED" for td in ordered_dates},
+            mode="UNIFORM_FALLBACK_NO_SPY_IV",
+            cutoffs=None,
+            max_iv_staleness_sessions=max_iv_staleness_sessions,
+            min_warmup_sessions=min_warmup_sessions,
+        )
+
+    valid_rows = (
+        spy_cores_df.filter(
+            pl.col("iv_30d_dec").is_not_null()
+            & pl.col("iv_30d_dec").is_finite()
+            & (pl.col("iv_30d_dec") > 0.0)
+        )
+        .select(["trade_date", "iv_30d_dec"])
+        .sort("trade_date")
+    )
+    if valid_rows.height == 0:
+        return SpyVolQuartileAssignment(
+            quartiles={td: None for td in ordered_dates},
+            statuses={td: "UNDETERMINED" for td in ordered_dates},
+            mode="UNIFORM_FALLBACK_SPARSE_SPY_IV",
+            cutoffs=None,
+            max_iv_staleness_sessions=max_iv_staleness_sessions,
+            min_warmup_sessions=min_warmup_sessions,
+        )
+
+    iv_map: dict[str, float] = {}
+    for row in valid_rows.iter_rows(named=True):
+        iv_map[str(row["trade_date"])[:10]] = float(row["iv_30d_dec"])
+    sorted_iv_dates = sorted(iv_map.keys())
+    sorted_iv_vals = np.asarray([iv_map[d] for d in sorted_iv_dates], dtype=np.float64)
+
+    fixed_cutoffs: tuple[float, float, float] | None = None
+    src_tag: str
+    if train_cutoffs is not None:
+        if len(train_cutoffs) != 3 or not all(math.isfinite(x) for x in train_cutoffs):
+            raise ValueError(f"train_cutoffs must be 3 finite floats, got {train_cutoffs!r}")
+        fixed_cutoffs = (float(train_cutoffs[0]), float(train_cutoffs[1]), float(train_cutoffs[2]))
+        src_tag = "TRAIN_FOLD_CAUSAL_MATCH"
+    elif train_end_date is not None:
+        fixed_cutoffs = fit_spy_vol_quartile_cutoffs(
+            valid_rows,
+            train_end_date=train_end_date,
+            train_start_date=train_start_date,
+            min_obs=4,
+        )
+        if fixed_cutoffs is None:
+            return SpyVolQuartileAssignment(
+                quartiles={td: None for td in ordered_dates},
+                statuses={td: "UNDETERMINED" for td in ordered_dates},
+                mode="UNIFORM_FALLBACK_SHORT_TRAIN_IV",
+                cutoffs=None,
+                max_iv_staleness_sessions=max_iv_staleness_sessions,
+                min_warmup_sessions=min_warmup_sessions,
+            )
+        src_tag = "TRAIN_FOLD_CAUSAL_MATCH"
+    elif allow_retrospective_exploratory:
+        if len(sorted_iv_vals) < 4:
+            return SpyVolQuartileAssignment(
+                quartiles={td: None for td in ordered_dates},
+                statuses={td: "UNDETERMINED" for td in ordered_dates},
+                mode="UNIFORM_FALLBACK_SPARSE_SPY_IV",
+                cutoffs=None,
+                max_iv_staleness_sessions=max_iv_staleness_sessions,
+                min_warmup_sessions=min_warmup_sessions,
+            )
+        q25, q50, q75 = np.quantile(sorted_iv_vals, [0.25, 0.50, 0.75])
+        fixed_cutoffs = (float(q25), float(q50), float(q75))
+        src_tag = "FULL_SAMPLE_RETROSPECTIVE_MATCH"
+    else:
+        src_tag = "EXPANDING_CAUSAL_MATCH"
+
+    quartiles_out: dict[str, int | None] = {}
+    statuses_out: dict[str, VolQuartileStatus] = {}
+
+    for td in ordered_dates:
+        # Causal IV lookup: exact td or bounded forward-fill <= max_iv_staleness_sessions; ZERO back-fill!
+        iv_obs: float | None = None
+        iv_status: VolQuartileStatus
+        if td in iv_map:
+            iv_obs = iv_map[td]
+            iv_status = "OBSERVED"
+        else:
+            pos_right = bisect.bisect_right(sorted_iv_dates, td)
+            if pos_right == 0:
+                # No prior valid IV exists -> NEVER back-fill from future
+                quartiles_out[td] = None
+                statuses_out[td] = "UNDETERMINED"
+                continue
+            prev_d = sorted_iv_dates[pos_right - 1]
+            elapsed = _count_trading_sessions_elapsed(
+                prev_d, td, max_cap=max_iv_staleness_sessions, date_pos=date_pos
+            )
+            if elapsed > max_iv_staleness_sessions:
+                quartiles_out[td] = None
+                statuses_out[td] = "STALE"
+                continue
+            iv_obs = iv_map[prev_d]
+            iv_status = "FORWARD_FILLED"
+
+        if fixed_cutoffs is not None:
+            quartiles_out[td] = _quartile_from_cutoffs(iv_obs, fixed_cutoffs)
+            statuses_out[td] = iv_status
+        else:
+            # Strict causal expanding quantiles on observations STRICTLY prior to td (d < td, i.e., <= t - 1)
+            strict_prior_end = bisect.bisect_left(sorted_iv_dates, td)
+            if strict_prior_end < min_warmup_sessions:
+                quartiles_out[td] = None
+                statuses_out[td] = "UNDETERMINED"
+                continue
+            q25, q50, q75 = np.quantile(sorted_iv_vals[:strict_prior_end], [0.25, 0.50, 0.75])
+            quartiles_out[td] = _quartile_from_cutoffs(iv_obs, (float(q25), float(q50), float(q75)))
+            statuses_out[td] = iv_status
+
+    return SpyVolQuartileAssignment(
+        quartiles=quartiles_out,
+        statuses=statuses_out,
+        mode=src_tag,
+        cutoffs=fixed_cutoffs,
+        max_iv_staleness_sessions=max_iv_staleness_sessions,
+        min_warmup_sessions=min_warmup_sessions,
+    )
+
+
 def assign_spy_vol_quartiles(
     trade_dates: Sequence[str],
     spy_cores_df: pl.DataFrame | None = None,
     *,
     train_end_date: str | None = None,
-) -> tuple[dict[str, int], str]:
-    """Map each ``trade_date`` to volatility quartile ``1..4`` using SPY 30d ATM IV.
-
-    Important distinction:
-    - When ``train_end_date`` is provided (walk-forward), quartile cutoffs are fitted
-      STRICTLY on ``trade_date <= train_end_date`` (``CAUSAL_TRAIN_ONLY_SPY_IV30D``).
-    - Otherwise, full-sample SPY quartiles are tagged ``FULL_SAMPLE_RETROSPECTIVE_MATCH``.
-    """
-    if spy_cores_df is None or spy_cores_df.height == 0 or "iv_30d_dec" not in spy_cores_df.columns:
-        return {td: 1 for td in trade_dates}, "UNIFORM_FALLBACK_NO_SPY_IV"
-
-    valid_rows = spy_cores_df.filter(
-        pl.col("iv_30d_dec").is_not_null() & pl.col("iv_30d_dec").is_finite() & (pl.col("iv_30d_dec") > 0.0)
-    ).sort("trade_date")
-    if valid_rows.height < 4:
-        return {td: 1 for td in trade_dates}, "UNIFORM_FALLBACK_SPARSE_SPY_IV"
-
-    if train_end_date is not None:
-        fit_rows = valid_rows.filter(pl.col("trade_date") <= train_end_date)
-        src_tag = "CAUSAL_TRAIN_ONLY_SPY_IV30D"
-    else:
-        fit_rows = valid_rows
-        src_tag = "FULL_SAMPLE_RETROSPECTIVE_MATCH"
-
-    if fit_rows.height < 4:
-        return {td: 1 for td in trade_dates}, "UNIFORM_FALLBACK_SHORT_TRAIN_IV"
-
-    q25, q50, q75 = np.quantile(fit_rows["iv_30d_dec"].to_numpy(), [0.25, 0.50, 0.75])
-    iv_map = {str(r["trade_date"])[:10]: float(r["iv_30d_dec"]) for r in valid_rows.select(["trade_date", "iv_30d_dec"]).to_dicts()}
-
-    # Forward-lookup exact trade_date only (do NOT invent unseen dates; if missing, nearest prior <= 5d)
-    sorted_iv_dates = sorted(iv_map.keys())
-    out: dict[str, int] = {}
-    for td in trade_dates:
-        iv = iv_map.get(td)
-        if iv is None:
-            # Find latest available SPY IV <= td
-            prior = [d for d in sorted_iv_dates if d <= td]
-            iv = iv_map[prior[-1]] if prior else iv_map[sorted_iv_dates[0]]
-        if iv <= q25:
-            out[td] = 1
-        elif iv <= q50:
-            out[td] = 2
-        elif iv <= q75:
-            out[td] = 3
-        else:
-            out[td] = 4
-    return out, src_tag
+    train_start_date: str | None = None,
+    train_cutoffs: tuple[float, float, float] | None = None,
+    max_iv_staleness_sessions: int = 5,
+    min_warmup_sessions: int = 60,
+    allow_retrospective_exploratory: bool = False,
+) -> tuple[dict[str, int | None], str]:
+    """Map each ``trade_date`` to causal SPY IV30 volatility quartile ``1..4`` or ``None``."""
+    detailed = assign_spy_vol_quartiles_detailed(
+        trade_dates,
+        spy_cores_df,
+        train_end_date=train_end_date,
+        train_start_date=train_start_date,
+        train_cutoffs=train_cutoffs,
+        max_iv_staleness_sessions=max_iv_staleness_sessions,
+        min_warmup_sessions=min_warmup_sessions,
+        allow_retrospective_exploratory=allow_retrospective_exploratory,
+    )
+    return detailed.quartiles, detailed.mode
 
 
 def _prepare_split_normalized_arrays(
@@ -192,15 +413,32 @@ def _prepare_split_normalized_arrays(
     pref_w[1:] = np.cumsum(w_norm)
     pref_wm[1:] = np.cumsum(wm_norm)
 
+    o_norm = o_arr * p_scale
+    h_norm = h_arr * p_scale
+    l_norm = l_arr * p_scale
+    c_norm = c_arr * p_scale
+    atr_norm = atr_arr * p_scale
+    atrp_norm = atrp_arr * p_scale
+
+    # Causal opening gap in prior ATR units: abs(open_t - close_{t-1}) / atr_{t-1}, strictly known at open of t
+    gap_atr_arr = np.full(n, math.nan, dtype=np.float64)
+    for idx in range(1, n):
+        ap = float(atrp_norm[idx])
+        op = float(o_norm[idx])
+        pc = float(c_norm[idx - 1])
+        if math.isfinite(ap) and ap > 0.0 and math.isfinite(op) and math.isfinite(pc):
+            gap_atr_arr[idx] = abs(op - pc) / ap
+
     return {
         "n": n,
         "dates": dates,
-        "o": o_arr * p_scale,
-        "h": h_arr * p_scale,
-        "l": l_arr * p_scale,
-        "c": c_arr * p_scale,
-        "atr": atr_arr * p_scale,
-        "atrp": atrp_arr * p_scale,
+        "o": o_norm,
+        "h": h_norm,
+        "l": l_norm,
+        "c": c_norm,
+        "atr": atr_norm,
+        "atrp": atrp_norm,
+        "gap_atr": gap_atr_arr,
         "pref_w": pref_w,
         "pref_wm": pref_wm,
     }
@@ -316,34 +554,42 @@ def _build_ticker_pools_worker(
         str,
         dict[str, Any],
         frozenset[int],
-        dict[str, int],
+        dict[str, int | None],
+        bool,
         tuple[tuple[str, int, Literal["LONG", "SHORT"], int, int], ...],
         int,
     ],
-) -> dict[tuple[str, str, int, Literal["LONG", "SHORT"], int, int], list[tuple[int, float | None, float | None]]]:
+) -> dict[tuple[str, str, int, Literal["LONG", "SHORT"], int, int], list[tuple[int, float | None, float | None, float]]]:
     """Compute counterfactual anchor pools for a single ticker cleanly (picklable worker)."""
-    sym, norm, excl, vol_q_by_date, subkeys, horizon = task
+    sym, norm, excl, vol_q_by_date, uniform_no_spy_iv, subkeys, horizon = task
     dates = norm["dates"]
+    gap_arr = norm["gap_atr"]
     n = norm["n"]
-    out: dict[tuple[str, str, int, Literal["LONG", "SHORT"], int, int], list[tuple[int, float | None, float | None]]] = {}
+    out: dict[tuple[str, str, int, Literal["LONG", "SHORT"], int, int], list[tuple[int, float | None, float | None, float]]] = {}
     for yr, vq, pol, lag, age_b in subkeys:
         full_key = (sym, yr, vq, pol, lag, age_b)
         if full_key in out:
             continue
-        pool: list[tuple[int, float | None, float | None]] = []
+        pool: list[tuple[int, float | None, float | None, float]] = []
         upper = n - max(horizon + lag + 6, 12)
         for u in range(14, upper):
             if u in excl:
                 continue
             td = dates[u]
-            if td[:4] != yr or vol_q_by_date.get(td, 1) != vq:
+            if td[:4] != yr:
+                continue
+            u_vq = 0 if uniform_no_spy_iv else vol_q_by_date.get(td)
+            if u_vq is None or u_vq != vq:
                 continue
             if not (math.isfinite(float(norm["atr"][u])) and float(norm["atr"][u]) > 0.0):
+                continue
+            gap_u = float(gap_arr[u])
+            if not math.isfinite(gap_u):
                 continue
             m_aer, p_rate, _ = _eval_null_anchor_fast(
                 norm, anchor_idx=u, confirmation_lag=lag, age_span=age_b, polarity=pol, horizon=horizon
             )
-            pool.append((u, m_aer, p_rate))
+            pool.append((u, m_aer, p_rate, gap_u))
         out[full_key] = pool
     return out
 
@@ -359,6 +605,8 @@ def _eval_family_perm_worker(
         list[float],
         list[np.ndarray],
         list[int],
+        list[float],
+        float,
         int,
         np.random.SeedSequence,
     ],
@@ -374,6 +622,8 @@ def _eval_family_perm_worker(
         obs_pins,
         matched_pin_pools,
         pool_sizes,
+        gap_discrepancies,
+        max_unmatched_rate,
         n_perm,
         child_ss,
     ) = task
@@ -381,6 +631,7 @@ def _eval_family_perm_worker(
     obs_pin_mean = float(np.mean(obs_pins)) if obs_pins else None
     null_pin_mean = float(np.mean([float(np.mean(p)) for p in matched_pin_pools])) if matched_pin_pools else None
     clust_exc = (obs_pin_mean - null_pin_mean) if (obs_pin_mean is not None and null_pin_mean is not None) else None
+    gap_disc_mean = float(np.mean(gap_discrepancies)) if gap_discrepancies else None
 
     if anchors_total == 0:
         return PermutationFamilyResult(
@@ -391,9 +642,15 @@ def _eval_family_perm_worker(
             observed_pinning_rate=None, matched_null_pinning_rate=None,
             clustering_excess=None, n_perm=n_perm, status="NO_EVENTS",
             null_std_aer_h5=None, z_lift_aer_h5=None,
+            unmatched_rate=None, gap_discrepancy_mean_atr=None,
+            verdict="NO_EVENTS", verdict_reason="NO_EVENTS",
         )
 
-    if mature_cnt == 0:
+    evaluable_anchors = len(obs_anchor_aers) + insuff_cnt
+    unmatched_rate = (float(insuff_cnt) / float(evaluable_anchors)) if evaluable_anchors > 0 else None
+    excessive_unmatched = unmatched_rate is not None and unmatched_rate > max_unmatched_rate
+
+    if mature_cnt == 0 and evaluable_anchors == 0:
         return PermutationFamilyResult(
             family=fam_label, anchors_total=anchors_total, anchors_with_mature_touches=0,
             anchors_matched=0, anchors_insufficient_matches=insuff_cnt,
@@ -403,6 +660,8 @@ def _eval_family_perm_worker(
             observed_pinning_rate=obs_pin_mean, matched_null_pinning_rate=null_pin_mean,
             clustering_excess=clust_exc, n_perm=n_perm, status="INSUFFICIENT_SAMPLE",
             null_std_aer_h5=None, z_lift_aer_h5=None,
+            unmatched_rate=unmatched_rate, gap_discrepancy_mean_atr=gap_disc_mean,
+            verdict="INSUFFICIENT_SAMPLE", verdict_reason="NO_MATURE_TOUCHES",
         )
 
     if len(obs_anchor_aers) == 0:
@@ -414,6 +673,9 @@ def _eval_family_perm_worker(
             observed_pinning_rate=obs_pin_mean, matched_null_pinning_rate=null_pin_mean,
             clustering_excess=clust_exc, n_perm=n_perm, status="INSUFFICIENT_MATCHES",
             null_std_aer_h5=None, z_lift_aer_h5=None,
+            unmatched_rate=unmatched_rate, gap_discrepancy_mean_atr=None,
+            verdict="INCONCLUSIVE" if excessive_unmatched else "INSUFFICIENT_MATCHES",
+            verdict_reason="EXCESSIVE_UNMATCHED_PLACEBO_RATE" if excessive_unmatched else "ZERO_MATCHED_ANCHORS",
         )
 
     rng_fam = np.random.default_rng(np.random.PCG64(child_ss))
@@ -456,6 +718,10 @@ def _eval_family_perm_worker(
         status="EVALUATED",
         null_std_aer_h5=null_std,
         z_lift_aer_h5=z_lift,
+        unmatched_rate=unmatched_rate,
+        gap_discrepancy_mean_atr=gap_disc_mean,
+        verdict="INCONCLUSIVE" if excessive_unmatched else "EVALUATED",
+        verdict_reason="EXCESSIVE_UNMATCHED_PLACEBO_RATE" if excessive_unmatched else "OK",
     )
 
 
@@ -467,15 +733,30 @@ def matched_monte_carlo_fdr(
     *,
     spy_cores_df: pl.DataFrame | None = None,
     train_end_date: str | None = None,
+    train_start_date: str | None = None,
+    train_cutoffs: tuple[float, float, float] | None = None,
+    max_iv_staleness_sessions: int = 5,
+    min_iv_warmup_sessions: int = 60,
+    allow_retrospective_exploratory: bool = False,
+    gap_match_mode: GapMatchMode = "TOLERANCE",
+    gap_atr_tol: float = 0.50,
+    max_unmatched_rate: float = 0.15,
     n_perm: int = 2000,
     seed: int = 42,
     horizon: int = 5,
     min_pool_size: int = 3,
     workers: int = 1,
 ) -> MatchedPermutationSummary:
-    """Run matched random-anchor permutation test per family controlling ticker, year, vol quartile, polarity, lag, and age."""
+    """Run matched random-anchor permutation test per family controlling ticker, year, causal vol quartile,
+    polarity, lag, age, and causal opening gap size (in prior ATR units)."""
     if n_perm < 1:
         raise ValueError(f"n_perm must be >= 1, got {n_perm}")
+    if gap_match_mode not in ("TOLERANCE", "BUCKET"):
+        raise ValueError(f"gap_match_mode must be 'TOLERANCE' or 'BUCKET', got {gap_match_mode!r}")
+    if gap_match_mode == "TOLERANCE" and not (math.isfinite(gap_atr_tol) and gap_atr_tol >= 0.0):
+        raise ValueError(f"gap_atr_tol must be finite >= 0, got {gap_atr_tol!r}")
+    if not (math.isfinite(max_unmatched_rate) and 0.0 <= max_unmatched_rate <= 1.0):
+        raise ValueError(f"max_unmatched_rate must be in [0, 1], got {max_unmatched_rate!r}")
     n_workers = max(1, int(workers))
 
     all_dates: set[str] = set()
@@ -483,8 +764,16 @@ def matched_monte_carlo_fdr(
         if df.height > 0:
             all_dates.update(str(x) for x in df["trade_date"].to_list())
     vol_q_by_date, vol_src = assign_spy_vol_quartiles(
-        sorted(all_dates), spy_cores_df, train_end_date=train_end_date
+        sorted(all_dates),
+        spy_cores_df,
+        train_end_date=train_end_date,
+        train_start_date=train_start_date,
+        train_cutoffs=train_cutoffs,
+        max_iv_staleness_sessions=max_iv_staleness_sessions,
+        min_warmup_sessions=min_iv_warmup_sessions,
+        allow_retrospective_exploratory=allow_retrospective_exploratory,
     )
+    uniform_no_spy_iv = vol_src == "UNIFORM_FALLBACK_NO_SPY_IV"
 
     norm_by_ticker: dict[str, dict[str, Any]] = {}
     catalyst_excl_by_ticker: dict[str, frozenset[int]] = {}
@@ -516,7 +805,9 @@ def matched_monte_carlo_fdr(
             if norm is not None:
                 td_anchor = norm["dates"][c.anchor_idx]
                 yr = td_anchor[:4]
-                vq = vol_q_by_date.get(td_anchor, 1)
+                vq = 0 if uniform_no_spy_iv else vol_q_by_date.get(td_anchor)
+                if vq is None:
+                    continue
                 age_b = _age_bucket((norm["n"] - 1) - c.anchor_idx)
                 needed_subkeys_by_ticker.setdefault(sym, set()).add(
                     (yr, vq, c.polarity, c.confirmation_lag, age_b)
@@ -528,6 +819,7 @@ def matched_monte_carlo_fdr(
             norm_by_ticker[sym],
             catalyst_excl_by_ticker.get(sym, frozenset()),
             vol_q_by_date,
+            uniform_no_spy_iv,
             tuple(sorted(needed_subkeys_by_ticker[sym])),
             horizon,
         )
@@ -535,7 +827,10 @@ def matched_monte_carlo_fdr(
         if sym in norm_by_ticker and needed_subkeys_by_ticker[sym]
     ]
 
-    stratum_cache: dict[tuple[str, str, int, Literal["LONG", "SHORT"], int, int], list[tuple[int, float | None, float | None]]] = {}
+    stratum_cache: dict[
+        tuple[str, str, int, Literal["LONG", "SHORT"], int, int],
+        list[tuple[int, float | None, float | None, float]],
+    ] = {}
     if ticker_tasks:
         if n_workers > 1 and len(ticker_tasks) > 1:
             with concurrent.futures.ProcessPoolExecutor(max_workers=min(n_workers, len(ticker_tasks))) as pool_exec:
@@ -544,6 +839,19 @@ def matched_monte_carlo_fdr(
         else:
             for t_task in ticker_tasks:
                 stratum_cache.update(_build_ticker_pools_worker(t_task))
+
+    def _filter_pool_by_gap(
+        pool: Sequence[tuple[int, float | None, float | None, float]],
+        gap_real: float,
+    ) -> list[tuple[int, float | None, float | None, float]]:
+        if not math.isfinite(gap_real):
+            return []
+        if gap_match_mode == "TOLERANCE":
+            return [entry for entry in pool if math.isfinite(entry[3]) and abs(entry[3] - gap_real) <= gap_atr_tol]
+        real_bucket = classify_opening_gap_bucket(gap_real)
+        if real_bucket is None:
+            return []
+        return [entry for entry in pool if classify_opening_gap_bucket(entry[3]) == real_bucket]
 
     def _assemble_group_inputs(
         fam_label: str,
@@ -559,6 +867,8 @@ def matched_monte_carlo_fdr(
         list[float],
         list[np.ndarray],
         list[int],
+        list[float],
+        float,
         int,
         np.random.SeedSequence,
     ]:
@@ -567,6 +877,7 @@ def matched_monte_carlo_fdr(
         obs_pins: list[float] = []
         matched_pin_pools: list[np.ndarray] = []
         pool_sizes: list[int] = []
+        gap_discrepancies: list[float] = []
         insuff_cnt = 0
         mature_cnt = 0
 
@@ -577,12 +888,20 @@ def matched_monte_carlo_fdr(
                 continue
             td_anchor = norm["dates"][cand.anchor_idx]
             yr = td_anchor[:4]
-            vq = vol_q_by_date.get(td_anchor, 1)
+            vq = 0 if uniform_no_spy_iv else vol_q_by_date.get(td_anchor)
+            gap_real = float(norm["gap_atr"][cand.anchor_idx])
             age_b = _age_bucket((norm["n"] - 1) - cand.anchor_idx)
-            key = (cand.ticker, yr, vq, cand.polarity, cand.confirmation_lag, age_b)
-            pool = stratum_cache.get(key, [])
 
-            pin_vals = np.asarray([p for _, _, p in pool if p is not None and math.isfinite(p)], dtype=np.float64)
+            filtered_pool: list[tuple[int, float | None, float | None, float]] = []
+            if vq is not None and math.isfinite(gap_real):
+                key = (cand.ticker, yr, vq, cand.polarity, cand.confirmation_lag, age_b)
+                raw_pool = stratum_cache.get(key, [])
+                filtered_pool = _filter_pool_by_gap(raw_pool, gap_real)
+
+            pin_vals = np.asarray(
+                [p for _, _, p, _ in filtered_pool if p is not None and math.isfinite(p)],
+                dtype=np.float64,
+            )
             if math.isfinite(summ.pinning_rate) and len(pin_vals) >= min_pool_size:
                 obs_pins.append(float(summ.pinning_rate))
                 matched_pin_pools.append(pin_vals)
@@ -597,14 +916,25 @@ def matched_monte_carlo_fdr(
             if not aers_h:
                 continue
             mature_cnt += 1
-            aer_pool = np.asarray([a for _, a, _ in pool if a is not None and math.isfinite(a)], dtype=np.float64)
-            if len(aer_pool) < min_pool_size:
+
+            if vq is None or not math.isfinite(gap_real):
                 insuff_cnt += 1
                 continue
 
+            matched_aer_entries = [
+                (a, abs(g_u - gap_real))
+                for _, a, _, g_u in filtered_pool
+                if a is not None and math.isfinite(a)
+            ]
+            if len(matched_aer_entries) < min_pool_size:
+                insuff_cnt += 1
+                continue
+
+            aer_pool = np.asarray([a for a, _ in matched_aer_entries], dtype=np.float64)
             obs_anchor_aers.append(float(math.fsum(aers_h) / len(aers_h)))
             matched_aer_pools.append(aer_pool)
             pool_sizes.append(len(aer_pool))
+            gap_discrepancies.append(float(math.fsum(d for _, d in matched_aer_entries) / len(matched_aer_entries)))
 
         return (
             fam_label,
@@ -616,6 +946,8 @@ def matched_monte_carlo_fdr(
             obs_pins,
             matched_pin_pools,
             pool_sizes,
+            gap_discrepancies,
+            max_unmatched_rate,
             n_perm,
             child_ss,
         )
@@ -657,6 +989,11 @@ def matched_monte_carlo_fdr(
         primary_endpoint=f"MEAN_ANCHOR_AER_H{horizon}",
         directional_results=directional_results,
         workers=n_workers,
+        gap_match_mode=gap_match_mode,
+        gap_atr_tol=gap_atr_tol if gap_match_mode == "TOLERANCE" else None,
+        max_unmatched_rate=max_unmatched_rate,
+        max_iv_staleness_sessions=max_iv_staleness_sessions,
+        min_iv_warmup_sessions=min_iv_warmup_sessions,
     )
 
 

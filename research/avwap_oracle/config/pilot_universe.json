@@ -2,6 +2,9 @@
   "schema_version": 1,
   "frozen_at_date": "2026-11-24",
   "methodology_note": "Frozen 56-symbol stratified pilot universe for offline falsification. Freezing reduces retrospective cherry-picking risk during testing, but does NOT eliminate survivorship bias because instruments were selected retrospectively rather than from a point-in-time master of all tradable US securities.",
+  "selection_mode": "RETROSPECTIVE_QUOTA",
+  "delisted_count": 11,
+  "survivorship_delta_atr": null,
   "windows": {
     "core": {
       "start": "2021-01-15",

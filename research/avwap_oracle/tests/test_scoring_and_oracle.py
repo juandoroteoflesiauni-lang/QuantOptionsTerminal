@@ -349,7 +349,8 @@ def test_iass_mathematics_shrinkage_pit_and_archetypes() -> None:
         )
         assert math.isclose(bd.component_scores["D_move"], exp_l, abs_tol=1e-6)  # type: ignore[arg-type]
 
-    # Exact ADR example without Pillar D: data_coverage = 0.70, score_renormalized = 80 -> conservative = 66.5
+    # Exact ADR example without Pillar D & M_float (P0-3): e_M=0.21, e_D=0.0, e_F=0.20, e_S=0.20 -> data_coverage = 0.61,
+    # score_renormalized = 80.0, prior-free Manski lower bound score_conservative = 0.61 * 80.0 = 48.8
     target_val = 0.80
     # Find rvol_z such that ndtr(z) = 0.80 -> M = 0.80, S = 0.80, F = 0.80 -> renormalized = 80.0
     z_80 = float(stats.norm.ppf(target_val))
@@ -359,7 +360,7 @@ def test_iass_mathematics_shrinkage_pit_and_archetypes() -> None:
         IassFeatures(
             family="INDEX_REBAL",  # prior = 0.80
             feature_asof=1700000000,
-            orats_opra_covered=False,  # Pillar D = None -> data_coverage = 0.70
+            orats_opra_covered=False,  # Pillar D = None; M_float absent -> cov_M=0.70 -> data_coverage = 0.61
             rvol_z=z_80,
             auction_ratio_z=z_80,
             gap_atr=gap_80,
@@ -367,12 +368,14 @@ def test_iass_mathematics_shrinkage_pit_and_archetypes() -> None:
         ),
         cfg,
     )
-    assert math.isclose(bd_adr.data_coverage, 0.70, abs_tol=1e-12)
+    assert math.isclose(bd_adr.data_coverage, 0.61, abs_tol=1e-12)
     assert math.isclose(bd_adr.score_renormalized, 80.0, abs_tol=1e-9)  # type: ignore[arg-type]
-    assert math.isclose(bd_adr.score_conservative, 66.5, abs_tol=1e-9)
+    assert math.isclose(bd_adr.score_conservative, 48.8, abs_tol=1e-9)
+    assert bd_adr.manski_worst_case_bounds == pytest.approx((48.8, 87.8), abs=1e-9)
+    assert bd_adr.prior is None
     assert bd_adr.tier == "TIER_2"
 
-    # Zero coverage -> INSUFFICIENT_DATA, score_renormalized = None, score_conservative = 35.0
+    # Zero coverage -> INSUFFICIENT_DATA, score_renormalized = None, Manski lower bound score_conservative = 0.0 (prior=None)
     bd_zero = compute_iass(
         IassFeatures(
             family="UNKNOWN_CUSTOM",
@@ -385,7 +388,9 @@ def test_iass_mathematics_shrinkage_pit_and_archetypes() -> None:
     )
     assert bd_zero.data_coverage == 0.0
     assert bd_zero.score_renormalized is None
-    assert bd_zero.score_conservative == 35.0
+    assert bd_zero.score_conservative == 0.0
+    assert bd_zero.manski_worst_case_bounds == (0.0, 100.0)
+    assert bd_zero.prior is None
     assert bd_zero.tier == "INSUFFICIENT_DATA" and bd_zero.status == "INSUFFICIENT_DATA"
 
     # Unrounded tier boundaries around 45 and 70 + PIT float & surprise exclusions + OI fallback flag

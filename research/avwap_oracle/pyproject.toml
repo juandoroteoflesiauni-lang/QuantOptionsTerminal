@@ -26,5 +26,6 @@ dev = [
 packages = ["src/avwap_oracle"]
 
 [tool.pytest.ini_options]
+pythonpath = ["src", "../validation_harness/src"]
 testpaths = ["tests"]
 cache_dir = ".pytest_cache"

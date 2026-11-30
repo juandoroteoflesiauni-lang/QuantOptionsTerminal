@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -28,9 +29,12 @@ from avwap_oracle.oracle.candidates import (
     generate_causal_candidates,
 )
 from avwap_oracle.oracle.permutation import (
+    GapMatchMode,
+    assign_spy_vol_quartiles,
     benjamini_hochberg,
     build_coherent_daily_net_return_series,
     deflated_sharpe_ratio,
+    fit_spy_vol_quartile_cutoffs,
     matched_monte_carlo_fdr,
     romano_wolf_stepdown,
 )
@@ -57,6 +61,20 @@ ORACLE_CONFIG_VERSION = "oracle_axis5_v2_sealed_2026_11_25"
 
 def default_oracle_root() -> Path:
     return Path(__file__).resolve().parents[2]
+
+
+def _load_and_verify_manifest(manifest_path: Path) -> tuple[Any, str]:
+    """Load and verify an existing DR-7 ExperimentManifest JSON file on disk."""
+    try:
+        from validation_harness.manifest import ExperimentManifest
+    except ImportError:
+        harness_src = Path(__file__).resolve().parents[3] / "validation_harness" / "src"
+        if harness_src.is_dir() and str(harness_src) not in sys.path:
+            sys.path.insert(0, str(harness_src))
+        from validation_harness.manifest import ExperimentManifest
+
+    manifest = ExperimentManifest.from_json_file(manifest_path)
+    return manifest, manifest.canonical_sha256()
 
 
 def _sanitize_json_value(val: Any) -> Any:
@@ -112,9 +130,14 @@ def classify_production_gate(
     wf_evaluated_folds: int,
     wf_positive_folds: int,
     wf_mean_oos_aer_h5: float | None = None,
+    perm_verdict: str | None = None,
+    perm_verdict_reason: str | None = None,
+    phase: str = "CONFIRMATORY",
+    allow_retrospective_exploratory: bool = False,
 ) -> dict[str, Any]:
     """Deterministic pre-registered Eje 5 Production Gate verdict for one anchor family."""
     is_ctrl = family in NEGATIVE_CONTROL_FAMILIES
+    exploratory_blocked = phase in ("EXPLORATORY", "EXPLORATORY_ONLY") or allow_retrospective_exploratory
     lift_h5 = (
         (observed_mean_aer_h5 - null_mean_aer_h5)
         if (observed_mean_aer_h5 is not None and null_mean_aer_h5 is not None)
@@ -132,15 +155,28 @@ def classify_production_gate(
         return {
             "verdict": verdict,
             "is_negative_control": True,
+            "implement_candidate_allowed": False,
             "lift_aer_h5": lift_h5,
             "wf_positive_ratio": (wf_positive_folds / float(wf_evaluated_folds)) if wf_evaluated_folds > 0 else None,
             "criteria": {"contaminated": contaminated},
+        }
+
+    if perm_verdict == "INCONCLUSIVE":
+        return {
+            "verdict": "INCONCLUSIVE",
+            "is_negative_control": False,
+            "implement_candidate_allowed": False,
+            "lift_aer_h5": lift_h5,
+            "wf_positive_ratio": (wf_positive_folds / float(wf_evaluated_folds)) if wf_evaluated_folds > 0 else None,
+            "reason": perm_verdict_reason or "EXCESSIVE_UNMATCHED_PLACEBO_RATE",
+            "criteria": {"perm_verdict_inconclusive": True},
         }
 
     if anchors_count == 0 or matured_touches_h5 < 30 or p_raw_h5 is None or lift_h5 is None:
         return {
             "verdict": "INSUFFICIENT_SAMPLE",
             "is_negative_control": False,
+            "implement_candidate_allowed": False,
             "lift_aer_h5": lift_h5,
             "wf_positive_ratio": (wf_positive_folds / float(wf_evaluated_folds)) if wf_evaluated_folds > 0 else None,
             "criteria": {"matured_touches_h5_ge_30": matured_touches_h5 >= 30},
@@ -168,7 +204,7 @@ def classify_production_gate(
     }
 
     if bh_pass and dsr_pass and net_pass and lift_pos and wf_pass:
-        verdict = "PROMOTE_TIER_1"
+        verdict = "EXPLORATORY_BLOCKED_IMPLEMENT_CANDIDATE" if exploratory_blocked else "PROMOTE_TIER_1"
     else:
         reclaim_pos = reclaim_n >= 10 and reclaim_aer_5d is not None and reclaim_aer_5d > 0.0
         pinning_pos = clustering_excess is not None and clustering_excess > 0.0
@@ -185,6 +221,7 @@ def classify_production_gate(
     return {
         "verdict": verdict,
         "is_negative_control": False,
+        "implement_candidate_allowed": (verdict == "PROMOTE_TIER_1") and (not exploratory_blocked),
         "lift_aer_h5": lift_h5,
         "wf_positive_ratio": wf_ratio,
         "criteria": criteria,
@@ -324,9 +361,53 @@ def run_oracle_study(
     json_report_path: Path | None = None,
     md_report_path: Path | None = None,
     universe: PilotUniverse | None = None,
+    manifest_path: Path | None = None,
+    confirmatory: bool = False,
+    exploratory: bool = False,
+    allow_retrospective_exploratory: bool = False,
+    gap_match_mode: GapMatchMode = "TOLERANCE",
+    gap_atr_tol: float = 0.50,
+    max_iv_staleness_sessions: int = 5,
+    min_iv_warmup_sessions: int = 60,
+    max_unmatched_rate: float = 0.15,
 ) -> dict[str, Any]:
     """Execute the full offline Axis 5 falsification oracle on local Parquet artifacts."""
     t0 = time.monotonic()
+    if confirmatory and exploratory:
+        raise ValueError("Cannot enable both confirmatory=True and exploratory=True simultaneously")
+    if confirmatory and allow_retrospective_exploratory:
+        raise ValueError(
+            "FULL_SAMPLE_RETROSPECTIVE_MATCH (--allow-retrospective-exploratory) is forbidden in confirmatory mode"
+        )
+    if confirmatory and manifest_path is None:
+        raise ValueError(
+            "CONFIRMATORY_REQUIRES_MANIFEST: confirmatory execution requires --manifest pointing to an existing ExperimentManifest JSON on disk"
+        )
+
+    manifest_obj: Any | None = None
+    manifest_sha256: str | None = None
+    manifest_experiment_id: str | None = None
+    if manifest_path is not None:
+        manifest_obj, manifest_sha256 = _load_and_verify_manifest(Path(manifest_path))
+        manifest_experiment_id = str(manifest_obj.experiment_id)
+        if confirmatory and manifest_obj.phase == "EXPLORATORY":
+            raise ValueError(
+                "CONFIRMATORY_REJECTS_EXPLORATORY_MANIFEST: manifest.phase must not be 'EXPLORATORY' in confirmatory mode"
+            )
+
+    if allow_retrospective_exploratory:
+        effective_phase = "EXPLORATORY_ONLY"
+    elif exploratory or manifest_obj is None:
+        effective_phase = "EXPLORATORY"
+    else:
+        effective_phase = str(manifest_obj.phase)
+
+    implement_candidate_allowed = (
+        manifest_obj is not None
+        and effective_phase not in ("EXPLORATORY", "EXPLORATORY_ONLY")
+        and not allow_retrospective_exploratory
+    )
+
     root = default_oracle_root()
     d_root = data_dir if data_dir is not None else (root / "data")
     uni = universe if universe is not None else load_pilot_universe()
@@ -570,7 +651,7 @@ def run_oracle_study(
         json.dumps(dataset_hashes, sort_keys=True).encode("utf-8")
     ).hexdigest()[:16]
 
-    # Matched random-anchor permutation test (H=5 primary + H=3 secondary)
+    # Matched random-anchor permutation test (H=5 primary + H=3 secondary) — strictly causal IV30 & opening gap matching
     n_workers = max(1, int(workers))
     perm_summary = matched_monte_carlo_fdr(
         candidates_by_ticker,
@@ -578,6 +659,12 @@ def run_oracle_study(
         bars_enriched_by_ticker,
         splits_by_ticker,
         spy_cores_df=spy_cores_df,
+        max_iv_staleness_sessions=max_iv_staleness_sessions,
+        min_iv_warmup_sessions=min_iv_warmup_sessions,
+        allow_retrospective_exploratory=allow_retrospective_exploratory,
+        gap_match_mode=gap_match_mode,
+        gap_atr_tol=gap_atr_tol,
+        max_unmatched_rate=max_unmatched_rate,
         n_perm=n_perm,
         seed=seed,
         horizon=5,
@@ -589,6 +676,12 @@ def run_oracle_study(
         bars_enriched_by_ticker,
         splits_by_ticker,
         spy_cores_df=spy_cores_df,
+        max_iv_staleness_sessions=max_iv_staleness_sessions,
+        min_iv_warmup_sessions=min_iv_warmup_sessions,
+        allow_retrospective_exploratory=allow_retrospective_exploratory,
+        gap_match_mode=gap_match_mode,
+        gap_atr_tol=gap_atr_tol,
+        max_unmatched_rate=max_unmatched_rate,
         n_perm=n_perm,
         seed=seed + 17,
         horizon=3,
@@ -722,12 +815,13 @@ def run_oracle_study(
         fb_h5_vals = [fb.aer_h5 for fb in fam_fbs if not fb.censored_h5 and math.isfinite(fb.aer_h5)]
         reclaim_aer_5d = (math.fsum(fb_h5_vals) / len(fb_h5_vals)) if fb_h5_vals else None
 
-        # Per-family Walk-Forward OOS consistency
+        # Per-family Walk-Forward OOS consistency (train-only causal SPY IV cutoffs per fold)
         fam_wf_folds, _ = evaluate_walk_forward(
             touches=fam_touches,
             bar_dates_by_ticker=bar_dates_by_ticker,
             config_version=ORACLE_CONFIG_VERSION,
             dataset_hash=dataset_combo_hash,
+            spy_cores_df=spy_cores_df,
         )
         wf_eval_folds = [
             f for f in fam_wf_folds
@@ -814,6 +908,10 @@ def run_oracle_study(
             wf_evaluated_folds=len(wf_eval_folds),
             wf_positive_folds=wf_pos_folds,
             wf_mean_oos_aer_h5=wf_mean_oos,
+            perm_verdict=p_res.verdict if p_res else None,
+            perm_verdict_reason=p_res.verdict_reason if p_res else None,
+            phase=effective_phase,
+            allow_retrospective_exploratory=allow_retrospective_exploratory,
         )
 
         family_table[fam] = {
@@ -822,6 +920,10 @@ def run_oracle_study(
             "status": fam_status,
             "production_verdict": gate_info["verdict"],
             "production_gate": gate_info,
+            "perm_verdict": p_res.verdict if p_res else "NO_EVENTS",
+            "perm_verdict_reason": p_res.verdict_reason if p_res else "NO_EVENTS",
+            "unmatched_rate": p_res.unmatched_rate if p_res else None,
+            "gap_discrepancy_mean_atr": p_res.gap_discrepancy_mean_atr if p_res else None,
             "anchors_count": len(fam_cands),
             "touches_count": len(fam_touches),
             "false_breaks_count": len(fam_fbs),
@@ -860,13 +962,37 @@ def run_oracle_study(
             "by_stratum": fam_by_stratum,
         }
 
-    # Walk-forward evaluation across all touches
+    # Walk-forward evaluation across all touches (explicit train-only SPY IV30 quartile cutoffs per fold)
     wf_folds, wf_ticker_status = evaluate_walk_forward(
         touches=all_touches_flat,
         bar_dates_by_ticker=bar_dates_by_ticker,
         config_version=ORACLE_CONFIG_VERSION,
         dataset_hash=dataset_combo_hash,
+        spy_cores_df=spy_cores_df,
     )
+    wf_fold_vol_summary: dict[int, dict[str, Any]] = {}
+    for wf in wf_folds:
+        fold_cutoffs = fit_spy_vol_quartile_cutoffs(
+            spy_cores_df, train_end_date=wf.train_end, train_start_date=wf.train_start, min_obs=4
+        )
+        fold_test_dates = [d for d in all_dates_sorted if wf.test_start <= d <= wf.test_end]
+        if fold_cutoffs is not None and fold_test_dates:
+            fold_qs, fold_mode = assign_spy_vol_quartiles(
+                fold_test_dates,
+                spy_cores_df,
+                train_cutoffs=fold_cutoffs,
+                max_iv_staleness_sessions=max_iv_staleness_sessions,
+            )
+            q_counts = {str(q): sum(1 for v in fold_qs.values() if v == q) for q in (1, 2, 3, 4)}
+            q_counts["UNDETERMINED_OR_STALE"] = sum(1 for v in fold_qs.values() if v is None)
+        else:
+            fold_mode = "UNIFORM_FALLBACK_NO_SPY_IV"
+            q_counts = {}
+        wf_fold_vol_summary[wf.fold_id] = {
+            "vol_regime_mode": fold_mode,
+            "vol_quartile_cutoffs_train": list(fold_cutoffs) if fold_cutoffs is not None else None,
+            "test_vol_quartile_counts": q_counts,
+        }
     regime_strat = stratify_touches_by_regime(
         touches=all_touches_flat,
         bar_dates_by_ticker=bar_dates_by_ticker,
@@ -975,11 +1101,27 @@ def run_oracle_study(
         for fam, row in family_table.items()
     }
 
+    universe_metadata = uni.universe_metadata(
+        survivorship_delta_atr=survivorship_bias_analysis["delta_ex_delisted_minus_all"]["mean_aer_h5_delta"],
+        audited_tickers=tickers_audited,
+    )
+
     elapsed_s = max(0.0, time.monotonic() - t0)
     results_payload: dict[str, Any] = {
         "oracle_config_version": ORACLE_CONFIG_VERSION,
         "frozen_config_hash": cfg_hash,
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "phase": effective_phase,
+        "implement_candidate_allowed": implement_candidate_allowed,
+        "manifest_sha256": manifest_sha256,
+        "manifest_experiment_id": manifest_experiment_id,
+        "allow_retrospective_exploratory": bool(allow_retrospective_exploratory),
+        "gap_match_mode": gap_match_mode,
+        "gap_atr_tol": gap_atr_tol if gap_match_mode == "TOLERANCE" else None,
+        "max_iv_staleness_sessions": max_iv_staleness_sessions,
+        "min_iv_warmup_sessions": min_iv_warmup_sessions,
+        "max_unmatched_rate": max_unmatched_rate,
+        "universe_metadata": universe_metadata,
         "study_mode": "FULL_UNIVERSE_56" if is_full_universe_run else "SUBSET_OR_CANARY",
         "tickers": sym_list,
         "tickers_audited": tickers_audited,
@@ -1021,6 +1163,9 @@ def run_oracle_study(
                 "config_version": f.config_version,
                 "dataset_hash": f.dataset_hash,
                 "status": f.status,
+                "vol_regime_mode": wf_fold_vol_summary[f.fold_id]["vol_regime_mode"],
+                "vol_quartile_cutoffs_train": wf_fold_vol_summary[f.fold_id]["vol_quartile_cutoffs_train"],
+                "test_vol_quartile_counts": wf_fold_vol_summary[f.fold_id]["test_vol_quartile_counts"],
             }
             for f in wf_folds
         ],
@@ -1065,7 +1210,9 @@ def _write_dry_run_markdown(
         "",
         "## 1. Sealed Configuration (`APPROVED_SPEC`) & Point-in-Time Governance",
         "",
-        f"- **IASS Base Weights (`{cfg.get('iass_config_status', 'APPROVED_SPEC')}`):** `M={cfg['iass_config']['weight_M']}, D={cfg['iass_config']['weight_D']}, F={cfg['iass_config']['weight_F']}, S={cfg['iass_config']['weight_S']}`, `d_subweights={json.dumps(cfg['iass_config'].get('d_subweights', {}))}`, prior=`{cfg['iass_config']['degradation_prior']}`, tiers=`>=70 / >=45`.",
+        f"- **Phase / Implement Candidate Allowed:** `{res.get('phase', 'EXPLORATORY')}` / `{res.get('implement_candidate_allowed', False)}` (manifest: `{res.get('manifest_sha256') or 'NONE'}`)",
+        f"- **Universe Metadata:** `{json.dumps(_sanitize_json_value(res.get('universe_metadata', {})))}`",
+        f"- **IASS Base Weights (`{cfg.get('iass_config_status', 'APPROVED_SPEC')}`):** `M={cfg['iass_config']['weight_M']}, D={cfg['iass_config']['weight_D']}, F={cfg['iass_config']['weight_F']}, S={cfg['iass_config']['weight_S']}`, `d_subweights={json.dumps(cfg['iass_config'].get('d_subweights', {}))}`, prior=`{cfg['iass_config'].get('prior')}` (Manski worst-case bounds), tiers=`>=70 / >=45`.",
         f"- **Negative Controls Status:** `{res['negative_controls_check']['status']}`",
         "- **Point-in-Time Caveats (`VERIFICADO OFFLINE`):** `float_snapshots` (`is_point_in_time=False`) excluded from Pillar M and cohort decay (`FLOAT_NON_PIT_SNAPSHOT`); `net_directional_premium = null` (`NO_NBBO_AGGRESSOR_SIDE_IN_UNUSUAL_TRADES`); `S-3`/`S-3ASR` shelf registrations excluded.",
         "",
@@ -1184,6 +1331,18 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
     p.add_argument("--workers", type=int, default=1, help="Worker processes for matched permutation test (deterministic)")
     p.add_argument("--data-dir", type=str, default="", help="Optional custom data root")
+    p.add_argument("--manifest", type=str, default="", help="Path to pre-registered ExperimentManifest JSON (required for confirmatory mode)")
+    p.add_argument("--confirmatory", action="store_true", help="Enforce confirmatory mode (requires valid non-exploratory --manifest)")
+    p.add_argument("--exploratory", action="store_true", help="Explicitly tag run as EXPLORATORY and block IMPLEMENT_CANDIDATE")
+    p.add_argument(
+        "--allow-retrospective-exploratory",
+        action="store_true",
+        help="Allow retrospective full-sample SPY IV30 quartiles (degrades run to EXPLORATORY_ONLY)",
+    )
+    p.add_argument("--gap-match-mode", choices=["TOLERANCE", "BUCKET"], default="TOLERANCE", help="Causal opening-gap matching mode")
+    p.add_argument("--gap-atr-tol", type=float, default=0.50, help="Opening-gap tolerance in prior ATR units")
+    p.add_argument("--max-iv-staleness-sessions", type=int, default=5, help="Max forward-fill sessions SLA for SPY IV30")
+    p.add_argument("--min-iv-warmup-sessions", type=int, default=60, help="Minimum prior sessions for expanding causal SPY IV30 quartiles")
     return p.parse_args(argv)
 
 
@@ -1191,6 +1350,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     tickers = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
     d_dir = Path(args.data_dir) if args.data_dir else None
+    m_path = Path(args.manifest) if args.manifest else None
     out = run_oracle_study(
         tickers=None if args.all else tickers,
         all_universe=bool(args.all),
@@ -1198,9 +1358,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=int(args.seed),
         workers=max(1, int(args.workers)),
         data_dir=d_dir,
+        manifest_path=m_path,
+        confirmatory=bool(args.confirmatory),
+        exploratory=bool(args.exploratory),
+        allow_retrospective_exploratory=bool(args.allow_retrospective_exploratory),
+        gap_match_mode=args.gap_match_mode,
+        gap_atr_tol=float(args.gap_atr_tol),
+        max_iv_staleness_sessions=int(args.max_iv_staleness_sessions),
+        min_iv_warmup_sessions=int(args.min_iv_warmup_sessions),
     )
     compact = {
         "oracle_config_version": out["oracle_config_version"],
+        "phase": out["phase"],
+        "implement_candidate_allowed": out["implement_candidate_allowed"],
+        "manifest_sha256": out["manifest_sha256"],
         "study_mode": out["study_mode"],
         "tickers_count": len(out["tickers"]),
         "tickers_audited_count": len(out["tickers_audited"]),

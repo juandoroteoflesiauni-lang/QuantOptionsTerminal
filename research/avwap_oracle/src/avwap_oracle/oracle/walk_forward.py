@@ -11,6 +11,7 @@ import numpy as np
 import polars as pl
 
 from avwap_oracle.math_core.nyse_calendar import get_session_bounds
+from avwap_oracle.oracle.permutation import fit_spy_vol_quartile_cutoffs
 from avwap_oracle.oracle.touches import AnchorTouchSummary, TouchObservation
 
 SpyVolRegime = Literal["LOW", "MID", "HIGH", "UNKNOWN"]
@@ -34,6 +35,8 @@ class WalkForwardFold:
     config_version: str
     dataset_hash: str
     status: str
+    vol_quartile_cutoffs_train: tuple[float, float, float] | None = None
+    vol_regime_mode: str = "UNIFORM_FALLBACK_NO_SPY_IV"
 
 
 def _add_months(d: dt.date, months: int) -> dt.date:
@@ -133,6 +136,7 @@ def evaluate_walk_forward(
     bar_dates_by_ticker: Mapping[str, Sequence[str]],
     config_version: str,
     dataset_hash: str,
+    spy_cores_df: pl.DataFrame | None = None,
     embargo_sessions: int = 5,
     max_label_horizon: int = 5,
     train_months: int = 24,
@@ -201,6 +205,14 @@ def evaluate_walk_forward(
                     if out5.status == "WIN":
                         test_wins += 1
 
+        fold_cutoffs = fit_spy_vol_quartile_cutoffs(
+            spy_cores_df,
+            train_end_date=tr_e,
+            train_start_date=tr_s,
+            min_obs=4,
+        )
+        fold_vol_mode = "TRAIN_FOLD_CAUSAL_MATCH" if fold_cutoffs is not None else "UNIFORM_FALLBACK_NO_SPY_IV"
+
         folds_out.append(
             WalkForwardFold(
                 fold_id=fid,
@@ -218,6 +230,8 @@ def evaluate_walk_forward(
                 config_version=config_version,
                 dataset_hash=dataset_hash,
                 status="EVALUATED" if test_aers else "INSUFFICIENT_OOS_TOUCHES",
+                vol_quartile_cutoffs_train=fold_cutoffs,
+                vol_regime_mode=fold_vol_mode,
             )
         )
 

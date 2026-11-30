@@ -16,9 +16,11 @@ import json
 import re
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+SelectionMode = Literal["RETROSPECTIVE_QUOTA", "POINT_IN_TIME_RULE"]
 
 EXPECTED_STRATUM_COUNTS: dict[str, int] = {
     "US_ETF": 6,
@@ -172,6 +174,9 @@ class PilotUniverse(BaseModel):
     schema_version: int = Field(ge=1)
     frozen_at_date: dt.date
     methodology_note: str = Field(min_length=20)
+    selection_mode: SelectionMode = "RETROSPECTIVE_QUOTA"
+    delisted_count: int | None = None
+    survivorship_delta_atr: float | None = None
     windows: FalsificationWindows
     instruments: list[InstrumentSpec]
 
@@ -211,6 +216,11 @@ class PilotUniverse(BaseModel):
             raise ValueError(
                 f"Invalid stratum counts {stratum_counts}; expected {EXPECTED_STRATUM_COUNTS}"
             )
+        actual_delisted = sum(1 for inst in self.instruments if inst.is_delisted)
+        if self.delisted_count is not None and self.delisted_count != actual_delisted:
+            raise ValueError(
+                f"Declared delisted_count={self.delisted_count} != actual is_delisted count ({actual_delisted})"
+            )
         return self
 
     def by_ticker(self) -> dict[str, InstrumentSpec]:
@@ -218,6 +228,28 @@ class PilotUniverse(BaseModel):
 
     def tickers(self) -> list[str]:
         return [inst.ticker for inst in self.instruments]
+
+    @property
+    def effective_delisted_count(self) -> int:
+        return sum(1 for inst in self.instruments if inst.is_delisted)
+
+    def universe_metadata(
+        self,
+        *,
+        survivorship_delta_atr: float | None = None,
+        audited_tickers: list[str] | None = None,
+    ) -> dict[str, Any]:
+        if audited_tickers is not None:
+            by_t = self.by_ticker()
+            d_cnt = sum(1 for sym in audited_tickers if sym in by_t and by_t[sym].is_delisted)
+        else:
+            d_cnt = self.effective_delisted_count
+        delta = survivorship_delta_atr if survivorship_delta_atr is not None else self.survivorship_delta_atr
+        return {
+            "selection_mode": self.selection_mode,
+            "delisted_count": d_cnt,
+            "survivorship_delta_atr": delta,
+        }
 
 
 def default_pilot_universe_path() -> Path:

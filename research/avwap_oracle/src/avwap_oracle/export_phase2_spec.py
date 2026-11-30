@@ -498,7 +498,6 @@ def _build_case3_meli(data_dir: Path) -> dict[str, Any]:
     )
     bd_no_orats = compute_iass(f_real, IassConfig())
     assert bd_no_orats.score_renormalized is not None
-    expected_cons = bd_no_orats.data_coverage * bd_no_orats.score_renormalized + (1.0 - bd_no_orats.data_coverage) * 35.0
 
     return {
         "ticker": "MELI",
@@ -507,17 +506,21 @@ def _build_case3_meli(data_dir: Path) -> dict[str, Any]:
         "with_orats": {
             "family": target.family,
             "data_coverage": target.data_coverage,
+            "applicable_coverage": target.iass.applicable_coverage,
             "score_renormalized": target.iass.score_renormalized,
             "score_conservative": target.iass.score_conservative,
+            "manski_worst_case_bounds": list(target.iass.manski_worst_case_bounds),
+            "prior": None,
             "tier": target.iass.tier,
             "pillar_scores": dict(target.iass.pillar_scores),
         },
         "without_orats_simulated_degradation": {
             "data_coverage": bd_no_orats.data_coverage,
+            "applicable_coverage": bd_no_orats.applicable_coverage,
             "score_renormalized": bd_no_orats.score_renormalized,
             "score_conservative": bd_no_orats.score_conservative,
-            "expected_bayesian_shrinkage": expected_cons,
-            "prior": 35.0,
+            "manski_worst_case_bounds": list(bd_no_orats.manski_worst_case_bounds),
+            "prior": None,
             "degradation_flag": "NO_ORATS_COVERAGE",
             "degradation_reasons": list(bd_no_orats.degradation_reasons),
         },
