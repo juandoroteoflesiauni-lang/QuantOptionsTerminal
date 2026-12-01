@@ -115,6 +115,11 @@ export default defineConfig({
               priority: 20,
             },
             {
+              name: 'mod-dr7-confluence',
+              test: /[\\/]web[\\/]src[\\/]components[\\/]stock-detail[\\/](?:Dr7ConfluencePanel\.tsx|dr7ConfluenceViewModel\.ts)$/,
+              priority: 21,
+            },
+            {
               name: 'mod-stock-detail',
               test: /[\\/]web[\\/]src[\\/]components[\\/](?:StockDetailView\.tsx|StockDetailSymbolSelector\.tsx|stock-detail[\\/](?:ExecutionBottomDeck|GexStrikeProfileChart|SyncedLowerPaneChart|stockDetailMath)\.(?:ts|tsx))$/,
               priority: 20,

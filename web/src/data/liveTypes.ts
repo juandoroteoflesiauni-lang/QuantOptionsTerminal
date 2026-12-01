@@ -26,6 +26,61 @@ import type {
   InstitutionalAvwapCurvePoint,
   InstitutionalAvwapWelfordCheckpoint,
 } from '../../../src/core/avwap/causalCandidates.js';
+import type {
+  ConfluenceVectorStatus,
+  Dr7ConfluenceGovernanceMeta,
+  Dr7ConfluenceReasonCode,
+  Dr7ConfluenceSnapshotDto,
+  Dr7ConfluenceStatus,
+  Dr7MarketProfile,
+  EconomicFamilyId,
+  FamilyDirection,
+  FamilyResultEntryDto,
+  FamilyVectorReasonCode,
+  FeatureAvailability,
+  MergedVisualZone,
+  PitValidationReport,
+  PitViolation,
+  PitViolationCode,
+  RedundancyDiagnosticsDto,
+  RedundancyDiagnosticsStatus,
+  RedundancyReasonCode,
+  StructuredConfluenceVectorDto,
+  VisualPlane,
+  VisualZoneMergeReasonCode,
+  VisualZoneMergeResult,
+  VisualZoneMergeStatus,
+  VisualZoneTier,
+} from '../../../src/core/confluence/types.js';
+import type { FeedState } from '../../../src/core/microstructure/types.js';
+
+export type {
+  ConfluenceVectorStatus,
+  Dr7ConfluenceGovernanceMeta,
+  Dr7ConfluenceReasonCode,
+  Dr7ConfluenceSnapshotDto,
+  Dr7ConfluenceStatus,
+  Dr7MarketProfile,
+  EconomicFamilyId,
+  FamilyDirection,
+  FamilyResultEntryDto,
+  FamilyVectorReasonCode,
+  FeatureAvailability,
+  FeedState,
+  MergedVisualZone,
+  PitValidationReport,
+  PitViolation,
+  PitViolationCode,
+  RedundancyDiagnosticsDto,
+  RedundancyDiagnosticsStatus,
+  RedundancyReasonCode,
+  StructuredConfluenceVectorDto,
+  VisualPlane,
+  VisualZoneMergeReasonCode,
+  VisualZoneMergeResult,
+  VisualZoneMergeStatus,
+  VisualZoneTier,
+};
 
 export type FeedStatus = 'LIVE' | 'EOD_CIERRE' | 'DIFERIDO_20M' | 'PARTIAL' | 'NO_DATA';
 
@@ -380,6 +435,7 @@ export interface ArStockDetailResponse {
   readonly mtfRegime: string;
   readonly relatedOptionsCount: number;
   readonly institutionalEngines?: ArStockInstitutionalEnginesDto | null;
+  readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly orderBook5Levels?: OrderBook5LevelsDto | null;
   readonly orderBookCi?: OrderBook5LevelsDto | null;
   readonly rofexFrontContract?: PrimaryDlrContractDto | null;
@@ -1632,6 +1688,7 @@ export interface UsSnapshotResponseDto {
   readonly benchmarkBars1d?: readonly SerializedBarDto[];
   readonly usEquityPanel?: EquityPanelAnalyticsDto | null;
   readonly institutionalAvwapContext?: InstitutionalAvwapConfluenceContextDto | null;
+  readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly optionsChain?: {
     readonly selectedExpirationDate?: string | null;
     readonly selectionReason?: string | null;

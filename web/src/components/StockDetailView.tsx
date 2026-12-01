@@ -93,6 +93,7 @@ import {
   type QuantAvwapLinePoint,
 } from './stock-detail/quantAvwapChartSeries';
 import { InstitutionalAvwapContextPanel } from './stock-detail/InstitutionalAvwapContextPanel';
+import { Dr7ConfluencePanel } from './stock-detail/Dr7ConfluencePanel';
 import { CompanyLogo } from './common/CompanyLogo';
 import { LiveClockBadge } from './common/LiveClockBadge';
 import { projectLiveEma } from '../../../src/core/ema';
@@ -2535,6 +2536,12 @@ export const StockDetailView: React.FC<{
           viewModelOverride={institutionalAvwapVm}
         />
       )}
+
+      <Dr7ConfluencePanel
+        snapshot={isArMarket ? (stockDetail?.dr7Confluence ?? null) : (usSnap?.dr7Confluence ?? null)}
+        currencySymbol={contextInfo.currencySymbol}
+        defaultExpanded={false}
+      />
 
       <section className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
         <StockDetailExecutionSection

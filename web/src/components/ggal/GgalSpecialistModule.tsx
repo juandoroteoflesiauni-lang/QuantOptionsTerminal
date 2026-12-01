@@ -62,6 +62,7 @@ import { HelpTooltip, InsightBanner, KPICard } from '../DesignSystem';
 import { CompanyLogo } from '../common/CompanyLogo';
 import type { OrderTicketPreset } from '../Overlays';
 import { GgalDualChartView } from './GgalDualChartView';
+import { Dr7ConfluencePanel } from '../stock-detail/Dr7ConfluencePanel';
 import {
   setVisibleMarketSymbols,
   pushLiveOrderBook,
@@ -1373,6 +1374,13 @@ export const GgalSpecialistModule: React.FC<{
           void loadDualChart(true);
           void loadDualMicro(true);
         }}
+      />
+
+      {/* Confluencia Estructurada DR-7 (8 Familias + 4 Planos, Gobernanza Nivel 1) */}
+      <Dr7ConfluencePanel
+        snapshot={overview?.dr7Confluence ?? null}
+        currencySymbol="ARS"
+        defaultExpanded={false}
       />
 
       {/* Sub-navegación de 7 motores */}
