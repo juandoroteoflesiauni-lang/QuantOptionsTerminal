@@ -10,6 +10,8 @@
  *    para ADR/CEDEAR, nunca el identificador reservado de Ornstein-Uhlenbeck.
  */
 
+import type { FeedState, PriceLevel } from '../microstructure/types.js';
+
 export type CclBenchmarkStatus = 'VALID' | 'DEGRADED' | 'INVALID';
 
 export type CclReasonCode =
@@ -236,4 +238,193 @@ export function toDtoNullable(x: number): number | null {
     return null;
   }
   return Object.is(x, -0) ? 0 : x;
+}
+
+// ============================================================================
+// Pieza F2-7: Contratos Puros de Guardrail Pre-Trade Nivel 1 (WTB + CCL LOO + BYMA_LITE)
+// ============================================================================
+
+export type PreTradeMarketProfile = 'BYMA_FULL' | 'BYMA_LITE' | 'GGAL_SPECIALIST';
+
+export type PreTradeOverallStatus = 'CLEAR' | 'CAUTION' | 'BLOCKED' | 'UNAVAILABLE';
+
+export type WalkTheBookSourceProvider = 'PRIMARY_XOMS_WS' | 'DATA912_REST' | 'NONE';
+
+export type WalkTheBookGuardrailStatus =
+  | 'VALID'
+  | 'DEGRADED'
+  | 'ABSTAIN'
+  | 'DISABLED_UNSUPPORTED';
+
+export type WalkTheBookGuardrailReasonCode =
+  | 'OK'
+  | 'POLLING_OR_DELAYED_SOURCE'
+  | 'INSUFFICIENT_DEPTH_COVERAGE'
+  | 'FEED_NOT_HEALTHY'
+  | 'LOCKED_OR_CROSSED_BOOK'
+  | 'PARTIAL_DEPTH_LOWER_BOUND'
+  | 'LEVEL1_CONCENTRATION_HIGH'
+  | 'CRITICAL_DEPTH_LT_50PCT'
+  | 'NO_BOOK_DATA';
+
+export type PreTradeGuardrailReasonCode =
+  | 'OK'
+  | 'ALL_BLOCKS_UNAVAILABLE'
+  | 'FEED_STALE_OR_DISCONNECTED'
+  | 'BYMA_LITE_GATE_ABSTAIN'
+  | 'BYMA_LITE_GATE_DEGRADED'
+  | 'WTB_CRITICAL_COVERAGE_LT_50PCT'
+  | 'WTB_PARTIAL_LOWER_BOUND'
+  | 'WTB_LEVEL1_CONCENTRATION_GT_70PCT'
+  | 'WTB_DEGRADED_OR_UNSUPPORTED'
+  | 'CCL_LOO_INVALID_FOR_BIMONETARY'
+  | 'CCL_LOO_DEGRADED'
+  | 'CCL_TARGET_OUTLIER_GT_3SIGMA';
+
+export interface PreTradeGovernanceMeta {
+  readonly level: 'LEVEL_1_PRE_TRADE';
+  readonly executionAuthorized: false;
+  readonly containsExperimentalSignals: false;
+}
+
+export interface WalkTheBookOptionBookInput {
+  readonly contractSymbol: string;
+  readonly bids: readonly PriceLevel[];
+  readonly asks: readonly PriceLevel[];
+  readonly targetLots?: number;
+  readonly feeBps?: number;
+  readonly contractMultiplier?: number;
+  readonly tick?: number;
+}
+
+export interface WalkTheBookGuardrailInput {
+  readonly sourceProvider: WalkTheBookSourceProvider;
+  readonly feedState: FeedState;
+  readonly bids: readonly PriceLevel[];
+  readonly asks: readonly PriceLevel[];
+  readonly equityTargetQty?: number;
+  readonly equityFeeBps?: number;
+  readonly tick?: number;
+  readonly maxLevels?: number;
+  readonly optionBook?: WalkTheBookOptionBookInput | null;
+}
+
+export interface WalkTheBookSideSummary {
+  readonly targetQty: number;
+  readonly executedQty: number;
+  readonly coverage: number;
+  readonly executableFull: boolean;
+  readonly isPartialLowerBound: boolean;
+  readonly vwapPrice: number;
+  readonly arrivalMidPrice: number;
+  readonly notionalValue: number;
+  readonly visibleSlippageBps: number;
+  readonly totalCostBps: number;
+  readonly level1ConcentrationRatio: number;
+  readonly level1ConcentrationAlert: boolean;
+}
+
+export interface WalkTheBookSideSummaryDto {
+  readonly targetQty: number | null;
+  readonly executedQty: number | null;
+  readonly coverage: number | null;
+  readonly executableFull: boolean;
+  readonly isPartialLowerBound: boolean;
+  readonly vwapPrice: number | null;
+  readonly arrivalMidPrice: number | null;
+  readonly notionalValue: number | null;
+  readonly visibleSlippageBps: number | null;
+  readonly totalCostBps: number | null;
+  readonly level1ConcentrationRatio: number | null;
+  readonly level1ConcentrationAlert: boolean;
+}
+
+export interface WalkTheBookGuardrailBlock {
+  readonly available: boolean;
+  readonly sourceProvider: WalkTheBookSourceProvider;
+  readonly feedState: FeedState;
+  readonly status: WalkTheBookGuardrailStatus;
+  readonly equityTargetQty: number;
+  readonly equityFeeBps: number;
+  readonly buy: WalkTheBookSideSummary;
+  readonly sell: WalkTheBookSideSummary;
+  readonly optionContractSymbol: string | null;
+  readonly optionTargetLots: number;
+  readonly optionFeeBps: number;
+  readonly optionContractMultiplier: number;
+  readonly optionBuy: WalkTheBookSideSummary | null;
+  readonly optionSell: WalkTheBookSideSummary | null;
+  readonly reasonCodes: readonly WalkTheBookGuardrailReasonCode[];
+}
+
+export interface WalkTheBookGuardrailBlockDto {
+  readonly available: boolean;
+  readonly sourceProvider: WalkTheBookSourceProvider;
+  readonly feedState: FeedState;
+  readonly status: WalkTheBookGuardrailStatus;
+  readonly equityTargetQty: number | null;
+  readonly equityFeeBps: number | null;
+  readonly buy: WalkTheBookSideSummaryDto;
+  readonly sell: WalkTheBookSideSummaryDto;
+  readonly optionContractSymbol: string | null;
+  readonly optionTargetLots: number | null;
+  readonly optionFeeBps: number | null;
+  readonly optionContractMultiplier: number | null;
+  readonly optionBuy: WalkTheBookSideSummaryDto | null;
+  readonly optionSell: WalkTheBookSideSummaryDto | null;
+  readonly reasonCodes: readonly WalkTheBookGuardrailReasonCode[];
+}
+
+export interface PreTradeGuardrailCclOptionsInput {
+  readonly maxSyncLagMs?: number;
+  readonly maxCombinedSpreadBps?: number;
+  readonly maxWeightShare?: number | null;
+  readonly outlierSigmaMultiplier?: number;
+}
+
+export interface PreTradeGuardrailBymaLiteOptionsInput {
+  readonly windowSessions?: number;
+  readonly recentSessions?: number;
+}
+
+export interface PreTradeGuardrailBridgeInput {
+  /** Instante de evaluación en segundos UTC enteros (`0 <= ts <= 4_102_444_800`). */
+  readonly asOfUtcSec: number;
+  readonly symbol: string;
+  readonly marketProfile: PreTradeMarketProfile;
+  readonly hasAdr?: boolean;
+  readonly walkTheBook?: WalkTheBookGuardrailInput | null;
+  readonly cclBasketPairs?: readonly CclBasketPairInput[] | null;
+  readonly cclTargetSymbol?: string | null;
+  readonly cclOptions?: PreTradeGuardrailCclOptionsInput;
+  readonly bymaLiteBars?: readonly BymaLiteBarInput[] | null;
+  readonly bymaLiteOptions?: PreTradeGuardrailBymaLiteOptionsInput;
+}
+
+export interface PreTradeGuardrailSnapshot {
+  readonly asOfUtcSec: number;
+  readonly timestampUnit: 'UTC_SECONDS';
+  readonly symbol: string;
+  readonly marketProfile: PreTradeMarketProfile;
+  readonly hasAdr: boolean;
+  readonly overallStatus: PreTradeOverallStatus;
+  readonly reasonCodes: readonly PreTradeGuardrailReasonCode[];
+  readonly walkTheBook: WalkTheBookGuardrailBlock;
+  readonly cclLoo: CclBenchmarkSnapshot;
+  readonly bymaLiteGate: BymaLiteIlliquiditySnapshot;
+  readonly governance: PreTradeGovernanceMeta;
+}
+
+export interface PreTradeGuardrailSnapshotDto {
+  readonly asOfUtcSec: number | null;
+  readonly timestampUnit: 'UTC_SECONDS';
+  readonly symbol: string;
+  readonly marketProfile: PreTradeMarketProfile;
+  readonly hasAdr: boolean;
+  readonly overallStatus: PreTradeOverallStatus;
+  readonly reasonCodes: readonly PreTradeGuardrailReasonCode[];
+  readonly walkTheBook: WalkTheBookGuardrailBlockDto;
+  readonly cclLoo: CclBenchmarkDto;
+  readonly bymaLiteGate: BymaLiteIlliquidityDto;
+  readonly governance: PreTradeGovernanceMeta;
 }

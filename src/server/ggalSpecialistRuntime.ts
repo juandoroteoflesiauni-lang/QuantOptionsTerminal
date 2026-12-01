@@ -61,6 +61,15 @@ import {
 import { isExtendedHoursPhase } from '../core/sessions.js';
 import type { Dr7ConfluenceSnapshotDto } from '../core/confluence/index.js';
 import {
+  evaluatePreTradeGuardrailSnapshot,
+  toPreTradeGuardrailSnapshotDto,
+  type BymaLiteBarInput,
+  type CclBasketPairInput,
+  type PreTradeGuardrailSnapshotDto,
+  type WalkTheBookOptionBookInput,
+  type WalkTheBookSourceProvider,
+} from '../core/econometrics/index.js';
+import {
   buildPitBarsFromClosedOhlcv,
   computeEmaRibbonSignedScore,
   Dr7ConfluenceRuntime,
@@ -572,6 +581,7 @@ export interface GgalSpecialistOverviewResponse {
   };
   readonly topStrategies: JsonSafeValue<StrategySelectorOutput['rankedStrategies']>;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
+  readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
 }
 
 export interface GgalAnexoBIngestResponse {
@@ -5558,6 +5568,218 @@ export class GgalSpecialistRuntime {
       featureHistoryMatrix: null,
     });
 
+    const ggalPreTradeGuardrail = (() => {
+      const cachedPrimBook =
+        typeof this.arRuntime.getCachedPrimaryMervBook === 'function'
+          ? this.arRuntime.getCachedPrimaryMervBook('AR:GGAL:24hs')
+          : null;
+      const effGgalBook =
+        ggalBook !== null && (ggalBook.bids.length > 0 || ggalBook.asks.length > 0)
+          ? ggalBook
+          : (cachedPrimBook ?? ggalBook);
+      const isWeekendOrEodMode = telemetry.feedStatus === 'EOD_CIERRE';
+      const hasLiveGgalL2 =
+        effGgalBook !== null &&
+        (effGgalBook.source === 'PRIMARY_MERV' || effGgalBook.source === 'BMB_HOMEBROKER') &&
+        effGgalBook.isEodCached !== true &&
+        effGgalBook.bookStatus !== 'EOD_CIERRE' &&
+        !isWeekendOrEodMode;
+      const hasGgalQuoteEvidence =
+        effGgalBook !== null ||
+        ggalDetail.stock !== null ||
+        Number.isFinite(parity.output.spot.byma24hArs);
+      const ggalWtbSource: WalkTheBookSourceProvider = hasLiveGgalL2
+        ? 'PRIMARY_XOMS_WS'
+        : hasGgalQuoteEvidence
+          ? 'DATA912_REST'
+          : 'NONE';
+
+      let ggalOptionBookInput: WalkTheBookOptionBookInput | null = null;
+      const frontExp =
+        bundle.ggalOptions.expiries.find(
+          (e) => e.expiryCode === bundle.ggalOptions.primaryLiquidExpiryCode,
+        ) ?? bundle.ggalOptions.expiries[0];
+      if (frontExp !== undefined && Number.isFinite(ggalSpotArs) && ggalSpotArs > 0) {
+        const sortedCalls = [...frontExp.calls]
+          .filter((c) => Number.isFinite(c.strike) && c.strike > 0)
+          .sort((a, b) => Math.abs(a.strike - ggalSpotArs) - Math.abs(b.strike - ggalSpotArs));
+        const atmCall = sortedCalls[0];
+        if (atmCall !== undefined) {
+          const bmbOptBook = bundle.bmbSnapshot?.orderBooksBySymbol[atmCall.symbol] ?? null;
+          const primOptBook =
+            typeof this.arRuntime.getCachedPrimaryMervBook === 'function'
+              ? this.arRuntime.getCachedPrimaryMervBook(atmCall.symbol)
+              : null;
+          const feeBpsOpt = bundle.ggalOptions.costSchedule.optionsFeeRate * 10_000;
+          if (
+            bmbOptBook !== null &&
+            !isWeekendOrEodMode &&
+            bmbOptBook.bids.length > 0 &&
+            bmbOptBook.asks.length > 0
+          ) {
+            ggalOptionBookInput = {
+              contractSymbol: atmCall.symbol,
+              bids: bmbOptBook.bids,
+              asks: bmbOptBook.asks,
+              targetLots: 10,
+              feeBps: feeBpsOpt,
+              contractMultiplier: bundle.ggalOptions.lotSize,
+            };
+          } else if (
+            primOptBook !== null &&
+            primOptBook.isEodCached !== true &&
+            !isWeekendOrEodMode &&
+            primOptBook.bids.length > 0 &&
+            primOptBook.asks.length > 0
+          ) {
+            ggalOptionBookInput = {
+              contractSymbol: atmCall.symbol,
+              bids: primOptBook.bids,
+              asks: primOptBook.asks,
+              targetLots: 10,
+              feeBps: feeBpsOpt,
+              contractMultiplier: bundle.ggalOptions.lotSize,
+            };
+          }
+        }
+      }
+
+      const baseCclPairs: CclBasketPairInput[] =
+        typeof this.arRuntime.getCachedCclBasketPairs === 'function'
+          ? [...this.arRuntime.getCachedCclBasketPairs()]
+          : [];
+      const usToArTicker: Readonly<Record<string, string>> = {
+        GGAL: 'GGAL',
+        YPF: 'YPFD',
+        BMA: 'BMA',
+        CEPU: 'CEPU',
+        VIST: 'VIST',
+        MELI: 'MELI',
+      };
+      const tradierByArTicker = new Map<
+        string,
+        { readonly bid: number; readonly ask: number; readonly mid: number }
+      >();
+      for (const q of bundle.tradierAdrQuotes?.quotes ?? []) {
+        const arSym = usToArTicker[q.symbol];
+        if (
+          arSym !== undefined &&
+          Number.isFinite(q.bid) &&
+          Number.isFinite(q.ask) &&
+          q.bid > 0 &&
+          q.ask > q.bid
+        ) {
+          tradierByArTicker.set(arSym, {
+            bid: q.bid,
+            ask: q.ask,
+            mid: 0.5 * (q.bid + q.ask),
+          });
+        }
+      }
+
+      const enrichedCclPairs = baseCclPairs.map((pair) => {
+        const tr = tradierByArTicker.get(pair.symbol);
+        let next =
+          tr !== undefined
+            ? {
+                ...pair,
+                priceUsdBid: tr.bid,
+                priceUsdAsk: tr.ask,
+                priceUsdMid: tr.mid,
+                syncLagMs: isWeekendOrEodMode ? 0 : Math.min(pair.syncLagMs, 5_000),
+              }
+            : pair;
+        if (pair.symbol === 'GGAL') {
+          const freshArsBid =
+            sanitizeFinite(effGgalBook?.bestBid ?? ggalDetail.stock?.bid) ?? next.priceArsBid;
+          const freshArsAsk =
+            sanitizeFinite(effGgalBook?.bestAsk ?? ggalDetail.stock?.ask) ?? next.priceArsAsk;
+          const freshArsMid =
+            Number.isFinite(freshArsBid) &&
+            Number.isFinite(freshArsAsk) &&
+            freshArsBid > 0 &&
+            freshArsAsk > freshArsBid
+              ? 0.5 * (freshArsBid + freshArsAsk)
+              : next.priceArsMid;
+          const spotAdrBid = sanitizeFinite(parity.output.spot.adrBidUsd);
+          const spotAdrAsk = sanitizeFinite(parity.output.spot.adrAskUsd);
+          const freshUsdBid =
+            spotAdrBid !== null && spotAdrBid > 0 ? spotAdrBid : next.priceUsdBid;
+          const freshUsdAsk =
+            spotAdrAsk !== null && spotAdrAsk > 0 ? spotAdrAsk : next.priceUsdAsk;
+          const freshUsdMid =
+            Number.isFinite(freshUsdBid) &&
+            Number.isFinite(freshUsdAsk) &&
+            freshUsdBid > 0 &&
+            freshUsdAsk > freshUsdBid
+              ? 0.5 * (freshUsdBid + freshUsdAsk)
+              : next.priceUsdMid;
+          next = {
+            ...next,
+            priceArsBid: freshArsBid,
+            priceArsAsk: freshArsAsk,
+            priceArsMid: freshArsMid,
+            priceUsdBid: freshUsdBid,
+            priceUsdAsk: freshUsdAsk,
+            priceUsdMid: freshUsdMid,
+          };
+        }
+        return next;
+      });
+
+      const effCclForGate = ggalCclRef ?? sanitizeFinite(bundle.overview.cclMedian);
+      const ggalBymaLiteBars: BymaLiteBarInput[] = [];
+      if (effCclForGate !== null && effCclForGate > 0) {
+        for (const b of ggalBars.slice(-60)) {
+          if (
+            Number.isFinite(b.open) &&
+            Number.isFinite(b.high) &&
+            Number.isFinite(b.low) &&
+            Number.isFinite(b.close) &&
+            Number.isFinite(b.volume) &&
+            b.close > 0 &&
+            b.volume >= 0
+          ) {
+            ggalBymaLiteBars.push({
+              dateIso: b.date,
+              open: b.open,
+              high: b.high,
+              low: b.low,
+              close: b.close,
+              notionalVolumeArs: b.volume * b.close,
+              cclRate: effCclForGate,
+              isOfficialTradingDay: true,
+              isMissingBar: false,
+            });
+          }
+        }
+      }
+
+      const equityFeeBps = bundle.ggalOptions.costSchedule.rvMarketFeeRate * 10_000;
+      const snap = evaluatePreTradeGuardrailSnapshot({
+        asOfUtcSec: bundle.asOfUtcSec,
+        symbol: 'GGAL',
+        marketProfile: 'GGAL_SPECIALIST',
+        hasAdr: true,
+        cclTargetSymbol: 'GGAL',
+        walkTheBook:
+          ggalWtbSource === 'NONE' && telemetry.feedStatus === 'NO_DATA'
+            ? null
+            : {
+                sourceProvider: ggalWtbSource,
+                feedState: ggalFeedState,
+                bids: effGgalBook?.bids ?? [],
+                asks: effGgalBook?.asks ?? [],
+                equityTargetQty: 1_000,
+                equityFeeBps: Number.isFinite(equityFeeBps) && equityFeeBps >= 0 ? equityFeeBps : 5.0,
+                optionBook: ggalOptionBookInput,
+              },
+        cclBasketPairs: enrichedCclPairs,
+        bymaLiteBars: ggalBymaLiteBars,
+      });
+      return toPreTradeGuardrailSnapshotDto(snap);
+    })();
+
     return {
       telemetry,
       spot: {
@@ -5608,6 +5830,7 @@ export class GgalSpecialistRuntime {
       },
       topStrategies: strat.result?.rankedStrategies ?? [],
       dr7Confluence: ggalDr7Confluence,
+      preTradeGuardrail: ggalPreTradeGuardrail,
     };
   }
 

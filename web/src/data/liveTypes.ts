@@ -53,6 +53,24 @@ import type {
   VisualZoneTier,
 } from '../../../src/core/confluence/types.js';
 import type { FeedState } from '../../../src/core/microstructure/types.js';
+import type {
+  BymaLiteGateStatus,
+  BymaLiteIlliquidityDto,
+  BymaLiteReasonCode,
+  CclBenchmarkDto,
+  CclBenchmarkStatus,
+  CclReasonCode,
+  PreTradeGovernanceMeta,
+  PreTradeGuardrailReasonCode,
+  PreTradeGuardrailSnapshotDto,
+  PreTradeMarketProfile,
+  PreTradeOverallStatus,
+  WalkTheBookGuardrailBlockDto,
+  WalkTheBookGuardrailReasonCode,
+  WalkTheBookGuardrailStatus,
+  WalkTheBookSideSummaryDto,
+  WalkTheBookSourceProvider,
+} from '../../../src/core/econometrics/types.js';
 
 export type {
   ConfluenceVectorStatus,
@@ -80,6 +98,22 @@ export type {
   VisualZoneMergeResult,
   VisualZoneMergeStatus,
   VisualZoneTier,
+  BymaLiteGateStatus,
+  BymaLiteIlliquidityDto,
+  BymaLiteReasonCode,
+  CclBenchmarkDto,
+  CclBenchmarkStatus,
+  CclReasonCode,
+  PreTradeGovernanceMeta,
+  PreTradeGuardrailReasonCode,
+  PreTradeGuardrailSnapshotDto,
+  PreTradeMarketProfile,
+  PreTradeOverallStatus,
+  WalkTheBookGuardrailBlockDto,
+  WalkTheBookGuardrailReasonCode,
+  WalkTheBookGuardrailStatus,
+  WalkTheBookSideSummaryDto,
+  WalkTheBookSourceProvider,
 };
 
 export type FeedStatus = 'LIVE' | 'EOD_CIERRE' | 'DIFERIDO_20M' | 'PARTIAL' | 'NO_DATA';
@@ -436,6 +470,7 @@ export interface ArStockDetailResponse {
   readonly relatedOptionsCount: number;
   readonly institutionalEngines?: ArStockInstitutionalEnginesDto | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
+  readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
   readonly orderBook5Levels?: OrderBook5LevelsDto | null;
   readonly orderBookCi?: OrderBook5LevelsDto | null;
   readonly rofexFrontContract?: PrimaryDlrContractDto | null;

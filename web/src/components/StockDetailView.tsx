@@ -94,6 +94,7 @@ import {
 } from './stock-detail/quantAvwapChartSeries';
 import { InstitutionalAvwapContextPanel } from './stock-detail/InstitutionalAvwapContextPanel';
 import { Dr7ConfluencePanel } from './stock-detail/Dr7ConfluencePanel';
+import { PreTradeGuardrailPanel } from './stock-detail/PreTradeGuardrailPanel';
 import { CompanyLogo } from './common/CompanyLogo';
 import { LiveClockBadge } from './common/LiveClockBadge';
 import { projectLiveEma } from '../../../src/core/ema';
@@ -2542,6 +2543,13 @@ export const StockDetailView: React.FC<{
         currencySymbol={contextInfo.currencySymbol}
         defaultExpanded={false}
       />
+
+      {isArMarket && stockDetail?.preTradeGuardrail !== undefined && stockDetail.preTradeGuardrail !== null && (
+        <PreTradeGuardrailPanel
+          snapshot={stockDetail.preTradeGuardrail}
+          defaultExpanded={false}
+        />
+      )}
 
       <section className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
         <StockDetailExecutionSection

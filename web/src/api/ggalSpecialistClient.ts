@@ -2,9 +2,9 @@ import type { CclTemporalValuation } from '../../../src/core/temporalFeedIntegri
 import type { AmericanIvStatus, MarginModelBasis, MarginRiskStatus } from '../../../src/core/options/ivContract.js';
 import type { CanonicalOptionIdentity } from '../../../src/core/ggal/anexoBIdentity.js';
 import type { DealerSignBasis, GexComputationStatus, OiQualityTier } from '../../../src/core/options/oiProvenance.js';
-import type { Dr7ConfluenceSnapshotDto } from '../data/liveTypes';
+import type { Dr7ConfluenceSnapshotDto, PreTradeGuardrailSnapshotDto } from '../data/liveTypes';
 
-export type { Dr7ConfluenceSnapshotDto };
+export type { Dr7ConfluenceSnapshotDto, PreTradeGuardrailSnapshotDto };
 
 export type GgalBadgeMode =
   | 'LIVE'
@@ -534,6 +534,7 @@ export interface GgalSpecialistOverviewResponseDto {
   };
   readonly topStrategies: readonly GgalRankedStrategyDto[];
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
+  readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
 }
 
 interface AnexoBRejectedRowDto {

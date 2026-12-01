@@ -120,6 +120,11 @@ export default defineConfig({
               priority: 21,
             },
             {
+              name: 'mod-pretrade-guardrail',
+              test: /[\\/]web[\\/]src[\\/]components[\\/]stock-detail[\\/](?:PreTradeGuardrailPanel\.tsx|preTradeGuardrailViewModel\.ts)$/,
+              priority: 21,
+            },
+            {
               name: 'mod-stock-detail',
               test: /[\\/]web[\\/]src[\\/]components[\\/](?:StockDetailView\.tsx|StockDetailSymbolSelector\.tsx|stock-detail[\\/](?:ExecutionBottomDeck|GexStrikeProfileChart|SyncedLowerPaneChart|stockDetailMath)\.(?:ts|tsx))$/,
               priority: 20,

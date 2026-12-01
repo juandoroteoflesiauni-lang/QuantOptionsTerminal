@@ -63,6 +63,7 @@ import { CompanyLogo } from '../common/CompanyLogo';
 import type { OrderTicketPreset } from '../Overlays';
 import { GgalDualChartView } from './GgalDualChartView';
 import { Dr7ConfluencePanel } from '../stock-detail/Dr7ConfluencePanel';
+import { PreTradeGuardrailPanel } from '../stock-detail/PreTradeGuardrailPanel';
 import {
   setVisibleMarketSymbols,
   pushLiveOrderBook,
@@ -1380,6 +1381,12 @@ export const GgalSpecialistModule: React.FC<{
       <Dr7ConfluencePanel
         snapshot={overview?.dr7Confluence ?? null}
         currencySymbol="ARS"
+        defaultExpanded={false}
+      />
+
+      {/* Guardrail Pre-Trade Nivel 1 (Walk-the-Book L2 + CCL LOO + Compuerta BYMA_LITE) */}
+      <PreTradeGuardrailPanel
+        snapshot={overview?.preTradeGuardrail ?? null}
         defaultExpanded={false}
       />
 

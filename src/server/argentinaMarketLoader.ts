@@ -215,6 +215,15 @@ import type { FetchResponse, Timeframe } from '../data/types.js';
 import { assertJsonSafeSerialized } from '../core/terminal/serializer.js';
 import type { Dr7ConfluenceSnapshotDto } from '../core/confluence/index.js';
 import {
+  evaluatePreTradeGuardrailSnapshot,
+  toPreTradeGuardrailSnapshotDto,
+  type BymaLiteBarInput,
+  type CclBasketPairInput,
+  type PreTradeGuardrailSnapshotDto,
+  type WalkTheBookOptionBookInput,
+  type WalkTheBookSourceProvider,
+} from '../core/econometrics/index.js';
+import {
   buildPitBarsFromClosedOhlcv,
   computeEmaRibbonSignedScore,
   Dr7ConfluenceRuntime,
@@ -944,6 +953,7 @@ export interface ArStockDetailResponse {
   readonly orderBookCi?: OrderBook5LevelsDto | null;
   readonly rofexFrontContract?: PrimaryDlrContractDto | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
+  readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
   readonly providerErrors: readonly string[];
 }
 
@@ -3775,6 +3785,7 @@ export class ArgentinaMarketRuntime {
   private readonly allowSharedUsRuntime: boolean;
   private lazyUsRuntime: MarketRuntime | null = null;
   private lastOverview: ArOverviewResponse | null = null;
+  private lastCclBasketPairs: readonly CclBasketPairInput[] = [];
   private lastMonitoring: ArMonitoringResponse | null = null;
   private lastMacro: ArMacroResponse | null = null;
   private lastBmbSnapshot: BmbBridgeSnapshotDto | null = null;
@@ -4051,6 +4062,113 @@ export class ArgentinaMarketRuntime {
 
   public getCachedBmbSnapshot(): BmbBridgeSnapshotDto | null {
     return this.lastBmbSnapshot;
+  }
+
+  public getCachedCclBasketPairs(): readonly CclBasketPairInput[] {
+    return this.lastCclBasketPairs;
+  }
+
+  private buildCclBasketPairsFromLiveRows(params: {
+    readonly argStocks: readonly NormalizedQuoteRow[];
+    readonly bymaRows: readonly NormalizedQuoteRow[];
+    readonly usaAdrs: readonly NormalizedQuoteRow[];
+    readonly argCedears: readonly NormalizedQuoteRow[];
+    readonly usaStocks: readonly NormalizedQuoteRow[];
+    readonly asOfUtcSec: number;
+    readonly isEodMode: boolean;
+  }): readonly CclBasketPairInput[] {
+    const stockMap = new Map(params.argStocks.map((r) => [r.symbol, r]));
+    const bymaMap = new Map(params.bymaRows.map((r) => [r.symbol, r]));
+    const adrMap = new Map(params.usaAdrs.map((r) => [r.symbol, r]));
+    const cedearMap = new Map(params.argCedears.map((r) => [r.symbol, r]));
+    const usaMap = new Map(params.usaStocks.map((r) => [r.symbol, r]));
+    const pairs: CclBasketPairInput[] = [];
+
+    const pushPair = (
+      localSymbol: string,
+      localRow: NormalizedQuoteRow | undefined,
+      usRow: NormalizedQuoteRow | undefined,
+    ): void => {
+      if (localRow === undefined || usRow === undefined) {
+        return;
+      }
+      const quoteSec = localRow.quoteAsOfUtcSec ?? params.asOfUtcSec;
+      const pit = resolveConversionRatioPit(localSymbol, formatUtcSecForPitRatio(quoteSec));
+      if (
+        pit.status !== 'VERIFIED_PIT' ||
+        !Number.isFinite(pit.conversionRatio) ||
+        pit.conversionRatio <= 0
+      ) {
+        return;
+      }
+
+      const arsBid = sanitizePositive(localRow.bid) ?? Number.NaN;
+      const arsAsk = sanitizePositive(localRow.ask) ?? Number.NaN;
+      const arsMid =
+        Number.isFinite(arsBid) && Number.isFinite(arsAsk) && arsAsk > arsBid
+          ? 0.5 * (arsBid + arsAsk)
+          : (sanitizePositive(localRow.last) ?? Number.NaN);
+
+      const usdBid = sanitizePositive(usRow.bid) ?? Number.NaN;
+      const usdAsk = sanitizePositive(usRow.ask) ?? Number.NaN;
+      const usdMid =
+        Number.isFinite(usdBid) && Number.isFinite(usdAsk) && usdAsk > usdBid
+          ? 0.5 * (usdBid + usdAsk)
+          : (sanitizePositive(usRow.last) ?? Number.NaN);
+
+      const localTs = localRow.quoteAsOfUtcSec;
+      const usTs = usRow.quoteAsOfUtcSec;
+      const syncLagMs =
+        localTs !== null &&
+        localTs !== undefined &&
+        usTs !== null &&
+        usTs !== undefined
+          ? params.isEodMode
+            ? 0
+            : Math.abs(localTs - usTs) * 1_000
+          : Number.NaN;
+
+      const weight =
+        localRow.volumeArs !== null &&
+        Number.isFinite(localRow.volumeArs) &&
+        localRow.volumeArs > 0
+          ? Math.max(1, localRow.volumeArs / 1_000_000)
+          : 1;
+
+      pairs.push({
+        symbol: localSymbol,
+        priceArsBid: arsBid,
+        priceArsAsk: arsAsk,
+        priceArsMid: arsMid,
+        priceUsdBid: usdBid,
+        priceUsdAsk: usdAsk,
+        priceUsdMid: usdMid,
+        conversionRatio: pit.conversionRatio,
+        weight,
+        syncLagMs,
+        feedHealthy: true,
+        isExCorporateAction: false,
+      });
+    };
+
+    for (const meta of AR_STOCK_META) {
+      if (meta.adrTicker === undefined) continue;
+      const localRow = bymaMap.get(meta.ticker) ?? stockMap.get(meta.ticker);
+      const usRow = adrMap.get(meta.adrTicker) ?? usaMap.get(meta.adrTicker);
+      pushPair(meta.ticker, localRow, usRow);
+    }
+
+    const seenSymbols = new Set(pairs.map((p) => p.symbol));
+    for (const [cedSym, info] of Object.entries(CEDEAR_RATIOS)) {
+      if (seenSymbols.has(cedSym)) continue;
+      if (cedSym === 'VISTA' && !cedearMap.has('VISTA') && cedearMap.has('VIST')) continue;
+      if (cedSym === 'VIST' && !cedearMap.has('VIST') && cedearMap.has('VISTA')) continue;
+      const cedRow = cedearMap.get(cedSym);
+      const usRow = usaMap.get(info.usTicker) ?? adrMap.get(info.usTicker);
+      pushPair(cedSym, cedRow, usRow);
+    }
+
+    return pairs;
   }
 
   /** Pieza 33: reconexión individual de Primary DLR con token nuevo. */
@@ -5976,6 +6094,15 @@ export class ArgentinaMarketRuntime {
                     : 'NO_DATA';
 
         const mktState = getArgentinaMarketState(nowSec);
+        this.lastCclBasketPairs = this.buildCclBasketPairsFromLiveRows({
+          argStocks: effectiveStocks,
+          bymaRows: bymaMerged,
+          usaAdrs: adrsRes.rows,
+          argCedears: effectiveCedears,
+          usaStocks: usaStocksRes.rows,
+          asOfUtcSec: nowSec,
+          isEodMode: feedStatus === 'EOD_CIERRE' || mktState.state === 'CERRADO',
+        });
 
         return {
           asOfUtcSec: nowSec,
@@ -8146,6 +8273,161 @@ export class ArgentinaMarketRuntime {
       featureHistoryMatrix: null,
     });
 
+    const preTradeGuardrail: PreTradeGuardrailSnapshotDto | null = isBond
+      ? null
+      : (() => {
+          const hasBimonetaryPair =
+            adrUsTicker !== undefined && adrUsRatio !== undefined && adrUsRatio > 0;
+          const hasPrimaryL2Book =
+            orderBook5Levels !== null &&
+            (orderBook5Levels.source === 'PRIMARY_MERV' ||
+              orderBook5Levels.source === 'BMB_HOMEBROKER') &&
+            orderBook5Levels.isEodCached !== true &&
+            orderBook5Levels.bookStatus !== 'EOD_CIERRE' &&
+            feedStatus !== 'EOD_CIERRE';
+          const hasPollingOrL1Evidence =
+            (normalizedStock !== null &&
+              (normalizedStock.last !== null ||
+                normalizedStock.bid !== null ||
+                normalizedStock.ask !== null)) ||
+            orderBook5Levels !== null;
+          const wtbSource: WalkTheBookSourceProvider = hasPrimaryL2Book
+            ? 'PRIMARY_XOMS_WS'
+            : hasPollingOrL1Evidence
+              ? 'DATA912_REST'
+              : 'NONE';
+
+          let arFocusOptionBook: WalkTheBookOptionBookInput | null = null;
+          if (arDerivativesSupported && nearestOptionExpiry !== null && Number.isFinite(arSpot) && arSpot > 0) {
+            const frontCalls = parsedOptionsForSymbol
+              .filter(
+                (p) =>
+                  p.expiryCode === nearestOptionExpiry.expiryCode &&
+                  p.contractType === 'call' &&
+                  Number.isFinite(p.strike) &&
+                  p.strike > 0,
+              )
+              .sort(
+                (a, b) =>
+                  Math.abs(a.strike - arSpot) - Math.abs(b.strike - arSpot),
+              );
+            const focusParsed = frontCalls[0];
+            if (focusParsed !== undefined) {
+              const bmbOptBook = bmbSnap.orderBooksBySymbol[focusParsed.symbol] ?? null;
+              const primOptBook = this.primaryClient.getCachedMervOrderBook5LevelsSync(
+                focusParsed.symbol,
+              );
+              if (
+                bmbOptBook !== null &&
+                bmbOptBook.bids.length > 0 &&
+                bmbOptBook.asks.length > 0
+              ) {
+                arFocusOptionBook = {
+                  contractSymbol: focusParsed.symbol,
+                  bids: bmbOptBook.bids,
+                  asks: bmbOptBook.asks,
+                  targetLots: 10,
+                  feeBps: BYMA_OPTION_FEE * 10_000,
+                  contractMultiplier: OPTION_LOT_SIZE,
+                };
+              } else if (
+                primOptBook !== null &&
+                primOptBook.isEodCached !== true &&
+                primOptBook.bids.length > 0 &&
+                primOptBook.asks.length > 0
+              ) {
+                arFocusOptionBook = {
+                  contractSymbol: focusParsed.symbol,
+                  bids: primOptBook.bids,
+                  asks: primOptBook.asks,
+                  targetLots: 10,
+                  feeBps: BYMA_OPTION_FEE * 10_000,
+                  contractMultiplier: OPTION_LOT_SIZE,
+                };
+              }
+            }
+          }
+
+          const cclForGateBars =
+            sanitizePositive(overview.cclMedian) ??
+            sanitizePositive(adrBars?.cclUsed) ??
+            sanitizePositive(normalizedStock?.cclImplicit) ??
+            null;
+          const bymaLiteBarsInput: BymaLiteBarInput[] = [];
+          if (cclForGateBars !== null) {
+            for (const b of historicalBars.slice(-60)) {
+              if (
+                Number.isFinite(b.open) &&
+                Number.isFinite(b.high) &&
+                Number.isFinite(b.low) &&
+                Number.isFinite(b.close) &&
+                Number.isFinite(b.volume) &&
+                b.close > 0 &&
+                b.volume >= 0
+              ) {
+                bymaLiteBarsInput.push({
+                  dateIso: b.date,
+                  open: b.open,
+                  high: b.high,
+                  low: b.low,
+                  close: b.close,
+                  notionalVolumeArs: b.volume * b.close,
+                  cclRate: cclForBymaBarsSafe(cclForGateBars),
+                  isOfficialTradingDay: true,
+                  isMissingBar: false,
+                });
+              }
+            }
+          }
+
+          function cclForBymaBarsSafe(val: number): number {
+            return val;
+          }
+
+          const updatedCclPairs = this.lastCclBasketPairs.map((pair) => {
+            if (pair.symbol !== symbol) return pair;
+            const freshBid =
+              sanitizePositive(orderBook5Levels?.bestBid ?? normalizedStock?.bid) ??
+              pair.priceArsBid;
+            const freshAsk =
+              sanitizePositive(orderBook5Levels?.bestAsk ?? normalizedStock?.ask) ??
+              pair.priceArsAsk;
+            const freshMid =
+              Number.isFinite(freshBid) && Number.isFinite(freshAsk) && freshAsk > freshBid
+                ? 0.5 * (freshBid + freshAsk)
+                : pair.priceArsMid;
+            return {
+              ...pair,
+              priceArsBid: freshBid,
+              priceArsAsk: freshAsk,
+              priceArsMid: freshMid,
+            };
+          });
+
+          const guardrailSnap = evaluatePreTradeGuardrailSnapshot({
+            asOfUtcSec: nowSec,
+            symbol,
+            marketProfile: arMarketProfile,
+            hasAdr: hasBimonetaryPair,
+            cclTargetSymbol: hasBimonetaryPair ? symbol : null,
+            walkTheBook:
+              wtbSource === 'NONE' && feedStatus === 'NO_DATA'
+                ? null
+                : {
+                    sourceProvider: wtbSource,
+                    feedState: arFeedState,
+                    bids: orderBook5Levels?.bids ?? [],
+                    asks: orderBook5Levels?.asks ?? [],
+                    equityTargetQty: 1_000,
+                    equityFeeBps: BYMA_RV_FEE * 10_000,
+                    optionBook: arFocusOptionBook,
+                  },
+            cclBasketPairs: updatedCclPairs,
+            bymaLiteBars: bymaLiteBarsInput,
+          });
+          return toPreTradeGuardrailSnapshotDto(guardrailSnap);
+        })();
+
     const response: ArStockDetailResponse = {
       asOfUtcSec: nowSec,
       feedStatus,
@@ -8184,6 +8466,7 @@ export class ArgentinaMarketRuntime {
       orderBookCi: normalizedOrderBookCi,
       rofexFrontContract,
       dr7Confluence,
+      preTradeGuardrail,
       providerErrors,
     };
     if (!forceRefresh) {
