@@ -1,0 +1,141 @@
+{
+  "alternative_hypothesis": "DR-3 swing directional engine achieves positive net edge >= MRE with strictly better proper scoring (log-loss/Brier) and survives dependence-aware multiplicity control (Romano-Wolf FWER + Hansen SPA + synchronized circular shift).",
+  "author": "DR-3_SWING_ENGINE",
+  "baseline_model_id": "zero_signal_and_unconditional_drift_v1",
+  "candidate_model_ids": [
+    "dr3_swing_core_v1_h2",
+    "dr3_swing_core_v1_h5",
+    "dr3_swing_core_v1_h10",
+    "dr3_swing_core_v1_h15"
+  ],
+  "code_git_commit_sha": "3b2bfe25a34281cd4d80e3a3c76c7eee499bba68",
+  "created_at_utc": "2026-12-01T20:30:00Z",
+  "data_snapshot_version": "93451be0e040ab14a5a2a22054ded2b3b52b969e79150f5cefe4e5a9d77a267c",
+  "date_range_sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "date_range_train_val": [
+    "2021-01-15",
+    "2026-05-27"
+  ],
+  "decision_thresholds": {
+    "alpha": 0.05,
+    "cost_bps_adr_dual": 15.0,
+    "cost_bps_byma_lite": 35.0,
+    "cost_bps_us_full": 5.0,
+    "min_brier_diff": 0.0005,
+    "min_log_loss_diff": 0.001,
+    "min_oos_positive_fold_ratio": 0.6,
+    "min_power_gate": 0.6,
+    "mre_net_bps_h10": 15.0,
+    "mre_net_bps_h15": 22.5,
+    "mre_net_bps_h2": 3.0,
+    "mre_net_bps_h5": 7.5,
+    "n_bootstrap": 2000.0,
+    "search_budget_trials": 1.0,
+    "target_power": 0.8
+  },
+  "envelope_sha256": "26a6d27cb2fcdeb67bc1dde0add8bbd0d35bdfc124bbde6c5e0d9bc6df2455c9",
+  "estimand": "Paired net implementation edge (bps) and proper-score differential (log_loss, brier_score) across whole-date cross-sectional panels",
+  "experiment_id": "dr3_empirical_v1_confirmatory",
+  "feature_ids": [
+    "trend_momentum_z",
+    "stretch_reversion_z",
+    "relative_strength_z",
+    "volume_participation_z",
+    "bimonetary_basis_penalty_z"
+  ],
+  "horizon_bars": 5,
+  "horizon_bars_family": [
+    2,
+    5,
+    10,
+    15
+  ],
+  "hyperparameter_space_spec": {
+    "degraded_cost_multiplier": 1.5,
+    "edge_scale_factor": 0.25,
+    "embargo_bars_min": 15,
+    "enable_triple_barrier": true,
+    "entry_mode": "CLOSE_TO_CLOSE",
+    "lower_barrier_mult": 1.5,
+    "min_applicable_coverage": 0.5,
+    "min_swing_signal_bars": 31,
+    "round_trip_cost_bps": {
+      "ADR_DUAL": 15.0,
+      "BYMA_LITE": 35.0,
+      "US_FULL": 5.0
+    },
+    "search_budget_trials": 1,
+    "swing_component_weights": {
+      "bimonetaryBasisPenalty": 0.15,
+      "relativeStrength": 0.2,
+      "stretchReversion": 0.15,
+      "trendMomentum": 0.35,
+      "volumeParticipation": 0.15
+    },
+    "upper_barrier_mult": 1.5,
+    "walkforward_cal_sessions": 126,
+    "walkforward_step_sessions": 126,
+    "walkforward_test_sessions": 126,
+    "walkforward_train_sessions": 504
+  },
+  "hypothesis": "H0: DR-3 swing directional engine provides no statistically or economically significant improvement over naive zero-signal and unconditional-drift baselines net of transaction costs across H in {2, 5, 10, 15}. | H1: DR-3 swing directional engine achieves positive net edge >= MRE with strictly better proper scoring (log-loss/Brier) and survives dependence-aware multiplicity control (Romano-Wolf FWER + Hansen SPA + synchronized circular shift).",
+  "label_spec_version": "dr3_close_to_close_and_triple_barrier_v1",
+  "manifest_sha256": "960cd7206833033a71e77e777822d159c9300186f636e6cb4de046c2ab25fdf1",
+  "minimum_relevant_effect": {
+    "brier_diff_min": 0.0005,
+    "log_loss_diff_min": 0.001,
+    "net_total_utility_bps_by_horizon": {
+      "10": 15.0,
+      "15": 22.5,
+      "2": 3.0,
+      "5": 7.5
+    },
+    "net_total_utility_bps_per_day": 1.5
+  },
+  "multiple_testing_control": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "multiplicity_procedure": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "nominal_alpha": 0.05,
+  "null_hypothesis": "DR-3 swing directional engine provides no statistically or economically significant improvement over naive zero-signal and unconditional-drift baselines net of transaction costs across H in {2, 5, 10, 15}.",
+  "owner_engine": "DR-3",
+  "phase": "CONFIRMATORY",
+  "primary_metric": "net_total_utility_bps_and_brier_skill",
+  "random_seed": 42,
+  "sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "secondary_metrics": [
+    "log_loss_diff",
+    "brier_diff",
+    "murphy_resolution",
+    "murphy_reliability",
+    "aurc",
+    "e_aurc",
+    "conditional_net_edge_bps",
+    "coverage",
+    "nw_sharpe",
+    "neff_components"
+  ],
+  "split_scheme": "NESTED_PURGED_WALK_FORWARD",
+  "target_definition": "dr3_close_to_close_and_triple_barrier_v1",
+  "target_power": 0.8,
+  "train_window": [
+    "2021-01-15",
+    "2023-12-29"
+  ],
+  "universe_id": "US_FULL",
+  "universe_partitions": [
+    "US_FULL",
+    "ADR_DUAL",
+    "BYMA_LITE"
+  ],
+  "universe_selection_mode": "RETROSPECTIVE_QUOTA",
+  "validation_window": [
+    "2024-01-02",
+    "2026-05-27"
+  ],
+  "version": "1.0.0"
+}
