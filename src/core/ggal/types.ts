@@ -83,6 +83,30 @@ export type {
   TailStressAndSizingInput,
 } from './marginRiskExecution.js';
 
+export {
+  DEFAULT_CCL_DEGRADED_HAIRCUT,
+  DEFAULT_CCL_OUTLIER_HAIRCUT,
+  DEFAULT_CCL_STRESS_SIGMA_MULT,
+  DEFAULT_DEPTH_PARTICIPATION_CONCENTRATED_OR_PARTIAL,
+  DEFAULT_DEPTH_PARTICIPATION_FULL,
+  DEFAULT_DR7_CONTRADICTION_HAIRCUT,
+  DEFAULT_DR7_CONTRADICTION_THRESHOLD,
+  DEFAULT_DR7_MANSKI_UNCERTAINTY_HAIRCUT,
+  DEFAULT_DR7_MANSKI_WIDTH_THRESHOLD,
+  DEFAULT_GGAL_PRETRADE_SIZING_PARAMS,
+  DEFAULT_MAX_OPTION_SLIPPAGE_BPS,
+  DEFAULT_UNVERIFIED_L2_HAIRCUT,
+  evaluateGgalPreTradeSizingOverlay,
+  GGAL_PRETRADE_LEVEL1_GOVERNANCE,
+  toGgalPreTradeSizingOverlayDto,
+  type GgalPreTradeSizingInput,
+  type GgalPreTradeSizingOverlay,
+  type GgalPreTradeSizingOverlayDto,
+  type GgalPreTradeSizingParams,
+  type GgalPreTradeSizingReasonCode,
+  type GgalPreTradeSizingStatus,
+} from './preTradeSizingOverlay.js';
+
 export const SEC_SECTION_31_RATE = 20.6 / 1_000_000; // USD 20.60 por USD 1,000,000 vendidos
 export const FINRA_TAF_HOLIDAY_START_UTC_SEC = 1_790_812_800; // 2026-10-01T00:00:00Z
 export const FINRA_TAF_HOLIDAY_END_EXCLUSIVE_UTC_SEC = 1_798_761_600; // 2027-01-01T00:00:00Z

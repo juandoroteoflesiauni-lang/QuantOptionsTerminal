@@ -62,6 +62,7 @@ import { HelpTooltip, InsightBanner, KPICard } from '../DesignSystem';
 import { CompanyLogo } from '../common/CompanyLogo';
 import type { OrderTicketPreset } from '../Overlays';
 import { GgalDualChartView } from './GgalDualChartView';
+import { GgalPreTradeSizingCard } from './GgalPreTradeSizingCard';
 import { Dr7ConfluencePanel } from '../stock-detail/Dr7ConfluencePanel';
 import { PreTradeGuardrailPanel } from '../stock-detail/PreTradeGuardrailPanel';
 import {
@@ -1390,6 +1391,12 @@ export const GgalSpecialistModule: React.FC<{
         defaultExpanded={false}
       />
 
+      {/* Overlay Pre-Trade Nivel 1 de Sizing y Estrés de Margen (Motor 6 + F2-7 + DR-7) */}
+      <GgalPreTradeSizingCard
+        overlay={overview?.preTradeSizingOverlay ?? null}
+        sourceContextLabel="Overview · Referencia ATM"
+      />
+
       {/* Sub-navegación de 7 motores */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-[#1E1E2B] pb-2.5">
         {TAB_ITEMS.map((t) => {
@@ -2623,6 +2630,11 @@ export const GgalSpecialistModule: React.FC<{
                   subtitle={`DM+IVA T+0: ${fmtCurrency(marginRiskData.marginRisk?.t0OptionFeesDmIvaArs, '$ ', 0)} · Carry/d: ${fmtCurrency(marginRiskData.marginRisk?.dailyMarginCarryCostArs, '$ ', 0)}`}
                 />
               </div>
+
+              <GgalPreTradeSizingCard
+                overlay={marginRiskData.preTradeSizingOverlay ?? null}
+                sourceContextLabel="Motor 6 · Estrategia Activa"
+              />
 
               {/* Bloque A: Matriz 8 Estrategias Clearing + Desglose Colateral & Patas */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">

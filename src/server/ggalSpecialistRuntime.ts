@@ -118,10 +118,14 @@ import {
   parseLecapSymbolMaturityDays,
   tnaToContinuousRate,
   usdOvernightAct360ToContinuousAct365,
+  DEFAULT_DEPTH_PARTICIPATION_FULL,
+  evaluateGgalPreTradeSizingOverlay,
+  toGgalPreTradeSizingOverlayDto,
   type BidAskQuote,
   type BymaFeeSchedule,
   type ContinuousRateCurvePoint,
   type DstMode,
+  type GgalPreTradeSizingOverlayDto,
   type OrderSide,
   type UsFeeSchedule,
 } from '../core/ggal/types.js';
@@ -582,6 +586,7 @@ export interface GgalSpecialistOverviewResponse {
   readonly topStrategies: JsonSafeValue<StrategySelectorOutput['rankedStrategies']>;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
+  readonly preTradeSizingOverlay?: GgalPreTradeSizingOverlayDto | null;
 }
 
 export interface GgalAnexoBIngestResponse {
@@ -650,7 +655,10 @@ export interface GgalMarginRiskResponse {
   readonly executionMicrostructure: JsonSafeValue<ExecutionMicrostructureOutput> | null;
   readonly tailStress: JsonSafeValue<StressTestMatrixOutput> | null;
   readonly notice: string | null;
+  readonly preTradeSizingOverlay?: GgalPreTradeSizingOverlayDto | null;
 }
+
+export type { GgalPreTradeSizingOverlayDto };
 
 interface Data912RawRow {
   readonly symbol: string;
@@ -4923,6 +4931,409 @@ export class GgalSpecialistRuntime {
     };
   }
 
+  private resolveOptionContractMidArs(c: ArOptionContractDto): number | null {
+    if (
+      c.bid !== null &&
+      c.ask !== null &&
+      Number.isFinite(c.bid) &&
+      Number.isFinite(c.ask) &&
+      c.bid > 0 &&
+      c.ask >= c.bid
+    ) {
+      return 0.5 * (c.bid + c.ask);
+    }
+    if (c.last !== null && Number.isFinite(c.last) && c.last > 0) return c.last;
+    if (c.mark !== null && Number.isFinite(c.mark) && c.mark > 0) return c.mark;
+    return null;
+  }
+
+  private toBymaClearingMarginLeg(
+    c: ArOptionContractDto,
+    legSide: OrderSide,
+    lots: number,
+  ): BymaMarginLegInput {
+    return {
+      ticker: c.symbol,
+      contractType: c.contractType,
+      side: legSide,
+      lots,
+      strikeArs: c.strike,
+      optionPriceArs: this.resolveOptionContractMidArs(c) ?? Number.NaN,
+      ivDecimal: c.ivStatus === 'SOLVED_AMERICAN' ? c.iv ?? Number.NaN : Number.NaN,
+      underlying: c.underlying,
+      expiryDateKey: c.expirationDate,
+      expiryUtcSec: c.expiryUtcSec,
+      contractMultiplier: c.contractMultiplier ?? Number.NaN,
+      multiplierSource: c.multiplierSource ?? 'UNVERIFIED',
+      currency: 'ARS',
+      exerciseStyle: 'AMERICAN',
+      ivStatus: c.ivStatus ?? 'INVALID_INPUT',
+      quoteSource: c.quoteSource ?? 'DATA912',
+      quoteAsOfUtcSec: c.quoteAsOfUtcSec ?? null,
+      ...(c.strikeResolutionStatus !== undefined
+        ? { strikeResolutionStatus: c.strikeResolutionStatus }
+        : {}),
+    };
+  }
+
+  private evaluateBundleGuardrailsAndSizingOverlay(params: {
+    readonly bundle: MarketBundle;
+    readonly telemetry: GgalTelemetryHeaderDto;
+    readonly parity: ReturnType<GgalSpecialistRuntime['computeParityGapCore']>;
+    readonly vol: ReturnType<GgalSpecialistRuntime['buildVolTriangleCore']>;
+    readonly structure: GgalStructurePinningResponse;
+    readonly targetOptionContract: ArOptionContractDto | null;
+    readonly probeOptionTargetLots: number;
+    readonly sizing: {
+      readonly contractSymbol: string | null;
+      readonly side: OrderSide;
+      readonly baseLots: number;
+      readonly contractMultiplier: number;
+      readonly optionMidArs: number;
+      readonly marginPerLotArs: number;
+    };
+  }): {
+    readonly dr7Confluence: Dr7ConfluenceSnapshotDto;
+    readonly preTradeGuardrail: PreTradeGuardrailSnapshotDto;
+    readonly preTradeSizingOverlay: GgalPreTradeSizingOverlayDto;
+  } {
+    const { bundle, telemetry, parity, vol, structure, targetOptionContract, probeOptionTargetLots, sizing } =
+      params;
+    const strRes = structure.result;
+    const ggalDetail = bundle.ggalDetail;
+    const ggalBars = ggalDetail.historicalBars;
+    const ggalSpotArs =
+      sanitizeFinite(parity.output.spot.byma24hArs) ??
+      sanitizeFinite(ggalDetail.stock?.last) ??
+      Number.NaN;
+    const ggalAtr14Ars = ggalDetail.institutionalEngines?.atr14 ?? Number.NaN;
+    const ggalCclRef =
+      sanitizeFinite(parity.output.ccl.cclSovereignBenchmark) ??
+      sanitizeFinite(parity.output.ccl.cclGgal24h) ??
+      null;
+    const ggalBymaLiteGate = evaluateBymaLiteGateFromArBars(ggalBars, ggalCclRef);
+    const isStaleLock =
+      parity.output.signal === 'STALE_DATA_LOCK' ||
+      telemetry.feedStatus === 'STALE_DATA_LOCK' ||
+      telemetry.feedBadges.includes('STALE_DATA_LOCK');
+    const ggalFeedState = mapRuntimeFeedStatusToF21FeedState(telemetry.feedStatus, {
+      isStale: isStaleLock,
+    });
+    const ggalEmaScore = computeEmaRibbonSignedScore(ggalSpotArs, [
+      ggalDetail.ema21,
+      ggalDetail.sma50,
+      ggalDetail.sma200,
+    ]);
+    const ggalAvwapSeries = ggalDetail.overlays?.avwap ?? [];
+    let ggalAvwapLast: number | null = null;
+    for (let i = ggalAvwapSeries.length - 1; i >= 0; i -= 1) {
+      const val = ggalAvwapSeries[i];
+      if (val !== undefined && val !== null && Number.isFinite(val) && val > 0) {
+        ggalAvwapLast = val;
+        break;
+      }
+    }
+    const ggalPrevBar =
+      ggalBars.length >= 2 ? (ggalBars[ggalBars.length - 2] ?? null) : null;
+    const ggalBook = ggalDetail.orderBook5Levels ?? null;
+    const ggalBymaIvDec =
+      vol.output !== null && Number.isFinite(vol.output.bymaAtmIvPct)
+        ? vol.output.bymaAtmIvPct / 100
+        : null;
+    const ggalRvDec =
+      ggalBymaLiteGate !== null &&
+      ggalBymaLiteGate.yangZhangEligible &&
+      Number.isFinite(ggalBymaLiteGate.yangZhangAnnual)
+        ? ggalBymaLiteGate.yangZhangAnnual
+        : ggalDetail.realizedVol20d;
+    const ggalVrpDec =
+      ggalBymaIvDec !== null && ggalRvDec !== null && Number.isFinite(ggalRvDec)
+        ? ggalBymaIvDec - ggalRvDec
+        : null;
+    const ggalGexUnavailable =
+      structure.gexStatus === 'UNAVAILABLE_MISSING_OI' ||
+      structure.gexStatus === 'INVALID_DATA_OR_MODEL';
+
+    const dr7Confluence = this.dr7ConfluenceRuntime.evaluate({
+      symbol: 'GGAL',
+      marketProfile: 'GGAL_DUAL',
+      timeframe: '1D',
+      emitUtcSec: bundle.asOfUtcSec,
+      spot: ggalSpotArs,
+      atr14: ggalAtr14Ars,
+      pitBars: buildPitBarsFromClosedOhlcv(ggalBars, bundle.asOfUtcSec, 5),
+      feedState: ggalFeedState,
+      derivativesSupported: true,
+      f1: {
+        emaRibbonAlignmentSigned: ggalEmaScore,
+        mtfRegime: ggalDetail.mtfRegime,
+      },
+      f3: {
+        primaryAvwapPrice: ggalAvwapLast,
+        ...(ggalPrevBar !== null
+          ? {
+              sessionLevels: {
+                pdh: ggalPrevBar.high,
+                pdl: ggalPrevBar.low,
+                pdc: ggalPrevBar.close,
+              },
+            }
+          : {}),
+        volumeProfile: {
+          poc: ggalDetail.institutionalEngines?.volumeProfile?.poc ?? null,
+          vah: ggalDetail.institutionalEngines?.volumeProfile?.vah ?? null,
+          val: ggalDetail.institutionalEngines?.volumeProfile?.val ?? null,
+        },
+      },
+      f4a: {
+        yangZhangVolAnnualized: ggalRvDec,
+      },
+      f4b: {
+        ...(ggalGexUnavailable ? { availabilityOverride: 'MISSING' as const } : {}),
+        callWallStrike: strRes?.callWallArs ?? null,
+        putWallStrike: strRes?.putWallArs ?? null,
+        zeroGammaStrike: strRes?.zeroGammaLevelArs ?? null,
+        iv30dDec: ggalBymaIvDec,
+        vrpSpreadDec: ggalVrpDec,
+      },
+      f5: {
+        cclBasisZScore: sanitizeFinite(parity.output.ccl.zScore),
+        cclApplicable: true,
+      },
+      f6: {
+        relativeStrengthExcessReturn:
+          ggalDetail.institutionalEngines?.relativeStrength?.rsSpread ?? null,
+      },
+      f7: {
+        bestBid: ggalBook?.bestBid ?? ggalDetail.stock?.bid ?? null,
+        bestAsk: ggalBook?.bestAsk ?? ggalDetail.stock?.ask ?? null,
+        l2Bids: ggalBook?.bids ?? [],
+        l2Asks: ggalBook?.asks ?? [],
+        bymaLiteGate: ggalBymaLiteGate,
+      },
+      featureHistoryMatrix: null,
+    });
+
+    const cachedPrimBook =
+      typeof this.arRuntime.getCachedPrimaryMervBook === 'function'
+        ? this.arRuntime.getCachedPrimaryMervBook('AR:GGAL:24hs')
+        : null;
+    const effGgalBook =
+      ggalBook !== null && (ggalBook.bids.length > 0 || ggalBook.asks.length > 0)
+        ? ggalBook
+        : (cachedPrimBook ?? ggalBook);
+    const isWeekendOrEodMode = telemetry.feedStatus === 'EOD_CIERRE';
+    const hasLiveGgalL2 =
+      effGgalBook !== null &&
+      (effGgalBook.source === 'PRIMARY_MERV' || effGgalBook.source === 'BMB_HOMEBROKER') &&
+      effGgalBook.isEodCached !== true &&
+      effGgalBook.bookStatus !== 'EOD_CIERRE' &&
+      !isWeekendOrEodMode;
+    const hasGgalQuoteEvidence =
+      effGgalBook !== null ||
+      ggalDetail.stock !== null ||
+      Number.isFinite(parity.output.spot.byma24hArs);
+    const ggalWtbSource: WalkTheBookSourceProvider = hasLiveGgalL2
+      ? 'PRIMARY_XOMS_WS'
+      : hasGgalQuoteEvidence
+        ? 'DATA912_REST'
+        : 'NONE';
+
+    let ggalOptionBookInput: WalkTheBookOptionBookInput | null = null;
+    if (targetOptionContract !== null) {
+      const bmbOptBook = bundle.bmbSnapshot?.orderBooksBySymbol[targetOptionContract.symbol] ?? null;
+      const primOptBook =
+        typeof this.arRuntime.getCachedPrimaryMervBook === 'function'
+          ? this.arRuntime.getCachedPrimaryMervBook(targetOptionContract.symbol)
+          : null;
+      const feeBpsOpt = bundle.ggalOptions.costSchedule.optionsFeeRate * 10_000;
+      if (
+        bmbOptBook !== null &&
+        !isWeekendOrEodMode &&
+        bmbOptBook.bids.length > 0 &&
+        bmbOptBook.asks.length > 0
+      ) {
+        ggalOptionBookInput = {
+          contractSymbol: targetOptionContract.symbol,
+          bids: bmbOptBook.bids,
+          asks: bmbOptBook.asks,
+          targetLots: probeOptionTargetLots,
+          feeBps: feeBpsOpt,
+          contractMultiplier: bundle.ggalOptions.lotSize,
+        };
+      } else if (
+        primOptBook !== null &&
+        primOptBook.isEodCached !== true &&
+        !isWeekendOrEodMode &&
+        primOptBook.bids.length > 0 &&
+        primOptBook.asks.length > 0
+      ) {
+        ggalOptionBookInput = {
+          contractSymbol: targetOptionContract.symbol,
+          bids: primOptBook.bids,
+          asks: primOptBook.asks,
+          targetLots: probeOptionTargetLots,
+          feeBps: feeBpsOpt,
+          contractMultiplier: bundle.ggalOptions.lotSize,
+        };
+      }
+    }
+
+    const baseCclPairs: CclBasketPairInput[] =
+      typeof this.arRuntime.getCachedCclBasketPairs === 'function'
+        ? [...this.arRuntime.getCachedCclBasketPairs()]
+        : [];
+    const usToArTicker: Readonly<Record<string, string>> = {
+      GGAL: 'GGAL',
+      YPF: 'YPFD',
+      BMA: 'BMA',
+      CEPU: 'CEPU',
+      VIST: 'VIST',
+      MELI: 'MELI',
+    };
+    const tradierByArTicker = new Map<
+      string,
+      { readonly bid: number; readonly ask: number; readonly mid: number }
+    >();
+    for (const q of bundle.tradierAdrQuotes?.quotes ?? []) {
+      const arSym = usToArTicker[q.symbol];
+      if (
+        arSym !== undefined &&
+        Number.isFinite(q.bid) &&
+        Number.isFinite(q.ask) &&
+        q.bid > 0 &&
+        q.ask > q.bid
+      ) {
+        tradierByArTicker.set(arSym, {
+          bid: q.bid,
+          ask: q.ask,
+          mid: 0.5 * (q.bid + q.ask),
+        });
+      }
+    }
+
+    const enrichedCclPairs = baseCclPairs.map((pair) => {
+      const tr = tradierByArTicker.get(pair.symbol);
+      let next =
+        tr !== undefined
+          ? {
+              ...pair,
+              priceUsdBid: tr.bid,
+              priceUsdAsk: tr.ask,
+              priceUsdMid: tr.mid,
+              syncLagMs: isWeekendOrEodMode ? 0 : Math.min(pair.syncLagMs, 5_000),
+            }
+          : pair;
+      if (pair.symbol === 'GGAL') {
+        const freshArsBid =
+          sanitizeFinite(effGgalBook?.bestBid ?? ggalDetail.stock?.bid) ?? next.priceArsBid;
+        const freshArsAsk =
+          sanitizeFinite(effGgalBook?.bestAsk ?? ggalDetail.stock?.ask) ?? next.priceArsAsk;
+        const freshArsMid =
+          Number.isFinite(freshArsBid) &&
+          Number.isFinite(freshArsAsk) &&
+          freshArsBid > 0 &&
+          freshArsAsk > freshArsBid
+            ? 0.5 * (freshArsBid + freshArsAsk)
+            : next.priceArsMid;
+        const spotAdrBid = sanitizeFinite(parity.output.spot.adrBidUsd);
+        const spotAdrAsk = sanitizeFinite(parity.output.spot.adrAskUsd);
+        const freshUsdBid =
+          spotAdrBid !== null && spotAdrBid > 0 ? spotAdrBid : next.priceUsdBid;
+        const freshUsdAsk =
+          spotAdrAsk !== null && spotAdrAsk > 0 ? spotAdrAsk : next.priceUsdAsk;
+        const freshUsdMid =
+          Number.isFinite(freshUsdBid) &&
+          Number.isFinite(freshUsdAsk) &&
+          freshUsdBid > 0 &&
+          freshUsdAsk > freshUsdBid
+            ? 0.5 * (freshUsdBid + freshUsdAsk)
+            : next.priceUsdMid;
+        next = {
+          ...next,
+          priceArsBid: freshArsBid,
+          priceArsAsk: freshArsAsk,
+          priceArsMid: freshArsMid,
+          priceUsdBid: freshUsdBid,
+          priceUsdAsk: freshUsdAsk,
+          priceUsdMid: freshUsdMid,
+        };
+      }
+      return next;
+    });
+
+    const effCclForGate = ggalCclRef ?? sanitizeFinite(bundle.overview.cclMedian);
+    const ggalBymaLiteBars: BymaLiteBarInput[] = [];
+    if (effCclForGate !== null && effCclForGate > 0) {
+      for (const b of ggalBars.slice(-60)) {
+        if (
+          Number.isFinite(b.open) &&
+          Number.isFinite(b.high) &&
+          Number.isFinite(b.low) &&
+          Number.isFinite(b.close) &&
+          Number.isFinite(b.volume) &&
+          b.close > 0 &&
+          b.volume >= 0
+        ) {
+          ggalBymaLiteBars.push({
+            dateIso: b.date,
+            open: b.open,
+            high: b.high,
+            low: b.low,
+            close: b.close,
+            notionalVolumeArs: b.volume * b.close,
+            cclRate: effCclForGate,
+            isOfficialTradingDay: true,
+            isMissingBar: false,
+          });
+        }
+      }
+    }
+
+    const equityFeeBps = bundle.ggalOptions.costSchedule.rvMarketFeeRate * 10_000;
+    const guardrailSnap = evaluatePreTradeGuardrailSnapshot({
+      asOfUtcSec: bundle.asOfUtcSec,
+      symbol: 'GGAL',
+      marketProfile: 'GGAL_SPECIALIST',
+      hasAdr: true,
+      cclTargetSymbol: 'GGAL',
+      walkTheBook:
+        ggalWtbSource === 'NONE' && telemetry.feedStatus === 'NO_DATA'
+          ? null
+          : {
+              sourceProvider: ggalWtbSource,
+              feedState: ggalFeedState,
+              bids: effGgalBook?.bids ?? [],
+              asks: effGgalBook?.asks ?? [],
+              equityTargetQty: 1_000,
+              equityFeeBps: Number.isFinite(equityFeeBps) && equityFeeBps >= 0 ? equityFeeBps : 5.0,
+              optionBook: ggalOptionBookInput,
+            },
+      cclBasketPairs: enrichedCclPairs,
+      bymaLiteBars: ggalBymaLiteBars,
+    });
+    const preTradeGuardrail = toPreTradeGuardrailSnapshotDto(guardrailSnap);
+
+    const sizingSnap = evaluateGgalPreTradeSizingOverlay({
+      asOfUtcSec: bundle.asOfUtcSec,
+      contractSymbol: sizing.contractSymbol,
+      side: sizing.side,
+      baseLots: sizing.baseLots,
+      contractMultiplier: sizing.contractMultiplier,
+      optionMidArs: sizing.optionMidArs,
+      marginPerLotArs: sizing.marginPerLotArs,
+      preTradeGuardrail,
+      dr7Confluence,
+    });
+    const preTradeSizingOverlay = toGgalPreTradeSizingOverlayDto(sizingSnap);
+
+    return {
+      dr7Confluence,
+      preTradeGuardrail,
+      preTradeSizingOverlay,
+    };
+  }
+
   public async getMarginAndRiskReport(
     req: GgalMarginRiskRequest = {},
     forceRefresh = false,
@@ -4958,9 +5369,20 @@ export class GgalSpecialistRuntime {
     const isEodMode = this.resolveMarketEodMode(bundle);
     const spots = this.resolveSpotQuotes(bundle, isEodMode);
     const rates = this.resolveSofrAndRateBenchmarks(bundle);
+    const parityForGuardrail = this.computeParityGapCore(bundle);
+    const volForGuardrail = this.buildVolTriangleCore(bundle);
+    const structureForGuardrail = await this.getStructurePinning(false);
     const { front } = selectLiquidFrontAndBackExpiries(bundle.ggalOptions);
     const dual = this.buildDualDensityCore(bundle);
-    const telemetry = this.resolveTelemetryMode(bundle, spots.basis);
+    const telemetry = this.resolveTelemetryMode(
+      bundle,
+      spots.basis,
+      parityForGuardrail.output.signal === 'STALE_DATA_LOCK' ? 'STALE_DATA_LOCK' : undefined,
+    );
+    const probeOptionTargetLots = Math.max(
+      1,
+      Math.ceil(desiredLots / DEFAULT_DEPTH_PARTICIPATION_FULL),
+    );
 
     const spot24hArs =
       Number.isFinite(spots.byma24hQuote.bid) && Number.isFinite(spots.byma24hQuote.ask)
@@ -5010,14 +5432,8 @@ export class GgalSpecialistRuntime {
       .map((s) => ({ utcSec: s.asOfUtcSec, midPrice: s.spotAdrUsd as number }));
     const underlyingBook = bundle.ggalDetail.orderBook5Levels ?? null;
 
-    const buildOptionMid = (c: ArOptionContractDto): number | null => {
-      if (c.bid !== null && c.ask !== null && Number.isFinite(c.bid) && Number.isFinite(c.ask) && c.bid > 0 && c.ask >= c.bid) {
-        return 0.5 * (c.bid + c.ask);
-      }
-      if (c.last !== null && Number.isFinite(c.last) && c.last > 0) return c.last;
-      if (c.mark !== null && Number.isFinite(c.mark) && c.mark > 0) return c.mark;
-      return null;
-    };
+    const buildOptionMid = (c: ArOptionContractDto): number | null =>
+      this.resolveOptionContractMidArs(c);
 
     if (
       front === null ||
@@ -5025,6 +5441,23 @@ export class GgalSpecialistRuntime {
       spot24hArs <= 0 ||
       rates.rateCurveArs.length === 0
     ) {
+      const { preTradeSizingOverlay } = this.evaluateBundleGuardrailsAndSizingOverlay({
+        bundle,
+        telemetry,
+        parity: parityForGuardrail,
+        vol: volForGuardrail,
+        structure: structureForGuardrail,
+        targetOptionContract: null,
+        probeOptionTargetLots,
+        sizing: {
+          contractSymbol: null,
+          side,
+          baseLots: desiredLots,
+          contractMultiplier: bundle.ggalOptions.lotSize,
+          optionMidArs: Number.NaN,
+          marginPerLotArs: Number.NaN,
+        },
+      });
       return {
         telemetry,
         requestResolved,
@@ -5047,6 +5480,7 @@ export class GgalSpecialistRuntime {
         executionMicrostructure: null,
         tailStress: null,
         notice: 'Falta cadena líquida GGAL, spot 24h o curva ARS para evaluar Motor 6.',
+        preTradeSizingOverlay,
       };
     }
 
@@ -5056,26 +5490,8 @@ export class GgalSpecialistRuntime {
     const putsValid = front.puts.slice()
       .sort((a, b) => a.strike - b.strike);
 
-    const toLeg = (c: ArOptionContractDto, legSide: OrderSide, lots: number): BymaMarginLegInput => ({
-      ticker: c.symbol,
-      contractType: c.contractType,
-      side: legSide,
-      lots,
-      strikeArs: c.strike,
-      optionPriceArs: buildOptionMid(c) ?? Number.NaN,
-      ivDecimal: c.ivStatus === 'SOLVED_AMERICAN' ? c.iv ?? Number.NaN : Number.NaN,
-      underlying: c.underlying,
-      expiryDateKey: c.expirationDate,
-      expiryUtcSec: c.expiryUtcSec,
-      contractMultiplier: c.contractMultiplier ?? Number.NaN,
-      multiplierSource: c.multiplierSource ?? 'UNVERIFIED',
-      currency: 'ARS',
-      exerciseStyle: 'AMERICAN',
-      ivStatus: c.ivStatus ?? 'INVALID_INPUT',
-      quoteSource: c.quoteSource ?? 'DATA912',
-      quoteAsOfUtcSec: c.quoteAsOfUtcSec ?? null,
-      ...(c.strikeResolutionStatus !== undefined ? { strikeResolutionStatus: c.strikeResolutionStatus } : {}),
-    });
+    const toLeg = (c: ArOptionContractDto, legSide: OrderSide, lots: number): BymaMarginLegInput =>
+      this.toBymaClearingMarginLeg(c, legSide, lots);
 
     const nearestIndex = (arr: readonly ArOptionContractDto[], targetStrike: number): number => {
       let bestIdx = 0;
@@ -5174,6 +5590,23 @@ export class GgalSpecialistRuntime {
 
     const requiredLegCount = strategyKind === 'COVERED_CALL' || strategyKind === 'UNCOVERED_SHORT' ? 1 : 2;
     if (marginLegs.length !== requiredLegCount || targetContract === null) {
+      const { preTradeSizingOverlay } = this.evaluateBundleGuardrailsAndSizingOverlay({
+        bundle,
+        telemetry,
+        parity: parityForGuardrail,
+        vol: volForGuardrail,
+        structure: structureForGuardrail,
+        targetOptionContract: null,
+        probeOptionTargetLots,
+        sizing: {
+          contractSymbol: null,
+          side,
+          baseLots: desiredLots,
+          contractMultiplier: bundle.ggalOptions.lotSize,
+          optionMidArs: Number.NaN,
+          marginPerLotArs: Number.NaN,
+        },
+      });
       return {
         telemetry,
         requestResolved,
@@ -5196,6 +5629,7 @@ export class GgalSpecialistRuntime {
         executionMicrostructure: null,
         tailStress: null,
         notice: `Faltan patas del vencimiento ${front.expiryCode} para armar ${strategyKind}.`,
+        preTradeSizingOverlay,
       };
     }
 
@@ -5406,6 +5840,32 @@ export class GgalSpecialistRuntime {
       .filter((x): x is string => x !== null)
       .join(' ');
 
+    const overlayMarginPerLotArs =
+      marginOut.status === 'OK' &&
+      marginOut.collateralStatus === 'OK' &&
+      marginOut.riskStatus !== 'INDETERMINATE_MARGIN' &&
+      Number.isFinite(marginPerUnitArs) &&
+      marginPerUnitArs > 0
+        ? marginPerUnitArs
+        : Number.NaN;
+    const { preTradeSizingOverlay } = this.evaluateBundleGuardrailsAndSizingOverlay({
+      bundle,
+      telemetry,
+      parity: parityForGuardrail,
+      vol: volForGuardrail,
+      structure: structureForGuardrail,
+      targetOptionContract: targetContract,
+      probeOptionTargetLots,
+      sizing: {
+        contractSymbol: targetContract.symbol,
+        side,
+        baseLots: desiredLots,
+        contractMultiplier: targetMultiplier?.contractMultiplier ?? bundle.ggalOptions.lotSize,
+        optionMidArs: buildOptionMid(targetContract) ?? Number.NaN,
+        marginPerLotArs: overlayMarginPerLotArs,
+      },
+    });
+
     return {
       telemetry,
       requestResolved,
@@ -5437,6 +5897,7 @@ export class GgalSpecialistRuntime {
       executionMicrostructure: execOut === null ? null : toJsonSafe(execOut),
       tailStress: tailStressOut !== null ? toJsonSafe(tailStressOut) : null,
       notice: totalUnitNotice.length > 0 ? totalUnitNotice : null,
+      preTradeSizingOverlay,
     };
   }
 
@@ -5456,329 +5917,83 @@ export class GgalSpecialistRuntime {
     );
 
     const strRes = structure.result;
-
-    const ggalDetail = bundle.ggalDetail;
-    const ggalBars = ggalDetail.historicalBars;
     const ggalSpotArs =
       sanitizeFinite(parity.output.spot.byma24hArs) ??
-      sanitizeFinite(ggalDetail.stock?.last) ??
+      sanitizeFinite(bundle.ggalDetail.stock?.last) ??
       Number.NaN;
-    const ggalAtr14Ars = ggalDetail.institutionalEngines?.atr14 ?? Number.NaN;
-    const ggalCclRef =
-      sanitizeFinite(parity.output.ccl.cclSovereignBenchmark) ??
-      sanitizeFinite(parity.output.ccl.cclGgal24h) ??
-      null;
-    const ggalBymaLiteGate = evaluateBymaLiteGateFromArBars(ggalBars, ggalCclRef);
-    const ggalFeedState = mapRuntimeFeedStatusToF21FeedState(telemetry.feedStatus, {
-      isStale:
-        telemetry.feedStatus === 'STALE_DATA_LOCK' ||
-        telemetry.feedBadges.includes('STALE_DATA_LOCK'),
-    });
-    const ggalEmaScore = computeEmaRibbonSignedScore(ggalSpotArs, [
-      ggalDetail.ema21,
-      ggalDetail.sma50,
-      ggalDetail.sma200,
-    ]);
-    const ggalAvwapSeries = ggalDetail.overlays?.avwap ?? [];
-    let ggalAvwapLast: number | null = null;
-    for (let i = ggalAvwapSeries.length - 1; i >= 0; i -= 1) {
-      const val = ggalAvwapSeries[i];
-      if (val !== undefined && val !== null && Number.isFinite(val) && val > 0) {
-        ggalAvwapLast = val;
-        break;
+    const frontExp =
+      bundle.ggalOptions.expiries.find(
+        (e) => e.expiryCode === bundle.ggalOptions.primaryLiquidExpiryCode,
+      ) ?? bundle.ggalOptions.expiries[0];
+    let atmCall: ArOptionContractDto | null = null;
+    if (frontExp !== undefined && Number.isFinite(ggalSpotArs) && ggalSpotArs > 0) {
+      const sortedCalls = [...frontExp.calls]
+        .filter((c) => Number.isFinite(c.strike) && c.strike > 0)
+        .sort((a, b) => Math.abs(a.strike - ggalSpotArs) - Math.abs(b.strike - ggalSpotArs));
+      atmCall = sortedCalls[0] ?? null;
+    }
+
+    const overviewBaseLots = 8;
+    const overviewProbeTargetLots = 10;
+    let overviewMarginPerLotArs = Number.NaN;
+    if (
+      frontExp !== undefined &&
+      atmCall !== null &&
+      Number.isFinite(ggalSpotArs) &&
+      ggalSpotArs > 0 &&
+      vol.rates.rateCurveArs.length > 0
+    ) {
+      const ovMarginOut = evaluateBymaClearingMargin({
+        asOfUtcSec: bundle.asOfUtcSec,
+        expiryDateKey: frontExp.expirationDate,
+        expiry1530UtcSec: computeExpiration1530ArtUtcSec(frontExp.expirationDate),
+        spot24hArs: ggalSpotArs,
+        rateCurveArs: vol.rates.rateCurveArs,
+        arHolidays: this.arHolidays,
+        strategyKind: 'UNCOVERED_SHORT',
+        legs: [this.toBymaClearingMarginLeg(atmCall, 'SELL', 10)],
+        positionBasis: 'SIMULATED_STRATEGY_TEMPLATE',
+        collateralAssets: [
+          {
+            id: 'CASH_ARS',
+            kind: 'CASH_ARS',
+            marketValueArs: 25_000_000,
+          },
+        ],
+      });
+      if (
+        ovMarginOut.status === 'OK' &&
+        ovMarginOut.collateralStatus === 'OK' &&
+        ovMarginOut.riskStatus !== 'INDETERMINATE_MARGIN' &&
+        Number.isFinite(ovMarginOut.totalRequiredWithBuffersArs) &&
+        ovMarginOut.totalRequiredWithBuffersArs > 0
+      ) {
+        overviewMarginPerLotArs = ovMarginOut.totalRequiredWithBuffersArs / 10;
       }
     }
-    const ggalPrevBar =
-      ggalBars.length >= 2 ? (ggalBars[ggalBars.length - 2] ?? null) : null;
-    const ggalBook = ggalDetail.orderBook5Levels ?? null;
-    const ggalBymaIvDec =
-      vol.output !== null && Number.isFinite(vol.output.bymaAtmIvPct)
-        ? vol.output.bymaAtmIvPct / 100
-        : null;
-    const ggalRvDec =
-      ggalBymaLiteGate !== null &&
-      ggalBymaLiteGate.yangZhangEligible &&
-      Number.isFinite(ggalBymaLiteGate.yangZhangAnnual)
-        ? ggalBymaLiteGate.yangZhangAnnual
-        : ggalDetail.realizedVol20d;
-    const ggalVrpDec =
-      ggalBymaIvDec !== null && ggalRvDec !== null && Number.isFinite(ggalRvDec)
-        ? ggalBymaIvDec - ggalRvDec
-        : null;
-    const ggalGexUnavailable =
-      structure.gexStatus === 'UNAVAILABLE_MISSING_OI' ||
-      structure.gexStatus === 'INVALID_DATA_OR_MODEL';
-    const ggalDr7Confluence = this.dr7ConfluenceRuntime.evaluate({
-      symbol: 'GGAL',
-      marketProfile: 'GGAL_DUAL',
-      timeframe: '1D',
-      emitUtcSec: bundle.asOfUtcSec,
-      spot: ggalSpotArs,
-      atr14: ggalAtr14Ars,
-      pitBars: buildPitBarsFromClosedOhlcv(ggalBars, bundle.asOfUtcSec, 5),
-      feedState: ggalFeedState,
-      derivativesSupported: true,
-      f1: {
-        emaRibbonAlignmentSigned: ggalEmaScore,
-        mtfRegime: ggalDetail.mtfRegime,
+
+    const {
+      dr7Confluence: ggalDr7Confluence,
+      preTradeGuardrail: ggalPreTradeGuardrail,
+      preTradeSizingOverlay: ggalPreTradeSizingOverlay,
+    } = this.evaluateBundleGuardrailsAndSizingOverlay({
+      bundle,
+      telemetry,
+      parity,
+      vol,
+      structure,
+      targetOptionContract: atmCall,
+      probeOptionTargetLots: overviewProbeTargetLots,
+      sizing: {
+        contractSymbol: atmCall?.symbol ?? null,
+        side: 'SELL',
+        baseLots: overviewBaseLots,
+        contractMultiplier: bundle.ggalOptions.lotSize,
+        optionMidArs:
+          atmCall !== null ? (this.resolveOptionContractMidArs(atmCall) ?? Number.NaN) : Number.NaN,
+        marginPerLotArs: overviewMarginPerLotArs,
       },
-      f3: {
-        primaryAvwapPrice: ggalAvwapLast,
-        ...(ggalPrevBar !== null
-          ? {
-              sessionLevels: {
-                pdh: ggalPrevBar.high,
-                pdl: ggalPrevBar.low,
-                pdc: ggalPrevBar.close,
-              },
-            }
-          : {}),
-        volumeProfile: {
-          poc: ggalDetail.institutionalEngines?.volumeProfile?.poc ?? null,
-          vah: ggalDetail.institutionalEngines?.volumeProfile?.vah ?? null,
-          val: ggalDetail.institutionalEngines?.volumeProfile?.val ?? null,
-        },
-      },
-      f4a: {
-        yangZhangVolAnnualized: ggalRvDec,
-      },
-      f4b: {
-        ...(ggalGexUnavailable ? { availabilityOverride: 'MISSING' as const } : {}),
-        callWallStrike: strRes?.callWallArs ?? null,
-        putWallStrike: strRes?.putWallArs ?? null,
-        zeroGammaStrike: strRes?.zeroGammaLevelArs ?? null,
-        iv30dDec: ggalBymaIvDec,
-        vrpSpreadDec: ggalVrpDec,
-      },
-      f5: {
-        cclBasisZScore: sanitizeFinite(parity.output.ccl.zScore),
-        cclApplicable: true,
-      },
-      f6: {
-        relativeStrengthExcessReturn:
-          ggalDetail.institutionalEngines?.relativeStrength?.rsSpread ?? null,
-      },
-      f7: {
-        bestBid: ggalBook?.bestBid ?? ggalDetail.stock?.bid ?? null,
-        bestAsk: ggalBook?.bestAsk ?? ggalDetail.stock?.ask ?? null,
-        l2Bids: ggalBook?.bids ?? [],
-        l2Asks: ggalBook?.asks ?? [],
-        bymaLiteGate: ggalBymaLiteGate,
-      },
-      featureHistoryMatrix: null,
     });
-
-    const ggalPreTradeGuardrail = (() => {
-      const cachedPrimBook =
-        typeof this.arRuntime.getCachedPrimaryMervBook === 'function'
-          ? this.arRuntime.getCachedPrimaryMervBook('AR:GGAL:24hs')
-          : null;
-      const effGgalBook =
-        ggalBook !== null && (ggalBook.bids.length > 0 || ggalBook.asks.length > 0)
-          ? ggalBook
-          : (cachedPrimBook ?? ggalBook);
-      const isWeekendOrEodMode = telemetry.feedStatus === 'EOD_CIERRE';
-      const hasLiveGgalL2 =
-        effGgalBook !== null &&
-        (effGgalBook.source === 'PRIMARY_MERV' || effGgalBook.source === 'BMB_HOMEBROKER') &&
-        effGgalBook.isEodCached !== true &&
-        effGgalBook.bookStatus !== 'EOD_CIERRE' &&
-        !isWeekendOrEodMode;
-      const hasGgalQuoteEvidence =
-        effGgalBook !== null ||
-        ggalDetail.stock !== null ||
-        Number.isFinite(parity.output.spot.byma24hArs);
-      const ggalWtbSource: WalkTheBookSourceProvider = hasLiveGgalL2
-        ? 'PRIMARY_XOMS_WS'
-        : hasGgalQuoteEvidence
-          ? 'DATA912_REST'
-          : 'NONE';
-
-      let ggalOptionBookInput: WalkTheBookOptionBookInput | null = null;
-      const frontExp =
-        bundle.ggalOptions.expiries.find(
-          (e) => e.expiryCode === bundle.ggalOptions.primaryLiquidExpiryCode,
-        ) ?? bundle.ggalOptions.expiries[0];
-      if (frontExp !== undefined && Number.isFinite(ggalSpotArs) && ggalSpotArs > 0) {
-        const sortedCalls = [...frontExp.calls]
-          .filter((c) => Number.isFinite(c.strike) && c.strike > 0)
-          .sort((a, b) => Math.abs(a.strike - ggalSpotArs) - Math.abs(b.strike - ggalSpotArs));
-        const atmCall = sortedCalls[0];
-        if (atmCall !== undefined) {
-          const bmbOptBook = bundle.bmbSnapshot?.orderBooksBySymbol[atmCall.symbol] ?? null;
-          const primOptBook =
-            typeof this.arRuntime.getCachedPrimaryMervBook === 'function'
-              ? this.arRuntime.getCachedPrimaryMervBook(atmCall.symbol)
-              : null;
-          const feeBpsOpt = bundle.ggalOptions.costSchedule.optionsFeeRate * 10_000;
-          if (
-            bmbOptBook !== null &&
-            !isWeekendOrEodMode &&
-            bmbOptBook.bids.length > 0 &&
-            bmbOptBook.asks.length > 0
-          ) {
-            ggalOptionBookInput = {
-              contractSymbol: atmCall.symbol,
-              bids: bmbOptBook.bids,
-              asks: bmbOptBook.asks,
-              targetLots: 10,
-              feeBps: feeBpsOpt,
-              contractMultiplier: bundle.ggalOptions.lotSize,
-            };
-          } else if (
-            primOptBook !== null &&
-            primOptBook.isEodCached !== true &&
-            !isWeekendOrEodMode &&
-            primOptBook.bids.length > 0 &&
-            primOptBook.asks.length > 0
-          ) {
-            ggalOptionBookInput = {
-              contractSymbol: atmCall.symbol,
-              bids: primOptBook.bids,
-              asks: primOptBook.asks,
-              targetLots: 10,
-              feeBps: feeBpsOpt,
-              contractMultiplier: bundle.ggalOptions.lotSize,
-            };
-          }
-        }
-      }
-
-      const baseCclPairs: CclBasketPairInput[] =
-        typeof this.arRuntime.getCachedCclBasketPairs === 'function'
-          ? [...this.arRuntime.getCachedCclBasketPairs()]
-          : [];
-      const usToArTicker: Readonly<Record<string, string>> = {
-        GGAL: 'GGAL',
-        YPF: 'YPFD',
-        BMA: 'BMA',
-        CEPU: 'CEPU',
-        VIST: 'VIST',
-        MELI: 'MELI',
-      };
-      const tradierByArTicker = new Map<
-        string,
-        { readonly bid: number; readonly ask: number; readonly mid: number }
-      >();
-      for (const q of bundle.tradierAdrQuotes?.quotes ?? []) {
-        const arSym = usToArTicker[q.symbol];
-        if (
-          arSym !== undefined &&
-          Number.isFinite(q.bid) &&
-          Number.isFinite(q.ask) &&
-          q.bid > 0 &&
-          q.ask > q.bid
-        ) {
-          tradierByArTicker.set(arSym, {
-            bid: q.bid,
-            ask: q.ask,
-            mid: 0.5 * (q.bid + q.ask),
-          });
-        }
-      }
-
-      const enrichedCclPairs = baseCclPairs.map((pair) => {
-        const tr = tradierByArTicker.get(pair.symbol);
-        let next =
-          tr !== undefined
-            ? {
-                ...pair,
-                priceUsdBid: tr.bid,
-                priceUsdAsk: tr.ask,
-                priceUsdMid: tr.mid,
-                syncLagMs: isWeekendOrEodMode ? 0 : Math.min(pair.syncLagMs, 5_000),
-              }
-            : pair;
-        if (pair.symbol === 'GGAL') {
-          const freshArsBid =
-            sanitizeFinite(effGgalBook?.bestBid ?? ggalDetail.stock?.bid) ?? next.priceArsBid;
-          const freshArsAsk =
-            sanitizeFinite(effGgalBook?.bestAsk ?? ggalDetail.stock?.ask) ?? next.priceArsAsk;
-          const freshArsMid =
-            Number.isFinite(freshArsBid) &&
-            Number.isFinite(freshArsAsk) &&
-            freshArsBid > 0 &&
-            freshArsAsk > freshArsBid
-              ? 0.5 * (freshArsBid + freshArsAsk)
-              : next.priceArsMid;
-          const spotAdrBid = sanitizeFinite(parity.output.spot.adrBidUsd);
-          const spotAdrAsk = sanitizeFinite(parity.output.spot.adrAskUsd);
-          const freshUsdBid =
-            spotAdrBid !== null && spotAdrBid > 0 ? spotAdrBid : next.priceUsdBid;
-          const freshUsdAsk =
-            spotAdrAsk !== null && spotAdrAsk > 0 ? spotAdrAsk : next.priceUsdAsk;
-          const freshUsdMid =
-            Number.isFinite(freshUsdBid) &&
-            Number.isFinite(freshUsdAsk) &&
-            freshUsdBid > 0 &&
-            freshUsdAsk > freshUsdBid
-              ? 0.5 * (freshUsdBid + freshUsdAsk)
-              : next.priceUsdMid;
-          next = {
-            ...next,
-            priceArsBid: freshArsBid,
-            priceArsAsk: freshArsAsk,
-            priceArsMid: freshArsMid,
-            priceUsdBid: freshUsdBid,
-            priceUsdAsk: freshUsdAsk,
-            priceUsdMid: freshUsdMid,
-          };
-        }
-        return next;
-      });
-
-      const effCclForGate = ggalCclRef ?? sanitizeFinite(bundle.overview.cclMedian);
-      const ggalBymaLiteBars: BymaLiteBarInput[] = [];
-      if (effCclForGate !== null && effCclForGate > 0) {
-        for (const b of ggalBars.slice(-60)) {
-          if (
-            Number.isFinite(b.open) &&
-            Number.isFinite(b.high) &&
-            Number.isFinite(b.low) &&
-            Number.isFinite(b.close) &&
-            Number.isFinite(b.volume) &&
-            b.close > 0 &&
-            b.volume >= 0
-          ) {
-            ggalBymaLiteBars.push({
-              dateIso: b.date,
-              open: b.open,
-              high: b.high,
-              low: b.low,
-              close: b.close,
-              notionalVolumeArs: b.volume * b.close,
-              cclRate: effCclForGate,
-              isOfficialTradingDay: true,
-              isMissingBar: false,
-            });
-          }
-        }
-      }
-
-      const equityFeeBps = bundle.ggalOptions.costSchedule.rvMarketFeeRate * 10_000;
-      const snap = evaluatePreTradeGuardrailSnapshot({
-        asOfUtcSec: bundle.asOfUtcSec,
-        symbol: 'GGAL',
-        marketProfile: 'GGAL_SPECIALIST',
-        hasAdr: true,
-        cclTargetSymbol: 'GGAL',
-        walkTheBook:
-          ggalWtbSource === 'NONE' && telemetry.feedStatus === 'NO_DATA'
-            ? null
-            : {
-                sourceProvider: ggalWtbSource,
-                feedState: ggalFeedState,
-                bids: effGgalBook?.bids ?? [],
-                asks: effGgalBook?.asks ?? [],
-                equityTargetQty: 1_000,
-                equityFeeBps: Number.isFinite(equityFeeBps) && equityFeeBps >= 0 ? equityFeeBps : 5.0,
-                optionBook: ggalOptionBookInput,
-              },
-        cclBasketPairs: enrichedCclPairs,
-        bymaLiteBars: ggalBymaLiteBars,
-      });
-      return toPreTradeGuardrailSnapshotDto(snap);
-    })();
 
     return {
       telemetry,
@@ -5831,6 +6046,7 @@ export class GgalSpecialistRuntime {
       topStrategies: strat.result?.rankedStrategies ?? [],
       dr7Confluence: ggalDr7Confluence,
       preTradeGuardrail: ggalPreTradeGuardrail,
+      preTradeSizingOverlay: ggalPreTradeSizingOverlay,
     };
   }
 

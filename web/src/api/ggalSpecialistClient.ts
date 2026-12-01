@@ -1,10 +1,21 @@
 import type { CclTemporalValuation } from '../../../src/core/temporalFeedIntegrity.js';
 import type { AmericanIvStatus, MarginModelBasis, MarginRiskStatus } from '../../../src/core/options/ivContract.js';
 import type { CanonicalOptionIdentity } from '../../../src/core/ggal/anexoBIdentity.js';
+import type {
+  GgalPreTradeSizingOverlayDto,
+  GgalPreTradeSizingReasonCode,
+  GgalPreTradeSizingStatus,
+} from '../../../src/core/ggal/preTradeSizingOverlay.js';
 import type { DealerSignBasis, GexComputationStatus, OiQualityTier } from '../../../src/core/options/oiProvenance.js';
 import type { Dr7ConfluenceSnapshotDto, PreTradeGuardrailSnapshotDto } from '../data/liveTypes';
 
-export type { Dr7ConfluenceSnapshotDto, PreTradeGuardrailSnapshotDto };
+export type {
+  Dr7ConfluenceSnapshotDto,
+  GgalPreTradeSizingOverlayDto,
+  GgalPreTradeSizingReasonCode,
+  GgalPreTradeSizingStatus,
+  PreTradeGuardrailSnapshotDto,
+};
 
 export type GgalBadgeMode =
   | 'LIVE'
@@ -535,6 +546,7 @@ export interface GgalSpecialistOverviewResponseDto {
   readonly topStrategies: readonly GgalRankedStrategyDto[];
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
+  readonly preTradeSizingOverlay?: GgalPreTradeSizingOverlayDto | null;
 }
 
 interface AnexoBRejectedRowDto {
@@ -1439,6 +1451,7 @@ export interface GgalMarginRiskResponseDto {
     readonly recommendedOpraContractsFloored: number;
   } | null;
   readonly notice: string | null;
+  readonly preTradeSizingOverlay?: GgalPreTradeSizingOverlayDto | null;
 }
 
 export function fetchGgalMarginRisk(

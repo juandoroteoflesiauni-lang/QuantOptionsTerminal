@@ -1,0 +1,2673 @@
+{
+  "cases": [
+    {
+      "caseId": "case_1_unconstrained_full_l2",
+      "expectedDto": {
+        "adjustedLots": 12,
+        "adjustedMarginArs": 270000.0,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 12,
+        "baseMarginArs": 270000.0,
+        "blocked": false,
+        "cclDispersionBufferPct": 0.008,
+        "cclHaircut": 1.0,
+        "combinedHaircut": 1.0,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "depthCappedLots": 16,
+        "depthParticipation": 0.8,
+        "dr7ContradictionIndex": 0.2,
+        "dr7Haircut": 1.0,
+        "dr7ManskiWidth": 0.19999999999999996,
+        "effectiveTotalCostBps": 56.2,
+        "estimatedExecutionCostArs": 2792.016,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 1.0,
+        "lotReductionRatio": 0,
+        "marginCclStressBufferArs": 6480.0,
+        "marginPerLotArs": 22500.0,
+        "optionMidArs": 414.0,
+        "rawHaircutLots": 12,
+        "reasonCodes": [
+          "OK"
+        ],
+        "side": "BUY",
+        "sizingStatus": "UNCONSTRAINED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": 276480.0,
+        "visibleOptionSlippageBps": 32.0
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 12,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.875,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 1,
+            "bullishFamiliesCount": 5,
+            "contradictionIndex": 0.2,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f1_price_trend_ref",
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f2_volume_participation_ref",
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f3_structure_cost_basis_ref",
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4a_realized_volatility_ref",
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4b_derivatives_positioning_ref",
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f5_macro_catalysts_ref",
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f6_cross_sectional_context_ref",
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f7_microstructure_liquidity_ref",
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              }
+            },
+            "manskiBounds01": [
+              0.55,
+              0.75
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.55,
+              0.75
+            ],
+            "meanAvailableStrength01": 0.64,
+            "observedFamiliesCount": 7,
+            "prior": null,
+            "reasonCodes": [
+              "OK"
+            ],
+            "status": "VALID",
+            "systemCoverage": 0.875
+          },
+          "feedState": "HEALTHY",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "OK"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "VALID",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": 22500.0,
+        "optionMidArs": 414.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1252.5,
+            "cclExecutableSellUsd": 1247.5,
+            "madArs": 6.7449075947659525,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "OK"
+            ],
+            "robustSigmaArs": 10.0,
+            "status": "VALID",
+            "targetImpliedCcl": 1250.0,
+            "targetIsOutlier": false,
+            "targetLogBasisBps": 4.0,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1250.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "CLEAR",
+          "reasonCodes": [
+            "OK"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": true,
+            "buy": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7509000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7509.0
+            },
+            "equityFeeBps": 5.0,
+            "equityTargetQty": 1000,
+            "feedState": "HEALTHY",
+            "optionBuy": {
+              "arrivalMidPrice": 414.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 20.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 830649.6,
+              "targetQty": 20.0,
+              "totalCostBps": 56.2,
+              "visibleSlippageBps": 32.0,
+              "vwapPrice": 415.3248
+            },
+            "optionContractMultiplier": 100,
+            "optionContractSymbol": "GFGC7500DI",
+            "optionFeeBps": 24.2,
+            "optionSell": {
+              "arrivalMidPrice": 414.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 20.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.42,
+              "notionalValue": 825516.0,
+              "targetQty": 20.0,
+              "totalCostBps": 54.2,
+              "visibleSlippageBps": 30.0,
+              "vwapPrice": 412.758
+            },
+            "optionTargetLots": 20,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sell": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7491000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7491.0
+            },
+            "sourceProvider": "PRIMARY_XOMS_WS",
+            "status": "VALID"
+          }
+        },
+        "side": "BUY"
+      }
+    },
+    {
+      "caseId": "case_2_capped_l1_concentration_and_linear_slippage",
+      "expectedDto": {
+        "adjustedLots": 11,
+        "adjustedMarginArs": 247500.0,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "baseMarginArs": 450000.0,
+        "blocked": false,
+        "cclDispersionBufferPct": 0.01,
+        "cclHaircut": 1.0,
+        "combinedHaircut": 0.75,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "depthCappedLots": 11,
+        "depthParticipation": 0.5,
+        "dr7ContradictionIndex": 0.25,
+        "dr7Haircut": 1.0,
+        "dr7ManskiWidth": 0.19999999999999996,
+        "effectiveTotalCostBps": 136.7,
+        "estimatedExecutionCostArs": 6225.317999999999,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 0.75,
+        "lotReductionRatio": 0.44999999999999996,
+        "marginCclStressBufferArs": 7425.0,
+        "marginPerLotArs": 22500.0,
+        "optionMidArs": 414.0,
+        "rawHaircutLots": 15,
+        "reasonCodes": [
+          "OPTION_L1_CONCENTRATION_DEPTH_CAP",
+          "OPTION_WTB_SLIPPAGE_HAIRCUT",
+          "OPTION_VISIBLE_DEPTH_CAP"
+        ],
+        "side": "BUY",
+        "sizingStatus": "CAPPED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": 254925.0,
+        "visibleOptionSlippageBps": 112.5
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.875,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 1,
+            "bullishFamiliesCount": 5,
+            "contradictionIndex": 0.25,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f1_price_trend_ref",
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f2_volume_participation_ref",
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f3_structure_cost_basis_ref",
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4a_realized_volatility_ref",
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4b_derivatives_positioning_ref",
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f5_macro_catalysts_ref",
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f6_cross_sectional_context_ref",
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f7_microstructure_liquidity_ref",
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              }
+            },
+            "manskiBounds01": [
+              0.5,
+              0.7
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.5,
+              0.7
+            ],
+            "meanAvailableStrength01": 0.64,
+            "observedFamiliesCount": 7,
+            "prior": null,
+            "reasonCodes": [
+              "OK"
+            ],
+            "status": "VALID",
+            "systemCoverage": 0.875
+          },
+          "feedState": "HEALTHY",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "OK"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "VALID",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": 22500.0,
+        "optionMidArs": 414.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1252.5,
+            "cclExecutableSellUsd": 1247.5,
+            "madArs": 8.43113449345744,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "OK"
+            ],
+            "robustSigmaArs": 12.5,
+            "status": "VALID",
+            "targetImpliedCcl": 1250.0,
+            "targetIsOutlier": false,
+            "targetLogBasisBps": 4.0,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1250.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "CAUTION",
+          "reasonCodes": [
+            "WTB_LEVEL1_CONCENTRATION_GT_70PCT"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": true,
+            "buy": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7509000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7509.0
+            },
+            "equityFeeBps": 5.0,
+            "equityTargetQty": 1000,
+            "feedState": "HEALTHY",
+            "optionBuy": {
+              "arrivalMidPrice": 414.0,
+              "coverage": 1.1,
+              "executableFull": true,
+              "executedQty": 22.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": true,
+              "level1ConcentrationRatio": 0.82,
+              "notionalValue": 921046.5,
+              "targetQty": 20.0,
+              "totalCostBps": 136.7,
+              "visibleSlippageBps": 112.5,
+              "vwapPrice": 418.6575
+            },
+            "optionContractMultiplier": 100,
+            "optionContractSymbol": "GFGC7500DI",
+            "optionFeeBps": 24.2,
+            "optionSell": null,
+            "optionTargetLots": 20,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sell": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7491000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7491.0
+            },
+            "sourceProvider": "PRIMARY_XOMS_WS",
+            "status": "VALID"
+          }
+        },
+        "side": "BUY"
+      }
+    },
+    {
+      "caseId": "case_3_blocked_excessive_wtb_slippage",
+      "expectedDto": {
+        "adjustedLots": 0,
+        "adjustedMarginArs": 0,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "baseMarginArs": 560000.0,
+        "blocked": true,
+        "cclDispersionBufferPct": 0.01,
+        "cclHaircut": 1.0,
+        "combinedHaircut": 0,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGV7200DI",
+        "depthCappedLots": 7,
+        "depthParticipation": 0.5,
+        "dr7ContradictionIndex": 0.3,
+        "dr7Haircut": 1.0,
+        "dr7ManskiWidth": 0.24999999999999994,
+        "effectiveTotalCostBps": 209.2,
+        "estimatedExecutionCostArs": 0,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 0,
+        "lotReductionRatio": 1.0,
+        "marginCclStressBufferArs": 0,
+        "marginPerLotArs": 28000.0,
+        "optionMidArs": 310.0,
+        "rawHaircutLots": 0,
+        "reasonCodes": [
+          "OPTION_PARTIAL_FILL_DEPTH_CAP",
+          "EXCESSIVE_OPTION_WTB_SLIPPAGE"
+        ],
+        "side": "SELL",
+        "sizingStatus": "BLOCKED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": 0,
+        "visibleOptionSlippageBps": 185.0
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGV7200DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.875,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 1,
+            "bullishFamiliesCount": 5,
+            "contradictionIndex": 0.3,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f1_price_trend_ref",
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f2_volume_participation_ref",
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f3_structure_cost_basis_ref",
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4a_realized_volatility_ref",
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4b_derivatives_positioning_ref",
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f5_macro_catalysts_ref",
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f6_cross_sectional_context_ref",
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f7_microstructure_liquidity_ref",
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              }
+            },
+            "manskiBounds01": [
+              0.45,
+              0.7
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.45,
+              0.7
+            ],
+            "meanAvailableStrength01": 0.64,
+            "observedFamiliesCount": 7,
+            "prior": null,
+            "reasonCodes": [
+              "OK"
+            ],
+            "status": "VALID",
+            "systemCoverage": 0.875
+          },
+          "feedState": "HEALTHY",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "OK"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "VALID",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": 28000.0,
+        "optionMidArs": 310.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1252.5,
+            "cclExecutableSellUsd": 1247.5,
+            "madArs": 8.43113449345744,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "OK"
+            ],
+            "robustSigmaArs": 12.5,
+            "status": "VALID",
+            "targetImpliedCcl": 1250.0,
+            "targetIsOutlier": false,
+            "targetLogBasisBps": 4.0,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1250.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "CAUTION",
+          "reasonCodes": [
+            "WTB_PARTIAL_LOWER_BOUND"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": true,
+            "buy": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7509000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7509.0
+            },
+            "equityFeeBps": 5.0,
+            "equityTargetQty": 1000,
+            "feedState": "HEALTHY",
+            "optionBuy": null,
+            "optionContractMultiplier": 100,
+            "optionContractSymbol": "GFGV7200DI",
+            "optionFeeBps": 24.2,
+            "optionSell": {
+              "arrivalMidPrice": 310.0,
+              "coverage": 0.7,
+              "executableFull": false,
+              "executedQty": 14.0,
+              "isPartialLowerBound": true,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.6,
+              "notionalValue": 425971.0,
+              "targetQty": 20.0,
+              "totalCostBps": 209.2,
+              "visibleSlippageBps": 185.0,
+              "vwapPrice": 304.265
+            },
+            "optionTargetLots": 20,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sell": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7491000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7491.0
+            },
+            "sourceProvider": "PRIMARY_XOMS_WS",
+            "status": "VALID"
+          }
+        },
+        "side": "SELL"
+      }
+    },
+    {
+      "caseId": "case_4_capped_unverified_option_l2_depth",
+      "expectedDto": {
+        "adjustedLots": 10,
+        "adjustedMarginArs": 250000.0,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "baseMarginArs": 500000.0,
+        "blocked": false,
+        "cclDispersionBufferPct": 0.012,
+        "cclHaircut": 1.0,
+        "combinedHaircut": 0.5,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "depthCappedLots": null,
+        "depthParticipation": null,
+        "dr7ContradictionIndex": 0.15,
+        "dr7Haircut": 1.0,
+        "dr7ManskiWidth": 0.21999999999999997,
+        "effectiveTotalCostBps": null,
+        "estimatedExecutionCostArs": null,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 0.5,
+        "lotReductionRatio": 0.5,
+        "marginCclStressBufferArs": 9000.000000000002,
+        "marginPerLotArs": 25000.0,
+        "optionMidArs": 414.0,
+        "rawHaircutLots": 10,
+        "reasonCodes": [
+          "UNVERIFIED_OPTION_L2_DEPTH"
+        ],
+        "side": "SELL",
+        "sizingStatus": "CAPPED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": 259000.0,
+        "visibleOptionSlippageBps": null
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.875,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 1,
+            "bullishFamiliesCount": 5,
+            "contradictionIndex": 0.15,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f1_price_trend_ref",
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f2_volume_participation_ref",
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f3_structure_cost_basis_ref",
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4a_realized_volatility_ref",
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4b_derivatives_positioning_ref",
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f5_macro_catalysts_ref",
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f6_cross_sectional_context_ref",
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f7_microstructure_liquidity_ref",
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              }
+            },
+            "manskiBounds01": [
+              0.5,
+              0.72
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.5,
+              0.72
+            ],
+            "meanAvailableStrength01": 0.64,
+            "observedFamiliesCount": 7,
+            "prior": null,
+            "reasonCodes": [
+              "OK"
+            ],
+            "status": "VALID",
+            "systemCoverage": 0.875
+          },
+          "feedState": "HEALTHY",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "OK"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "VALID",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": 25000.0,
+        "optionMidArs": 414.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1252.5,
+            "cclExecutableSellUsd": 1247.5,
+            "madArs": 10.117361392148927,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "OK"
+            ],
+            "robustSigmaArs": 15.0,
+            "status": "VALID",
+            "targetImpliedCcl": 1250.0,
+            "targetIsOutlier": false,
+            "targetLogBasisBps": 4.0,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1250.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "CAUTION",
+          "reasonCodes": [
+            "WTB_DEGRADED_OR_UNSUPPORTED"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": false,
+            "buy": {
+              "arrivalMidPrice": null,
+              "coverage": null,
+              "executableFull": false,
+              "executedQty": null,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": null,
+              "notionalValue": null,
+              "targetQty": null,
+              "totalCostBps": null,
+              "visibleSlippageBps": null,
+              "vwapPrice": null
+            },
+            "equityFeeBps": null,
+            "equityTargetQty": null,
+            "feedState": "HEALTHY",
+            "optionBuy": null,
+            "optionContractMultiplier": null,
+            "optionContractSymbol": "GFGC7500DI",
+            "optionFeeBps": null,
+            "optionSell": null,
+            "optionTargetLots": null,
+            "reasonCodes": [
+              "POLLING_OR_DELAYED_SOURCE"
+            ],
+            "sell": {
+              "arrivalMidPrice": null,
+              "coverage": null,
+              "executableFull": false,
+              "executedQty": null,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": null,
+              "notionalValue": null,
+              "targetQty": null,
+              "totalCostBps": null,
+              "visibleSlippageBps": null,
+              "vwapPrice": null
+            },
+            "sourceProvider": "DATA912_REST",
+            "status": "DISABLED_UNSUPPORTED"
+          }
+        },
+        "side": "SELL"
+      }
+    },
+    {
+      "caseId": "case_5_capped_ccl_loo_outlier_and_stress_buffer",
+      "expectedDto": {
+        "adjustedLots": 8,
+        "adjustedMarginArs": 240000.0,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 16,
+        "baseMarginArs": 480000.0,
+        "blocked": false,
+        "cclDispersionBufferPct": 0.015,
+        "cclHaircut": 0.5,
+        "combinedHaircut": 0.5,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "depthCappedLots": 16,
+        "depthParticipation": 0.8,
+        "dr7ContradictionIndex": 0.18,
+        "dr7Haircut": 1.0,
+        "dr7ManskiWidth": 0.20000000000000007,
+        "effectiveTotalCostBps": 64.2,
+        "estimatedExecutionCostArs": 2126.304,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 1.0,
+        "lotReductionRatio": 0.5,
+        "marginCclStressBufferArs": 10800.0,
+        "marginPerLotArs": 30000.0,
+        "optionMidArs": 414.0,
+        "rawHaircutLots": 8,
+        "reasonCodes": [
+          "CCL_LOO_OUTLIER_HAIRCUT"
+        ],
+        "side": "BUY",
+        "sizingStatus": "CAPPED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": 250800.0,
+        "visibleOptionSlippageBps": 40.0
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 16,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.875,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 1,
+            "bullishFamiliesCount": 5,
+            "contradictionIndex": 0.18,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f1_price_trend_ref",
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f2_volume_participation_ref",
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f3_structure_cost_basis_ref",
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4a_realized_volatility_ref",
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4b_derivatives_positioning_ref",
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f5_macro_catalysts_ref",
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f6_cross_sectional_context_ref",
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f7_microstructure_liquidity_ref",
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              }
+            },
+            "manskiBounds01": [
+              0.58,
+              0.78
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.58,
+              0.78
+            ],
+            "meanAvailableStrength01": 0.64,
+            "observedFamiliesCount": 7,
+            "prior": null,
+            "reasonCodes": [
+              "OK"
+            ],
+            "status": "VALID",
+            "systemCoverage": 0.875
+          },
+          "feedState": "HEALTHY",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "OK"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "VALID",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": 30000.0,
+        "optionMidArs": 414.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1202.5,
+            "cclExecutableSellUsd": 1197.5,
+            "madArs": 12.140833670578713,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "TARGET_OUTLIER_DETECTED"
+            ],
+            "robustSigmaArs": 18.0,
+            "status": "VALID",
+            "targetImpliedCcl": 1310.0,
+            "targetIsOutlier": true,
+            "targetLogBasisBps": 468.8,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1200.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "CAUTION",
+          "reasonCodes": [
+            "CCL_TARGET_OUTLIER_GT_3SIGMA"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": true,
+            "buy": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7509000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7509.0
+            },
+            "equityFeeBps": 5.0,
+            "equityTargetQty": 1000,
+            "feedState": "HEALTHY",
+            "optionBuy": {
+              "arrivalMidPrice": 414.0,
+              "coverage": 1.25,
+              "executableFull": true,
+              "executedQty": 20.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.4,
+              "notionalValue": 831312.0,
+              "targetQty": 16.0,
+              "totalCostBps": 64.2,
+              "visibleSlippageBps": 40.0,
+              "vwapPrice": 415.656
+            },
+            "optionContractMultiplier": 100,
+            "optionContractSymbol": "GFGC7500DI",
+            "optionFeeBps": 24.2,
+            "optionSell": null,
+            "optionTargetLots": 20,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sell": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7491000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7491.0
+            },
+            "sourceProvider": "PRIMARY_XOMS_WS",
+            "status": "VALID"
+          }
+        },
+        "side": "BUY"
+      }
+    },
+    {
+      "caseId": "case_6_capped_dr7_contradiction_and_manski_width",
+      "expectedDto": {
+        "adjustedLots": 9,
+        "adjustedMarginArs": 180000.0,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "baseMarginArs": 400000.0,
+        "blocked": false,
+        "cclDispersionBufferPct": 0.008,
+        "cclHaircut": 1.0,
+        "combinedHaircut": 0.48750000000000004,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "depthCappedLots": 24,
+        "depthParticipation": 0.8,
+        "dr7ContradictionIndex": 0.75,
+        "dr7Haircut": 0.48750000000000004,
+        "dr7ManskiWidth": 0.6000000000000001,
+        "effectiveTotalCostBps": 49.2,
+        "estimatedExecutionCostArs": 1833.192,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 1.0,
+        "lotReductionRatio": 0.55,
+        "marginCclStressBufferArs": 4320.0,
+        "marginPerLotArs": 20000.0,
+        "optionMidArs": 414.0,
+        "rawHaircutLots": 9,
+        "reasonCodes": [
+          "HIGH_DR7_FAMILY_CONTRADICTION",
+          "WIDE_MANSKI_UNCERTAINTY_BAND"
+        ],
+        "side": "BUY",
+        "sizingStatus": "CAPPED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": 184320.0,
+        "visibleOptionSlippageBps": 25.0
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 20,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.5,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 1,
+            "bullishFamiliesCount": 5,
+            "contradictionIndex": 0.75,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f1_price_trend_ref",
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f2_volume_participation_ref",
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f3_structure_cost_basis_ref",
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4a_realized_volatility_ref",
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4b_derivatives_positioning_ref",
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f5_macro_catalysts_ref",
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f6_cross_sectional_context_ref",
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f7_microstructure_liquidity_ref",
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              }
+            },
+            "manskiBounds01": [
+              0.2,
+              0.8
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.2,
+              0.8
+            ],
+            "meanAvailableStrength01": 0.64,
+            "observedFamiliesCount": 7,
+            "prior": null,
+            "reasonCodes": [
+              "NO_OBSERVED_FAMILIES"
+            ],
+            "status": "DEGRADED",
+            "systemCoverage": 0.5
+          },
+          "feedState": "HEALTHY",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "NO_OBSERVED_FAMILIES"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "DEGRADED",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": 20000.0,
+        "optionMidArs": 414.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1252.5,
+            "cclExecutableSellUsd": 1247.5,
+            "madArs": 6.7449075947659525,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "OK"
+            ],
+            "robustSigmaArs": 10.0,
+            "status": "VALID",
+            "targetImpliedCcl": 1250.0,
+            "targetIsOutlier": false,
+            "targetLogBasisBps": 4.0,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1250.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "CLEAR",
+          "reasonCodes": [
+            "OK"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": true,
+            "buy": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7509000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7509.0
+            },
+            "equityFeeBps": 5.0,
+            "equityTargetQty": 1000,
+            "feedState": "HEALTHY",
+            "optionBuy": {
+              "arrivalMidPrice": 414.0,
+              "coverage": 1.5,
+              "executableFull": true,
+              "executedQty": 30.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.35,
+              "notionalValue": 1245105.0,
+              "targetQty": 20.0,
+              "totalCostBps": 49.2,
+              "visibleSlippageBps": 25.0,
+              "vwapPrice": 415.035
+            },
+            "optionContractMultiplier": 100,
+            "optionContractSymbol": "GFGC7500DI",
+            "optionFeeBps": 24.2,
+            "optionSell": null,
+            "optionTargetLots": 20,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sell": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7491000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7491.0
+            },
+            "sourceProvider": "PRIMARY_XOMS_WS",
+            "status": "VALID"
+          }
+        },
+        "side": "BUY"
+      }
+    },
+    {
+      "caseId": "case_7_blocked_stale_data_lock_and_dr7_abstain",
+      "expectedDto": {
+        "adjustedLots": 0,
+        "adjustedMarginArs": 0,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 15,
+        "baseMarginArs": 337500.0,
+        "blocked": true,
+        "cclDispersionBufferPct": 0.01,
+        "cclHaircut": 1.0,
+        "combinedHaircut": 0,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "depthCappedLots": null,
+        "depthParticipation": null,
+        "dr7ContradictionIndex": null,
+        "dr7Haircut": 0,
+        "dr7ManskiWidth": 1.0,
+        "effectiveTotalCostBps": null,
+        "estimatedExecutionCostArs": null,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 0.5,
+        "lotReductionRatio": 1.0,
+        "marginCclStressBufferArs": 0,
+        "marginPerLotArs": 22500.0,
+        "optionMidArs": 414.0,
+        "rawHaircutLots": 0,
+        "reasonCodes": [
+          "UNVERIFIED_OPTION_L2_DEPTH",
+          "DR7_ABSTAIN_BLOCK",
+          "PRETRADE_GUARDRAIL_BLOCKED"
+        ],
+        "side": "BUY",
+        "sizingStatus": "BLOCKED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": 0,
+        "visibleOptionSlippageBps": null
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 15,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.0,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 0,
+            "bullishFamiliesCount": 0,
+            "contradictionIndex": null,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "MISSING",
+                "direction": 0,
+                "dominantFeatureId": null,
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": null,
+                "observedCount": 0
+              }
+            },
+            "manskiBounds01": [
+              0.0,
+              1.0
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.0,
+              1.0
+            ],
+            "meanAvailableStrength01": null,
+            "observedFamiliesCount": 0,
+            "prior": null,
+            "reasonCodes": [
+              "NO_OBSERVED_FAMILIES"
+            ],
+            "status": "ABSTAIN",
+            "systemCoverage": 0.0
+          },
+          "feedState": "STALE",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "NO_OBSERVED_FAMILIES"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "ABSTAIN",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": 22500.0,
+        "optionMidArs": 414.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1252.5,
+            "cclExecutableSellUsd": 1247.5,
+            "madArs": 8.43113449345744,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "OK"
+            ],
+            "robustSigmaArs": 12.5,
+            "status": "VALID",
+            "targetImpliedCcl": 1250.0,
+            "targetIsOutlier": false,
+            "targetLogBasisBps": 4.0,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1250.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "BLOCKED",
+          "reasonCodes": [
+            "FEED_STALE_OR_DISCONNECTED"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": false,
+            "buy": {
+              "arrivalMidPrice": null,
+              "coverage": null,
+              "executableFull": false,
+              "executedQty": null,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": null,
+              "notionalValue": null,
+              "targetQty": null,
+              "totalCostBps": null,
+              "visibleSlippageBps": null,
+              "vwapPrice": null
+            },
+            "equityFeeBps": null,
+            "equityTargetQty": null,
+            "feedState": "STALE",
+            "optionBuy": null,
+            "optionContractMultiplier": null,
+            "optionContractSymbol": "GFGC7500DI",
+            "optionFeeBps": null,
+            "optionSell": null,
+            "optionTargetLots": null,
+            "reasonCodes": [
+              "POLLING_OR_DELAYED_SOURCE"
+            ],
+            "sell": {
+              "arrivalMidPrice": null,
+              "coverage": null,
+              "executableFull": false,
+              "executedQty": null,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": null,
+              "notionalValue": null,
+              "targetQty": null,
+              "totalCostBps": null,
+              "visibleSlippageBps": null,
+              "vwapPrice": null
+            },
+            "sourceProvider": "PRIMARY_XOMS_WS",
+            "status": "ABSTAIN"
+          }
+        },
+        "side": "BUY"
+      }
+    },
+    {
+      "caseId": "case_8_blocked_missing_margin_requirement",
+      "expectedDto": {
+        "adjustedLots": 0,
+        "adjustedMarginArs": null,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 10,
+        "baseMarginArs": null,
+        "blocked": true,
+        "cclDispersionBufferPct": 0.01,
+        "cclHaircut": 1.0,
+        "combinedHaircut": 1.0,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7800DI",
+        "depthCappedLots": 16,
+        "depthParticipation": 0.8,
+        "dr7ContradictionIndex": 0.12,
+        "dr7Haircut": 1.0,
+        "dr7ManskiWidth": 0.17999999999999994,
+        "effectiveTotalCostBps": 52.2,
+        "estimatedExecutionCostArs": 0,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": 1.0,
+        "lotReductionRatio": 1.0,
+        "marginCclStressBufferArs": null,
+        "marginPerLotArs": null,
+        "optionMidArs": 265.0,
+        "rawHaircutLots": 10,
+        "reasonCodes": [
+          "MISSING_MARGIN_REQUIREMENT"
+        ],
+        "side": "SELL",
+        "sizingStatus": "BLOCKED",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": null,
+        "visibleOptionSlippageBps": 28.0
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 10,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7800DI",
+        "dr7Confluence": {
+          "dagFeatureCount": 18,
+          "dagTopologicalOrderLength": 18,
+          "dagValid": true,
+          "emitUtcSec": 1792078200,
+          "f7EffectiveCostBps": 17.0,
+          "familyVector": {
+            "applicableCoverage": 0.875,
+            "applicableFamiliesCount": 8,
+            "bearishFamiliesCount": 1,
+            "bullishFamiliesCount": 5,
+            "contradictionIndex": 0.12,
+            "familyResults": {
+              "F1_PRICE_TREND": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f1_price_trend_ref",
+                "family": "F1_PRICE_TREND",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F2_VOLUME_PARTICIPATION": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f2_volume_participation_ref",
+                "family": "F2_VOLUME_PARTICIPATION",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F3_STRUCTURE_COST_BASIS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f3_structure_cost_basis_ref",
+                "family": "F3_STRUCTURE_COST_BASIS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4A_REALIZED_VOLATILITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4a_realized_volatility_ref",
+                "family": "F4A_REALIZED_VOLATILITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F4B_DERIVATIVES_POSITIONING": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f4b_derivatives_positioning_ref",
+                "family": "F4B_DERIVATIVES_POSITIONING",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F5_MACRO_CATALYSTS": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f5_macro_catalysts_ref",
+                "family": "F5_MACRO_CATALYSTS",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F6_CROSS_SECTIONAL_CONTEXT": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f6_cross_sectional_context_ref",
+                "family": "F6_CROSS_SECTIONAL_CONTEXT",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              },
+              "F7_MICROSTRUCTURE_LIQUIDITY": {
+                "applicableCount": 1,
+                "availability": "OBSERVED",
+                "direction": 1,
+                "dominantFeatureId": "f7_microstructure_liquidity_ref",
+                "family": "F7_MICROSTRUCTURE_LIQUIDITY",
+                "hardMaxStrength01": 0.65,
+                "observedCount": 1
+              }
+            },
+            "manskiBounds01": [
+              0.56,
+              0.74
+            ],
+            "manskiBoundsScale": "UNIT_0_1",
+            "manskiWorstCaseBounds": [
+              0.56,
+              0.74
+            ],
+            "meanAvailableStrength01": 0.64,
+            "observedFamiliesCount": 7,
+            "prior": null,
+            "reasonCodes": [
+              "OK"
+            ],
+            "status": "VALID",
+            "systemCoverage": 0.875
+          },
+          "feedState": "HEALTHY",
+          "governance": {
+            "containsExperimentalF7Signals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_CONTEXT_AND_GUARDRAILS"
+          },
+          "manskiBoundsScale": "UNIT_0_1",
+          "marketProfile": "GGAL_DUAL",
+          "pitReport": {
+            "rowsChecked": 5,
+            "valid": true,
+            "violationCounts": {},
+            "violations": []
+          },
+          "pitValid": true,
+          "prior": null,
+          "reasonCodes": [
+            "OK"
+          ],
+          "redundancy": {
+            "droppedZeroVarianceIndices": [],
+            "effectiveNumberOfBetsNeff": null,
+            "eigenvaluesDesc": [],
+            "featureCountF": 0,
+            "reasonCodes": [
+              "INSUFFICIENT_SAMPLE_LT_60"
+            ],
+            "redundancyRatio": null,
+            "sampleSizeT": 0,
+            "shrinkageIntensityLambda": null,
+            "status": "INSUFFICIENT_SAMPLE",
+            "validFeatureCount": 0
+          },
+          "registryId": "qot-dr7-canonical-registry",
+          "registryVersion": "1.0.0",
+          "schemaVersion": "dr7-confluence-snapshot-v1",
+          "status": "VALID",
+          "symbol": "GGAL",
+          "timeframe": "1D",
+          "timestampUnit": "UTC_SECONDS",
+          "visualZones": {
+            "atr14": 210.0,
+            "droppedCount": 0,
+            "mergedClustersCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "spot": 7500.0,
+            "status": "VALID",
+            "zones": []
+          }
+        },
+        "marginPerLotArs": null,
+        "optionMidArs": 265.0,
+        "preTradeGuardrail": {
+          "asOfUtcSec": 1792078200,
+          "bymaLiteGate": {
+            "abdiRanaldoSpread": 0.0018,
+            "adv20Usd": 18500000.0,
+            "amihudUsdPer1M": 0.012,
+            "corwinSchultzSpread": 0.0016,
+            "edgeSpread": 0.0017,
+            "fhtSpreadBps": 14.0,
+            "gateStatus": "ENABLED",
+            "historicalVolumeProfile": null,
+            "historicalVolumeProfileStatus": "NO_INTRADAY_HISTORY",
+            "missingCalendarBarsCount": 0,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sigmaTimeScaledAnnual": 0.381,
+            "sigmaTimeScaledDaily": 0.024,
+            "tradedDaysCount": 60,
+            "tradedDaysFraction": 1.0,
+            "windowSessions": 60,
+            "yangZhangAnnual": 0.397,
+            "yangZhangDaily": 0.025,
+            "yangZhangEligible": true,
+            "zeroReturnTradedDaysFraction": 0.0
+          },
+          "cclLoo": {
+            "asOfUtcMs": 1792078200000,
+            "basketSizeEligible": 5,
+            "basketSizeValid": 4,
+            "cclExecutableBuyUsd": 1252.5,
+            "cclExecutableSellUsd": 1247.5,
+            "madArs": 8.43113449345744,
+            "maxPairSyncLagMs": 1200,
+            "outlierSymbolsExcluded": [],
+            "reasonCodes": [
+              "OK"
+            ],
+            "robustSigmaArs": 12.5,
+            "status": "VALID",
+            "targetImpliedCcl": 1250.0,
+            "targetIsOutlier": false,
+            "targetLogBasisBps": 4.0,
+            "targetSymbolExcluded": "GGAL",
+            "weightedMedianCclMid": 1250.0
+          },
+          "governance": {
+            "containsExperimentalSignals": false,
+            "executionAuthorized": false,
+            "level": "LEVEL_1_PRE_TRADE"
+          },
+          "hasAdr": true,
+          "marketProfile": "GGAL_SPECIALIST",
+          "overallStatus": "CLEAR",
+          "reasonCodes": [
+            "OK"
+          ],
+          "symbol": "GGAL",
+          "timestampUnit": "UTC_SECONDS",
+          "walkTheBook": {
+            "available": true,
+            "buy": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7509000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7509.0
+            },
+            "equityFeeBps": 5.0,
+            "equityTargetQty": 1000,
+            "feedState": "HEALTHY",
+            "optionBuy": null,
+            "optionContractMultiplier": 100,
+            "optionContractSymbol": "GFGC7800DI",
+            "optionFeeBps": 24.2,
+            "optionSell": {
+              "arrivalMidPrice": 265.0,
+              "coverage": 2.0,
+              "executableFull": true,
+              "executedQty": 20.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.38,
+              "notionalValue": 528516.0,
+              "targetQty": 10.0,
+              "totalCostBps": 52.2,
+              "visibleSlippageBps": 28.0,
+              "vwapPrice": 264.258
+            },
+            "optionTargetLots": 20,
+            "reasonCodes": [
+              "OK"
+            ],
+            "sell": {
+              "arrivalMidPrice": 7500.0,
+              "coverage": 1.0,
+              "executableFull": true,
+              "executedQty": 1000.0,
+              "isPartialLowerBound": false,
+              "level1ConcentrationAlert": false,
+              "level1ConcentrationRatio": 0.45,
+              "notionalValue": 7491000.0,
+              "targetQty": 1000.0,
+              "totalCostBps": 17.0,
+              "visibleSlippageBps": 12.0,
+              "vwapPrice": 7491.0
+            },
+            "sourceProvider": "PRIMARY_XOMS_WS",
+            "status": "VALID"
+          }
+        },
+        "side": "SELL"
+      }
+    },
+    {
+      "caseId": "case_9_unavailable_guardrail_null",
+      "expectedDto": {
+        "adjustedLots": null,
+        "adjustedMarginArs": null,
+        "asOfUtcSec": 1792078200,
+        "baseLots": 10,
+        "baseMarginArs": null,
+        "blocked": false,
+        "cclDispersionBufferPct": null,
+        "cclHaircut": null,
+        "combinedHaircut": null,
+        "contractMultiplier": 100.0,
+        "contractSymbol": "GFGC7500DI",
+        "depthCappedLots": null,
+        "depthParticipation": null,
+        "dr7ContradictionIndex": null,
+        "dr7Haircut": null,
+        "dr7ManskiWidth": null,
+        "effectiveTotalCostBps": null,
+        "estimatedExecutionCostArs": null,
+        "governance": {
+          "containsExperimentalSignals": false,
+          "executionAuthorized": false,
+          "level": "LEVEL_1_PRE_TRADE"
+        },
+        "liquidityHaircut": null,
+        "lotReductionRatio": null,
+        "marginCclStressBufferArs": null,
+        "marginPerLotArs": null,
+        "optionMidArs": null,
+        "rawHaircutLots": null,
+        "reasonCodes": [
+          "PRETRADE_GUARDRAIL_UNAVAILABLE"
+        ],
+        "side": "BUY",
+        "sizingStatus": "UNAVAILABLE",
+        "timestampUnit": "UTC_SECONDS",
+        "totalStressedMarginArs": null,
+        "visibleOptionSlippageBps": null
+      },
+      "input": {
+        "asOfUtcSec": 1792078200,
+        "baseLots": 10,
+        "contractMultiplier": 100,
+        "contractSymbol": "GFGC7500DI",
+        "dr7Confluence": null,
+        "marginPerLotArs": 22500.0,
+        "optionMidArs": 414.0,
+        "preTradeGuardrail": null,
+        "side": "BUY"
+      }
+    }
+  ],
+  "casesCount": 9,
+  "casesSha256": "53538e6bf2198e61a3570154b624400fb39c7b53a7f310cd0c521252366c767f",
+  "defaultParams": {
+    "cclDegradedHaircut": 0.75,
+    "cclOutlierHaircut": 0.5,
+    "cclStressSigmaMult": 3.0,
+    "depthParticipationConcentratedOrPartial": 0.5,
+    "depthParticipationFull": 0.8,
+    "dr7ContradictionHaircut": 0.65,
+    "dr7ContradictionThreshold": 0.6,
+    "dr7ManskiUncertaintyHaircut": 0.75,
+    "dr7ManskiWidthThreshold": 0.5,
+    "maxOptionSlippageBps": 150.0,
+    "unverifiedL2Haircut": 0.5
+  },
+  "generator": "tools/gen_ggal_pretrade_sizing_fixture.py",
+  "governance": {
+    "containsExperimentalSignals": false,
+    "executionAuthorized": false,
+    "level": "LEVEL_1_PRE_TRADE"
+  },
+  "schemaVersion": "f32-ggal-pretrade-sizing-reference-v1",
+  "tolerance": 1e-09
+}
