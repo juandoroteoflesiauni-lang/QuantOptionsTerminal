@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "directional-swing"
+version = "0.1.0"
+description = "F3-1 Causal Swing Directional Engine (DR-3) offline validation pipeline over DR-7 validation_harness"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "scipy",
+    "polars",
+    "duckdb",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/directional_swing"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "../validation_harness/src"]
+testpaths = ["tests"]
+cache_dir = ".pytest_cache"
+asyncio_default_fixture_loop_scope = "function"
