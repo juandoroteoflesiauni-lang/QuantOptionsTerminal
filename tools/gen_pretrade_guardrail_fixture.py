@@ -7,13 +7,14 @@ Pieza F2-7 — Oraculo independiente en Python 3 stdlib para el Guardrail Pre-Tr
   - Maquina determinista de overallStatus (CLEAR / CAUTION / BLOCKED / UNAVAILABLE).
 
 Restricciones estrictas:
-  - Solo libreria estandar de Python (`hashlib`, `json`, `math`, `pathlib`, `statistics`, `typing`).
+  - Solo libreria estandar de Python (`argparse`, `hashlib`, `json`, `math`, `pathlib`, `statistics`, `typing`).
   - Cero red, cero reloj del sistema, cero invocacion de codigo TypeScript.
   - Serializacion determinista UTF-8, LF, `allow_nan=False`, `sort_keys=True`, `indent=2`.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
@@ -1205,9 +1206,21 @@ def build_cases() -> dict[str, Any]:
     return {"guardrailCases": evaluated}
 
 
-def main() -> None:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Generate F2-7 Pre-Trade Guardrail reference fixture.")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional output path (defaults to fixtures/pretrade_guardrail_reference.json).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
-    out_path = repo_root / "fixtures" / "pretrade_guardrail_reference.json"
+    out_path = args.out if args.out is not None else (repo_root / "fixtures" / "pretrade_guardrail_reference.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     payload = build_cases()
@@ -1223,7 +1236,8 @@ def main() -> None:
     }
 
     serialized = json.dumps(document, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    out_path.write_bytes(serialized.encode("utf-8"))
+    with out_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(serialized)
     print(f"Wrote {out_path} (sha256={payload_sha256}, cases={len(payload['guardrailCases'])})")
 
 

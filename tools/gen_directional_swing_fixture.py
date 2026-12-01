@@ -9,13 +9,14 @@ Pieza F3-1 — Oraculo independiente en Python 3 stdlib para el Motor Direcciona
   - Cobertura aplicable, cotas deterministas de Manski en bps, compuertas de friccion y gobernanza Nivel 3.
 
 Restricciones estrictas:
-  - Solo libreria estandar de Python (`hashlib`, `json`, `math`, `pathlib`, `statistics`, `typing`).
+  - Solo libreria estandar de Python (`argparse`, `hashlib`, `json`, `math`, `pathlib`, `statistics`, `typing`).
   - Cero red, cero reloj del sistema, cero invocacion de codigo TypeScript.
   - Serializacion determinista UTF-8, LF, `allow_nan=False`, `sort_keys=True`, `indent=2`.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
@@ -1221,9 +1222,21 @@ def generate_fixture_payload() -> dict[str, Any]:
     }
 
 
-def main() -> None:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Generate F3-1 Directional Swing reference fixture.")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional output path (defaults to fixtures/directional_swing_reference.json).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
-    fixture_path = repo_root / "fixtures" / "directional_swing_reference.json"
+    fixture_path = args.out if args.out is not None else (repo_root / "fixtures" / "directional_swing_reference.json")
 
     payload = generate_fixture_payload()
     canonical_payload = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -1239,10 +1252,12 @@ def main() -> None:
 
     serialized = json.dumps(document, indent=2, sort_keys=True, allow_nan=False) + "\n"
     fixture_path.parent.mkdir(parents=True, exist_ok=True)
-    fixture_path.write_bytes(serialized.encode("utf-8"))
+    with fixture_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(serialized)
 
+    display_path = fixture_path.relative_to(repo_root).as_posix() if fixture_path.is_relative_to(repo_root) else str(fixture_path)
     print(
-        f"Generated {fixture_path.relative_to(repo_root).as_posix()} "
+        f"Generated {display_path} "
         f"(signals={len(payload['signalCases'])}, labels={len(payload['labelCases'])}, sha256={payload_sha256[:16]}...)"
     )
 

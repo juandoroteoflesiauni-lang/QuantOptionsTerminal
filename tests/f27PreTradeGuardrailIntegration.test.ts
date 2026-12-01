@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -635,20 +636,27 @@ describe('Pieza F2-7 · Guardrail Pre-Trade L2 (WTB), CCL LOO y Compuerta BYMA_L
       assertAllNullableMetricsAreNull(c8Dto, 'case8Dto');
     }
 
-    // Determinismo byte-a-byte al regenerar con python stdlib puro
+    // Determinismo byte-a-byte al regenerar con python stdlib puro en tmpdir (sin mutar working tree)
     const genSrc = readFileSync(GENERATOR_PATH, 'utf8');
     expect(genSrc).toContain('allow_nan=False');
     expect(genSrc).not.toMatch(
-      /^\s*(?:import|from)\s+(?!__future__|hashlib|json|math|pathlib|statistics|typing)\w+/m,
+      /^\s*(?:import|from)\s+(?!__future__|argparse|hashlib|json|math|pathlib|statistics|typing)\w+/m,
     );
     expect(genSrc).not.toMatch(/subprocess|os\.system|src\/core|src\/server/);
 
     const beforeBytes = readFileSync(FIXTURE_PATH);
     const beforeSha = createHash('sha256').update(beforeBytes).digest('hex');
-    execFileSync('python', [GENERATOR_PATH], { cwd: REPO_ROOT, stdio: 'pipe' });
-    const afterBytes = readFileSync(FIXTURE_PATH);
-    const afterSha = createHash('sha256').update(afterBytes).digest('hex');
-    expect(afterSha).toBe(beforeSha);
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'qot-f27-'));
+    const tmpOutPath = path.join(tmpDir, 'pretrade_guardrail_reference.json');
+    try {
+      execFileSync('python', [GENERATOR_PATH, '--out', tmpOutPath], { cwd: REPO_ROOT, stdio: 'pipe' });
+      const afterBytes = readFileSync(tmpOutPath);
+      const afterSha = createHash('sha256').update(afterBytes).digest('hex');
+      expect(Buffer.compare(beforeBytes, afterBytes)).toBe(0);
+      expect(afterSha).toBe(beforeSha);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('2. Auditoría estática y runtime de gobernanza Nivel 1 (cero señales EXPERIMENT_ONLY / Nivel 3 ni identificador kappa)', () => {

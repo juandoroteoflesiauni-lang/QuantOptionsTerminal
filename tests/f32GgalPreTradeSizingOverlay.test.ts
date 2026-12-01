@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { priceBsm } from '../src/core/options/blackScholes.js';
@@ -624,19 +625,29 @@ describe('Pieza F3-2 · Overlay Determinista de Sizing y Estrés de Margen en GG
       expect(fixture.defaultParams[k]).toBe(v);
     }
 
-    // Regeneración determinista byte-a-byte con python (tolerante a autocrlf inicial en checkout Windows)
-    const beforeNormalized = readFileSync(FIXTURE_PATH, 'utf8').replace(/\r\n/g, '\n');
-    execFileSync('python', [GENERATOR_PATH], { cwd: REPO_ROOT, stdio: 'pipe' });
-    const run1Buf = readFileSync(FIXTURE_PATH);
-    execFileSync('python', [GENERATOR_PATH], { cwd: REPO_ROOT, stdio: 'pipe' });
-    const run2Buf = readFileSync(FIXTURE_PATH);
-    expect(run2Buf.equals(run1Buf)).toBe(true);
-    const afterBytes = run2Buf.toString('utf8');
-    expect(afterBytes).toBe(beforeNormalized);
+    // Regeneración determinista byte-a-byte con python en tmpdir (sin mutar working tree ni normalizar \r\n)
+    const committedBytes = readFileSync(FIXTURE_PATH);
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'qot-f32-'));
+    const tmpOut1 = path.join(tmpDir, 'run1.json');
+    const tmpOut2 = path.join(tmpDir, 'run2.json');
+    try {
+      execFileSync('python', [GENERATOR_PATH, '--out', tmpOut1], { cwd: REPO_ROOT, stdio: 'pipe' });
+      const run1Buf = readFileSync(tmpOut1);
+      execFileSync('python', [GENERATOR_PATH, '--out', tmpOut2], { cwd: REPO_ROOT, stdio: 'pipe' });
+      const run2Buf = readFileSync(tmpOut2);
+      expect(Buffer.compare(run1Buf, run2Buf)).toBe(0);
+      expect(Buffer.compare(committedBytes, run1Buf)).toBe(0);
 
-    const parsedAfter = JSON.parse(afterBytes) as SizingReferenceFixture;
-    expect(parsedAfter.casesSha256).toBe(fixture.casesSha256);
-    expect(createHash('sha256').update(afterBytes, 'utf8').digest('hex').length).toBe(64);
+      const committedSha = createHash('sha256').update(committedBytes).digest('hex');
+      const run1Sha = createHash('sha256').update(run1Buf).digest('hex');
+      expect(run1Sha).toBe(committedSha);
+
+      const parsedAfter = JSON.parse(run1Buf.toString('utf8')) as SizingReferenceFixture;
+      expect(parsedAfter.casesSha256).toBe(fixture.casesSha256);
+      expect(run1Sha.length).toBe(64);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
 
     let globalMaxDiff = 0;
     for (const entry of fixture.cases) {

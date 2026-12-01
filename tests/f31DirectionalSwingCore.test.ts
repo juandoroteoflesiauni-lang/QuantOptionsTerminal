@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -193,35 +194,42 @@ describe('Pieza F3-1 — Motor Direccional Swing Causal (DR-3, 2–15 sesiones)'
     expect(fixture.schemaVersion).toBe('directional-swing-reference-v1');
     expect(fixture.tolerance).toBe(TOLERANCE);
 
-    execFileSync('python', [GENERATOR_PATH], {
-      cwd: REPO_ROOT,
-      stdio: 'pipe',
-      timeout: 15_000,
-    });
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'qot-f31-'));
+    const tmpOutPath = path.join(tmpDir, 'directional_swing_reference.json');
+    try {
+      execFileSync('python', [GENERATOR_PATH, '--out', tmpOutPath], {
+        cwd: REPO_ROOT,
+        stdio: 'pipe',
+        timeout: 15_000,
+      });
 
-    const regeneratedBytes = readFileSync(FIXTURE_PATH);
-    expect(regeneratedBytes.equals(fixtureRawBytes)).toBe(true);
+      const regeneratedBytes = readFileSync(tmpOutPath);
+      expect(Buffer.compare(fixtureRawBytes, regeneratedBytes)).toBe(0);
 
-    const regeneratedText = regeneratedBytes.toString('utf8');
-    expect(JSON_FORBIDDEN_NUMERIC_RE.test(regeneratedText)).toBe(false);
-    expect(FORBIDDEN_ALIAS_RE.test(regeneratedText)).toBe(false);
+      const regeneratedText = regeneratedBytes.toString('utf8');
+      expect(JSON_FORBIDDEN_NUMERIC_RE.test(regeneratedText)).toBe(false);
+      expect(FORBIDDEN_ALIAS_RE.test(regeneratedText)).toBe(false);
 
-    const parsed = JSON.parse(regeneratedText) as DirectionalReferenceFixture;
-    const shaCheck = createHash('sha256')
-      .update(
-        // Python sort_keys=True, separators=(',', ':')
-        execFileSync(
-          'python',
-          [
-            '-c',
-            "import json, pathlib; d=json.loads(pathlib.Path('fixtures/directional_swing_reference.json').read_text('utf-8')); print(json.dumps(d['payload'], sort_keys=True, separators=(',', ':'), allow_nan=False), end='')",
-          ],
-          { cwd: REPO_ROOT, encoding: 'utf8' },
-        ),
-        'utf8',
-      )
-      .digest('hex');
-    expect(parsed.payloadSha256).toBe(shaCheck);
+      const parsed = JSON.parse(regeneratedText) as DirectionalReferenceFixture;
+      const shaCheck = createHash('sha256')
+        .update(
+          // Python sort_keys=True, separators=(',', ':')
+          execFileSync(
+            'python',
+            [
+              '-c',
+              "import json, pathlib, sys; d=json.loads(pathlib.Path(sys.argv[1]).read_text('utf-8')); print(json.dumps(d['payload'], sort_keys=True, separators=(',', ':'), allow_nan=False), end='')",
+              tmpOutPath,
+            ],
+            { cwd: REPO_ROOT, encoding: 'utf8' },
+          ),
+          'utf8',
+        )
+        .digest('hex');
+      expect(parsed.payloadSha256).toBe(shaCheck);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('alcanza paridad <= 1e-9 contra el oráculo Python en los 16 escenarios de señal (US_FULL, ADR_DUAL, BYMA_LITE y bordes inválidos)', () => {

@@ -4,7 +4,7 @@ Pieza F3-2 — Oraculo independiente en Python 3 stdlib para el Overlay Determin
 de Sizing y Estres de Margen en GGAL Specialist (Motor 6/7 + PreTradeGuardrail F2-7 + DR-7 F2-5).
 
 Restricciones estrictas:
-  - Solo libreria estandar de Python (`hashlib`, `json`, `math`, `pathlib`, `typing`).
+  - Solo libreria estandar de Python (`argparse`, `hashlib`, `json`, `math`, `pathlib`, `typing`).
   - Cero red, cero reloj del sistema, cero invocacion de codigo TypeScript.
   - Gobernanza estricta Nivel 1 (`LEVEL_1_PRE_TRADE`, `executionAuthorized=False`,
     `containsExperimentalSignals=False`); cero senales experimentales de Nivel 3.
@@ -14,6 +14,7 @@ Restricciones estrictas:
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
@@ -981,9 +982,21 @@ def build_reference_cases() -> list[dict[str, Any]]:
     return cases
 
 
-def main() -> None:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Generate F3-2 GGAL Pre-Trade Sizing reference fixture.")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional output path (defaults to fixtures/ggal_pretrade_sizing_reference.json).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
-    out_path = repo_root / "fixtures" / "ggal_pretrade_sizing_reference.json"
+    out_path = args.out if args.out is not None else (repo_root / "fixtures" / "ggal_pretrade_sizing_reference.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     cases = build_reference_cases()
@@ -1007,9 +1020,11 @@ def main() -> None:
     }
 
     serialized = json.dumps(payload, allow_nan=False, sort_keys=True, indent=2) + "\n"
-    out_path.write_bytes(serialized.encode("utf-8"))
+    with out_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(serialized)
+    display_path = out_path.relative_to(repo_root).as_posix() if out_path.is_relative_to(repo_root) else str(out_path)
     print(
-        f"[F3-2 Oracle] Generated {out_path.relative_to(repo_root).as_posix()} "
+        f"[F3-2 Oracle] Generated {display_path} "
         f"({len(cases)} cases, sha256={cases_sha256[:16]}..., bytes={len(serialized.encode('utf-8'))})"
     )
 
