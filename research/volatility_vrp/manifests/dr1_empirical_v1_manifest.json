@@ -1,0 +1,145 @@
+{
+  "alternative_hypothesis": "Causal DR-1 Log-HAR-RV achieves strictly lower out-of-sample QLIKE loss by at least MRE=0.02 QLIKE units with consistent variance MSE / Campbell-Thompson R2_OOS / Clark-West gains and survives dependence-aware multiplicity control (Romano-Wolf FWER, Hansen SPA, 95% MCS, and synchronized circular shift).",
+  "author": "DR-1_VOLATILITY_VRP_ENGINE",
+  "baseline_model_id": "causal_rw20_and_expanding_mean_var_v1",
+  "candidate_model_ids": [
+    "dr1_log_har_rv_h2",
+    "dr1_log_har_rv_h5",
+    "dr1_log_har_rv_h10",
+    "dr1_log_har_rv_h15"
+  ],
+  "code_git_commit_sha": "3bd82a3085e1c9476d47167f6cd15c6a7498007d",
+  "created_at_utc": "2026-12-02T16:39:00Z",
+  "data_snapshot_version": "1a8ea23e9542068b516bfb5ad89dd52c3c95ee5b721712adbbb9a98f436d250e",
+  "date_range_sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "date_range_train_val": [
+    "2021-01-15",
+    "2026-05-27"
+  ],
+  "decision_thresholds": {
+    "bootstrap_replicates": 2000.0,
+    "embargo_bars": 15.0,
+    "eps": 1e-10,
+    "max_iv_staleness_sessions": 5.0,
+    "min_fit_observations": 60.0,
+    "min_oos_positive_fold_ratio": 0.6,
+    "min_power_gate": 0.6,
+    "minimum_relevant_effect": 0.02,
+    "nominal_alpha": 0.05,
+    "ridge_lambda": 0.0001,
+    "rw_window": 20.0,
+    "search_budget_trials": 1.0,
+    "target_power": 0.8,
+    "train_window_har": 252.0
+  },
+  "envelope_sha256": "361c1055f55638f96276feb92db7b79975f3cbb91b4d99b348bb3e97edcf4820",
+  "estimand": "Whole-date cross-sectional out-of-sample Patton (2011) QLIKE loss differential (benchmark minus Log-HAR-RV) and variance MSE / R2_OOS / Clark-West differentials across US_FULL, US_INDEX, and ADR_DUAL for H in {2, 5, 10, 15}, plus descriptive Causal Cones coverage and real ORATS IV30 VRP spread diagnostics.",
+  "experiment_id": "dr1_empirical_v1_confirmatory",
+  "feature_ids": [
+    "gk_with_overnight_var_1d",
+    "gk_with_overnight_var_5d",
+    "gk_with_overnight_var_22d"
+  ],
+  "horizon_bars": 5,
+  "horizon_bars_family": [
+    2,
+    5,
+    10,
+    15
+  ],
+  "hyperparameter_space_spec": {
+    "bootstrap_replicates": 2000,
+    "cone_horizons": [
+      2,
+      5,
+      10,
+      15,
+      21,
+      60
+    ],
+    "cone_lookback_obs": 252,
+    "cone_min_obs": 60,
+    "embargo_bars_min": 15,
+    "eps": 1e-10,
+    "expanding_window": false,
+    "jensen_correction": true,
+    "max_iv_staleness_sessions": 5,
+    "mcs_alpha": 0.05,
+    "min_fit_observations": 60,
+    "ridge_lambda": 0.0001,
+    "rw_window": 20,
+    "search_budget_trials": 1,
+    "train_window": 252,
+    "walkforward_cal_sessions": 126,
+    "walkforward_step_sessions": 126,
+    "walkforward_test_sessions": 126,
+    "walkforward_train_sessions": 504
+  },
+  "hypothesis": "H0: Causal DR-1 Log-HAR-RV (trainWindow=252, minFitObservations=60, ridgeLambda=1e-4, Jensen-corrected) provides no statistically or economically meaningful out-of-sample QLIKE loss improvement (>= MRE=0.02) over Causal RW20 or Expanding Mean Variance across H in {2, 5, 10, 15} over US_FULL, US_INDEX, and ADR_DUAL. | H1: Causal DR-1 Log-HAR-RV achieves strictly lower out-of-sample QLIKE loss by at least MRE=0.02 QLIKE units with consistent variance MSE / Campbell-Thompson R2_OOS / Clark-West gains and survives dependence-aware multiplicity control (Romano-Wolf FWER, Hansen SPA, 95% MCS, and synchronized circular shift).",
+  "iv30_source": "derivatives/orats_summaries/*.parquet:iv_30d_summary_dec",
+  "label_spec_version": "dr1_future_cc_mean_daily_variance_v1",
+  "manifest_sha256": "295471075c01f7c032f39bc086979ebb276d21be63e616a555bbc356c9316bc1",
+  "minimum_relevant_effect": 0.02,
+  "minimum_relevant_effect_rationale": "Patton (2011) QLIKE loss is scale-invariant: for proportional forecast variance ratio r = sigma_hat^2 / RV, QLIKE(r) = 1/r + log(r) - 1 approx 0.5*(r - 1)^2, so a 0.02 QLIKE improvement corresponds to ~10% relative RMS variance calibration gain (~200 bps variance-targeting efficiency), a meaningful hurdle above daily OHLC realized-variance noise.",
+  "multiple_testing_control": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "multiplicity_procedure": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "nominal_alpha": 0.05,
+  "null_hypothesis": "Causal DR-1 Log-HAR-RV (trainWindow=252, minFitObservations=60, ridgeLambda=1e-4, Jensen-corrected) provides no statistically or economically meaningful out-of-sample QLIKE loss improvement (>= MRE=0.02) over Causal RW20 or Expanding Mean Variance across H in {2, 5, 10, 15} over US_FULL, US_INDEX, and ADR_DUAL.",
+  "owner_engine": "DR-1",
+  "phase": "CONFIRMATORY",
+  "primary_metric": "qlike_loss_improvement",
+  "random_seed": 42,
+  "sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "secondary_metrics": [
+    "variance_mse_improvement",
+    "r2_oos_variance",
+    "r2_oos_log_variance",
+    "clark_west_t_stat",
+    "cone_empirical_coverage",
+    "vrp_spread_stats"
+  ],
+  "split_scheme": "NESTED_PURGED_WALK_FORWARD",
+  "survivorship_metadata": {
+    "delisted_count": 11,
+    "delisted_symbols": [
+      "ATVI",
+      "CERN",
+      "DFS",
+      "FRC",
+      "HES",
+      "MRO",
+      "PXD",
+      "SIVB",
+      "SPLK",
+      "TWTR",
+      "VMW"
+    ],
+    "selection_mode": "RETROSPECTIVE_QUOTA",
+    "total_symbols": 56
+  },
+  "target_definition": "dr1_future_cc_mean_daily_variance_v1",
+  "target_power": 0.8,
+  "train_window": [
+    "2021-01-15",
+    "2023-12-29"
+  ],
+  "universe_id": "US_FULL_AND_STRATA",
+  "universe_partitions": [
+    "US_FULL",
+    "US_INDEX",
+    "ADR_DUAL",
+    "BYMA_LITE"
+  ],
+  "universe_selection_mode": "RETROSPECTIVE_QUOTA",
+  "validation_window": [
+    "2024-01-02",
+    "2026-05-27"
+  ],
+  "version": "1.0.0"
+}
