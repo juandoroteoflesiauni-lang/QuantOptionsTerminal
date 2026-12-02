@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "volatility-vrp"
+version = "0.1.0"
+description = "F3-4 Causal Volatility, Log-HAR-RV, Cones & VRP Alignment (DR-1) offline validation pipeline over DR-7 validation_harness"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "scipy",
+    "polars",
+    "duckdb",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/volatility_vrp"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "../validation_harness/src"]
+testpaths = ["tests"]
+cache_dir = ".pytest_cache"
+asyncio_default_fixture_loop_scope = "function"
