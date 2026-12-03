@@ -1,0 +1,238 @@
+{
+  "alternative_hypothesis": "At least one strictly causal Log-HAR-IV candidate (v2a..v2e) achieves lower synchronized out-of-sample QLIKE loss by at least MRE=0.02 QLIKE units (with consistent variance MSE, MAE(ann_vol), Campbell-Thompson R2_OOS, Clark-West, and 95% MCS support) after full 60-hypothesis exploratory multiplicity control (Romano-Wolf stepdown FWER, Hansen SPA, and synchronized circular shift) with sufficient diagnostic power (0.80 target / 0.60 gate) to justify a separate preregistered confirmatory run.",
+  "author": "DR-1_VOLATILITY_VRP_ENGINE",
+  "baseline_model_id": "v1_log_har_rv_and_orats_iv30_calibrated",
+  "candidate_model_ids": [
+    "v2a_har_iv_roll252_jensen",
+    "v2b_har_iv_exp_jensen",
+    "v2c_har_iv_exp_duan",
+    "v2d_har_iv_exp_duan_ridge1",
+    "v2e_har_iv_roll252_duan_ridge1"
+  ],
+  "code_git_commit_sha": "68120f064fdc589499e0fe74553a821250d75112",
+  "created_at_utc": "2026-12-02T22:35:00Z",
+  "data_snapshot_version": "1a8ea23e9542068b516bfb5ad89dd52c3c95ee5b721712adbbb9a98f436d250e",
+  "date_range_sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "date_range_train_val": [
+    "2021-01-15",
+    "2026-05-27"
+  ],
+  "decision_thresholds": {
+    "bootstrap_replicates": 2000.0,
+    "embargo_bars": 15.0,
+    "eps": 1e-10,
+    "max_iv_staleness_sessions": 5.0,
+    "mcs_alpha": 0.05,
+    "min_fit_observations": 60.0,
+    "min_oos_positive_fold_ratio": 0.6,
+    "min_power_gate": 0.6,
+    "minimum_relevant_effect": 0.02,
+    "nominal_alpha": 0.05,
+    "ridge_lambda_high": 1.0,
+    "ridge_lambda_low": 0.0001,
+    "rw_window": 20.0,
+    "search_budget_trials": 5.0,
+    "target_power": 0.8,
+    "train_window_rolling": 252.0
+  },
+  "diagnostic_mde_spec": {
+    "family_sizes_M": [
+      1,
+      2,
+      4,
+      12
+    ],
+    "minimum_relevant_effect_qlike": 0.02,
+    "power_levels": [
+      0.8,
+      0.6
+    ]
+  },
+  "envelope_sha256": "2b6dba299ef4d521068d4f2e78a298d9a9bffc335342ff5c7f0ea9aea9c00099",
+  "estimand": "Whole-date cross-sectional out-of-sample Patton (2011) QLIKE loss differential (reference minus candidate) and variance MSE / MAE(ann_vol) / Campbell-Thompson R2_OOS / Clark-West differentials on the synchronized OOS panel across US_FULL, US_INDEX, and ADR_DUAL for H in {2, 5, 10, 15} (BYMA_LITE honestly documented as DATA_UNAVAILABLE), comparing 5 strictly causal Log-HAR-IV candidates (v2a..v2e) against 5 causal baselines (CAUSAL_RW20, EXPANDING_MEAN_VAR, V1_LOG_HAR_RV_ROLL252, ORATS_IV30_RAW, ORATS_IV30_CALIBRATED), plus 60-hypothesis exploratory multiplicity control (Romano-Wolf FWER, Hansen SPA), 95% MCS over all 10 models, diagnostic MDE at power 0.80 and 0.60, and economic VRP spread diagnostics.",
+  "experiment_id": "dr1_v2_log_har_iv_exploratory",
+  "feature_ids": [
+    "gk_with_overnight_var_1d",
+    "gk_with_overnight_var_5d",
+    "gk_with_overnight_var_22d",
+    "orats_iv30_daily_var_pit"
+  ],
+  "governance_flags": {
+    "exploratory_only": true,
+    "implement_authorized": false,
+    "is_holdout_consumed": false,
+    "sealed_holdout_access_forbidden": true
+  },
+  "horizon_bars": 5,
+  "horizon_bars_family": [
+    2,
+    5,
+    10,
+    15
+  ],
+  "hyperparameter_space_spec": {
+    "baseline_model_ids": [
+      "CAUSAL_RW20",
+      "EXPANDING_MEAN_VAR",
+      "V1_LOG_HAR_RV_ROLL252",
+      "ORATS_IV30_RAW",
+      "ORATS_IV30_CALIBRATED"
+    ],
+    "bootstrap_replicates": 2000,
+    "candidate_configs": {
+      "v2a_har_iv_roll252_jensen": {
+        "eps": 1e-10,
+        "min_fit_observations": 60,
+        "penalize_intercept": false,
+        "retransformation": "jensen_gaussian",
+        "ridge_lambda": 0.0001,
+        "train_window": 252,
+        "window_mode": "rolling_252"
+      },
+      "v2b_har_iv_exp_jensen": {
+        "eps": 1e-10,
+        "min_fit_observations": 60,
+        "penalize_intercept": false,
+        "retransformation": "jensen_gaussian",
+        "ridge_lambda": 0.0001,
+        "train_window": 252,
+        "window_mode": "expanding"
+      },
+      "v2c_har_iv_exp_duan": {
+        "eps": 1e-10,
+        "min_fit_observations": 60,
+        "penalize_intercept": false,
+        "retransformation": "duan_smearing",
+        "ridge_lambda": 0.0001,
+        "train_window": 252,
+        "window_mode": "expanding"
+      },
+      "v2d_har_iv_exp_duan_ridge1": {
+        "eps": 1e-10,
+        "min_fit_observations": 60,
+        "penalize_intercept": false,
+        "retransformation": "duan_smearing",
+        "ridge_lambda": 1.0,
+        "train_window": 252,
+        "window_mode": "expanding"
+      },
+      "v2e_har_iv_roll252_duan_ridge1": {
+        "eps": 1e-10,
+        "min_fit_observations": 60,
+        "penalize_intercept": false,
+        "retransformation": "duan_smearing",
+        "ridge_lambda": 1.0,
+        "train_window": 252,
+        "window_mode": "rolling_252"
+      }
+    },
+    "embargo_bars_min": 15,
+    "eps": 1e-10,
+    "max_iv_staleness_sessions": 5,
+    "mcs_alpha": 0.05,
+    "min_fit_observations": 60,
+    "orats_iv30_calibrated_config": {
+      "eps": 1e-10,
+      "min_fit_observations": 60,
+      "penalize_intercept": false,
+      "retransformation": "duan_smearing",
+      "ridge_lambda": 0.0001,
+      "window_mode": "expanding"
+    },
+    "penalize_intercept": false,
+    "retransformation_modes": [
+      "jensen_gaussian",
+      "duan_smearing"
+    ],
+    "ridge_lambda_grid": [
+      0.0001,
+      1.0
+    ],
+    "rw_window": 20,
+    "search_budget_trials": 5,
+    "train_window": 252,
+    "walkforward_cal_sessions": 126,
+    "walkforward_step_sessions": 126,
+    "walkforward_test_sessions": 126,
+    "walkforward_train_sessions": 504,
+    "window_modes": [
+      "rolling_252",
+      "expanding"
+    ]
+  },
+  "hypothesis": "H0: Adding strictly point-in-time ORATS IV30, expanding estimation windows, Duan smearing retransformation, or Ridge regularization (lambda=1.0) to DR-1 Log-HAR-RV (candidates v2a..v2e) provides no statistically or economically meaningful out-of-sample QLIKE loss improvement (>= MRE=0.02) over V1 Log-HAR-RV, Causal RW20, Expanding Mean Variance, or raw/calibrated ORATS IV30 across H in {2, 5, 10, 15} over US_FULL, US_INDEX, and ADR_DUAL. | H1: At least one strictly causal Log-HAR-IV candidate (v2a..v2e) achieves lower synchronized out-of-sample QLIKE loss by at least MRE=0.02 QLIKE units (with consistent variance MSE, MAE(ann_vol), Campbell-Thompson R2_OOS, Clark-West, and 95% MCS support) after full 60-hypothesis exploratory multiplicity control (Romano-Wolf stepdown FWER, Hansen SPA, and synchronized circular shift) with sufficient diagnostic power (0.80 target / 0.60 gate) to justify a separate preregistered confirmatory run.",
+  "iv30_source": "derivatives/orats_summaries/*.parquet:iv_30d_summary_dec",
+  "label_spec_version": "dr1_future_cc_mean_daily_variance_v1",
+  "manifest_sha256": "a574019b28da21385e2c56c154573a8eb6669ce204cab46f47551ec2253a6c0d",
+  "minimum_relevant_effect": 0.02,
+  "minimum_relevant_effect_rationale": "Patton (2011) QLIKE loss is scale-invariant: for proportional forecast variance ratio r = sigma_hat^2 / RV, QLIKE(r) = 1/r + log(r) - 1 approx 0.5*(r - 1)^2, so a 0.02 QLIKE improvement corresponds to ~10% relative RMS variance calibration gain (~200 bps variance-targeting efficiency). Exploratory diagnostic MDE is additionally reported at power 0.80 (target) and 0.60 (minimum gate) for confirmatory family sizes M in {1, 2, 4, 12}.",
+  "multiple_testing_control": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "multiplicity_procedure": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "nominal_alpha": 0.05,
+  "null_hypothesis": "Adding strictly point-in-time ORATS IV30, expanding estimation windows, Duan smearing retransformation, or Ridge regularization (lambda=1.0) to DR-1 Log-HAR-RV (candidates v2a..v2e) provides no statistically or economically meaningful out-of-sample QLIKE loss improvement (>= MRE=0.02) over V1 Log-HAR-RV, Causal RW20, Expanding Mean Variance, or raw/calibrated ORATS IV30 across H in {2, 5, 10, 15} over US_FULL, US_INDEX, and ADR_DUAL.",
+  "owner_engine": "DR-1",
+  "phase": "EXPLORATORY",
+  "primary_metric": "qlike_loss_improvement",
+  "random_seed": 42,
+  "sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "secondary_metrics": [
+    "variance_mse_improvement",
+    "mae_vol_ann",
+    "r2_oos_variance",
+    "r2_oos_log_variance",
+    "clark_west_t_stat",
+    "mcs_95_inclusion",
+    "vrp_spread_economic_diagnostics"
+  ],
+  "split_scheme": "NESTED_PURGED_WALK_FORWARD",
+  "survivorship_metadata": {
+    "byma_lite_status": "DATA_UNAVAILABLE",
+    "delisted_count": 11,
+    "delisted_symbols": [
+      "ATVI",
+      "CERN",
+      "DFS",
+      "FRC",
+      "HES",
+      "MRO",
+      "PXD",
+      "SIVB",
+      "SPLK",
+      "TWTR",
+      "VMW"
+    ],
+    "selection_mode": "RETROSPECTIVE_QUOTA",
+    "total_symbols": 56
+  },
+  "target_definition": "dr1_future_cc_mean_daily_variance_v1",
+  "target_power": 0.8,
+  "train_window": [
+    "2021-01-15",
+    "2023-12-29"
+  ],
+  "universe_id": "US_FULL_AND_STRATA",
+  "universe_partition_notes": {
+    "ADR_DUAL": "12 dual-listed ADR instruments in pilot_universe.json",
+    "BYMA_LITE": "DATA_UNAVAILABLE (0 local BYMA RTH 1D files on disk; zero synthetic fabrication)",
+    "US_FULL": "44 US equity and ETF instruments in pilot_universe.json",
+    "US_INDEX": "6 US index ETF instruments (strict subset of US_FULL)"
+  },
+  "universe_partitions": [
+    "US_FULL",
+    "US_INDEX",
+    "ADR_DUAL",
+    "BYMA_LITE"
+  ],
+  "universe_selection_mode": "RETROSPECTIVE_QUOTA",
+  "validation_window": [
+    "2024-01-02",
+    "2026-05-27"
+  ],
+  "version": "2.0.0-exploratory"
+}

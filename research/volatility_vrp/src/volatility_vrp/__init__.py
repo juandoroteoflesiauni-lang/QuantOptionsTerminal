@@ -53,6 +53,19 @@ from volatility_vrp.engine import (
     evaluate_causal_har_forecast_series,
     evaluate_vrp_alignment,
 )
+from volatility_vrp.har_iv_exploratory import (
+    ALL_EVALUATED_MODEL_IDS,
+    BASELINE_MODEL_IDS,
+    CANDIDATE_MODEL_IDS,
+    HarIvForecastPointPy,
+    HarIvModelSpec,
+    V2_CANDIDATE_SPECS,
+    evaluate_all_dr1_v2_models_for_symbol,
+    evaluate_causal_har_iv_series,
+    evaluate_orats_iv30_calibrated_series,
+    evaluate_orats_iv30_raw_series,
+    solve_ridge_linear_system,
+)
 from volatility_vrp.pipeline import (
     PipelineResolution,
     VolatilityAssetSeries,
@@ -64,6 +77,9 @@ from volatility_vrp.pipeline import (
 
 __all__ = [
     "ALL_DR1_UNIVERSES",
+    "ALL_EVALUATED_MODEL_IDS",
+    "BASELINE_MODEL_IDS",
+    "CANDIDATE_MODEL_IDS",
     "CONE_HORIZONS",
     "DEFAULT_MAX_IV_STALENESS_SESSIONS",
     "EARLY_RTH_DURATION_SEC",
@@ -73,6 +89,7 @@ __all__ = [
     "ORATS_IV30_TENOR_TRADING_DAYS",
     "REGULAR_RTH_DURATION_SEC",
     "TRADING_DAYS_PER_YEAR",
+    "V2_CANDIDATE_SPECS",
     "VOLATILITY_CONTEXT_GOVERNANCE_META",
     "VOLATILITY_EXPERIMENTAL_GOVERNANCE_META",
     "VOLATILITY_HORIZONS",
@@ -84,6 +101,8 @@ __all__ = [
     "HarEstimatorMode",
     "HarForecastResultPy",
     "HarForecastStatus",
+    "HarIvForecastPointPy",
+    "HarIvModelSpec",
     "LoadedDr1Preregistration",
     "LoadedVolatilityDataset",
     "OratsIv30Observation",
@@ -109,11 +128,16 @@ __all__ = [
     "compute_data_snapshot_sha256",
     "compute_rolling_window_volatilities",
     "default_oracle_data_root",
+    "evaluate_all_dr1_v2_models_for_symbol",
     "evaluate_causal_har_forecast",
     "evaluate_causal_har_forecast_series",
+    "evaluate_causal_har_iv_series",
+    "evaluate_orats_iv30_calibrated_series",
+    "evaluate_orats_iv30_raw_series",
     "evaluate_vrp_alignment",
     "load_dr1_empirical_manifest",
     "load_pit_volatility_dataset",
     "run_volatility_validation_experiment",
     "seal_dr1_manifest_envelope",
+    "solve_ridge_linear_system",
 ]
