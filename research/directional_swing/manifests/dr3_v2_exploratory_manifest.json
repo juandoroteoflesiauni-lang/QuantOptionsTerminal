@@ -1,0 +1,208 @@
+{
+  "alternative_hypothesis": "Causal orthogonalized DR-3 v2 achieves strictly positive Murphy BSS (Resolution > Reliability, delta >= MRE) and survives Romano-Wolf FWER, Hansen SPA, MCS 95% and circular-shift inference against parsimonious baselines.",
+  "author": "DR-3_SWING_ENGINE",
+  "baseline_model_id": "const_050_causal_base_rate_and_simple_rs_spy_1f",
+  "candidate_model_ids": [
+    "v2a_ortho_raw",
+    "v2b_ortho_platt",
+    "v2c_ortho_isotonic_pava",
+    "v2d_ortho_temp_shrink"
+  ],
+  "code_git_commit_sha": "4b66367d288499004a08308127f0539ad555cfe7",
+  "created_at_utc": "2026-12-03T15:40:00Z",
+  "data_snapshot_version": "93451be0e040ab14a5a2a22054ded2b3b52b969e79150f5cefe4e5a9d77a267c",
+  "date_range_sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "date_range_train_val": [
+    "2021-01-15",
+    "2026-05-27"
+  ],
+  "decision_thresholds": {
+    "alpha": 0.05,
+    "beta_clip_max": 2.5,
+    "beta_clip_min": 0.25,
+    "beta_min_obs": 40.0,
+    "beta_shrinkage": 0.7,
+    "beta_window": 60.0,
+    "bootstrap_replicates": 2000.0,
+    "circular_shifts": 2000.0,
+    "cost_bps_adr_dual": 20.0,
+    "cost_bps_byma_lite": 35.0,
+    "cost_bps_us_full_ex_spy": 10.0,
+    "embargo_bars": 15.0,
+    "isotonic_clip_max": 0.99,
+    "isotonic_clip_min": 0.01,
+    "logit_l2_lambda": 1.0,
+    "mcs_alpha": 0.05,
+    "min_oos_positive_fold_ratio": 0.6,
+    "min_power_gate": 0.6,
+    "minimum_relevant_effect": 0.005,
+    "minimum_relevant_effect_brier": 0.00125,
+    "nominal_alpha": 0.05,
+    "platt_l2_lambda": 0.0001,
+    "search_budget_trials": 8.0,
+    "target_power": 0.8,
+    "temp_shrink_min": 1.0
+  },
+  "diagnostic_mde_spec": {
+    "family_sizes_M": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "holdout_sessions_nominal": 126,
+    "mre_brier_vs_const050": 0.00125,
+    "mre_bss": 0.005,
+    "power_levels": [
+      0.8,
+      0.6
+    ]
+  },
+  "envelope_sha256": "6fd3a32db933a40a20ec780f9bf4454666c8d0f74c95e0ffac9c29dc3e9a96ac",
+  "estimand": "Market-neutral excess return sign over SPY (EXCESS_SIMPLE and causal shrinkage BETA_HEDGED) across H in {2, 5, 10, 15}",
+  "experiment_id": "dr3_v2_market_neutral_exploratory",
+  "feature_ids": [
+    "axis1_rs_spy_20d_rank",
+    "axis1_rs_spy_5d_rank",
+    "axis2_avwap_ema20_ext_ortho",
+    "axis2_short_rev_ortho",
+    "axis3_vol_regime_ortho"
+  ],
+  "governance_flags": {
+    "exploratory_only": true,
+    "implement_authorized": false,
+    "is_holdout_consumed": false,
+    "sealed_holdout_access_forbidden": true
+  },
+  "horizon_bars": 5,
+  "horizon_bars_family": [
+    2,
+    5,
+    10,
+    15
+  ],
+  "hyperparameter_space_spec": {
+    "abstention_taus": [
+      0.0,
+      0.03,
+      0.05
+    ],
+    "axis1_standardization_mode": "train_robust_z",
+    "baseline_model_ids": [
+      "CONST_050",
+      "CAUSAL_BASE_RATE",
+      "SIMPLE_RS_SPY_1F"
+    ],
+    "beta_clip": [
+      0.25,
+      2.5
+    ],
+    "beta_min_obs": 40,
+    "beta_prior": 1.0,
+    "beta_shrinkage": 0.7,
+    "beta_window": 60,
+    "bootstrap_replicates": 2000,
+    "candidate_model_ids": [
+      "v2a_ortho_raw",
+      "v2b_ortho_platt",
+      "v2c_ortho_isotonic_pava",
+      "v2d_ortho_temp_shrink"
+    ],
+    "circular_shifts": 2000,
+    "embargo_bars": 15,
+    "estimands": [
+      "EXCESS_SIMPLE",
+      "BETA_HEDGED"
+    ],
+    "isotonic_clip": [
+      0.01,
+      0.99
+    ],
+    "logit_l2_lambda": 1.0,
+    "penalize_intercept": false,
+    "platt_l2_lambda": 0.0001,
+    "raw_feature_ids": [
+      "rs_spy_20d",
+      "rs_spy_5d",
+      "dist_ema20_atr",
+      "excess_2d_rev",
+      "vol_regime_z"
+    ],
+    "round_trip_cost_bps": {
+      "ADR_DUAL": 20.0,
+      "BYMA_LITE": 35.0,
+      "US_FULL_EX_SPY": 10.0
+    },
+    "search_budget_trials": 8,
+    "standardization_clip": [
+      -5.0,
+      5.0
+    ],
+    "supported_axis1_modes": [
+      "train_robust_z",
+      "cross_sectional_date_rank"
+    ],
+    "temp_shrink_max": 100.0,
+    "temp_shrink_min": 1.0,
+    "walkforward_cal_sessions": 126,
+    "walkforward_expanding": true,
+    "walkforward_expected_oos_folds": 4,
+    "walkforward_step_sessions": 126,
+    "walkforward_test_sessions": 126,
+    "walkforward_train_sessions": 504
+  },
+  "hypothesis": "H0: Orthogonalized market-neutral swing classifiers calibrated causally in fold cal provide no statistically or economically significant Brier Skill Score improvement over constant 0.50, causal base rate, or a 1-feature SPY relative-strength benchmark across H in {2, 5, 10, 15}. | H1: Causal orthogonalized DR-3 v2 achieves strictly positive Murphy BSS (Resolution > Reliability, delta >= MRE) and survives Romano-Wolf FWER, Hansen SPA, MCS 95% and circular-shift inference against parsimonious baselines.",
+  "label_spec_version": "dr3_v2_spy_excess_and_beta_hedged_sign_v1",
+  "manifest_sha256": "7752bf67324c6db5b0684c0be6b9c75b3b82c511c14ab8dfe0d7d955e4d45af2",
+  "minimum_relevant_effect": 0.005,
+  "minimum_relevant_effect_rationale": "Murphy Brier Skill Score (BSS) improvement >= 0.005 over CONST_050 (equivalent to absolute Brier score reduction >= 0.00125 on 0.25), evaluated alongside diagnostic MDE at power 0.80 (target) and 0.60 (minimum gate) across confirmatory family sizes M in {1, 2, 4, 8}.",
+  "multiple_testing_control": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "multiplicity_procedure": "ROMANO_WOLF_STEPDOWN_AND_HANSEN_SPA",
+  "nominal_alpha": 0.05,
+  "null_hypothesis": "Orthogonalized market-neutral swing classifiers calibrated causally in fold cal provide no statistically or economically significant Brier Skill Score improvement over constant 0.50, causal base rate, or a 1-feature SPY relative-strength benchmark across H in {2, 5, 10, 15}.",
+  "owner_engine": "DR-3",
+  "phase": "EXPLORATORY",
+  "primary_metric": "brier_skill_score_vs_const050",
+  "random_seed": 42,
+  "sealed_holdout": [
+    "2026-05-28",
+    "2026-11-24"
+  ],
+  "secondary_metrics": [
+    "brier_skill_vs_simple_rs_1f",
+    "murphy_resolution",
+    "murphy_reliability",
+    "log_loss_improvement",
+    "selective_abstention_bss",
+    "selective_coverage",
+    "effective_rank_gain",
+    "net_excess_return_bps"
+  ],
+  "split_scheme": "NESTED_PURGED_WALK_FORWARD",
+  "target_definition": "dr3_v2_spy_excess_and_beta_hedged_sign_v1",
+  "target_power": 0.8,
+  "train_window": [
+    "2021-01-15",
+    "2023-12-29"
+  ],
+  "universe_id": "US_FULL_EX_SPY_AND_ADR_DUAL",
+  "universe_partition_notes": {
+    "ADR_DUAL": "12 dual-listed ADR instruments in pilot_universe.json evaluated against SPY",
+    "BYMA_LITE": "DATA_UNAVAILABLE (0 local BYMA RTH 1D files on disk; zero synthetic fabrication)",
+    "US_FULL_EX_SPY": "43 US equity and ETF instruments in pilot_universe.json strictly excluding SPY benchmark"
+  },
+  "universe_partitions": [
+    "US_FULL_EX_SPY",
+    "ADR_DUAL",
+    "BYMA_LITE"
+  ],
+  "universe_selection_mode": "RETROSPECTIVE_QUOTA",
+  "validation_window": [
+    "2024-01-02",
+    "2026-05-27"
+  ],
+  "version": "2.0.0-exploratory"
+}
