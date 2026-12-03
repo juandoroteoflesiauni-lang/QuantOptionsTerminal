@@ -15,7 +15,7 @@ import {
   type MultiHorizonVpLiveSeed,
   type MultiHorizonVpLiveState,
 } from '../../../src/core/microstructure/multiHorizonVolumeProfile';
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createCanonicalMonthLiveState, updateCanonicalMonthLive, projectCanonicalMonthLive, quoteCanonicalMonthLive,
   canonicalMonthLiveBucket,
   type CanonicalMonthLiveState } from '../../../src/core/avwapCanonicalMonth';
@@ -95,6 +95,9 @@ import {
 import { InstitutionalAvwapContextPanel } from './stock-detail/InstitutionalAvwapContextPanel';
 import { Dr7ConfluencePanel } from './stock-detail/Dr7ConfluencePanel';
 import { PreTradeGuardrailPanel } from './stock-detail/PreTradeGuardrailPanel';
+const Dr1VolatilityContextPanel = React.lazy(
+  () => import('./stock-detail/Dr1VolatilityContextPanel'),
+);
 import { CompanyLogo } from './common/CompanyLogo';
 import { LiveClockBadge } from './common/LiveClockBadge';
 import { projectLiveEma } from '../../../src/core/ema';
@@ -2549,6 +2552,21 @@ export const StockDetailView: React.FC<{
           snapshot={stockDetail.preTradeGuardrail}
           defaultExpanded={false}
         />
+      )}
+
+      {(isArMarket
+        ? stockDetail?.dr1VolatilityContext !== undefined && stockDetail.dr1VolatilityContext !== null
+        : usSnap?.dr1VolatilityContext !== undefined && usSnap.dr1VolatilityContext !== null) && (
+        <Suspense fallback={null}>
+          <Dr1VolatilityContextPanel
+            snapshot={
+              isArMarket
+                ? (stockDetail?.dr1VolatilityContext ?? null)
+                : (usSnap?.dr1VolatilityContext ?? null)
+            }
+            defaultExpanded={false}
+          />
+        </Suspense>
       )}
 
       <section className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">

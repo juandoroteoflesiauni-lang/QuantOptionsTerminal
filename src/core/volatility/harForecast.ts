@@ -22,8 +22,8 @@ import {
   normalizeZero,
 } from './estimators.js';
 import {
+  isHarForecastHorizon,
   isValidVolatilityUtcSec,
-  isVolatilityHorizon,
   TRADING_DAYS_PER_YEAR,
   VOLATILITY_EXPERIMENTAL_GOVERNANCE,
   type DailyOhlcVariancePoint,
@@ -407,7 +407,7 @@ export function evaluateCausalHarForecastSeries(
   const rwWindow = config.rwWindow ?? DEFAULT_HAR_RW_WINDOW;
   const bymaMaxSessions = config.bymaLiteMaxSessions ?? DEFAULT_BYMA_LITE_HAR_MAX_SESSIONS;
 
-  const validHorizon = isVolatilityHorizon(horizon);
+  const validHorizon = isHarForecastHorizon(horizon);
   const validHyperparams =
     Number.isInteger(trainWindow) &&
     trainWindow >= HAR_PARAM_COUNT + 1 &&
@@ -728,11 +728,12 @@ export function evaluateCausalHarForecastSeries(
 }
 
 /**
- * Evalúa el pronóstico causal `Log-HAR-RV` en el último instante disponible (`bars.length - 1`).
+ * Evalúa el pronóstico causal `Log-HAR-RV` en `asOfIndex ?? bars.length - 1`.
  */
 export function evaluateCausalHarForecast(
   bars: readonly VolatilityBarInput[],
   config: HarForecastConfig,
+  asOfIndex?: number,
 ): HarForecastResult {
   const defaultMode: HarEstimatorMode =
     config.universe === 'BYMA_LITE' && config.bymaLiteGateStatus !== 'ENABLED'
@@ -751,7 +752,21 @@ export function evaluateCausalHarForecast(
     });
   }
 
-  const series = evaluateCausalHarForecastSeries(bars, config);
+  const targetIdx = asOfIndex ?? bars.length - 1;
+  if (!Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= bars.length) {
+    return buildAbstainHarResult({
+      asOfUtcSec: Number.NaN,
+      config,
+      estimatorMode: defaultMode,
+      fitSampleSize: 0,
+      rwBaselineDailyVariance: Number.NaN,
+      rwBaselineVolAnn: Number.NaN,
+      reasonCodes: ['INVALID_HAR_HYPERPARAMETERS'],
+    });
+  }
+
+  const prefixBars = targetIdx === bars.length - 1 ? bars : bars.slice(0, targetIdx + 1);
+  const series = evaluateCausalHarForecastSeries(prefixBars, config);
   const last = series[series.length - 1];
   if (last === undefined) {
     return buildAbstainHarResult({

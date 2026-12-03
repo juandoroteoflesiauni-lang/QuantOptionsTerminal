@@ -125,6 +125,11 @@ export default defineConfig({
               priority: 21,
             },
             {
+              name: 'mod-dr1-volatility',
+              test: /[\\/]web[\\/]src[\\/]components[\\/]stock-detail[\\/](?:Dr1VolatilityContextPanel\.tsx|dr1VolatilityViewModel\.ts)$/,
+              priority: 21,
+            },
+            {
               name: 'mod-stock-detail',
               test: /[\\/]web[\\/]src[\\/]components[\\/](?:StockDetailView\.tsx|StockDetailSymbolSelector\.tsx|stock-detail[\\/](?:ExecutionBottomDeck|GexStrikeProfileChart|SyncedLowerPaneChart|stockDetailMath)\.(?:ts|tsx))$/,
               priority: 20,

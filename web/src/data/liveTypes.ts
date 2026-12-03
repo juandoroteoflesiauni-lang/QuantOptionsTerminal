@@ -71,6 +71,29 @@ import type {
   WalkTheBookSideSummaryDto,
   WalkTheBookSourceProvider,
 } from '../../../src/core/econometrics/types.js';
+import type {
+  ConeHorizon,
+  ConeHorizonStatus,
+  Dr1ConeCalibrationNote,
+  Dr1ConeHorizonContextDto,
+  Dr1ConeMethod,
+  Dr1ConesBlockStatus,
+  Dr1ConesContextBlockDto,
+  Dr1ContextReasonCode,
+  Dr1IvCollapseGuardDto,
+  Dr1IvCollapseGuardReasonCode,
+  Dr1IvCollapseGuardStatus,
+  Dr1Level1ContextGovernanceMeta,
+  Dr1RvReferenceSource,
+  Dr1VolatilityContextDto,
+  Dr1VolatilityContextOverallStatus,
+  Dr1VrpDualContextBlockDto,
+  Dr1VrpDualReasonCode,
+  Dr1VrpDualStatus,
+  Dr1VrpSpreadRegime,
+  VolatilityRegime,
+  VolatilityUniverse,
+} from '../../../src/core/volatility/index.js';
 
 export type {
   ConfluenceVectorStatus,
@@ -114,6 +137,27 @@ export type {
   WalkTheBookGuardrailStatus,
   WalkTheBookSideSummaryDto,
   WalkTheBookSourceProvider,
+  ConeHorizon,
+  ConeHorizonStatus,
+  Dr1ConeCalibrationNote,
+  Dr1ConeHorizonContextDto,
+  Dr1ConeMethod,
+  Dr1ConesBlockStatus,
+  Dr1ConesContextBlockDto,
+  Dr1ContextReasonCode,
+  Dr1IvCollapseGuardDto,
+  Dr1IvCollapseGuardReasonCode,
+  Dr1IvCollapseGuardStatus,
+  Dr1Level1ContextGovernanceMeta,
+  Dr1RvReferenceSource,
+  Dr1VolatilityContextDto,
+  Dr1VolatilityContextOverallStatus,
+  Dr1VrpDualContextBlockDto,
+  Dr1VrpDualReasonCode,
+  Dr1VrpDualStatus,
+  Dr1VrpSpreadRegime,
+  VolatilityRegime,
+  VolatilityUniverse,
 };
 
 export type FeedStatus = 'LIVE' | 'EOD_CIERRE' | 'DIFERIDO_20M' | 'PARTIAL' | 'NO_DATA';
@@ -471,6 +515,7 @@ export interface ArStockDetailResponse {
   readonly institutionalEngines?: ArStockInstitutionalEnginesDto | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
+  readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
   readonly orderBook5Levels?: OrderBook5LevelsDto | null;
   readonly orderBookCi?: OrderBook5LevelsDto | null;
   readonly rofexFrontContract?: PrimaryDlrContractDto | null;
@@ -1724,6 +1769,7 @@ export interface UsSnapshotResponseDto {
   readonly usEquityPanel?: EquityPanelAnalyticsDto | null;
   readonly institutionalAvwapContext?: InstitutionalAvwapConfluenceContextDto | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
+  readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
   readonly optionsChain?: {
     readonly selectedExpirationDate?: string | null;
     readonly selectionReason?: string | null;

@@ -28,6 +28,10 @@ export const VOLATILITY_HORIZONS = [2, 5, 10, 15] as const;
 
 export type VolatilityHorizon = (typeof VOLATILITY_HORIZONS)[number];
 
+export const EXTENDED_HAR_HORIZONS = [2, 5, 10, 15, 21] as const;
+
+export type HarForecastHorizon = VolatilityHorizon | 21;
+
 export const CONE_HORIZONS = [2, 5, 10, 15, 21, 60] as const;
 
 export type ConeHorizon = (typeof CONE_HORIZONS)[number];
@@ -156,7 +160,7 @@ export interface RollingWindowVolatilityPointDto {
 
 export interface HarForecastConfig {
   readonly universe: VolatilityUniverse;
-  readonly horizonBars: VolatilityHorizon;
+  readonly horizonBars: HarForecastHorizon;
   readonly trainWindow?: number;
   readonly expandingWindow?: boolean;
   readonly minFitObservations?: number;
@@ -171,7 +175,7 @@ export interface HarForecastResult {
   readonly asOfUtcSec: number;
   readonly timestampUnit: 'UTC_SECONDS';
   readonly universe: VolatilityUniverse;
-  readonly horizonBars: VolatilityHorizon;
+  readonly horizonBars: HarForecastHorizon;
   readonly status: HarForecastStatus;
   readonly estimatorMode: HarEstimatorMode;
   readonly fitSampleSize: number;
@@ -192,7 +196,7 @@ export interface HarForecastDto {
   readonly asOfUtcSec: number | null;
   readonly timestampUnit: 'UTC_SECONDS';
   readonly universe: VolatilityUniverse;
-  readonly horizonBars: VolatilityHorizon;
+  readonly horizonBars: HarForecastHorizon;
   readonly status: HarForecastStatus;
   readonly estimatorMode: HarEstimatorMode;
   readonly fitSampleSize: number;
@@ -311,6 +315,10 @@ export interface VrpAlignmentDto {
 
 export function isVolatilityHorizon(value: number): value is VolatilityHorizon {
   return value === 2 || value === 5 || value === 10 || value === 15;
+}
+
+export function isHarForecastHorizon(value: number): value is HarForecastHorizon {
+  return value === 2 || value === 5 || value === 10 || value === 15 || value === 21;
 }
 
 export function isConeHorizon(value: number): value is ConeHorizon {

@@ -224,6 +224,12 @@ import {
   type WalkTheBookSourceProvider,
 } from '../core/econometrics/index.js';
 import {
+  evaluateDr1VolatilityContext,
+  toDr1VolatilityContextDto,
+  type Dr1VolatilityContextDto,
+  type VolatilityBarInput,
+} from '../core/volatility/index.js';
+import {
   buildPitBarsFromClosedOhlcv,
   computeEmaRibbonSignedScore,
   Dr7ConfluenceRuntime,
@@ -954,6 +960,7 @@ export interface ArStockDetailResponse {
   readonly rofexFrontContract?: PrimaryDlrContractDto | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
+  readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
   readonly providerErrors: readonly string[];
 }
 
@@ -8428,6 +8435,71 @@ export class ArgentinaMarketRuntime {
           return toPreTradeGuardrailSnapshotDto(guardrailSnap);
         })();
 
+    const dr1VolatilityContext: Dr1VolatilityContextDto | null =
+      isBond || feedStatus === 'EOD_CIERRE' || feedStatus === 'NO_DATA'
+        ? null
+        : (() => {
+            const arDr1CclRate =
+              sanitizePositive(overview.cclMedian) ??
+              sanitizePositive(adrBars?.cclUsed) ??
+              sanitizePositive(normalizedStock?.cclImplicit) ??
+              null;
+            const dr1ArBars: VolatilityBarInput[] = [];
+            let prevTs = -Infinity;
+            for (const b of recentBars) {
+              const ts = Math.floor(b.time);
+              if (
+                !Number.isFinite(ts) ||
+                ts <= 0 ||
+                ts >= 1e11 ||
+                ts <= prevTs ||
+                !Number.isFinite(b.open) ||
+                !Number.isFinite(b.high) ||
+                !Number.isFinite(b.low) ||
+                !Number.isFinite(b.close) ||
+                !Number.isFinite(b.volume) ||
+                b.open <= 0 ||
+                b.high <= 0 ||
+                b.low <= 0 ||
+                b.close <= 0 ||
+                b.volume < 0
+              ) {
+                continue;
+              }
+              const maxOc = Math.max(b.open, b.close);
+              const minOc = Math.min(b.open, b.close);
+              if (b.high < maxOc || b.low > minOc || b.high < b.low) {
+                continue;
+              }
+              prevTs = ts;
+              dr1ArBars.push({
+                timestampUtcSec: ts,
+                open: b.open,
+                high: b.high,
+                low: b.low,
+                close: b.close,
+                volume: b.volume,
+                notionalVolumeArs: b.volume === 0 ? 0 : b.volume * b.close,
+                cclRate: arDr1CclRate,
+                isOfficialTradingDay: true,
+                isMissingBar: false,
+              });
+            }
+            if (dr1ArBars.length < 60) {
+              return null;
+            }
+            const arDr1BymaLiteGateStatus =
+              preTradeGuardrail?.bymaLiteGate.gateStatus ?? arBymaLiteGate?.gateStatus ?? null;
+            const dr1Snap = evaluateDr1VolatilityContext({
+              symbol,
+              universe: 'BYMA_LITE',
+              bars: dr1ArBars,
+              impliedVolAnn: Number.NaN,
+              bymaLiteGateStatus: arDr1BymaLiteGateStatus,
+            });
+            return toDr1VolatilityContextDto(dr1Snap);
+          })();
+
     const response: ArStockDetailResponse = {
       asOfUtcSec: nowSec,
       feedStatus,
@@ -8467,6 +8539,7 @@ export class ArgentinaMarketRuntime {
       rofexFrontContract,
       dr7Confluence,
       preTradeGuardrail,
+      dr1VolatilityContext,
       providerErrors,
     };
     if (!forceRefresh) {

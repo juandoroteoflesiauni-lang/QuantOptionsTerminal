@@ -237,6 +237,13 @@ import {
 } from '../core/terminal/serializer.js';
 import type { Dr7ConfluenceSnapshotDto } from '../core/confluence/index.js';
 import {
+  evaluateDr1VolatilityContext,
+  toDr1VolatilityContextDto,
+  type Dr1VolatilityContextDto,
+  type VolatilityBarInput,
+  type VolatilityUniverse,
+} from '../core/volatility/index.js';
+import {
   buildPitBarsFromClosedOhlcv,
   computeEmaRibbonSignedScore,
   Dr7ConfluenceRuntime,
@@ -1199,6 +1206,7 @@ export interface TerminalSnapshotResponse {
   readonly catalysts?: SerializedSymbolCatalystsDto | null;
   readonly institutionalAvwapContext?: JsonSafeValue<InstitutionalAvwapSnapshotDto> | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
+  readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
   readonly dataQuality: SnapshotDataQuality;
 }
 
@@ -1761,6 +1769,118 @@ export const US_ADR_TICKERS: readonly string[] = [
   'CRESY',
   'IRS',
 ] as const;
+
+const DR1_US_INDEX_EXTRA_SYMBOLS: ReadonlySet<string> = new Set<string>(['EEM']);
+
+const DR1_ADR_DUAL_SYMBOLS: ReadonlySet<string> = new Set<string>([
+  ...US_ADR_TICKERS,
+  'MELI',
+  'GLOB',
+  'DESP',
+  'VIST',
+]);
+
+function classifyDr1UsVolatilityUniverse(
+  canonicalSymbol: string,
+  isIndex: boolean,
+): VolatilityUniverse {
+  const stripped = canonicalSymbol.startsWith('I:')
+    ? canonicalSymbol.slice(2).toUpperCase()
+    : canonicalSymbol.toUpperCase();
+  if (isIndex || isIndexOrEtfSymbol(canonicalSymbol) || DR1_US_INDEX_EXTRA_SYMBOLS.has(stripped)) {
+    return 'US_INDEX';
+  }
+  if (DR1_ADR_DUAL_SYMBOLS.has(stripped)) {
+    return 'ADR_DUAL';
+  }
+  return 'US_FULL';
+}
+
+function buildDr1VolatilityBarsFromOhlcv(bars: readonly Bar[]): readonly VolatilityBarInput[] {
+  const out: VolatilityBarInput[] = [];
+  let prevTs = -Infinity;
+  for (const b of bars) {
+    const ts = Math.floor(b.time);
+    if (
+      !Number.isFinite(ts) ||
+      ts <= 0 ||
+      ts >= 1e11 ||
+      ts <= prevTs ||
+      !Number.isFinite(b.open) ||
+      !Number.isFinite(b.high) ||
+      !Number.isFinite(b.low) ||
+      !Number.isFinite(b.close) ||
+      !Number.isFinite(b.volume) ||
+      b.open <= 0 ||
+      b.high <= 0 ||
+      b.low <= 0 ||
+      b.close <= 0 ||
+      b.volume < 0
+    ) {
+      continue;
+    }
+    const maxOc = Math.max(b.open, b.close);
+    const minOc = Math.min(b.open, b.close);
+    if (b.high < maxOc || b.low > minOc || b.high < b.low) {
+      continue;
+    }
+    prevTs = ts;
+    out.push({
+      timestampUtcSec: ts,
+      open: b.open,
+      high: b.high,
+      low: b.low,
+      close: b.close,
+      volume: b.volume,
+    });
+  }
+  return out;
+}
+
+function parseIsoDateToUtcSec(isoDate: string | null | undefined): number | null {
+  if (typeof isoDate !== 'string') return null;
+  const trimmed = isoDate.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  const ms = Date.UTC(year, month - 1, day);
+  if (!Number.isFinite(ms)) return null;
+  const check = new Date(ms);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() + 1 !== month ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return Math.floor(ms / 1_000);
+}
+
+function computeOratsIvAgeSessions(
+  providerTradeDate: string | null | undefined,
+  dr1Bars: readonly VolatilityBarInput[],
+  evalSecUs: number,
+): number | null {
+  const oratsDaySec = parseIsoDateToUtcSec(providerTradeDate);
+  if (oratsDaySec === null || dr1Bars.length === 0) return null;
+  const evalDaySec = Math.floor(evalSecUs / 86_400) * 86_400;
+  if (oratsDaySec > evalDaySec + 86_400) return null;
+  let newerSessions = 0;
+  for (let i = dr1Bars.length - 1; i >= 0; i -= 1) {
+    const bar = dr1Bars[i];
+    if (bar === undefined) continue;
+    const barDaySec = Math.floor(bar.timestampUtcSec / 86_400) * 86_400;
+    if (barDaySec > oratsDaySec) {
+      newerSessions += 1;
+    } else {
+      break;
+    }
+  }
+  return newerSessions;
+}
 
 /**
  * Universo completo suscrito por tick (WS `T.<símbolo>` + batch REST):
@@ -5146,6 +5266,11 @@ export class MarketRuntime {
   private readonly injectedMarketHarness: boolean;
   private readonly institutionalAvwapRuntime: InstitutionalAvwapRuntime;
   private readonly dr7ConfluenceRuntime = new Dr7ConfluenceRuntime();
+  private readonly cachedOratsIv30dBySymbol = new Map<
+    string,
+    { readonly iv30dDec: number; readonly providerTradeDate: string | null }
+  >();
+  private readonly dr1DailyBarsBySymbol = new Map<string, readonly VolatilityBarInput[]>();
   private readonly enableInstitutionalAvwapRefresh: boolean;
 
   private get fmpConfig(): FmpConfig {
@@ -7744,9 +7869,130 @@ export class MarketRuntime {
     };
   }
 
+  private recordCachedOratsIv30d(
+    canonicalSymbol: string,
+    iv30dDec: number,
+    providerTradeDate: string | null,
+  ): void {
+    if (!Number.isFinite(iv30dDec) || iv30dDec <= 0) return;
+    this.cachedOratsIv30dBySymbol.set(canonicalSymbol, {
+      iv30dDec,
+      providerTradeDate,
+    });
+    if (this.cachedOratsIv30dBySymbol.size > 256) {
+      const oldestKey = this.cachedOratsIv30dBySymbol.keys().next().value;
+      if (oldestKey !== undefined) this.cachedOratsIv30dBySymbol.delete(oldestKey);
+    }
+  }
+
+  private recordDr1DailyBars(
+    canonicalSymbol: string,
+    dr1Bars: readonly VolatilityBarInput[],
+  ): void {
+    this.dr1DailyBarsBySymbol.set(canonicalSymbol, dr1Bars);
+    if (this.dr1DailyBarsBySymbol.size > 256) {
+      const oldestKey = this.dr1DailyBarsBySymbol.keys().next().value;
+      if (oldestKey !== undefined) this.dr1DailyBarsBySymbol.delete(oldestKey);
+    }
+  }
+
+  private readCachedOratsIv30d(
+    canonicalSymbol: string,
+  ): { readonly iv30dDec: number; readonly providerTradeDate: string | null } | null {
+    const direct = this.cachedOratsIv30dBySymbol.get(canonicalSymbol);
+    if (direct !== undefined) {
+      return direct;
+    }
+    const cachedSurface = this.usVolSurfaceCache.get(`us:vol-surface:${canonicalSymbol}`)?.response;
+    if (cachedSurface === undefined) {
+      return null;
+    }
+    const surf = cachedSurface.surface;
+    if (
+      surf.status !== 'UNAVAILABLE' &&
+      typeof surf.iv30d === 'number' &&
+      Number.isFinite(surf.iv30d) &&
+      surf.iv30d > 0
+    ) {
+      return {
+        iv30dDec: surf.iv30d,
+        providerTradeDate:
+          surf.providerTradeDate ?? surf.tradeDate ?? cachedSurface.providerTradeDate ?? null,
+      };
+    }
+    const rank = cachedSurface.ivRank;
+    if (
+      rank.status !== 'UNAVAILABLE' &&
+      typeof rank.row.iv === 'number' &&
+      Number.isFinite(rank.row.iv) &&
+      rank.row.iv > 0
+    ) {
+      return {
+        iv30dDec: rank.row.iv,
+        providerTradeDate:
+          rank.providerTradeDate ?? rank.row.tradeDate ?? cachedSurface.providerTradeDate ?? null,
+      };
+    }
+    return null;
+  }
+
+  private evaluateUsDr1VolatilityContext(
+    canonicalSymbol: string,
+    isIndex: boolean,
+    dr1Bars: readonly VolatilityBarInput[],
+    evalSecUs: number,
+  ): Dr1VolatilityContextDto | null {
+    if (dr1Bars.length === 0) {
+      return null;
+    }
+    const cachedOrats = this.readCachedOratsIv30d(canonicalSymbol);
+    const impliedVolAnn = cachedOrats !== null ? cachedOrats.iv30dDec : Number.NaN;
+    const ivAgeSessions =
+      cachedOrats !== null
+        ? computeOratsIvAgeSessions(cachedOrats.providerTradeDate, dr1Bars, evalSecUs)
+        : null;
+    const snap = evaluateDr1VolatilityContext({
+      symbol: canonicalSymbol,
+      universe: classifyDr1UsVolatilityUniverse(canonicalSymbol, isIndex),
+      bars: dr1Bars,
+      impliedVolAnn,
+      ivAgeSessions,
+    });
+    return toDr1VolatilityContextDto(snap);
+  }
+
   private overlayLiveSnapshot(base: TerminalSnapshotResponse): TerminalSnapshotResponse {
+    let resolvedDr1: Dr1VolatilityContextDto | null = base.dr1VolatilityContext ?? null;
+    let dr1Updated = false;
+    const cachedOrats = this.readCachedOratsIv30d(base.symbol);
+    if (cachedOrats !== null) {
+      const cachedBars = this.dr1DailyBarsBySymbol.get(base.symbol);
+      if (cachedBars !== undefined && cachedBars.length > 0) {
+        const expectedAge = computeOratsIvAgeSessions(
+          cachedOrats.providerTradeDate,
+          cachedBars,
+          Math.floor(base.asOfUtcSec),
+        );
+        if (
+          resolvedDr1 === null ||
+          resolvedDr1.vrpDual.impliedVolAnn !== cachedOrats.iv30dDec ||
+          resolvedDr1.vrpDual.ivAgeSessions !== expectedAge
+        ) {
+          resolvedDr1 = this.evaluateUsDr1VolatilityContext(
+            base.symbol,
+            base.isIndex,
+            cachedBars,
+            Math.floor(base.asOfUtcSec),
+          );
+          dr1Updated = true;
+        }
+      }
+    }
+
     const liveBySymbol = new Map(this.getLiveUsQuotes().map((quote) => [quote.symbol, quote]));
-    if (liveBySymbol.size === 0) return base;
+    if (liveBySymbol.size === 0) {
+      return dr1Updated ? { ...base, dr1VolatilityContext: resolvedDr1 } : base;
+    }
     const unifiedQuotes = base.marketContext.unifiedQuotes.map((quote) => {
       const live = liveBySymbol.get(quote.ticker.toUpperCase());
       if (live === undefined) return quote;
@@ -7777,6 +8023,7 @@ export class MarketRuntime {
     const vix = liveBySymbol.get('I:VIX');
     return {
       ...base,
+      ...(dr1Updated ? { dr1VolatilityContext: resolvedDr1 } : {}),
       marketContext: {
         ...base.marketContext,
         unifiedQuotes,
@@ -7906,6 +8153,20 @@ export class MarketRuntime {
       }),
       this.oratsClient.fetchIvRank(canonicalSymbol, forceRefresh),
     ]);
+
+    if (surface.status !== 'UNAVAILABLE' && Number.isFinite(surface.iv30d) && surface.iv30d > 0) {
+      this.recordCachedOratsIv30d(
+        canonicalSymbol,
+        surface.iv30d,
+        surface.providerTradeDate ?? surface.tradeDate ?? null,
+      );
+    } else if (ivRank.status !== 'UNAVAILABLE' && Number.isFinite(ivRank.row.iv) && ivRank.row.iv > 0) {
+      this.recordCachedOratsIv30d(
+        canonicalSymbol,
+        ivRank.row.iv,
+        ivRank.providerTradeDate ?? ivRank.row.tradeDate ?? null,
+      );
+    }
 
     const surfaceOk = surface.status === 'OPERATIONAL';
     const ivRankOk = ivRank.status === 'OPERATIONAL';
@@ -11296,6 +11557,15 @@ export class MarketRuntime {
       featureHistoryMatrix: null,
     });
 
+    const dr1DailyBars = buildDr1VolatilityBarsFromOhlcv(closedDailyUs);
+    this.recordDr1DailyBars(canonicalSymbol, dr1DailyBars);
+    const dr1VolatilityContext = this.evaluateUsDr1VolatilityContext(
+      canonicalSymbol,
+      isIndex,
+      dr1DailyBars,
+      evalSecUs,
+    );
+
     const response: TerminalSnapshotResponse = {
       status: envelope.envelopeStatus === 'OK' && warnings.length === 0 ? 'OK' : 'PARTIAL',
       feedMode,
@@ -11369,6 +11639,7 @@ export class MarketRuntime {
         ? { institutionalAvwapContext: sanitizeJsonValue(institutionalAvwapCtx) }
         : {}),
       dr7Confluence,
+      dr1VolatilityContext,
       dataQuality: {
         ownSolvedIvContracts,
         providerFallbackIvContracts,
