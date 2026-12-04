@@ -1,0 +1,4 @@
+*.parquet
+*.duckdb
+*.wal
+test-tmp/
