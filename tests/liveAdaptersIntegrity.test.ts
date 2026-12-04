@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fixture from '../fixtures/live_adapters_integrity_reference.json' with { type: 'json' };
 import probeSelectionFixture from '../fixtures/probe_byma_selection_reference.json' with { type: 'json' };
 import {
@@ -1121,6 +1121,7 @@ describe('P0-1 · Independent Live Diagnostic Probe CLI & summary contract', () 
                   }
                 });
               },
+              ping: () => undefined,
               close: () => undefined,
             };
             queueMicrotask(() => sock.onOpen?.());
@@ -1277,6 +1278,7 @@ describe('P0-1 · Independent Live Diagnostic Probe CLI & summary contract', () 
                   });
                 }
               },
+              ping: () => undefined,
               close: () => undefined,
             };
             queueMicrotask(() => sock.onOpen?.());
@@ -1303,6 +1305,108 @@ describe('P0-1 · Independent Live Diagnostic Probe CLI & summary contract', () 
         }),
       );
     } finally {
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  });
+
+  it('sends the exact XOMS subscription and a control ping, captures Md, and bounds sanitized diagnostics', async () => {
+    const tempBase = mkdtempSync(join(tmpdir(), 'qot-xoms-ws-test-'));
+    const sessionToken = 'test-xoms-session-secret';
+    const unknownToken = 'test-opaque-provider-token';
+    const startMs = Date.parse('2026-12-04T15:30:00.000Z');
+    const products = [
+      { marketId: 'ROFX', symbol: 'MERV - XMEV - GGAL - 24hs' },
+      { marketId: 'ROFX', symbol: 'MERV - XMEV - GFGC4600DI - 24hs' },
+    ];
+    const sent: string[] = [];
+    const controlPings: number[] = [];
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(startMs);
+    try {
+      const probe = runLiveFeedDiagnosticProbe(
+        { sessionLabel: 'S_xoms_control', durationMin: 0.4, providers: ['xoms'], bymaSymbols: [] },
+        {
+          env: {
+            PRIMARY_API_URL: 'https://primary.example.test',
+            PRIMARY_WS_URL: 'wss://primary.example.test/ws',
+            PRIMARY_USERNAME: 'test-username',
+            PRIMARY_PASSWORD: 'test-password',
+          },
+          baseOutputDir: tempBase,
+          registerSignals: false,
+          logFn: () => undefined,
+          httpFn: (url) => {
+            const headers = url.endsWith('/auth/getToken') ? { 'x-auth-token': sessionToken } : {};
+            const body = url.endsWith('/rest/instruments/all')
+              ? { instruments: products.map((instrumentId) => ({ instrumentId })) }
+              : { status: 'OK', marketData: { LA: { price: 4625 } } };
+            return Promise.resolve({ ok: true, status: 200, headers, text: JSON.stringify(body) });
+          },
+          wsFactory: () => {
+            const receive = (payload: unknown): void => {
+              sock.onMessage?.(JSON.stringify(payload));
+            };
+            const md = (): void => {
+              receive({ type: 'Md', timestamp: Date.now(), instrumentId: products[0], marketData: { BI: [{ price: 4620, size: 3 }] } });
+            };
+            const sock: ProbeWsSocketLike = {
+              onOpen: null,
+              onMessage: null,
+              onClose: null,
+              onError: null,
+              send: (payload) => {
+                sent.push(payload);
+                receive({ type: 'Ack', status: 'OK', description: `Subscribed ${sessionToken}`, token: unknownToken });
+                receive({ type: 'Notice', status: 'OK', description: 'long notice '.repeat(100) });
+                sock.onMessage?.(unknownToken);
+                for (let i = 0; i < 40; i += 1) receive({ type: 'Ack', status: 'OK' });
+                md();
+              },
+              ping: () => {
+                controlPings.push(Date.now() - startMs);
+                md();
+              },
+              close: () => undefined,
+            };
+            queueMicrotask(() => sock.onOpen?.());
+            return sock;
+          },
+        },
+      );
+      await vi.advanceTimersByTimeAsync(19_999);
+      const pingsBeforeDeadline = [...controlPings];
+      await vi.advanceTimersByTimeAsync(4_001);
+      const { summary } = await probe;
+
+      expect(sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([{
+        type: 'smd', level: 1, depth: 5, entries: ['BI', 'OF', 'LA', 'OP', 'CL', 'SE', 'HI', 'LO', 'NV', 'OI', 'EV', 'TV'], products,
+      }]);
+      expect(pingsBeforeDeadline).toEqual([]);
+      expect(controlPings).toEqual([20_000]);
+      expect(summary.configuration).toMatchObject({ xomsLevel: 1, xomsDepth: 5 });
+      expect(summary.providers.xoms.observationsValid).toBe(2);
+      expect(summary.captureQuality.recordsByChannel['xoms_ws']).toBe(2);
+      expect(summary.errors).toEqual([]);
+      expect(summary.providers.xoms.details['wsDiagnostics']).toEqual({ received: 43, recorded: 32, errors: 0, invalidMessages: 0 });
+
+      const eventText = readFileSync(join(summary.session.outputDir, 'probe_events.jsonl'), 'utf8');
+      expect(eventText).not.toContain(sessionToken);
+      expect(eventText).not.toContain(unknownToken);
+      const events = eventText.trim().split('\n').map((line) => JSON.parse(line) as {
+        eventType: string; payload: { type: string | null; status: string | null; message: string | null; format: string };
+      });
+      expect(events).toHaveLength(32);
+      expect(events[0]).toMatchObject({ eventType: 'WS_NON_MD', payload: { type: 'Ack', status: 'OK' } });
+      expect(events[1]?.payload.message).toHaveLength(192);
+      expect(events[2]).toMatchObject({ eventType: 'WS_NON_MD', payload: { format: 'text', message: null } });
+      const marketData = readFileSync(join(summary.session.outputDir, 'xoms_ws.jsonl'), 'utf8');
+      const mdLines = marketData.trim().split('\n');
+      expect(mdLines).toHaveLength(2);
+      for (const line of mdLines) {
+        expect(JSON.parse(line) as unknown).toMatchObject({ channel: 'ws:smd:level1_depth5', eventType: 'Md' });
+      }
+    } finally {
+      vi.useRealTimers();
       rmSync(tempBase, { recursive: true, force: true });
     }
   });

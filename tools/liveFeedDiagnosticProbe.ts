@@ -79,6 +79,7 @@ export interface ProbeWsSocketLike {
   onClose: ((code: number, reason: string) => void) | null;
   onError: ((err: unknown) => void) | null;
   send: (payload: string) => void;
+  ping: () => void;
   close: (code?: number, reason?: string) => void;
 }
 
@@ -150,8 +151,8 @@ export interface ProbeSummaryReport {
     readonly data912PollIntervalMs: number;
     readonly data912LiveEndpoints: readonly string[];
     readonly data912HistoricalTargets: readonly string[];
-    readonly xomsLevel: 2;
-    readonly xomsDepth: 5;
+    readonly xomsLevel: typeof XOMS_SMD_LEVEL;
+    readonly xomsDepth: typeof XOMS_SMD_DEPTH;
   };
   readonly captureQuality: {
     readonly totalRecordsWritten: number;
@@ -211,6 +212,11 @@ const DATA912_LIVE_ENDPOINTS: readonly string[] = [
 ];
 const XOMS_DEFAULT_SPOT_SYMBOL = 'MERV - XMEV - GGAL - 24hs';
 const XOMS_WS_HEARTBEAT_MS = 20_000;
+const XOMS_WS_DIAGNOSTIC_LIMIT = 32;
+const XOMS_WS_DIAGNOSTIC_TEXT_LIMIT = 192;
+// Eco XOMS published Md at level 1 with depth 5. Level 2 opened but sent no Md.
+const XOMS_SMD_LEVEL = 1;
+const XOMS_SMD_DEPTH = 5;
 const XOMS_SMD_ENTRIES: readonly string[] = [
   'BI',
   'OF',
@@ -481,6 +487,9 @@ function defaultProbeWsFactory(): ProbeWsFactory {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(payload);
         }
+      },
+      ping: () => {
+        if (ws.readyState === WebSocket.OPEN) ws.ping();
       },
       close: (code, reason) => {
         try {
@@ -1300,7 +1309,7 @@ export async function runLiveFeedDiagnosticProbe(
     const seq = sink.write({
       fileKey: 'xoms_ws',
       provider: 'xoms',
-      channel: 'ws:smd:level2_depth5',
+      channel: `ws:smd:level${String(XOMS_SMD_LEVEL)}_depth${String(XOMS_SMD_DEPTH)}`,
       symbol,
       eventType: 'Md',
       receiveTimeMs: receiveMs,
@@ -2132,12 +2141,14 @@ export async function runLiveFeedDiagnosticProbe(
           }
 
           xomsMetricsState.subscribedProducts = products;
+          const wsDiagnostics = { received: 0, recorded: 0, errors: 0, invalidMessages: 0 };
           providerTracking.xoms.started = true;
           providerTracking.xoms.status = 'ACTIVE_COMPLETED';
           providerTracking.xoms.windowStartMs = nowMsFn();
           providerTracking.xoms.details = {
             discoverySource: xomsMetricsState.discoverySource,
             subscribedProducts: products,
+            wsDiagnostics,
           };
           startedProvidersCount += 1;
 
@@ -2166,8 +2177,8 @@ export async function runLiveFeedDiagnosticProbe(
               sock.send(
                 JSON.stringify({
                   type: 'smd',
-                  level: 2,
-                  depth: 5,
+                  level: XOMS_SMD_LEVEL,
+                  depth: XOMS_SMD_DEPTH,
                   entries: [...XOMS_SMD_ENTRIES],
                   products,
                 }),
@@ -2176,7 +2187,7 @@ export async function runLiveFeedDiagnosticProbe(
               hbTimer = setInterval(() => {
                 if (stopping) return;
                 try {
-                  sock.send(JSON.stringify({ type: 'ping' }));
+                  sock.ping();
                 } catch {
                   // Close/error listeners handle transport failure
                 }
@@ -2186,25 +2197,63 @@ export async function runLiveFeedDiagnosticProbe(
             sock.onMessage = (text) => {
               if (stopping) return;
               const rxMs = nowMsFn();
+              let parsed: unknown;
               try {
-                const parsed: unknown = JSON.parse(text);
-                if (!isRecord(parsed)) return;
-                if (parsed['type'] === 'Md' && isRecord(parsed['marketData'])) {
-                  providerTracking.xoms.windowEndMs = rxMs;
-                  ingestXomsMdFrame(parsed, rxMs);
-                  return;
-                }
-                const statusStr = typeof parsed['status'] === 'string' ? parsed['status'].trim().toUpperCase() : '';
-                if (statusStr === 'ERROR') {
-                  const desc =
-                    typeof parsed['description'] === 'string' && parsed['description'].trim() !== ''
-                      ? parsed['description'].trim()
-                      : 'XOMS WS error frame';
-                  recordError('xoms', 'ws_smd', desc);
-                }
+                parsed = JSON.parse(text);
               } catch {
-                // Non-JSON heartbeat ignored
+                parsed = undefined;
               }
+              const frame = isRecord(parsed) ? parsed : null;
+              if (frame?.['type'] === 'Md' && isRecord(frame['marketData'])) {
+                providerTracking.xoms.windowEndMs = rxMs;
+                ingestXomsMdFrame(frame, rxMs);
+                return;
+              }
+
+              const diagnosticText = (value: unknown): string | null => {
+                if (typeof value !== 'string' || value.trim() === '') return null;
+                const safe = redactSecrets(value.trim(), getSecrets());
+                if (/(?:\b(?:Bearer|Basic)\s+|(?:token|cookie|secret|password|api[-_ ]?key|authorization|credential|session[-_ ]?id)\s*[:=]|[\w.~+/-]{24,})/i.test(safe)) {
+                  return '[REDACTED]';
+                }
+                return safe.slice(0, XOMS_WS_DIAGNOSTIC_TEXT_LIMIT);
+              };
+              const type = diagnosticText(frame?.['type']);
+              const status = diagnosticText(frame?.['status'])?.toUpperCase() ?? null;
+              // Unstructured messages can carry an opaque credential. Record their shape only.
+              const plainReply = parsed === undefined && /^(?:OK|ACK|PING|PONG|INVALID_MESSAGE)$/i.test(text.trim())
+                ? text.trim()
+                : null;
+              const message = diagnosticText(frame?.['description'] ?? frame?.['message'] ?? plainReply);
+              const code = diagnosticText(frame?.['code'] ?? frame?.['errorCode']);
+              const invalidMessage = [message, code, status, type]
+                .some((value) => value?.toUpperCase() === 'INVALID_MESSAGE');
+              const isError = status === 'ERROR' || invalidMessage;
+              wsDiagnostics.received += 1;
+              if (isError) wsDiagnostics.errors += 1;
+              if (invalidMessage) wsDiagnostics.invalidMessages += 1;
+              if (wsDiagnostics.recorded >= XOMS_WS_DIAGNOSTIC_LIMIT) return;
+              wsDiagnostics.recorded += 1;
+              const errorMessage = message ?? code ?? 'XOMS WS error frame';
+              if (isError) errors.push({ atMs: rxMs, provider: 'xoms', phase: 'ws_smd', message: errorMessage });
+              sink.write({
+                fileKey: 'probe_events',
+                provider: 'xoms',
+                channel: 'lifecycle:ws_smd',
+                symbol: null,
+                eventType: isError ? 'ERROR' : 'WS_NON_MD',
+                receiveTimeMs: rxMs,
+                providerEventTimeMs: null,
+                payload: {
+                  phase: 'ws_smd',
+                  format: frame !== null ? 'json_object' : parsed === undefined ? 'text' : 'other_json',
+                  textBytes: Buffer.byteLength(text),
+                  type,
+                  status,
+                  code,
+                  message: isError ? errorMessage : message,
+                },
+              });
             };
             sock.onClose = (code, reason) => {
               clearHb();
@@ -2696,8 +2745,8 @@ export async function runLiveFeedDiagnosticProbe(
       data912PollIntervalMs,
       data912LiveEndpoints: DATA912_LIVE_ENDPOINTS,
       data912HistoricalTargets: ['/historical/cedears/NVDA', '/historical/cedears/AAPL'],
-      xomsLevel: 2,
-      xomsDepth: 5,
+      xomsLevel: XOMS_SMD_LEVEL,
+      xomsDepth: XOMS_SMD_DEPTH,
     },
     captureQuality: {
       totalRecordsWritten: sink.totalWritten,
