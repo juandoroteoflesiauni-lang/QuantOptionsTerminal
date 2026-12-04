@@ -6,3 +6,8 @@
 - Nunca modifiques ni debilites un test existente para que pase. Si un test falla por un cambio intencional, lístalo con el antes y el después y espera mi aprobación.
 - Un commit por pieza, con su test. Al cerrar cada pieza ejecuta "npm run verify" y pega la salida literal, no un resumen.
 - No avances a otra pieza sin mi confirmación. No inventes requisitos: si algo no está en SPEC.md, pregúntame.
+
+## Engineer rules
+- For anything bigger than one file, write a short plan and wait for my OK before you edit. If the work goes wrong, stop and plan again. Don't patch a bad plan.
+- Before you say done, run something that can fail: the tests, the build, or the page in a real browser. Show me the output. If you could not run it, say UNTESTED.
+- When I correct you, add one short line about it to this file. Keep the file under 200 lines: if a line no longer helps, delete it.
