@@ -7,6 +7,7 @@ import math
 import socket
 from datetime import date, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import duckdb
 import polars as pl
@@ -44,8 +45,23 @@ def frames(admitted):
 
 
 @pytest.fixture(scope="session")
-def built(data_root, tmp_path_factory):
-    root = tmp_path_factory.mktemp("full")
+def pipeline_tmp_root():
+    # Module-local scratch scope, independent of pytest's selected rootdir.
+    parent = PACKAGE_ROOT / "out" / "test-tmp"
+    parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="options-pit-", dir=parent) as folder:
+        yield Path(folder)
+
+
+@pytest.fixture
+def tmp_path(pipeline_tmp_root):
+    with TemporaryDirectory(prefix="case-", dir=pipeline_tmp_root) as folder:
+        yield Path(folder)
+
+
+@pytest.fixture(scope="session")
+def built(data_root, pipeline_tmp_root):
+    root = pipeline_tmp_root / "full"
     report = build_pipeline(data_root, out_dir=root / "out", reports_dir=root / "reports")
     return root, report
 

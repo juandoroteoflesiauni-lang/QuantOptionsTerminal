@@ -4,11 +4,11 @@
     "research/structural_context/src/structural_context/__init__.py": "62ab4d4b3290031ebd3fafa95dbff992aed41bf4c41f803db09a21e19ad7e701",
     "research/structural_context/src/structural_context/feature_dag.py": "ce677c7a5b2cabe67dd07641385954842cd8c5ed7afd5fd5a4ea6898789535d0",
     "research/structural_context/src/structural_context/pit_inventory.py": "f23d2b65245f3cf864718f2bc1b90c1c9747d4c3d571e0d4e588b73e7bf7ca4e",
-    "research/structural_context/src/structural_context/run_f3_9_foundation.py": "52f83d2ab36bccf8dfb90b1e8dfce9c5b023e691c46e417306d6b71e1c769fbe",
+    "research/structural_context/src/structural_context/run_f3_9_foundation.py": "91abe3a2415b0781069a139c02a14df6435da6431257b1859600490ea7967b96",
     "research/structural_context/tests/test_f3_9_pit_foundation.py": "cfbebb2c7773aa07dda972f823f8f2d3ab7c8b74c98d7ca3112a7165fb596415"
   },
   "code_git_commit_sha": "383ac3b7ef08b5e97323ea29ae79b54b15854c60",
-  "code_source_sha256": "d12ecf4311bcf36a7d7d9fc84a58868603fa1a1b5db1652dd01f2608bf30c9c4",
+  "code_source_sha256": "ec78b93d7329f79950754212f1201a6a502e1faaa5fdcb1e3f43c5468768abaf",
   "dag": {
     "cycle_nodes": [],
     "edge_lag_bars": "0 for every edge; negative lags rejected",
@@ -26,7 +26,7 @@
     "valid": true
   },
   "data_snapshot_version": "db93fb50de31b3ead7d2090c1b5990c2f79b4808c67eb93920a6927c0ddc6948",
-  "envelope_sha256": "4a8f13c77997d173d48260fffb41b868b16c7400eb891f8566275051f537749f",
+  "envelope_sha256": "1aac939734982380a8aab111bfc28d1ec36dbc31e1a58cc8d1d29021d5ce1d6d",
   "experiment_registry": {
     "backend": "duckdb",
     "is_holdout_consumed": false,
@@ -10320,11 +10320,11 @@
       "research/structural_context/src/structural_context/__init__.py": "62ab4d4b3290031ebd3fafa95dbff992aed41bf4c41f803db09a21e19ad7e701",
       "research/structural_context/src/structural_context/feature_dag.py": "ce677c7a5b2cabe67dd07641385954842cd8c5ed7afd5fd5a4ea6898789535d0",
       "research/structural_context/src/structural_context/pit_inventory.py": "f23d2b65245f3cf864718f2bc1b90c1c9747d4c3d571e0d4e588b73e7bf7ca4e",
-      "research/structural_context/src/structural_context/run_f3_9_foundation.py": "52f83d2ab36bccf8dfb90b1e8dfce9c5b023e691c46e417306d6b71e1c769fbe",
+      "research/structural_context/src/structural_context/run_f3_9_foundation.py": "91abe3a2415b0781069a139c02a14df6435da6431257b1859600490ea7967b96",
       "research/structural_context/tests/test_f3_9_pit_foundation.py": "cfbebb2c7773aa07dda972f823f8f2d3ab7c8b74c98d7ca3112a7165fb596415"
     },
     "code_git_commit_sha": "383ac3b7ef08b5e97323ea29ae79b54b15854c60",
-    "code_source_sha256": "d12ecf4311bcf36a7d7d9fc84a58868603fa1a1b5db1652dd01f2608bf30c9c4",
+    "code_source_sha256": "ec78b93d7329f79950754212f1201a6a502e1faaa5fdcb1e3f43c5468768abaf",
     "created_at_utc": "2026-12-03T22:42:47.705665+00:00",
     "data_snapshot_version": "db93fb50de31b3ead7d2090c1b5990c2f79b4808c67eb93920a6927c0ddc6948",
     "decision_thresholds": {
@@ -17581,7 +17581,7 @@
   "owner_engine": "DR-1",
   "phase": "EXPLORATORY",
   "piece": "F3-9",
-  "report_sha256": "e7c57750a8a7d79c7d7701eccc0334ff9199055e672ff6c96315146f839942f3",
+  "report_sha256": "0fc584c7a4c9adb3f19313f8b94bd9fb49ecb8464cf32c2126c16110e966ad47",
   "secret_scan": "PASSED",
   "strict_json_allow_nan": false,
   "used_sealed_holdout": false

@@ -4,12 +4,12 @@ Gobernanza Nivel 3: BLOCKED_EXPLORATORY. implement_authorized=False; used_sealed
 
 ## Procedencia y sellos
 
-- `report_sha256`: `e7c57750a8a7d79c7d7701eccc0334ff9199055e672ff6c96315146f839942f3`
+- `report_sha256`: `0fc584c7a4c9adb3f19313f8b94bd9fb49ecb8464cf32c2126c16110e966ad47`
 - `manifest_sha256`: `22c1ae762b76c368dae9fc53a6254b44342de0153568451b6a2f4dbdbca3b185`
-- `envelope_sha256`: `4a8f13c77997d173d48260fffb41b868b16c7400eb891f8566275051f537749f`
+- `envelope_sha256`: `1aac939734982380a8aab111bfc28d1ec36dbc31e1a58cc8d1d29021d5ce1d6d`
 - `data_snapshot_version`: `db93fb50de31b3ead7d2090c1b5990c2f79b4808c67eb93920a6927c0ddc6948`
 - `code_git_commit_sha`: `383ac3b7ef08b5e97323ea29ae79b54b15854c60`
-- `code_source_sha256`: `d12ecf4311bcf36a7d7d9fc84a58868603fa1a1b5db1652dd01f2608bf30c9c4`
+- `code_source_sha256`: `ec78b93d7329f79950754212f1201a6a502e1faaa5fdcb1e3f43c5468768abaf`
 
 Los hashes son de payload canónico, no del archivo autorreferente completo. Los dominios exactos figuran en JSON y manifiesto.
 El commit identifica la base; los archivos nuevos sin commit tienen huellas individuales adicionales.

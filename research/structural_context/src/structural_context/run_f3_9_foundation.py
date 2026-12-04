@@ -39,6 +39,14 @@ REPO_ROOT = PACKAGE_ROOT.parents[1]
 MANIFEST_PATH = PACKAGE_ROOT / "manifests/dr1_f3_9_pit_foundation_manifest.json"
 REPORT_STEM = "dr1_f3_9_foundation_report"
 EXPECTED_BASE_COMMIT = "383ac3b7ef08b5e97323ea29ae79b54b15854c60"
+F3_9_CODE_FILES = (
+    "pyproject.toml",
+    "src/structural_context/__init__.py",
+    "src/structural_context/feature_dag.py",
+    "src/structural_context/pit_inventory.py",
+    "src/structural_context/run_f3_9_foundation.py",
+    "tests/test_f3_9_pit_foundation.py",
+)
 GOVERNANCE = {"phase": "EXPLORATORY", "owner_engine": "DR-1",
               "governance_decision": "BLOCKED_EXPLORATORY", "implement_authorized": False,
               "used_sealed_holdout": False, "is_holdout_consumed": False}
@@ -104,8 +112,8 @@ def assert_no_secrets(value: Any) -> None:
 
 
 def code_file_hashes() -> dict[str, str]:
-    paths = [PACKAGE_ROOT / "pyproject.toml", *sorted((PACKAGE_ROOT / "src").rglob("*.py")),
-             *sorted((PACKAGE_ROOT / "tests").rglob("*.py"))]
+    # F3-9 owns this fixed inventory; additive tracks have separate code seals.
+    paths = [PACKAGE_ROOT / name for name in F3_9_CODE_FILES]
     return {p.relative_to(REPO_ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 
 
@@ -144,6 +152,12 @@ def validate_manifest(envelope: Mapping[str, Any], *, require_report: bool = Tru
     for key, length in (("data_snapshot_version", 64), ("code_git_commit_sha", 40), ("code_source_sha256", 64)):
         if not re.fullmatch(rf"[0-9a-f]{{{length}}}", raw.get(key, "")):
             raise ManifestValidationError(f"INVALID_PROVENANCE: {key}")
+    ancestor = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", raw["code_git_commit_sha"], "HEAD"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    if ancestor.returncode != 0:
+        raise ManifestValidationError("MANIFEST_COMMIT_NOT_ANCESTOR_OF_HEAD")
     if require_report and not re.fullmatch(r"[0-9a-f]{64}", raw.get("report_sha256", "")):
         raise ManifestValidationError("MISSING_REPORT_SHA256")
     strict_dumps(raw)
@@ -255,10 +269,9 @@ def run_foundation(*, initialize: bool = False, manifest_path: Path = MANIFEST_P
     if existing is None and not initialize:
         raise FileNotFoundError("Manifest absent; explicitly preregister with --initialize")
     inventory = load_pit_inventory()
-    sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, check=True,
-                         capture_output=True, text=True).stdout.strip()
-    if sha != EXPECTED_BASE_COMMIT:
-        raise ValueError("Unexpected base commit for approved F3-9 piece")
+    # Keep the preregistered base SHA when replaying on an integrated descendant.
+    # validate_manifest verifies real Git ancestry before accepting the envelope.
+    sha = existing["code_git_commit_sha"] if existing else EXPECTED_BASE_COMMIT
     created = existing["created_at_utc"] if existing else datetime.now(timezone.utc).isoformat()
     envelope = build_manifest(inventory, sha, created)
     manifest = validate_manifest(envelope, require_report=False)
