@@ -206,7 +206,7 @@
     "total_sessions": 1346
   },
   "code_git_commit_sha": "7b816defd1f55212b54bd2a52f4159e8d37d3018",
-  "code_source_sha256": "5b191a699fd25e8aa1934b3a3d91ae80de2e1bd9cebc2a578c70229a476adbb1",
+  "code_source_sha256": "46175c88a32f38b8b6c1fc3226bca0546ddfe7240d7bd094d3b5f95bf445a174",
   "config": {
     "atr_wilder_window": 14,
     "avwap": {
@@ -316,11 +316,12 @@
     "wham": "MORNING_0933 and NEAR_CLOSE use the same lagged eligibility contract in separate bucket-specific regimes."
   },
   "data_snapshot_version": "9a9316bdd8a31f4845f42d6a1e3bd3cf16e23c6ea18cfa29549d10aa7aa1cbb1",
-  "envelope_sha256": "8a07233686549b6fa09a2585c7242a2d8389fa52c59b7cef9fa1977d5f099672",
+  "envelope_sha256": "ff545d621a36e8d4725d6a2b4d68eace483199145c72593b5200f439aa278b4f",
   "governance_decision": "BLOCKED_EXPLORATORY",
   "hash_domains": {
+    "code_file_sha256": "SHA-256 of source bytes with CRLF normalized to LF; no other normalization",
     "code_git_commit_sha": "git HEAD of the isolated worktree",
-    "code_source_sha256": "canonical JSON of relative source paths and their byte SHA-256",
+    "code_source_sha256": "canonical JSON of relative source paths and LF-canonical SHA-256",
     "data_snapshot_version": "canonical JSON of sorted PIT input projections, universe metadata and audit",
     "envelope_sha256": "canonical strict manifest JSON without envelope_sha256",
     "manifest_sha256": "canonical 20 DR-7 fields, including config digest in target definition",
@@ -328,6 +329,195 @@
     "report_sha256": "canonical strict report JSON without report_sha256 and envelope_sha256"
   },
   "implement_authorized": false,
+  "integration_provenance": {
+    "integration_base_git_commit_sha": "35c44aaccf56ec70a9120c38221f12f91351cde8",
+    "numeric_results_scope": "universes",
+    "numeric_results_sha256": "d4e97b96ed6ff0c1b77fe1ccda0e5c70163217c0abdba4dcf658ec329b80dd10",
+    "original_artifact_commit_sha": "eb1a8c9d076cbf0e34bb72f8ed3662d2e27c773f",
+    "original_manifest": {
+      "author": "DR-1_STRUCTURAL_CONTEXT",
+      "code_file_sha256": {
+        "research/avwap_oracle/src/avwap_oracle/math_core/nyse_calendar.py": "590f431d5691cc94eedc16d919509325266a1b08f024c725735ab09634c7d940",
+        "research/options_pit_pipeline/src/options_pit_pipeline/contracts.py": "4dd43820cbeae878d728053277dadc2171bdf6b320e0c6edbf95d2b39eaf09fe",
+        "research/structural_context/src/structural_context/kde_confluence.py": "44691340ed245b01976dc43c59ef3ad7c4654dbe3faf2205a9adefef11c1e6f3",
+        "research/structural_context/src/structural_context/pit_inventory.py": "8268ce75e76acd8dda83b7ad25d30771257d3f1d5c5d5852357fee4b7b32f77c",
+        "research/structural_context/src/structural_context/run_f3_12_empirical.py": "c9b23b376fb20e3612f7ba74651a2e9652c47e9d15b3d195e5b76ed5208d251a",
+        "research/structural_context/src/structural_context/run_f3_9_foundation.py": "a6694de342a77f299d7d38d9db400ee2fc4e7426458789e77f833b1f11a03efb",
+        "research/structural_context/src/structural_context/structural_zones.py": "05b7ab5665e886f6c2b9f2d9d26c24da0d7fdad4b3d8ac7e045f91e46ea84f0e",
+        "research/structural_context/src/structural_context/volatility_estimators.py": "c02587ffb1cf1d35e23e4f03e839a91458b3e9f9d866df8e590b2e1f191e1b90",
+        "research/structural_context/src/structural_context/zone_event_study.py": "7c958464f1a3a3bf20e166601e61d6d145a9d0b154c6f931dfceb9614ffb2b38",
+        "research/structural_context/tests/test_f3_12_empirical.py": "2cebcdbbd7f196ca052cae3242a7dd08f3675bf3299a4f13317cd5403dcb0704",
+        "research/validation_harness/src/validation_harness/causal.py": "6c8c365c18a4fafa9bd384f89d2c763ba87ef21e01550bd69de7bb469c4c2c7c",
+        "research/validation_harness/src/validation_harness/inference.py": "e366f66ff09ac80d4e521307e0cb6a9e3293b57821e612937839050cf933d43a",
+        "research/validation_harness/src/validation_harness/manifest.py": "908d14fbb24bfcf8a9c5d5c54436eb3282ad6712052610b1e592d6a2a78fad56",
+        "research/validation_harness/src/validation_harness/placebos.py": "801a8efbb17d90890339ccf1e0c59f91968e76fdc8dc45f9ef2b4875733660d6"
+      },
+      "code_git_commit_sha": "7b816defd1f55212b54bd2a52f4159e8d37d3018",
+      "code_source_sha256": "5b191a699fd25e8aa1934b3a3d91ae80de2e1bd9cebc2a578c70229a476adbb1",
+      "config": {
+        "atr_wilder_window": 14,
+        "avwap": {
+          "anchor": "YTD",
+          "first_year": "only if first verified NYSE session of the year is available",
+          "max_atr_distance": 3.0,
+          "sigma_multiples": [
+            0,
+            -1,
+            1,
+            -2,
+            2
+          ]
+        },
+        "circular_shift": {
+          "coordinate": "ABSOLUTE_PRICE_ZONE_CALENDAR",
+          "embargo": 15,
+          "min_shift": 30,
+          "n_shifts": 199,
+          "scope": "F3-12A"
+        },
+        "cooldown": 0,
+        "derivatives_availability": "exact effective session, immediately preceding source session",
+        "gex_price_basis": "exact comparison to original and split-normalized close at source session",
+        "horizons": [
+          1,
+          2,
+          5,
+          10,
+          15
+        ],
+        "inference": {
+          "alpha": 0.05,
+          "fdr": "EXPLORATORY_SCREENING_ONLY",
+          "min_power": 0.6,
+          "mre_sigma": {
+            "MAE_norm": [
+              0.3,
+              1.0
+            ],
+            "MFE_norm": [
+              0.3,
+              1.0
+            ],
+            "bounce_flag": [
+              0.15,
+              0.7071067811865476
+            ],
+            "breakout_flag": [
+              0.15,
+              0.7071067811865476
+            ]
+          },
+          "n_boot": 999,
+          "seed": 42
+        },
+        "kde_bw_mult": 0.25,
+        "non_overlap_bars": 15,
+        "pillar_weights": {
+          "AVWAP": 1.0,
+          "DERIVATIVES": 1.0,
+          "PRICE_STRUCTURE": 1.0,
+          "VOLUME_PROFILE": 1.0
+        },
+        "placebos": {
+          "coverage_parity_tolerance": 1e-09,
+          "distance_atr_tol": 0.5,
+          "max_attempts": 64,
+          "max_unmatched_rate": 0.15,
+          "min_separation_atr": 0.25,
+          "replicas": 8
+        },
+        "reference_range_atr": 5.0,
+        "swing_lag": 2,
+        "touch_buffer_mult": 0.0,
+        "volatility_regime": {
+          "measure": "ATR14/close",
+          "min_obs": 63,
+          "quantile": 0.5
+        },
+        "volume_profile": {
+          "bins": 32,
+          "value_area_fraction": 0.7,
+          "window": 20
+        },
+        "wham_regime": {
+          "buckets": [
+            "MORNING_0933",
+            "NEAR_CLOSE"
+          ],
+          "measure": "macroShare10d",
+          "min_obs": 20,
+          "quantile": 0.5
+        }
+      },
+      "created_at_utc": "2026-12-04T00:00:00Z",
+      "data_snapshot_version": "9a9316bdd8a31f4845f42d6a1e3bd3cf16e23c6ea18cfa29549d10aa7aa1cbb1",
+      "decision_thresholds": {
+        "alpha": 0.05,
+        "coverage_parity": 1e-09,
+        "max_unmatched": 0.15,
+        "min_power": 0.6
+      },
+      "envelope_sha256": "8a07233686549b6fa09a2585c7242a2d8389fa52c59b7cef9fa1977d5f099672",
+      "experiment_id": "dr1_f3_12_empirical",
+      "feature_ids": [
+        "VOLUME_PROFILE",
+        "AVWAP",
+        "PRICE_STRUCTURE",
+        "DERIVATIVES",
+        "ATR14",
+        "GEX_SIGN",
+        "WHAM_MACRO_SHARE",
+        "CORES_IV30_CONTEXT"
+      ],
+      "governance_decision": "BLOCKED_EXPLORATORY",
+      "hash_domains": {
+        "code_git_commit_sha": "git HEAD of the isolated worktree",
+        "code_source_sha256": "canonical JSON of relative source paths and their byte SHA-256",
+        "data_snapshot_version": "canonical JSON of sorted PIT input projections, universe metadata and audit",
+        "envelope_sha256": "canonical strict manifest JSON without envelope_sha256",
+        "manifest_sha256": "canonical 20 DR-7 fields, including config digest in target definition",
+        "markdown_sha256": "UTF-8 Markdown with LF, excluding its final seal footer",
+        "report_sha256": "canonical strict report JSON without report_sha256 and envelope_sha256"
+      },
+      "horizon_bars": 15,
+      "hypothesis": "Causal structural and sparse derivative zones have different rejection/penetration from controls.",
+      "implement_authorized": false,
+      "is_holdout_consumed": false,
+      "manifest_sha256": "c49769ca4ab94a23426d070ef7a5377020f38bda61593285e5e2d314178574d1",
+      "max_trade_date": "2026-05-27",
+      "multiple_testing_control": "ROMANO_WOLF_JOINT_FAMILY; BH_EXPLORATORY_SCREENING_ONLY",
+      "owner_engine": "DR-1",
+      "phase": "EXPLORATORY",
+      "primary_metric": "bounce_flag",
+      "random_seed": 42,
+      "report_sha256": "3bfce096f9d1352acb2573b19f223f0a3ae1ba5a529d3b3904dc35717bd07e3e",
+      "sealed_holdout": [
+        "2026-05-28",
+        "2026-11-24"
+      ],
+      "secondary_metrics": [
+        "breakout_flag",
+        "MFE_norm",
+        "MAE_norm"
+      ],
+      "split_scheme": "FIXED_PROTOCOL_FULL_PRE_HOLDOUT_NO_MODEL_FIT",
+      "target_definition": "Close-of-touch reactions at horizons (1, 2, 5, 10, 15); protocol SHA256 1bf6ac9cb6ba1d03ef595d119d76fe5ec45b156df592d02a6033193c2a6d6a99",
+      "train_window": [
+        "2021-01-15",
+        "2023-12-29"
+      ],
+      "universe_id": "US_FULL_US_INDEX_ADR_DUAL_BYMA_LITE",
+      "universe_selection_mode": "RETROSPECTIVE_QUOTA",
+      "used_sealed_holdout": false,
+      "validation_window": [
+        "2024-01-02",
+        "2026-05-27"
+      ],
+      "version": "1.0.0-exploratory"
+    },
+    "original_report_git_blob_sha": "9a3615728dcb4f85f59a10bec88f73f734622283",
+    "reason": "Portable LF-canonical source seals; no statistical recalculation"
+  },
   "is_holdout_consumed": false,
   "manifest_sha256": "c49769ca4ab94a23426d070ef7a5377020f38bda61593285e5e2d314178574d1",
   "observations_by_symbol": {
@@ -1137,7 +1327,7 @@
       }
     }
   },
-  "report_sha256": "3bfce096f9d1352acb2573b19f223f0a3ae1ba5a529d3b3904dc35717bd07e3e",
+  "report_sha256": "91b5649c39ab02e9d409067ab2c5113dd0ce32bdc4e37a596931f2521eb77720",
   "universes": {
     "ADR_DUAL": {
       "status": "AVAILABLE",

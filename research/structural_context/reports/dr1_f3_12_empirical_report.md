@@ -1771,9 +1771,9 @@ Las celdas T · R/P muestran la media real total, la media real en fechas paread
 ## Sellos SHA-256
 
 - manifest_sha256 · c49769ca4ab94a23426d070ef7a5377020f38bda61593285e5e2d314178574d1
-- report_sha256 · 3bfce096f9d1352acb2573b19f223f0a3ae1ba5a529d3b3904dc35717bd07e3e
-- envelope_sha256 · 8a07233686549b6fa09a2585c7242a2d8389fa52c59b7cef9fa1977d5f099672
+- report_sha256 · 91b5649c39ab02e9d409067ab2c5113dd0ce32bdc4e37a596931f2521eb77720
+- envelope_sha256 · ff545d621a36e8d4725d6a2b4d68eace483199145c72593b5200f439aa278b4f
 - data_snapshot_version · 9a9316bdd8a31f4845f42d6a1e3bd3cf16e23c6ea18cfa29549d10aa7aa1cbb1
 - code_git_commit_sha · 7b816defd1f55212b54bd2a52f4159e8d37d3018
-- code_source_sha256 · 5b191a699fd25e8aa1934b3a3d91ae80de2e1bd9cebc2a578c70229a476adbb1
-- markdown_sha256 · aa0de6ef540f0a50efe374aef4e8a2beae175d0edca69f53c73a4093cb12b7ab
+- code_source_sha256 · 46175c88a32f38b8b6c1fc3226bca0546ddfe7240d7bd094d3b5f95bf445a174
+- markdown_sha256 · 4dc7043db6fb0fa6c97b7ddd8de3bf1630ae714de8ea0bb8e287a6c568d68a8f

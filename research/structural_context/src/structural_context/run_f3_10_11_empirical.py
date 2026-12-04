@@ -507,7 +507,7 @@ def source_hashes(catalog):
     paths += sorted((PACKAGE / "src/structural_context").glob("volatility_*.py"))
     paths += [PACKAGE / "src/structural_context" / name for name in ("pit_inventory.py", "run_f3_9_foundation.py")]
     paths += sorted((REPO / "research/validation_harness/src/validation_harness").glob("*.py"))
-    code = {p.relative_to(REPO).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+    code = {p.relative_to(REPO).as_posix(): hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest() for p in paths}
     with catalog.open("rb") as stream:
         catalog_sha = hashlib.file_digest(stream, "sha256").hexdigest()
     return code, catalog_sha
@@ -533,7 +533,9 @@ def preregister(inventory, catalog, *, initialize=False):
         "max_trade_date": MAX_TRADE_DATE, "code_git_commit_sha": sha, "code_file_sha256": code,
         "code_source_sha256": digest_json(code), "inventory_snapshot_version": inventory.data_snapshot_version,
         "catalog_sha256": cat_sha, "data_snapshot_version": digest_json({"inventory": inventory.data_snapshot_version, "catalog": cat_sha}),
-        "hash_domains": {"manifest_sha256": "DR-7 canonical 20 fields",
+        "hash_domains": {"code_file_sha256": "SHA-256 of source bytes with CRLF normalized to LF; no other normalization",
+                         "code_source_sha256": "canonical JSON of paths and LF-canonical source SHA-256",
+                         "manifest_sha256": "DR-7 canonical 20 fields",
                          "report_sha256": "canonical report excluding report_sha256 and envelope_sha256",
                          "envelope_sha256": "manifest excluding envelope_sha256, including report hash",
                          "data_snapshot_version": "canonical inventory snapshot plus catalog file digest"}}

@@ -115,7 +115,8 @@ CONFIG = {
 HASH_DOMAINS = {
     "data_snapshot_version": "canonical JSON of sorted PIT input projections, universe metadata and audit",
     "code_git_commit_sha": "git HEAD of the isolated worktree",
-    "code_source_sha256": "canonical JSON of relative source paths and their byte SHA-256",
+    "code_file_sha256": "SHA-256 of source bytes with CRLF normalized to LF; no other normalization",
+    "code_source_sha256": "canonical JSON of relative source paths and LF-canonical SHA-256",
     "manifest_sha256": "canonical 20 DR-7 fields, including config digest in target definition",
     "envelope_sha256": "canonical strict manifest JSON without envelope_sha256",
     "report_sha256": "canonical strict report JSON without report_sha256 and envelope_sha256",
@@ -1000,7 +1001,7 @@ def _source_hashes() -> dict[str, str]:
         ("research/avwap_oracle/src/avwap_oracle/math_core", ("nyse_calendar.py",)),
         ("research/validation_harness/src/validation_harness", ("manifest.py", "inference.py", "placebos.py", "causal.py")),
     ) for name in names)
-    return {p.relative_to(REPO_ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+    return {p.relative_to(REPO_ROOT).as_posix(): hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             for p in sorted(paths)}
 
 

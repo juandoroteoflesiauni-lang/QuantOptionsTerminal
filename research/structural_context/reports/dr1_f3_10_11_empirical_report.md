@@ -436,7 +436,7 @@ Selector HAR elegido en validación interna anterior a cada bloque; no es el gan
 - Tablas de folds, CUSUM, pruebas completas y sellos de código se conservan en JSON. Ningún resultado habilita implementación.
 
 - `manifest_sha256`: `3a8d858d7237acfb12cbb2def20e200cac722a06cceb917738abcf2309f79593`
-- `report_sha256`: `7f59b1ebce3d5e9316c7a22b2366b8c8a5027d68e375845d0293f84dd42be885`
-- `envelope_sha256`: `318f5589fcfe473076f0854beea96848ae559a6f4518dd078d60503adf9187b9`
+- `report_sha256`: `746aa681c80e2a0e0c3a5dcf3e4ce7993e7684d7e5a3b547ae49de9676562acb`
+- `envelope_sha256`: `917425a7f46d75286fdeb1387fbf87c03ccdd4f3d54df7179a0c3d994ab25d4b`
 - `data_snapshot_version`: `3aaf0be68eef9e6aeab2d36846241b6ee8cdb30f56e3769eab2d4b2781b311c4`
 - `code_git_commit_sha`: `7b816defd1f55212b54bd2a52f4159e8d37d3018`
