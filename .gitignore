@@ -4,6 +4,12 @@ coverage/
 *.log
 .DS_Store
 .env
+.env.*
+!.env.example
+.cache/
+AGENTS.md.bak
+*.parquet
+*.duckdb
 fixtures/samples/*.secret*
 fixtures/samples/QQQ_*
 fixtures/samples/CSCO_*
