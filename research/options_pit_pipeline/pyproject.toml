@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "options-pit-pipeline"
+version = "0.1.0"
+description = "Offline exploratory Point-in-Time catalog for DR-1"
+requires-python = ">=3.12"
+dependencies = ["polars>=1.38", "duckdb>=1.1", "pyarrow", "tzdata"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/options_pit_pipeline"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "../avwap_oracle/src", "../validation_harness/src"]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider --basetemp=research/options_pit_pipeline/out/test-tmp"
