@@ -210,6 +210,7 @@ const DATA912_LIVE_ENDPOINTS: readonly string[] = [
   '/live/usa_adrs',
 ];
 const XOMS_DEFAULT_SPOT_SYMBOL = 'MERV - XMEV - GGAL - 24hs';
+const XOMS_WS_HEARTBEAT_MS = 20_000;
 const XOMS_SMD_ENTRIES: readonly string[] = [
   'BI',
   'OF',
@@ -631,6 +632,133 @@ function pushBoundedSeq(target: number[], seq: number): void {
   }
 }
 
+export interface ProbeBymaOptionCandidate {
+  readonly marketId: string;
+  readonly symbol: string;
+  readonly expiry: string;
+  readonly strike: number;
+}
+
+export interface ProbeSelectedBymaProductsResult {
+  readonly spotProduct: { readonly marketId: string; readonly symbol: string };
+  readonly optionProducts: readonly { readonly marketId: string; readonly symbol: string }[];
+  readonly products: readonly { readonly marketId: string; readonly symbol: string }[];
+  readonly discoverySource: 'CATALOG_DISCOVERED' | 'SPOT_ONLY_FALLBACK';
+  readonly totalCatalogEntries: number;
+}
+
+/**
+ * Selecciona determinísticamente el producto spot GGAL (respetando el `marketId`
+ * real descubierto en `/rest/instruments/all`) y hasta 5 opciones `GFGC*`/`GFGV*`
+ * de vencimiento frontal cercanas a `spotPriceRef` (o centradas por índice si
+ * no hay precio spot disponible). Función pura sin mutar argumentos.
+ */
+export function selectProbeBymaProducts(
+  rawCatalogEntries: readonly unknown[],
+  asOfUtcSec: number,
+  spotPriceRef: number | null,
+  spotSymbol: string = XOMS_DEFAULT_SPOT_SYMBOL,
+): ProbeSelectedBymaProductsResult {
+  const spotTargetUpper = spotSymbol.trim().toUpperCase();
+  let discoveredSpotMarketId: string | null = null;
+  let discoveredSpotSymbol = spotSymbol;
+
+  const candidates: ProbeBymaOptionCandidate[] = [];
+  for (const entry of rawCatalogEntries) {
+    if (!isRecord(entry)) continue;
+    const idNode = isRecord(entry['instrumentId']) ? entry['instrumentId'] : entry;
+    const sym = typeof idNode['symbol'] === 'string' ? idNode['symbol'].trim() : '';
+    if (sym === '') continue;
+    const rawMkt = typeof idNode['marketId'] === 'string' ? idNode['marketId'].trim() : '';
+    const mkt = rawMkt !== '' ? rawMkt : 'MERV';
+
+    if (discoveredSpotMarketId === null && sym.toUpperCase() === spotTargetUpper) {
+      discoveredSpotMarketId = mkt;
+      discoveredSpotSymbol = sym;
+    }
+
+    const merv = parseMervInstrumentSymbol(sym);
+    if (merv === null || merv.settlement !== '24hs') continue;
+    if (!/^GFG[CV]/i.test(merv.ticker)) continue;
+
+    const resolved = resolveBymaOptionContract({
+      rawSymbol: merv.ticker,
+      asOfUtcSec,
+      includeNearExpiry: true,
+    });
+    if (resolved.contractualExpiry !== null && resolved.strike !== null && resolved.strike > 0) {
+      candidates.push({
+        marketId: mkt,
+        symbol: sym,
+        expiry: resolved.contractualExpiry,
+        strike: resolved.strike,
+      });
+    }
+  }
+
+  const spotProduct = {
+    marketId: discoveredSpotMarketId ?? 'MERV',
+    symbol: discoveredSpotSymbol,
+  };
+
+  if (candidates.length === 0) {
+    return {
+      spotProduct,
+      optionProducts: [],
+      products: [spotProduct],
+      discoverySource: 'SPOT_ONLY_FALLBACK',
+      totalCatalogEntries: rawCatalogEntries.length,
+    };
+  }
+
+  const sortedCandidates = [...candidates].sort(
+    (a, b) => a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.symbol.localeCompare(b.symbol),
+  );
+  const frontExpiry = sortedCandidates[0]?.expiry;
+  const frontSeries = sortedCandidates.filter((c) => c.expiry === frontExpiry);
+
+  const chosenIndices = new Set<number>();
+  if (frontSeries.length <= 5) {
+    for (let idx = 0; idx < frontSeries.length; idx += 1) {
+      chosenIndices.add(idx);
+    }
+  } else if (spotPriceRef !== null && Number.isFinite(spotPriceRef) && spotPriceRef > 0) {
+    const byDistance = frontSeries
+      .map((c, idx) => ({ idx, dist: Math.abs(c.strike - spotPriceRef), strike: c.strike, sym: c.symbol }))
+      .sort((a, b) => a.dist - b.dist || a.strike - b.strike || a.sym.localeCompare(b.sym));
+    for (const item of byDistance.slice(0, 3)) {
+      chosenIndices.add(item.idx);
+    }
+    chosenIndices.add(0);
+    chosenIndices.add(frontSeries.length - 1);
+    for (const item of byDistance) {
+      if (chosenIndices.size >= 5) break;
+      chosenIndices.add(item.idx);
+    }
+  } else {
+    const mid = Math.floor(frontSeries.length / 2);
+    for (const idx of [0, Math.max(0, mid - 1), mid, Math.min(frontSeries.length - 1, mid + 1), frontSeries.length - 1]) {
+      chosenIndices.add(idx);
+    }
+  }
+
+  const optionProducts = [...chosenIndices]
+    .sort((a, b) => a - b)
+    .slice(0, 5)
+    .map((idx) => {
+      const chosen = frontSeries[idx]!;
+      return { marketId: chosen.marketId, symbol: chosen.symbol };
+    });
+
+  return {
+    spotProduct,
+    optionProducts,
+    products: [spotProduct, ...optionProducts],
+    discoverySource: 'CATALOG_DISCOVERED',
+    totalCatalogEntries: rawCatalogEntries.length,
+  };
+}
+
 export async function runLiveFeedDiagnosticProbe(
   options: ProbeCliOptions,
   deps: ProbeRuntimeDeps = {},
@@ -1018,17 +1146,32 @@ export async function runLiveFeedDiagnosticProbe(
   const pollTradierRestQuotes = async (): Promise<void> => {
     if (stopping || tradierCfg.accessToken === null) return;
     const reqStartMs = nowMsFn();
-    const url = `${tradierCfg.restBaseUrl}/markets/quotes?symbols=${encodeURIComponent(TRADIER_PROBE_SYMBOLS.join(','))}&greeks=false`;
-    try {
-      const res = await httpFn(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${tradierCfg.accessToken}`,
-          Accept: 'application/json',
+    const fetchQuotesWithCfg = (cfg: TradierConfig) =>
+      httpFn(
+        `${cfg.restBaseUrl}/markets/quotes?symbols=${encodeURIComponent(TRADIER_PROBE_SYMBOLS.join(','))}&greeks=false`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${String(cfg.accessToken)}`,
+            Accept: 'application/json',
+          },
+          timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+          signal: abortController.signal,
         },
-        timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
-        signal: abortController.signal,
-      });
+      );
+    try {
+      const attemptedCfg = tradierCfg;
+      let res = await fetchQuotesWithCfg(attemptedCfg);
+      if (!res.ok) {
+        const alt = resolveTradierSessionRetryConfig(attemptedCfg, res.status);
+        if (alt !== null) {
+          const retryRes = await fetchQuotesWithCfg(alt);
+          if (retryRes.ok) {
+            tradierCfg = alt;
+          }
+          res = retryRes;
+        }
+      }
       const receiveMs = nowMsFn();
       if (res.status === 429) {
         rateLimitBackoffs += 1;
@@ -1719,9 +1862,10 @@ export async function runLiveFeedDiagnosticProbe(
             timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
             signal: abortController.signal,
           });
-        let res = await postSession(tradierCfg);
+        const attemptedCfg = tradierCfg;
+        let res = await postSession(attemptedCfg);
         if (!res.ok) {
-          const alt = resolveTradierSessionRetryConfig(tradierCfg, res.status);
+          const alt = resolveTradierSessionRetryConfig(attemptedCfg, res.status);
           if (alt !== null) {
             const retryRes = await postSession(alt);
             if (retryRes.ok) {
@@ -1906,7 +2050,6 @@ export async function runLiveFeedDiagnosticProbe(
               products.push({ marketId: 'MERV', symbol: sym });
             }
           } else {
-            products.push({ marketId: 'MERV', symbol: XOMS_DEFAULT_SPOT_SYMBOL });
             try {
               const catRes = await httpFn(`${primaryCfg.apiUrl}/rest/instruments/all`, {
                 method: 'GET',
@@ -1919,61 +2062,40 @@ export async function runLiveFeedDiagnosticProbe(
                 const rawInst =
                   isRecord(catBody) && Array.isArray(catBody['instruments']) ? catBody['instruments'] : [];
                 const nowSec = Math.floor(nowMsFn() / 1_000);
-                const candidates: {
-                  marketId: string;
-                  symbol: string;
-                  expiry: string;
-                  strike: number;
-                }[] = [];
-                for (const entry of rawInst) {
-                  if (!isRecord(entry)) continue;
-                  const idNode = isRecord(entry['instrumentId']) ? entry['instrumentId'] : entry;
-                  const sym = typeof idNode['symbol'] === 'string' ? idNode['symbol'].trim() : '';
-                  const mkt = typeof idNode['marketId'] === 'string' ? idNode['marketId'].trim() : 'MERV';
-                  const merv = parseMervInstrumentSymbol(sym);
-                  if (merv === null || merv.settlement !== '24hs') continue;
-                  if (!/^GFG[CV]/i.test(merv.ticker)) continue;
-                  const resolved = resolveBymaOptionContract({
-                    rawSymbol: merv.ticker,
-                    asOfUtcSec: nowSec,
-                    includeNearExpiry: true,
-                  });
-                  if (
-                    resolved.contractualExpiry !== null &&
-                    resolved.strike !== null &&
-                    resolved.strike > 0
-                  ) {
-                    candidates.push({
-                      marketId: mkt,
-                      symbol: sym,
-                      expiry: resolved.contractualExpiry,
-                      strike: resolved.strike,
-                    });
+                const preliminary = selectProbeBymaProducts(rawInst, nowSec, null);
+
+                let spotPriceRef: number | null = null;
+                try {
+                  const spotMdRes = await httpFn(
+                    `${primaryCfg.apiUrl}/rest/marketdata/get?marketId=${encodeURIComponent(preliminary.spotProduct.marketId)}&symbol=${encodeURIComponent(preliminary.spotProduct.symbol)}&entries=LA,CL&depth=1`,
+                    {
+                      method: 'GET',
+                      headers: { 'X-Auth-Token': token, Accept: 'application/json' },
+                      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+                      signal: abortController.signal,
+                    },
+                  );
+                  if (spotMdRes.ok) {
+                    const spotMdBody: unknown = JSON.parse(spotMdRes.text);
+                    if (isRecord(spotMdBody) && spotMdBody['status'] === 'OK' && isRecord(spotMdBody['marketData'])) {
+                      const mdNode = spotMdBody['marketData'];
+                      const laNode = isRecord(mdNode['LA']) ? mdNode['LA'] : null;
+                      const clNode = isRecord(mdNode['CL']) ? mdNode['CL'] : null;
+                      spotPriceRef =
+                        (laNode !== null ? readPosNum(laNode['price']) : null) ??
+                        (clNode !== null ? readPosNum(clNode['price']) : null);
+                    }
                   }
+                } catch {
+                  // Optional ATM reference; falls back cleanly to index-based selection
                 }
-                if (candidates.length > 0) {
-                  candidates.sort((a, b) => a.expiry.localeCompare(b.expiry) || a.strike - b.strike);
-                  const frontExpiry = candidates[0]?.expiry;
-                  const frontSeries = candidates.filter((c) => c.expiry === frontExpiry);
-                  // Pick up to 5 spanning center (typically ATM active) and wings (typically illiquid)
-                  const indices = new Set<number>();
-                  if (frontSeries.length <= 5) {
-                    frontSeries.forEach((_, idx) => indices.add(idx));
-                  } else {
-                    const mid = Math.floor(frontSeries.length / 2);
-                    for (const idx of [0, Math.max(0, mid - 1), mid, Math.min(frontSeries.length - 1, mid + 1), frontSeries.length - 1]) {
-                      indices.add(idx);
-                    }
-                  }
-                  for (const idx of [...indices].sort((a, b) => a - b).slice(0, 5)) {
-                    const chosen = frontSeries[idx];
-                    if (chosen !== undefined) {
-                      products.push({ marketId: chosen.marketId, symbol: chosen.symbol });
-                    }
-                  }
-                  xomsMetricsState.discoverySource = 'CATALOG_DISCOVERED';
-                } else {
-                  xomsMetricsState.discoverySource = 'SPOT_ONLY_FALLBACK';
+
+                const selection = selectProbeBymaProducts(rawInst, nowSec, spotPriceRef);
+                for (const prod of selection.products) {
+                  products.push(prod);
+                }
+                xomsMetricsState.discoverySource = selection.discoverySource;
+                if (selection.discoverySource === 'SPOT_ONLY_FALLBACK') {
                   limitations.push(
                     'Primary /rest/instruments/all returned no active GFGC*/GFGV* 24hs series; XOMS subscribed to GGAL spot only without inventing option symbols.',
                   );
@@ -1987,9 +2109,14 @@ export async function runLiveFeedDiagnosticProbe(
                   receiveTimeMs: nowMsFn(),
                   providerEventTimeMs: null,
                   httpMeta: { status: catRes.status },
-                  payload: { selectedProducts: products, totalCatalogEntries: rawInst.length },
+                  payload: {
+                    selectedProducts: products,
+                    totalCatalogEntries: selection.totalCatalogEntries,
+                    spotPriceRef,
+                  },
                 });
               } else {
+                products.push({ marketId: 'MERV', symbol: XOMS_DEFAULT_SPOT_SYMBOL });
                 xomsMetricsState.discoverySource = 'SPOT_ONLY_FALLBACK';
                 limitations.push(
                   `Primary /rest/instruments/all failed with HTTP ${String(catRes.status)}; continuing with GGAL 24hs spot only.`,
@@ -1997,6 +2124,7 @@ export async function runLiveFeedDiagnosticProbe(
                 recordError('xoms', 'discover_instruments', `HTTP ${String(catRes.status)}`);
               }
             } catch (discErr: unknown) {
+              products.push({ marketId: 'MERV', symbol: XOMS_DEFAULT_SPOT_SYMBOL });
               xomsMetricsState.discoverySource = 'SPOT_ONLY_FALLBACK';
               limitations.push('Primary instrument discovery failed; continuing with GGAL 24hs spot only.');
               recordError('xoms', 'discover_instruments', discErr);
@@ -2017,6 +2145,14 @@ export async function runLiveFeedDiagnosticProbe(
             if (stopping) return;
             const sock = wsFactory(primaryCfg.wsUrl, { 'X-Auth-Token': token });
             activeSockets.add(sock);
+            let hbTimer: ReturnType<typeof setInterval> | null = null;
+            const clearHb = (): void => {
+              if (hbTimer !== null) {
+                clearInterval(hbTimer);
+                activeTimers.delete(hbTimer);
+                hbTimer = null;
+              }
+            };
             sock.onOpen = () => {
               if (stopping) return;
               const openMs = nowMsFn();
@@ -2036,19 +2172,42 @@ export async function runLiveFeedDiagnosticProbe(
                   products,
                 }),
               );
+              clearHb();
+              hbTimer = setInterval(() => {
+                if (stopping) return;
+                try {
+                  sock.send(JSON.stringify({ type: 'ping' }));
+                } catch {
+                  // Close/error listeners handle transport failure
+                }
+              }, XOMS_WS_HEARTBEAT_MS);
+              activeTimers.add(hbTimer);
             };
             sock.onMessage = (text) => {
               if (stopping) return;
               const rxMs = nowMsFn();
-              providerTracking.xoms.windowEndMs = rxMs;
               try {
                 const parsed: unknown = JSON.parse(text);
-                if (isRecord(parsed)) ingestXomsMdFrame(parsed, rxMs);
+                if (!isRecord(parsed)) return;
+                if (parsed['type'] === 'Md' && isRecord(parsed['marketData'])) {
+                  providerTracking.xoms.windowEndMs = rxMs;
+                  ingestXomsMdFrame(parsed, rxMs);
+                  return;
+                }
+                const statusStr = typeof parsed['status'] === 'string' ? parsed['status'].trim().toUpperCase() : '';
+                if (statusStr === 'ERROR') {
+                  const desc =
+                    typeof parsed['description'] === 'string' && parsed['description'].trim() !== ''
+                      ? parsed['description'].trim()
+                      : 'XOMS WS error frame';
+                  recordError('xoms', 'ws_smd', desc);
+                }
               } catch {
                 // Non-JSON heartbeat ignored
               }
             };
             sock.onClose = (code, reason) => {
+              clearHb();
               activeSockets.delete(sock);
               if (stopping) return;
               wsDisconnectCount += 1;

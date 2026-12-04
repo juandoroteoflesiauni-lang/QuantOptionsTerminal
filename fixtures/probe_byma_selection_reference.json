@@ -1,0 +1,274 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "SEL-01-ROFX-ATM",
+      "asOfUtcSec": 1796331600,
+      "spotPriceRef": 4625.0,
+      "catalog": [
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GGAL - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV2400DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4400DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV4600DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC5800DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC11100D - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600FE - 24hs"
+          }
+        }
+      ],
+      "expected": {
+        "spotProduct": {
+          "marketId": "ROFX",
+          "symbol": "MERV - XMEV - GGAL - 24hs"
+        },
+        "optionProducts": [
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV2400DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4400DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC11100D - 24hs"
+          }
+        ],
+        "products": [
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GGAL - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV2400DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4400DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC11100D - 24hs"
+          }
+        ],
+        "discoverySource": "CATALOG_DISCOVERED",
+        "totalCatalogEntries": 8
+      }
+    },
+    {
+      "id": "SEL-02-ROFX-NO-SPOT-REF",
+      "asOfUtcSec": 1796331600,
+      "spotPriceRef": null,
+      "catalog": [
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GGAL - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV2400DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4400DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV4600DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC5800DI - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC11100D - 24hs"
+          }
+        },
+        {
+          "instrumentId": {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600FE - 24hs"
+          }
+        }
+      ],
+      "expected": {
+        "spotProduct": {
+          "marketId": "ROFX",
+          "symbol": "MERV - XMEV - GGAL - 24hs"
+        },
+        "optionProducts": [
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV2400DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC5800DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC11100D - 24hs"
+          }
+        ],
+        "products": [
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GGAL - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV2400DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGV4600DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC5800DI - 24hs"
+          },
+          {
+            "marketId": "ROFX",
+            "symbol": "MERV - XMEV - GFGC11100D - 24hs"
+          }
+        ],
+        "discoverySource": "CATALOG_DISCOVERED",
+        "totalCatalogEntries": 8
+      }
+    },
+    {
+      "id": "SEL-03-MERV-SPOT-ONLY",
+      "asOfUtcSec": 1796331600,
+      "spotPriceRef": null,
+      "catalog": [
+        {
+          "marketId": "MERV",
+          "symbol": "MERV - XMEV - GGAL - 24hs"
+        }
+      ],
+      "expected": {
+        "spotProduct": {
+          "marketId": "MERV",
+          "symbol": "MERV - XMEV - GGAL - 24hs"
+        },
+        "optionProducts": [],
+        "products": [
+          {
+            "marketId": "MERV",
+            "symbol": "MERV - XMEV - GGAL - 24hs"
+          }
+        ],
+        "discoverySource": "SPOT_ONLY_FALLBACK",
+        "totalCatalogEntries": 1
+      }
+    },
+    {
+      "id": "SEL-04-EMPTY-CATALOG",
+      "asOfUtcSec": 1796331600,
+      "spotPriceRef": 4625.0,
+      "catalog": [],
+      "expected": {
+        "spotProduct": {
+          "marketId": "MERV",
+          "symbol": "MERV - XMEV - GGAL - 24hs"
+        },
+        "optionProducts": [],
+        "products": [
+          {
+            "marketId": "MERV",
+            "symbol": "MERV - XMEV - GGAL - 24hs"
+          }
+        ],
+        "discoverySource": "SPOT_ONLY_FALLBACK",
+        "totalCatalogEntries": 0
+      }
+    }
+  ]
+}

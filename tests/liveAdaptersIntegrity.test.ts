@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import fixture from '../fixtures/live_adapters_integrity_reference.json' with { type: 'json' };
+import probeSelectionFixture from '../fixtures/probe_byma_selection_reference.json' with { type: 'json' };
 import {
   evaluateCclContemporaneity,
   type CclMarketRegime,
@@ -33,6 +34,7 @@ import type { BmbBridgeSnapshotDto } from '../src/server/primaryRofexLoader.js';
 import {
   parseProbeCliArgs,
   runLiveFeedDiagnosticProbe,
+  selectProbeBymaProducts,
   validateSessionLabel,
   type ProbeWsSocketLike,
 } from '../tools/liveFeedDiagnosticProbe.js';
@@ -1151,6 +1153,155 @@ describe('P0-1 · Independent Live Diagnostic Probe CLI & summary contract', () 
         expect(Object.prototype.hasOwnProperty.call(parsedSummary, requiredKey), requiredKey).toBe(true);
       }
       expect(runRes.summary.hypotheses.length).toBeGreaterThanOrEqual(4);
+    } finally {
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  });
+
+  it('matches independent Python BYMA catalog selection reference without mutating inputs', () => {
+    for (const c of probeSelectionFixture.cases) {
+      const catalogSnapshot = JSON.stringify(c.catalog);
+      const actual = selectProbeBymaProducts(c.catalog, c.asOfUtcSec, c.spotPriceRef);
+      expect(actual, c.id).toEqual(c.expected);
+      expect(JSON.stringify(c.catalog), `${c.id} immutability`).toBe(catalogSnapshot);
+    }
+  });
+
+  it('preserves ROFX marketId for GGAL spot, logs XOMS WS ERROR frames, and retries Tradier REST 401 fallback', async () => {
+    const tempBase = mkdtempSync(join(tmpdir(), 'qot-probe-rofx-test-'));
+    const nowMs = 1_796_331_600_000;
+    const sentSmdPayloads: unknown[] = [];
+    const seenTradierQuoteHosts: string[] = [];
+
+    try {
+      const runRes = await runLiveFeedDiagnosticProbe(
+        {
+          sessionLabel: 'S_rofx_retry',
+          durationMin: 0.0005,
+          providers: ['tradier', 'xoms'],
+          bymaSymbols: [],
+        },
+        {
+          env: {
+            TRADIER_TOKEN: 'sandbox-token-xyz',
+            TRADIER_ENV: 'prod',
+            PRIMARY_API_URL: 'https://primary.example.test',
+            PRIMARY_WS_URL: 'wss://primary.example.test/ws',
+            PRIMARY_USERNAME: 'eco_user',
+            PRIMARY_PASSWORD: 'eco_password',
+          },
+          skipEnvBootstrap: true,
+          baseOutputDir: tempBase,
+          nowMsFn: () => nowMs,
+          registerSignals: false,
+          logFn: () => undefined,
+          httpFn: (url) => {
+            if (url.includes('/markets/events/session')) {
+              const okSandbox = url.includes('sandbox.tradier.com');
+              return Promise.resolve({
+                ok: okSandbox,
+                status: okSandbox ? 200 : 401,
+                headers: {},
+                text: okSandbox
+                  ? JSON.stringify({
+                      stream: { sessionid: 'ws-sbx-1', url: 'wss://ws.tradier.example.test/events' },
+                    })
+                  : 'Unauthorized',
+              });
+            }
+            if (url.includes('/markets/quotes')) {
+              seenTradierQuoteHosts.push(new URL(url).host);
+              const okSandbox = url.includes('sandbox.tradier.com');
+              return Promise.resolve({
+                ok: okSandbox,
+                status: okSandbox ? 200 : 401,
+                headers: {},
+                text: okSandbox
+                  ? JSON.stringify({
+                      quotes: { quote: [{ symbol: 'SPY', bid: 590, ask: 590.1, bidsize: 10, asksize: 10, volume: 100 }] },
+                    })
+                  : 'Unauthorized',
+              });
+            }
+            if (url.endsWith('/auth/getToken')) {
+              return Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: { 'x-auth-token': 'xoms-tok-1' },
+                text: '{}',
+              });
+            }
+            if (url.endsWith('/rest/instruments/all')) {
+              return Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: {},
+                text: JSON.stringify({
+                  instruments: [
+                    { instrumentId: { marketId: 'ROFX', symbol: 'MERV - XMEV - GGAL - 24hs' } },
+                    { instrumentId: { marketId: 'ROFX', symbol: 'MERV - XMEV - GFGC4600DI - 24hs' } },
+                  ],
+                }),
+              });
+            }
+            if (url.includes('/rest/marketdata/get')) {
+              expect(url).toContain('marketId=ROFX');
+              return Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: {},
+                text: JSON.stringify({
+                  status: 'OK',
+                  marketData: { LA: { price: 4625, size: 10 } },
+                }),
+              });
+            }
+            throw new Error(`Unexpected URL: ${url}`);
+          },
+          wsFactory: (url) => {
+            const sock: ProbeWsSocketLike = {
+              onOpen: null,
+              onMessage: null,
+              onClose: null,
+              onError: null,
+              send: (payload) => {
+                if (url.includes('primary')) {
+                  sentSmdPayloads.push(JSON.parse(payload));
+                  queueMicrotask(() => {
+                    sock.onMessage?.(
+                      JSON.stringify({
+                        status: 'ERROR',
+                        description: 'Simulated XOMS subscription warning',
+                      }),
+                    );
+                  });
+                }
+              },
+              close: () => undefined,
+            };
+            queueMicrotask(() => sock.onOpen?.());
+            return sock;
+          },
+        },
+      );
+
+      expect(runRes.exitCode).toBe(0);
+      expect(seenTradierQuoteHosts).toEqual(['api.tradier.com', 'sandbox.tradier.com']);
+      expect(runRes.summary.errors.filter((e) => e.provider === 'tradier')).toHaveLength(0);
+      expect(sentSmdPayloads[0]).toMatchObject({
+        type: 'smd',
+        products: [
+          { marketId: 'ROFX', symbol: 'MERV - XMEV - GGAL - 24hs' },
+          { marketId: 'ROFX', symbol: 'MERV - XMEV - GFGC4600DI - 24hs' },
+        ],
+      });
+      expect(runRes.summary.errors).toContainEqual(
+        expect.objectContaining({
+          provider: 'xoms',
+          phase: 'ws_smd',
+          message: 'Simulated XOMS subscription warning',
+        }),
+      );
     } finally {
       rmSync(tempBase, { recursive: true, force: true });
     }
