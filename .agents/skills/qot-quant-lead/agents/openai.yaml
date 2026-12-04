@@ -1,0 +1,7 @@
+interface:
+  display_name: "QOT Quant Lead (Read-Only)"
+  short_description: "Read-only PIT auditor and prompt engineer for QOT"
+  default_prompt: "Use $qot-quant-lead to audit this phase in read-only mode against the 12 governance gates."
+
+policy:
+  allow_implicit_invocation: false

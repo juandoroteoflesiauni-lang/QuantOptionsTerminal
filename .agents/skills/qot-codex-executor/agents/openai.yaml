@@ -1,0 +1,7 @@
+interface:
+  display_name: "QOT Codex Executor"
+  short_description: "Implement QOT research and TS pieces with PIT gates"
+  default_prompt: "Use $qot-codex-executor to execute this approved QOT piece inside the isolated worktree without committing."
+
+policy:
+  allow_implicit_invocation: true
