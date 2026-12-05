@@ -1,0 +1,8 @@
+/data/raw/
+/data/normalized/
+/data/features/
+/data/labels/
+/data/predictions/
+/data/executions/
+/.venv/
+__pycache__/
