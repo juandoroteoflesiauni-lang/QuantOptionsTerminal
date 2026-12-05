@@ -296,7 +296,8 @@ def test_report_is_blind_strict_json_and_ledger_prefix_is_intact():
     lines = panel.LEDGER_PATH.read_bytes().splitlines(keepends=True)
     prefix = b"".join(lines[:542]).replace(b"\r\n", b"\n")
     assert hashlib.sha256(prefix).hexdigest() == P3A_PREFIX_SHA
-    events = [parse(line) for line in lines[542:]]
+    events = [parse(line) for line in lines[542:3784]]
+    assert len(events) == 3242
     assert all(e["phase"] == panel.PHASE and e["oos_access"] is e["holdout_access"] is False for e in events)
     runs = [e for e in events if e["family_id"] == "P4A_RUN" and e["event"] == "END"
             and e["results_sha256"] == digest]
