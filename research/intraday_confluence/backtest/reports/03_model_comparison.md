@@ -1,5 +1,7 @@
 # Comparación OOS previa al holdout
 
+> **Fase 1 revisada, pendiente de ejecución.** Alcance C (estructura), D (régimen) y E (intermarket SPY/QQQ). Motor A (L1): **no evaluable: sin datos**. Motor B (opciones): **no evaluable: sin datos**. Los benchmarks 4 y 5 siguen no evaluables. POC/VAH/VAL de reparto uniforme tendrán su propia ablación como bloque aproximado. Las tablas se conservan como resultados de la corrida exploratoria anterior y no evalúan el pre-registro revisado.
+
 Benchmark 7 es el completo **estructural**. Los benchmarks 4 y 5 y las ablaciones L1 son no evaluables. IC del 95 % de Brier, bootstrap de sesión. Las demás métricas son estimaciones puntuales.
 
 | Símbolo | Min | Modelo | N | Brier | IC inf | IC sup | Log Loss | ROC-AUC | PR-AUC | ECE | MCC | IC |
