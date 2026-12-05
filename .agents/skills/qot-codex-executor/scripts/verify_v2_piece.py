@@ -135,13 +135,41 @@ def main(argv: list[str] | None = None) -> int:
         if rc != 0:
             return rc
     if args.regression:
-        cmd = [
-            sys.executable, "-m", "pytest", "--import-mode=importlib",
-            "research/volatility_vrp/tests", "research/validation_harness/tests", "-q",
+        base_cmd = [
+            sys.executable, "-m", "pytest",
+            f"--rootdir={Path.cwd().resolve()}",
+            "--import-mode=importlib",
+            "research/volatility_vrp/tests", "research/validation_harness/tests",
         ]
+        deselect_flags: list[str] = []
         for node_id in LEGACY_HOLDOUT_DESELECT:
-            cmd.extend(["--deselect", node_id])
-        rc = _run(cmd, label="RESEARCH REGRESSION (7 LEGACY HOLDOUT-LOADER DESELECTS)")
+            deselect_flags.extend(["--deselect", node_id])
+        # Fail-closed preflight: verify pytest actually deselected all 7 legacy tests before running.
+        preflight = subprocess.run(
+            [*base_cmd, *deselect_flags, "--collect-only", "-q"],
+            capture_output=True, text=True,
+        )
+        if preflight.returncode != 0:
+            print("\n=== RESEARCH REGRESSION PREFLIGHT FAILED ===", flush=True)
+            print(preflight.stdout, preflight.stderr, flush=True)
+            return int(preflight.returncode)
+        combined = f"{preflight.stdout}\n{preflight.stderr}"
+        expected = len(LEGACY_HOLDOUT_DESELECT)
+        forbidden_names = [nid.split("::", 1)[1] for nid in LEGACY_HOLDOUT_DESELECT]
+        leaked = [name for name in forbidden_names if name in preflight.stdout]
+        match = re.search(r"(\d+)\s+deselected", combined)
+        deselected_count = int(match.group(1)) if match else 0
+        if deselected_count != expected or leaked:
+            print(
+                f"\nFAIL: regression preflight expected {expected} deselected legacy tests, "
+                f"got {deselected_count} (leaked={leaked}). Aborting before test execution.",
+                flush=True,
+            )
+            return 1
+        rc = _run(
+            [*base_cmd, *deselect_flags, "-q"],
+            label=f"RESEARCH REGRESSION ({expected} LEGACY HOLDOUT-LOADER DESELECTS VERIFIED)",
+        )
         if rc != 0:
             return rc
     use_shell = sys.platform == "win32"
