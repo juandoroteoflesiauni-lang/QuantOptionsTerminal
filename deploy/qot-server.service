@@ -1,0 +1,24 @@
+[Unit]
+Description=QuantOptionsTerminal server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=qot
+Group=qot
+WorkingDirectory=/opt/qot
+EnvironmentFile=/etc/qot/.env
+ExecStart=/usr/bin/env NODE_ENV=production HOST=127.0.0.1 PORT=8787 WITH_WEB=0 /usr/bin/node dist/server/index.js
+Restart=always
+RestartSec=5s
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/qot/data /opt/qot/.cache
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
