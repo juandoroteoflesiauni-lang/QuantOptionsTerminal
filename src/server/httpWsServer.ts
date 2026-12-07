@@ -396,6 +396,23 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 }
 
 export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsServerHandle {
+  const allowedOrigins = new Set<string>();
+  const originEntries = (options.env ?? process.env)['ALLOWED_ORIGINS']?.split(',') ?? [];
+  for (const [index, entry] of originEntries.entries()) {
+    const origin = entry.trim();
+    if (origin === '') continue;
+    try {
+      const url = new URL(origin);
+      if (/^https?:\/\/[^/\\?#@\s]+\/?$/i.test(origin)) {
+        allowedOrigins.add(url.origin.toLowerCase());
+        continue;
+      }
+    } catch {
+      // Malformed URLs are rejected below along with URLs that are not origins.
+    }
+    throw new Error(`Invalid ALLOWED_ORIGINS entry #${String(index + 1)}: expected an HTTP(S) origin`);
+  }
+
   const auth = loadRuntimeAuth(options.env ?? process.env);
   const runtime = options.runtime ?? new MarketRuntime();
   const brokerSecrets = collectBrokerSecretsFromEnv(options.env ?? process.env);
@@ -1534,6 +1551,21 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
     if (pathname !== '/ws') {
       upgradeSocket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
+    }
+    if (allowedOrigins.size > 0) {
+      const origin = request.headers.origin;
+      let allowed = false;
+      if (origin !== undefined) {
+        try {
+          allowed = allowedOrigins.has(new URL(origin).origin.toLowerCase());
+        } catch {
+          // Malformed Origin headers are forbidden.
+        }
+      }
+      if (!allowed) {
+        upgradeSocket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        return;
+      }
     }
     try {
       wss.handleUpgrade(request, upgradeSocket, head, (ws) => {

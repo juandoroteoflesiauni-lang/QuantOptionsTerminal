@@ -6,6 +6,8 @@
   "scripts": {
     "dev:server": "node --env-file-if-exists=.env node_modules/vite-node/vite-node.mjs --script src/server/index.ts",
     "dev:terminal": "node --env-file-if-exists=.env node_modules/vite-node/vite-node.mjs --script src/server/index.ts --with-web",
+    "build:server": "tsc --project tsconfig.server.json",
+    "start:server": "node dist/server/index.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --testTimeout=15000",
