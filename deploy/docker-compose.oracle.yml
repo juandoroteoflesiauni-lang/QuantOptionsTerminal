@@ -1,0 +1,70 @@
+services:
+  qot-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: runtime-server
+      args:
+        ENABLE_BMB_PYTHON: "${ENABLE_BMB_PYTHON:-0}"
+    deploy:
+      replicas: 1
+    restart: unless-stopped
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001"]
+    volumes:
+      - qot_data:/app/data
+      - qot_cache:/app/.cache
+    env_file:
+      - "${QOT_ENV_FILE:?Set QOT_ENV_FILE to the external .env file}"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "8787"
+      WITH_WEB: "0"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS}"
+    networks: [qot_internal, qot_egress]
+
+  qot-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: runtime-web
+    depends_on:
+      qot-server:
+        condition: service_started
+        restart: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=101,gid=101
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m,uid=101,gid=101
+      - /var/run:rw,noexec,nosuid,size=4m,uid=101,gid=101
+    networks: [qot_internal]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN}"
+    depends_on: [qot-web]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [qot_internal, qot_egress]
+
+networks:
+  qot_internal:
+    internal: true
+  qot_egress:
+    driver: bridge
+
+volumes:
+  qot_data:
+  qot_cache:
