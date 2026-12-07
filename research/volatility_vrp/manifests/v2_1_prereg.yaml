@@ -1,0 +1,97 @@
+schema_version: 1
+experiment_id: "v2-1-vol-5m-pos"
+amendment_of: "D6/D7/D8 (P3a a42191f, P4a cc917a8)"
+base_commit: "cc917a82e21a276580049c59d64f5f34b6a28bfb"
+pilot_window: "2021-01-15..2022-01-13"
+embargo_window: "2022-01-14..2022-02-15"
+oos_window: "2022-02-16..2026-05-27"
+max_pit_date: "2026-05-27"
+max_utc_s: 1779912000
+holdout_window: "2026-05-28..2026-11-24"
+holdout_access: false
+refit_cadence_sessions: 21
+horizons: [2, 5]
+admission_primary: "primary"
+admission_sensitivities: ["full_minutes", "exclude_early_close"]
+ridge_primary: 0.01
+ridge_grid: [0.001, 0.01, 0.1, 1.0]
+bootstrap_reps: 2000
+bootstrap_seed: 20260527
+cscv_blocks: 10
+purge_sessions: "H - 1"
+embargo_sessions: 22
+cost_bps_primary: 4.0
+cost_bps_sensitivity: 2.0
+historical_decisions:
+  D6: "C_C unpooled at ridge 0.01 vs ATR14 on SPY/QQQ/ADR_DUAL and Log-HAR+Duan on US_FULL; K=8, Holm 5%."
+  D7: "The MRE table below also states the original D7 thresholds."
+  D8: "Pilot origins excluded from OOS; 22-session embargo; start 2022-02-16. P3a a42191f was UNDERPOWERED in 8/8 and blocked OOS; P4a cc917a8 was the blind amendment."
+primary_family:
+  K: 6
+  universes: ["US_FULL", "SPY", "QQQ"]
+  horizons: [2, 5]
+  candidate: "Pool_HExp_B"
+  baseline: "Pool_Log-HAR+Duan"
+  ridge: 0.01
+mre:
+  US_FULL: {"Log-HAR+Duan": 0.020, "Pool_Log-HAR+Duan": 0.020, "BaselineATR14": 0.035}
+  SPY: {"Log-HAR+Duan": 0.035, "Pool_Log-HAR+Duan": 0.035, "BaselineATR14": 0.050}
+  QQQ: {"Log-HAR+Duan": 0.035, "Pool_Log-HAR+Duan": 0.035, "BaselineATR14": 0.050}
+  ADR_DUAL: {"Log-HAR+Duan": 0.035, "Pool_Log-HAR+Duan": 0.035, "BaselineATR14": 0.050}
+promotion:
+  part_a:
+    scope: "primary_family"
+    conditions: ["relative_gain >= cell MRE", "joint one-sided Romano-Wolf p <= 0.05", "one-sided Holm-adjusted DM p <= 0.05 at lag H-1", "one-sided zoo SPA p <= 0.05 vs Pool_Log-HAR+Duan"]
+  part_b:
+    scope: "primary_family"
+    strict_margin: 0.0
+    baselines: ["Log-HAR+Duan", "BaselineATR14", "RW21"]
+    conditions: ["strictly lower mean QLIKE than each baseline on the same zoo support", "member of MCS 90% with elimination p >= 0.10"]
+    descriptive_universes: ["ADR_DUAL", "US_INDEX"]
+  part_c:
+    universe: "US_FULL"
+    condition: "PBO < 0.30 per horizon, including zero logits in PBO"
+    pbo_cutoff: 0.30
+  part_d:
+    promotion_gate: false
+    dsr_informational_cutoff: 0.95
+    utility_4bps_informational_cutoff: 0.0
+  pass_cell: "Part A and Part B and Part C at the cell horizon"
+  promote_candidate: "Both US_FULL horizons pass_cell; at least two of four SPY/QQQ cells pass Part B; all four SPY/QQQ cells are in MCS 90%."
+  reject_archive: "No primary cell passes Parts A and B at a horizon with US_FULL PBO <= 0.50."
+  reject_pbo_ceiling: 0.50
+  mixed: "Every other case."
+inner_cv:
+  candidates: ["Pool_HExp_B", "Pool_C_C"]
+  date_grid: "The first admissible warmup origin is session 22 (one-based), ending before the first origin resolving on or after the outer boundary."
+  blocks: 4
+  folds: 3
+  remainder: "last block"
+  train: "expanding, with label_end_idx strictly before val_start_idx"
+  level: "only positive RV through the session before the fold validation starts"
+  embargo: "22 sessions after validation for any later training origins; forward-only training has none"
+  score: "mean of date means of normalized QLIKE over usable validation dates pooled over all three folds"
+  paired_support: "common finite symbols across the four lambdas within each date"
+  ties: "largest lambda"
+  empty: "skip folds lacking valid rows; abstain if all three are empty"
+inference:
+  date_weighting: "equal-weight symbols on the relevant common mask, then equal-weight dates"
+  primary_dm_lags: ["H - 1", "auto"]
+  dm_gap_policy: "center observed scores, zero-pad calendar gaps, normalize by the observed paired dates"
+  relative_ci: "two-sided 95% HAC delta method, including baseline mean uncertainty"
+  bootstrap_dates: "whole dates on the common finite support of each joint test"
+  bootstrap_block: "max(H, round(T^(1/3))); use H=5 for the joint primary family"
+  spa_global_baseline: "lowest mean QLIKE of four baselines on the zoo common support, using listed order to break ties"
+  spa_primary_baseline: "Pool_Log-HAR+Duan"
+  mcs_alpha: 0.10
+  pbo_blocks: "split the NYSE origin grid into ten contiguous blocks before dropping incomplete rows; allocate remainder to the earliest blocks"
+  pbo_ties: "first IS maximum in model then ascending-ridge order; average ranks in OOS"
+  pbo_empty: "mark partitions lacking common finite dates invalid, and report usable and invalid partition counts"
+economic_diagnostics:
+  universes: ["US_FULL", "SPY", "QQQ", "ADR_DUAL"]
+  portfolios: "fixed equal-weight sleeves on frozen members; abstaining sleeves are cash; a missing next return at a nonzero exposure makes the date unavailable"
+  starting_weight: 0.0
+  utility: "252 * 10000 * mean(candidate minus comparator daily net returns on their common support)"
+  dsr_trial_family: "all evaluated economic configurations across the four universes, both horizons, and both cost levels"
+  dsr_scale: "daily Sharpe with sample standard deviation and Pearson kurtosis"
+  dsr_dispersion: "sample variance of finite daily Sharpes in the trial family with lower bound 1/T, as in the repository DSR estimator"
