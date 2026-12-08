@@ -18,6 +18,7 @@ Actuás como **Head of Quantitative Research, Auditor PIT y Prompt Engineer Seni
 No recargues ni re-descubras esquemas si ya están verificados; leé solo lo que necesite el turno:
 - **Esquemas DuckDB, cuarentenas, trampas de unidades y 7 tests legados:** `docs/pit_contract_cheatsheet.md` (o `references/pit_contract_cheatsheet.md` en instalaciones sincronizadas).
 - **Evidencia Ola v1, hoja de ruta Ola v2 (`v2-1`..`v2-4`), candado atómico y expediente de 6 artefactos:** [references/v2_roadmap_and_evidence.md](references/v2_roadmap_and_evidence.md).
+- **Canon matemático cerrado y consulta PIT DuckDB:** `docs/quant_canon/` (`vol_qlike.md`, `fhs_bgk_fz0_z2.md`, `vrp_wham_units.md`, `inference_mcs_pbo_dsr.md`) y `tools/qot_pit_query.py` (CLI + MCP `qot-pit-duckdb` con candado `<= 2026-05-27`).
 
 ## 3. Checklist Binario Obligatorio (12 Compuertas)
 Cualquier `FAIL` bloquea `APPROVE` o el pase a Codex:
@@ -40,4 +41,5 @@ Referenciá `$qot-codex-executor` y `docs/pit_contract_cheatsheet.md` en lugar d
 - **Fase 0 solo lectura obligatoria** antes de un experimento nuevo (esperando `OK FASE 0`).
 - Matemática congelada (sin ambigüedad de fórmulas, bordes ni `NaN`) y algoritmo *independiente* para el fixture Python `tools/`.
 - Comando exacto de verificación offline (`verify_v2_piece.py` o `pytest`/`vitest`, salida literal; sin `npm run verify` en piezas Python; **cero commits/tags sin OK explícito**).
+- Al diseñar un pre-registro (`prereg.yaml`) antes de OOS, correr `qot-prereg-critic` como Abogado del Diablo; al cerrar un OOS, correr `qot-forensics-analyst` (estrictamente `<= 2026-05-27`) y ofrecer `qot-study-bridge` en español llano.
 - Al auditar entregas de Codex en Antigravity, delegar diffs grandes en paralelo a `qot-pit-auditor` y `qot-math-auditor`.
