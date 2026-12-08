@@ -131,7 +131,7 @@ export default defineConfig({
             },
             {
               name: 'mod-stock-detail',
-              test: /[\\/]web[\\/]src[\\/]components[\\/](?:StockDetailView\.tsx|StockDetailSymbolSelector\.tsx|stock-detail[\\/](?:ExecutionBottomDeck|GexStrikeProfileChart|SyncedLowerPaneChart|stockDetailMath)\.(?:ts|tsx))$/,
+              test: /[\\/]web[\\/]src[\\/]components[\\/](?:StockDetailView\.tsx|StockDetailSymbolSelector\.tsx|stock-detail[\\/](?:ExecutionBottomDeck|GexStrikeProfileChart|StockDetailPitDebugModal|SyncedLowerPaneChart|stockDetailChartFirstLayout|stockDetailMath)\.(?:ts|tsx))$/,
               priority: 20,
             },
             {

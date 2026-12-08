@@ -27,12 +27,14 @@ export const ExecutionBottomDeck: React.FC<{
     instrumentLabel: string;
   }) => void;
   readonly onGoToOptions: (ticker: string) => void;
+  readonly stacked?: boolean;
 }> = ({
   deck,
   keyLevels,
   onHighlightLevel,
   onOpenOrderTicket,
   onGoToOptions,
+  stacked = false,
 }) => {
   const [equityInput, setEquityInput] = useState<string>(
     deck.market === 'US' ? '25000' : '10000000',
@@ -156,7 +158,7 @@ export const ExecutionBottomDeck: React.FC<{
     atrSizing.suggestedQty > 0;
 
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <section className={stacked ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 lg:grid-cols-3 gap-4'}>
       {/* COLUMNA 1: Libro de Órdenes L2 (5 Niveles) / L1 NBBO */}
       <div className="rounded-[12px] bg-[#11111A] border border-[#1E1E2B] p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">

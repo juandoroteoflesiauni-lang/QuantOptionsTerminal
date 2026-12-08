@@ -23,6 +23,7 @@ export interface InstitutionalAvwapContextPanelProps {
   readonly defaultCollapsed?: boolean;
   readonly defaultExpanded?: boolean;
   readonly viewModelOverride?: InstitutionalAvwapContextViewModel;
+  readonly compact?: boolean;
 }
 
 export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextPanelProps> = ({
@@ -40,6 +41,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
   defaultCollapsed = false,
   defaultExpanded,
   viewModelOverride,
+  compact = false,
 }) => {
   const initialCollapsed = defaultExpanded !== undefined ? !defaultExpanded : defaultCollapsed;
   const [internalCollapsed, setInternalCollapsed] = useState<boolean>(initialCollapsed);
@@ -195,7 +197,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
       {!internalCollapsed && (
         <div className="mt-3 flex flex-col gap-3">
           {/* Barras duales de Confluencia (0–100) + Niveles alineados */}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className={compact ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}>
             <div className="rounded-[10px] border border-[#1B1B28] bg-[#0B0B12] p-3">
               <div className="mb-2 flex items-center justify-between gap-2 text-[10px] font-mono-num tabular-nums">
                 <span className="uppercase tracking-[0.05em] text-[#8E95B3]">
@@ -294,7 +296,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
             </div>
 
             {vm.visibleAnchors.length > 0 ? (
-              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              <div className={compact ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 gap-2 md:grid-cols-2'}>
                 {vm.visibleAnchors.map((anchor) => {
                   const stateChipClass =
                     anchor.lifecycleState === 'PINCH_PAIR'
@@ -406,7 +408,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
               </div>
 
               {vm.focusedBands.visible ? (
-                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
+                <div className={compact ? 'mt-2 grid grid-cols-2 gap-1.5' : 'mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6'}>
                   {vm.focusedBands.levels.map((band) => (
                     <div
                       key={band.key}

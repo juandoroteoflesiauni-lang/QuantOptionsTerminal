@@ -23,6 +23,7 @@ export interface Dr7ConfluencePanelProps {
   readonly currencySymbol?: 'USD' | 'ARS';
   readonly defaultExpanded?: boolean;
   readonly viewModelOverride?: Dr7ConfluenceViewModel;
+  readonly compact?: boolean;
 }
 
 function toneBadgeClass(tone: Dr7UiTone): string {
@@ -139,6 +140,7 @@ export const Dr7ConfluencePanel: React.FC<Dr7ConfluencePanelProps> = ({
   currencySymbol,
   defaultExpanded = true,
   viewModelOverride,
+  compact = false,
 }) => {
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded);
 
@@ -282,7 +284,7 @@ export const Dr7ConfluencePanel: React.FC<Dr7ConfluencePanelProps> = ({
           )}
 
           {/* Banda superior KPI (Escala explícita [0, 1]) */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+          <div className={compact ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5'}>
             {/* KPI 1: Fuerza disponible [0, 1] */}
             <div className="rounded-[10px] border border-[#1B1B28] bg-[#0B0B12] p-2.5">
               <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num uppercase tracking-[0.04em] text-[#8E95B3]">
@@ -397,7 +399,7 @@ export const Dr7ConfluencePanel: React.FC<Dr7ConfluencePanelProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className={compact ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4'}>
               {vm.families.map((row) => (
                 <div
                   key={row.family}
@@ -460,7 +462,7 @@ export const Dr7ConfluencePanel: React.FC<Dr7ConfluencePanelProps> = ({
                 <span>{vm.visualZones.abstainMessage}</span>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+              <div className={compact ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 gap-2.5 lg:grid-cols-2'}>
                 <ZoneListBlock
                   title="Zonas Tácticas"
                   count={vm.visualZones.tacticalZones.length}

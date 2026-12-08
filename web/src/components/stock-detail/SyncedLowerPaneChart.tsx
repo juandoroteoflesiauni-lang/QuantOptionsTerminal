@@ -48,6 +48,9 @@ export const SyncedLowerPaneChart: React.FC<{
   readonly externalLogicalRangeRef: React.MutableRefObject<((range: LogicalRange) => void) | null>;
   readonly externalCrosshairTimeRef: React.MutableRefObject<((timeSec: number | null) => void) | null>;
   readonly getMainVisibleLogicalRange?: () => LogicalRange | null;
+  readonly collapsed?: boolean;
+  readonly onToggleCollapsed?: () => void;
+  readonly compactShell?: boolean;
 }> = memo(({
   ticker,
   market,
@@ -60,7 +63,13 @@ export const SyncedLowerPaneChart: React.FC<{
   externalLogicalRangeRef,
   externalCrosshairTimeRef,
   getMainVisibleLogicalRange,
+  collapsed = false,
+  onToggleCollapsed,
+  compactShell = false,
 }) => {
+  const chartHeight = compactShell ? 142 : 190;
+  const chartHeightRef = useRef(chartHeight);
+  chartHeightRef.current = chartHeight;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const histSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
@@ -146,7 +155,7 @@ export const SyncedLowerPaneChart: React.FC<{
       },
       autoSize: false,
       width: Math.max(1, Math.floor(el.clientWidth)),
-      height: 190,
+      height: chartHeightRef.current,
     });
 
     const hist = chart.addSeries(HistogramSeries, {
@@ -224,7 +233,7 @@ export const SyncedLowerPaneChart: React.FC<{
       if (resizeRafId !== null) window.cancelAnimationFrame(resizeRafId);
       resizeRafId = window.requestAnimationFrame(() => {
         resizeRafId = null;
-        chart.resize(w, 190);
+        chart.resize(w, chartHeightRef.current);
       });
     });
     resizeObserver.observe(el);
@@ -448,59 +457,101 @@ export const SyncedLowerPaneChart: React.FC<{
     }
   }, [bundle, ticker, timeframe, mode, flowPoints, rsPoints, rollingRvSeries]);
 
+  useEffect(() => {
+    if (collapsed) return;
+    const chart = chartRef.current;
+    const el = containerRef.current;
+    if (!chart || !el) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const w = Math.floor(el.clientWidth);
+      if (w > 0) chart.resize(w, chartHeight);
+      const mainRange = getMainRangeCbRef.current?.() ?? null;
+      if (mainRange !== null) applyExternalRangeRef.current?.(mainRange);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [collapsed, chartHeight]);
+
   const modes: readonly { readonly id: LowerPaneMode; readonly label: string }[] = [
-    { id: 'CVD', label: 'CVD aprox. (CLV)' },
+    { id: 'CVD', label: compactShell ? 'CVD / Agresividad' : 'CVD aprox. (CLV)' },
     {
       id: 'RS',
       label: market === 'AR' ? 'Fuerza Relativa (vs. SPY CEDEAR)' : 'Fuerza Relativa (RS vs. SPY)',
     },
-    { id: 'VOLATILITY', label: 'Volatilidad (IV ATM vs. RV 30D · VRP)' },
+    { id: 'VOLATILITY', label: compactShell ? 'Volatilidad (IV/RV)' : 'Volatilidad (IV ATM vs. RV 30D · VRP)' },
   ];
 
   return (
-    <section className="rounded-[12px] bg-[#11111A] border border-[#1E1E2B] overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#1E1E2B] bg-[#0D0D14]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {modes.map((m) => (
+    <section
+      className={
+        compactShell
+          ? 'shrink-0 bg-[#10131E] border-t border-[#222940] flex flex-col overflow-hidden'
+          : 'rounded-[12px] bg-[#11111A] border border-[#1E1E2B] overflow-hidden'
+      }
+    >
+      <div
+        className={
+          compactShell
+            ? 'h-[30px] shrink-0 flex items-center justify-between gap-2 px-3 bg-[#10131E]'
+            : 'flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#1E1E2B] bg-[#0D0D14]'
+        }
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {compactShell && onToggleCollapsed && (
             <button
-              key={m.id}
               type="button"
-              onClick={() => onChangeMode(m.id)}
-              className={`px-2.5 py-1 rounded-[7px] text-[11px] font-semibold transition-colors ${
-                mode === m.id
-                  ? 'bg-[#8B7CF6] text-white'
-                  : 'bg-[#161622] text-[#8E95B3] hover:text-white hover:bg-[#1E1E2E]'
-              }`}
+              onClick={onToggleCollapsed}
+              aria-expanded={!collapsed}
+              title="Desplegar/Plegar panel inferior (V)"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
             >
-              {m.label}
+              <span className="font-mono-num text-[#8B7CF6]">{collapsed ? '▴' : '▾'}</span>
+              <span className="hidden sm:inline">Sub-pane</span>
             </button>
-          ))}
+          )}
+          {(!compactShell || !collapsed) && (
+            <div className="flex flex-wrap items-center gap-1">
+              {modes.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onChangeMode(m.id)}
+                  className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                    mode === m.id
+                      ? 'bg-[#8B7CF6] text-white'
+                      : 'bg-[#151928] text-[#8E95B3] hover:text-white hover:bg-[#1E1E2E]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* KPIs en vivo del modo activo */}
-        <div className="flex flex-wrap items-center gap-4 font-mono-num text-[11px]">
+        <div className="flex items-center gap-3 overflow-x-auto font-mono-num tabular-nums text-[10.5px] whitespace-nowrap">
           {mode === 'CVD' && (
             <>
               <span
                 title="Estimado por barra OHLCV (volumen × CLV). No es cinta tick a tick: el modo cambia a TICK_TAPE solo cuando haya cinta real activa."
-                className="rounded border border-[#2A2A3B] bg-[#161622] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#8E95B3]"
+                className="rounded border border-[#222940] bg-[#151928] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-[#8E95B3]"
               >
                 CLV · Barras
               </span>
               <span className="text-[#2EDC7E]">
-                Comprador:{' '}
+                Comp:{' '}
                 {latestFlow && Number.isFinite(latestFlow.buyerPct)
                   ? `${fmtNum(latestFlow.buyerPct, 1)}%`
                   : '—'}
               </span>
               <span className="text-[#FF5468]">
-                Vendedor:{' '}
+                Vend:{' '}
                 {latestFlow && Number.isFinite(latestFlow.sellerPct)
                   ? `${fmtNum(latestFlow.sellerPct, 1)}%`
                   : '—'}
               </span>
               <span className="text-[#38BDF8]">
-                CVD Acum.:{' '}
+                CVD:{' '}
                 {latestFlow && Number.isFinite(latestFlow.cvd)
                   ? fmtNum(latestFlow.cvd, 0)
                   : '—'}
@@ -510,7 +561,7 @@ export const SyncedLowerPaneChart: React.FC<{
           {mode === 'RS' && (
             <>
               <span className="text-[#CBD0E4]">
-                Spread RS ({ticker}):{' '}
+                RS ({ticker}):{' '}
                 <strong
                   className={
                     latestRs && latestRs.rsNormalizedPct >= 0
@@ -549,18 +600,45 @@ export const SyncedLowerPaneChart: React.FC<{
                     : 'text-[#2EDC7E]'
                 }
               >
-                VRP (IV−RV):{' '}
+                VRP:{' '}
                 {effectiveVrp !== null && Number.isFinite(effectiveVrp)
                   ? fmtPct(effectiveVrp, 2)
                   : '—'}
               </span>
             </>
           )}
+          {compactShell && collapsed && mode !== 'VOLATILITY' && (
+            <span className="hidden md:inline text-[#7E85A3]">
+              · IV/RV:{' '}
+              <span className="text-[#38BDF8]">
+                {bundle.ivAtmPct !== null && Number.isFinite(bundle.ivAtmPct)
+                  ? `${fmtNum(bundle.ivAtmPct, 1)}%`
+                  : '—'}
+              </span>
+              {' / '}
+              <span className="text-[#F5B544]">
+                {effectiveRv30 !== null && Number.isFinite(effectiveRv30)
+                  ? `${fmtNum(effectiveRv30, 1)}%`
+                  : '—'}
+              </span>
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="relative h-[190px]">
-        <div ref={containerRef} className="w-full h-[190px]" />
+      <div
+        className={
+          collapsed
+            ? 'hidden'
+            : compactShell
+              ? 'relative h-[142px] border-t border-[#222940]/70 bg-[#090B12]'
+              : 'relative h-[190px]'
+        }
+      >
+        <div
+          ref={containerRef}
+          className={compactShell ? 'w-full h-[142px]' : 'w-full h-[190px]'}
+        />
         {mode === 'VOLATILITY' && timeframe !== '1D' && (
           <div className="pointer-events-none absolute top-2 left-3 px-2 py-1 rounded bg-[#141422]/85 border border-[#252536] text-[10px] font-mono-num text-[#9DA4C2]">
             La serie móvil RV 30D se grafica sobre ruedas diarias (cambiar a 1D para histórico completo).

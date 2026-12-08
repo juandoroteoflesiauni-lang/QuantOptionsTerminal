@@ -555,8 +555,21 @@ export default function App() {
     configuracion: 'Configuración y Sistema de Diseño (Figma v1.0)',
   };
 
+  const isChartFirstStockDetail = activePage === 'acciones';
+  const prevPageRef = useRef<PageId>(activePage);
+  useEffect(() => {
+    if (activePage === 'acciones' && prevPageRef.current !== 'acciones') {
+      setSidebarCollapsed(true);
+    }
+    prevPageRef.current = activePage;
+  }, [activePage]);
+
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div
+      className={`${
+        isChartFirstStockDetail ? 'h-screen overflow-hidden' : 'min-h-screen'
+      } flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]`}
+    >
       {/* BARRA SUPERIOR DE MERCADO CON MARQUEE INFINITO (`MarketTickerBar`) */}
       <AppMarketChrome
         sidebarCollapsed={sidebarCollapsed}
@@ -572,12 +585,20 @@ export default function App() {
       />
 
 
-      {/* CUERPO PRINCIPAL: SIDEBAR (232 px / 64 px) + CONTENIDO */}
-      <div className="flex-1 flex min-h-0">
+      {/* CUERPO PRINCIPAL: SIDEBAR (232 px / 64 px / 48 px rail en Detalle de Acción) + CONTENIDO */}
+      <div className={`flex-1 flex min-h-0 ${isChartFirstStockDetail ? 'overflow-hidden' : ''}`}>
         <aside
           className={`${
-            sidebarCollapsed ? 'w-[64px]' : 'w-[232px]'
-          } shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col justify-between p-2.5 transition-all duration-200 select-none`}
+            isChartFirstStockDetail
+              ? sidebarCollapsed
+                ? 'w-[54px]'
+                : 'w-[210px]'
+              : sidebarCollapsed
+                ? 'w-[64px]'
+                : 'w-[232px]'
+          } shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col justify-between ${
+            isChartFirstStockDetail ? 'p-1.5 overflow-y-auto' : 'p-2.5'
+          } transition-all duration-200 select-none`}
         >
           <div className="space-y-1">
             {/* Árbol de Navegación (14 módulos) */}
@@ -905,43 +926,57 @@ export default function App() {
           </div>
         </aside>
 
-        {/* CONTENIDO CENTRAL (max-width 1680 px) */}
-        <main className="flex-1 min-w-0 p-4 md:p-6 overflow-y-auto">
-          <div className="max-w-[1680px] mx-auto space-y-4">
-            {/* Cabecera contextual de ruta + selector rápido de densidad */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-              <div>
-                <div className="flex items-center gap-2 text-[11px] font-mono-num text-[var(--text-tertiary)]">
-                  <span>Quant Core</span>
-                  <span>/</span>
-                  <span className="text-[var(--accent-primary)]">{routePathLabel[activePage]}</span>
+        {/* CONTENIDO CENTRAL (Chart-First 100% viewport en Detalle de Acción; max-width 1680 px en el resto) */}
+        <main
+          className={
+            isChartFirstStockDetail
+              ? 'flex-1 min-w-0 min-h-0 p-0 overflow-hidden flex flex-col'
+              : 'flex-1 min-w-0 p-4 md:p-6 overflow-y-auto'
+          }
+        >
+          <div
+            className={
+              isChartFirstStockDetail
+                ? 'h-full min-h-0 w-full flex flex-col overflow-hidden'
+                : 'max-w-[1680px] mx-auto space-y-4'
+            }
+          >
+            {/* Cabecera contextual de ruta + selector rápido de densidad (oculta en modo Chart-First) */}
+            {!isChartFirstStockDetail && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <div>
+                  <div className="flex items-center gap-2 text-[11px] font-mono-num text-[var(--text-tertiary)]">
+                    <span>Quant Core</span>
+                    <span>/</span>
+                    <span className="text-[var(--accent-primary)]">{routePathLabel[activePage]}</span>
+                  </div>
+                  <h1 className="text-[20px] md:text-[24px] font-extrabold tracking-tight text-[var(--text-primary)]">
+                    {pageTitleMap[activePage]}
+                  </h1>
                 </div>
-                <h1 className="text-[20px] md:text-[24px] font-extrabold tracking-tight text-[var(--text-primary)]">
-                  {pageTitleMap[activePage]}
-                </h1>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <AppConnectivityBadges />
-                <div className="hidden sm:flex items-center gap-1 p-1 rounded-[8px] bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-[11px]">
-                  <span className="px-2 text-[var(--text-tertiary)]">Densidad:</span>
-                  {(['densa', 'normal', 'comoda'] as const).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setDensity(d)}
-                      className={`px-2 py-0.5 rounded capitalize cursor-pointer ${
-                        density === d
-                          ? 'bg-[var(--surface-3)] text-[var(--text-primary)] font-semibold'
-                          : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {d}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-2">
+                  <AppConnectivityBadges />
+                  <div className="hidden sm:flex items-center gap-1 p-1 rounded-[8px] bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-[11px]">
+                    <span className="px-2 text-[var(--text-tertiary)]">Densidad:</span>
+                    {(['densa', 'normal', 'comoda'] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setDensity(d)}
+                        className={`px-2 py-0.5 rounded capitalize cursor-pointer ${
+                          density === d
+                            ? 'bg-[var(--surface-3)] text-[var(--text-primary)] font-semibold'
+                            : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Renderizado del módulo activo */}
             {activePage === 'inicio' ? (
@@ -965,7 +1000,10 @@ export default function App() {
                     />
                   }
                 >
-                  <div data-qot-module-ready={activePage}>
+                  <div
+                    data-qot-module-ready={activePage}
+                    className={isChartFirstStockDetail ? 'h-full min-h-0 flex flex-col overflow-hidden' : undefined}
+                  >
                     {activePage === 'monitoreo' && (
                       <LazyMonitoringModule.Component
                         subPanel={monitorPanel}
