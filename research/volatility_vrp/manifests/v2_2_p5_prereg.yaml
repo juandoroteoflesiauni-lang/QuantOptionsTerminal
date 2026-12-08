@@ -1,0 +1,96 @@
+schema_version: 1
+experiment_id: "v2-2-p5-tail-cones-vrp"
+base_commit: "8ca612712d46416c93f046e2dd9394f571acd911"
+pilot_window: "2021-01-15..2022-01-13"
+pre_oos_warmup_window: "2021-08-19..2022-02-15"
+oos_window: "2022-02-16..2026-05-27"
+max_pit_date: "2026-05-27"
+max_utc_s: 1779912000
+holdout_window: "2026-05-28..2026-11-24"
+holdout_access: false
+refit_cadence_sessions: 21
+horizons: [2, 5]
+admission_primary: "primary"
+ridge_primary: 0.01
+min_fhs_history: 200
+bootstrap_reps: 2000
+bootstrap_seed: 20260527
+cscv_blocks: 10
+purge_sessions: "H - 1"
+embargo_sessions: 22
+mre_primary: 0.020
+max_p: 0.05
+mcs_min_p: 0.10
+joint_fwer_K: 8
+known_design_risks:
+  - "[RISK] Sesgo de nivel de +8–10% de US_FULL en SPY y QQQ."
+  - "[RISK] FHS_POOL usa memoria expansiva no ponderada, igual que P5b."
+  - "[RISK] Se retienen los 11 símbolos delistados y se aplica la cuarentena PIT de META."
+backbones: [Pool_C_C_ORATS_FULL, Pool_HExp_C_ORATS_FULL, Pool_C_C, Pool_HExp_C, BaselineATR14, RW21]
+primary_universe: US_FULL
+guardrails:
+  universes: [SPY, QQQ]
+  required_mcs_memberships: 4
+  required_strict_atr_wins: 2
+inference:
+  weighting: "Equal weight on common finite symbols within each exchange date, then equal weight on dates."
+  joint_alignment: "Align on the entire OOS grid, then select common finite dates across all eight vectors."
+  hac_lag: "H - 1"
+  joint_block: "max(5, round(T^(1/3)))"
+  cscv_role: NON_GATING_DIAGNOSTIC
+  m_tuned: 1
+cones:
+  metric: mean_pinball_7q
+  candidates: ["Pool_C_C_ORATS_FULL+FHS_POOL", "Pool_C_C_ORATS_FULL+GAUSS"]
+  baseline: "BaselineATR14+GAUSS"
+  spa_candidates: ["Pool_C_C_ORATS_FULL+FHS_POOL", "Pool_C_C_ORATS_FULL+GAUSS", "Pool_C_C+FHS_POOL", "Pool_C_C+GAUSS", "Pool_HExp_C+GAUSS"]
+  confirmatory_mcs: ["Pool_C_C_ORATS_FULL+FHS_POOL", "Pool_C_C_ORATS_FULL+GAUSS", "Pool_C_C+FHS_POOL", "Pool_C_C+GAUSS", "Pool_HExp_C+GAUSS", "BaselineATR14+GAUSS", "RW21+GAUSS"]
+  strict_baselines: ["BaselineATR14+GAUSS", "RW21+GAUSS", "Pool_C_C+GAUSS", "Pool_C_C+FHS_POOL"]
+  shape_metric: winkler_90
+  promote_fhs: "Both horizons pass A, B and Shape and FHS passes its guardrails."
+  promote_gauss: "FHS promotion fails, both GAUSS horizons pass A and B and GAUSS passes its guardrails."
+  reject: "No evaluable horizon passes A and B for either candidate."
+  mixed: "All remaining cases."
+bgk_eod:
+  monitor: daily_close
+  candidate: "Pool_C_C_ORATS_FULL+BGK_DRIFT"
+  spa_candidates: ["Pool_C_C_ORATS_FULL+BGK_DRIFT", "Pool_C_C_ORATS_FULL+BGK_ZERO"]
+  confirmatory_mcs: ["Pool_C_C_ORATS_FULL+BGK_DRIFT", "Pool_C_C_ORATS_FULL+BGK_ZERO", "Pool_C_C_ORATS_FULL+CONT_REFLECT", "Pool_C_C+BGK_DRIFT", "Pool_C_C+CONT_REFLECT", "BaselineATR14+CONT_REFLECT", "RW21+CONT_REFLECT"]
+fhs_intrabar:
+  monitor: hl_5m
+  candidate: "Pool_C_C_ORATS_FULL+FHS_EXTREMA_POOL"
+  spa_candidates: ["Pool_C_C_ORATS_FULL+FHS_EXTREMA_POOL", "Pool_C_C_ORATS_FULL+BGK_DRIFT"]
+  confirmatory_mcs: ["Pool_C_C_ORATS_FULL+FHS_EXTREMA_POOL", "Pool_C_C_ORATS_FULL+BGK_DRIFT", "Pool_C_C_ORATS_FULL+CONT_REFLECT", "Pool_C_C+FHS_EXTREMA_POOL", "Pool_C_C+CONT_REFLECT", "BaselineATR14+CONT_REFLECT", "RW21+CONT_REFLECT"]
+  additional_contrast: "Pool_C_C_ORATS_FULL+BGK_DRIFT"
+touch_rules:
+  part_a_metric: mean_logloss_8b
+  part_a_barrier_source: Pool_C_C_ORATS_FULL
+  part_a_baseline: "Pool_C_C_ORATS_FULL+CONT_REFLECT"
+  part_b_metric: mean_brier_8b
+  part_b_barrier_source: BaselineATR14
+  strict_baselines: ["Pool_C_C_ORATS_FULL+CONT_REFLECT", "Pool_C_C+CONT_REFLECT", "BaselineATR14+CONT_REFLECT", "RW21+CONT_REFLECT"]
+  promote: "Both horizons pass A and B, and candidate passes its guardrails."
+  reject: "Both horizons are evaluable and neither passes A and B."
+  mixed: "All remaining cases."
+diagnostics:
+  vrp_min_history: 40
+  earnings_threshold: 0.000001
+  cusum_allowance: 0.5
+  cusum_threshold: 5.0
+  ece_bins: 10
+  calendar:
+    "2022": ["2022-02-16", "2022-12-30"]
+    "2023_2024": ["2023-01-03", "2024-12-31"]
+    "2025_2026": ["2025-01-02", "2026-05-27"]
+economics:
+  promotion_gate: false
+  swap_vehicle: synthetic_no_opra_bid_ask
+  proxy_strike: tenor_mismatched_30d_proxy
+  wham_start: "2023-01-04"
+  wham_symbols: [SPY, QQQ, IWM]
+  swap_cost_decimal: [0.00, 0.01, 0.02, 0.04, 0.08]
+  swap_rules: [VRP_SHORT_GATED, FORECAST_SIGNED, UNCONDITIONAL_SHORT]
+  vol_target: 0.10
+  max_weight: 2.0
+  buffers: [0.0, 0.12, 0.15]
+  costs_bps: [4.0, 2.0]
