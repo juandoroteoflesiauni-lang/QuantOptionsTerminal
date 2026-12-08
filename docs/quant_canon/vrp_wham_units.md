@@ -23,6 +23,7 @@ Single source of truth for options surface alignment, calendar bases, and DuckDB
   - `skewing` = **term tension** (`30d` vs `2y`), NOT strike skew!
   - `contango` = term structure slope (negative in backwardation/stress).
   - Transformed via `asinh` (cols 10–12) and left **uncentered**.
+  - **Mandatory `0`-DOF sentinel quarantine:** filter `|contango|, |r_slp_30|, |skewing| > 1e6 -> NaN` before `asinh` (`orats_summaries.contango` contains `5` IEEE `FLT_MAX * 100` = `3.4028234663852886e+40` sentinel rows: `CERN` `2022-01-19/20`, `2022-02-14`, `2022-04-20`; `VMW` `2023-11-22`).
 
 ## 3. Homologated `Log-VRP` & Causal `VRP v2` Regimes
 - **Trailing 20d (`orats_cores`):** $\mathrm{LogVRP}_{20\mathrm{d}} = \ln(\text{or\_iv\_xern\_20d\_dec}) - \ln(\text{hv\_20d})$ (both `252`-day basis).
@@ -34,5 +35,7 @@ Single source of truth for options surface alignment, calendar bases, and DuckDB
 ## 4. Mandatory Quarantines & Data Limits
 - `META` pre-`2022-06-09` (`148` rows): exclude in SQL (`NOT (symbol = 'META' AND trade_date < DATE '2022-06-09')`).
 - `3` unsafe splits (`UNVERIFIED_SPLIT`): break continuity with `NaN`.
+- `orats_summaries` feed sentinels (`5` rows of `3.4028234663852886e+40` = `FLT_MAX * 100` in `contango`: `CERN` `2022-01-19/20`, `2022-02-14`, `2022-04-20`; `VMW` `2023-11-22`): mandatory `|val| <= 1e6` quarantine (`-> NaN`) on `contango`, `r_slp_30`, and `skewing` before any transform.
+- `orats_cores.days_to_next_ern` is **100% constant `0`** (`next_ern = '0000-00-00'`) in the local catalog: NEVER stratify earnings with `days_to_next_ern`. Derive causal pre-earnings status from `is_pre_ern_30d_causal = (iv_30d_dec > 0) & (ex_ern_iv_30d_dec > 0) & ((iv_30d_dec - ex_ern_iv_30d_dec) > 1e-6)` and bounded earnings-jump variance via `asinh_ern_iv_spread = asinh(ln(max(iv_30d_dec^2 / ex_ern_iv_30d_dec^2, 1.0)))` (valid only when both IVs lie in `(0, 1e6]`, else `NaN`; uncentered).
 - `massive_unusual`: `0%` RTH availability — always separate `POST_CLOSE` vs `NEXT_OPEN`; `net_directional_premium` is `100% NULL` (derive bias from `call_premium` vs `put_premium`).
 - **No historical daily OPRA option chain** in local catalogs: never invent strike bid/ask spreads; evaluate volatility payoffs via synthetic Variance Swap / delta-hedged straddle with explicit parametric cost stress grids.

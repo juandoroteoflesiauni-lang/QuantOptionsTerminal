@@ -6,6 +6,7 @@ Single source of truth for OOS inference, power gates, economic diagnostics, and
 - Bartlett HAC variance of centered loss differential $d_t = L_{\text{base},t} - L_{\text{cand},t}$ with lag $L = H - 1$ (`1` for `H=2`, `4` for `H=5`) over common equal-date symbol support.
 - One-sided $\alpha = 0.05$, power $0.80$, Bonferroni family sizes $K \in \{2, 4, 8\}$, projected to exact NYSE calendar OOS length $T_{\text{oos}}$ without reading any OOS row.
 - **Strict candidate blindness:** never output `mean_L_cand`, `mean_d`, `t_stat`, `p_value`, or empirical hit rates; redact `mean_L_base`, `gamma_0`, `omega`, and relative `mde_abs_*` to `null` on learned-model comparisons.
+- **Metric-scaling calibration (`v2-2 P5c` lesson):** relative Pinball 7q gain scales down by **`12.3x–15.2x`** relative to variance QLIKE gain (`+18–21%` QLIKE maps analytically to `+1.2–1.5%` `mean_pinball_7q`); calibrate pre-registered MRE thresholds to the metric's physical sensitivity (e.g., `1.0%` for `mean_pinball_7q`, not `2.0%`).
 
 ## 2. OOS Multiplicity & Overfitting Controls (`2022-02-16 .. 2026-05-27`)
 - **Date weighting:** equal weight across common finite symbols within each date, then equal weight across dates.
@@ -21,7 +22,7 @@ Single source of truth for OOS inference, power gates, economic diagnostics, and
 - **Turnover alignment:** compute chronological $|w_t - w_{t-1}|$ on the full symbol series, aggregate `mean_turnover` strictly over finite `net` dates (and common finite `net` support in pairwise comparisons).
 - **No-trade buffer sensitivity:** include `buffer ∈ {0%, 12%, 15%}` in future vol-targeting sleeves so daily micro-rebalancing does not mask forecast quality.
 - **Volatility payoff vehicle (preferred for vol/tail models):** synthetic Variance Swap / delta-hedged straddle (`RV - IV^2`) with `VRP v2` regime filter and explicit parametric spread stress grid (`1 / 2 / 4 / 8` vol-pts).
-- **Mandatory regime-stress breakdown (zero extra DOF):** stratify OOS metrics by calendar regime (`2022` bear vs `2023–2024` calm vs `2025–2026` stress), causal `VRP v2` regime (`STRESS_INVERTED` vs others), `asset_class` (`ETF` / `Single Stock` / `ADR`), and earnings window (`days_to_next_ern <= H` vs non-earnings).
+- **Mandatory regime-stress breakdown (zero extra DOF):** stratify OOS metrics by calendar regime (`2022` bear vs `2023–2024` calm vs `2025–2026` stress), causal `VRP v2` regime (`STRESS_INVERTED` vs others), `asset_class` (`ETF` / `Single Stock` / `ADR`), and causal 30d earnings window (`is_pre_ern_30d_causal = (iv_30d_dec > 0) & (ex_ern_iv_30d_dec > 0) & ((iv_30d_dec - ex_ern_iv_30d_dec) > 1e-6)` vs ex-earnings; NEVER use `orats_cores.days_to_next_ern`, which is 100% constant `0` in local catalog).
 
 ## 4. Atomic Sealed Holdout Lock (`2026-05-28 .. 2026-11-24`)
 - Closed domains: `VOL_FORECAST`, `TAIL_CONES_VRP`, `INTRADAY_ZONES`, `OPTIONS_FLOW_GEX`.
