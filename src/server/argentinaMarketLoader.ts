@@ -227,6 +227,7 @@ import {
   evaluateDr1VolatilityContext,
   toDr1VolatilityContextDto,
   type Dr1VolatilityContextDto,
+  type V22PromotedBundleDto,
   type VolatilityBarInput,
 } from '../core/volatility/index.js';
 import {
@@ -961,6 +962,7 @@ export interface ArStockDetailResponse {
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
   readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
+  readonly v22PromotedVolatility?: V22PromotedBundleDto | null;
   readonly providerErrors: readonly string[];
 }
 
@@ -8540,6 +8542,7 @@ export class ArgentinaMarketRuntime {
       dr7Confluence,
       preTradeGuardrail,
       dr1VolatilityContext,
+      v22PromotedVolatility: null,
       providerErrors,
     };
     if (!forceRefresh) {
