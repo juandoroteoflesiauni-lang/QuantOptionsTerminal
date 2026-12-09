@@ -1,0 +1,208 @@
+schema_version: 1
+experiment_id: "v2-2-bundle-shot-vol-tail-vrp"
+epistemic_role: "FINAL_SINGLE_SHOT_SEALED_HOLDOUT"
+base_commit: "3e0741a3178a753567a78ae2cada776dc9fc9ca4"
+
+# Immutability seals of pre-holdout parents (all strictly <= 2026-05-27, holdout_access: false)
+parent_seals:
+  p3_oos_report: "research/volatility_vrp/reports/v2_2_p3_oos_report.json"
+  p3_oos_report_sha256: "7a6e40f6a36b1069f9b22841d08f7a89c9621e214728c3f934799d821b68e4e3"
+  p5c_oos_report_sha256: "113066b03ea311cc0342d7b9e4da2f68fc9372213e17f6b3fd2a3d37f40ff6bd"
+  p5d_pilot_report_sha256: "e8fc5f2c44a6bbfc20178f86a2b462e4a05a7dea2abff529075dd7a75668f4f1"
+  p5d_pilot_ledger_sha256: "066936e263babb5f8221b904029d1ad0286dc443d369885b75e6c1931c169320"
+
+# Chronological windows & atomic sealed holdout governance
+train_warmup_window: "2021-01-15..2026-05-27"
+eval_start_date: "2021-08-19"
+sealed_holdout_window: "2026-05-28..2026-11-24"
+max_pit_date: "2026-11-24"
+max_utc_s: 1795554000  # Exact 2026-11-24 RTH close (21:00:00 UTC / 16:00 EST) verified via nyse_calendar
+holdout_access: true
+single_shot_lock:
+  required: true
+  registry_path: "research/volatility_vrp/ledger/qot_holdout_registry.duckdb"
+  acquisition_timing: "PRE_READ_ATOMIC_INSERT_BEFORE_ANY_HOLDOUT_QUERY"
+  failure_rollback_policy: "Persist ABORTED/ERROR trial row on exception; never release holdout lock once > 2026-05-27 data was queried"
+  target_domains: ["VOL_FORECAST", "TAIL_CONES_VRP"]
+  confirmatory_universe: "US_FULL"
+  nested_bundle_universes: ["SPY", "US_INDEX", "US_FULL"]
+  diagnostic_non_gating_universes: ["ADR_DUAL"]
+  atomic_lock_keys: "Insert all (symbol, domain, 2026-05-28..2026-11-24) pairs across US_FULL+ADR_DUAL x {VOL_FORECAST, TAIL_CONES_VRP} PLUS legacy ExperimentManifest keys (SPY, QQQ, US_INDEX, US_FULL, ADR_DUAL x {VOL_FORECAST, TAIL_CONES_VRP})"
+  virgin_domains_untouched: ["INTRADAY_ZONES", "OPTIONS_FLOW_GEX"]
+  refuse_if_report_or_lock_exists: true
+
+# Frozen model hyperparameters (ZERO tuning inside holdout)
+refit_cadence_sessions: 21
+horizons: [2, 5]
+admission_primary: "primary"
+ridge_primary: 0.01
+m_tuned_in_holdout: 1
+sentinel_abs_max: 1000000.0
+backbone_design:
+  primary: "Pool_C_C_ORATS_FULL_CLEAN"
+  clean_columns: 13
+  centered_columns: [0, 1, 2, 9]
+  sentinel_quarantine: "0-DOF deterministic rule: abs(val) > 1e6 -> NaN on contango/r_slp_30/skewing; (0 < val <= 1e6) on or_iv_xern_20d_dec"
+  walk_forward_causality: "Split periods cleanly at 2026-05-28: Period 1 (2021-08-19..2026-05-27) + Period 2 (2026-05-28..2026-11-24); refit every 21 NYSE sessions using strictly purged_train(target[:boundary], ends[:boundary], boundary)"
+
+# Global multiplicity inference across all K = 6 confirmatory cells
+inference:
+  joint_fwer_K: 6
+  max_p: 0.05
+  mcs_min_p: 0.10
+  bootstrap_reps: 2000
+  bootstrap_seed: 20261124
+  hac_lag: "H - 1"
+  joint_block: "max(5, round(T^(1/3)))"
+  weighting: "Equal weight on common finite symbols within each exchange date, then equal weight on dates."
+  joint_alignment: "Applies STRICTLY to the global joint_rw_p bootstrap across K=6. Per-(leg, horizon) rel_gain, dm_p, spa_p, confirmatory_mcs, strict_margin, tail_calibration_gate, and guardrails run on each cell's own finite support (124 for H=2, 121 for H=5). Non-evaluable columns are dropped from joint_rw_p without poisoning finite legs."
+  cscv_diagnostic:
+    role: "NON_GATING_DIAGNOSTIC"
+    n_blocks: 10
+    purge_sessions: "H - 1"
+    embargo_sessions: 5  # Adjusted from 22 to match H=5 autocorrelation on T~121-124 holdout dates (prevents 35/252 empty-IS partitions)
+
+# Guardrails: strictly sibling-free and calibrated for 126 holdout sessions
+guardrails:
+  universes: ["SPY", "QQQ"]
+  horizons: [2, 5]
+  required_mcs_memberships: 4       # 4/4 in sibling-free 90% confirmatory MCS
+  required_strict_atr_wins: 2       # >= 2/4 strict ATR14 wins (robust to 126-session ETF variance)
+
+# ==============================================================================
+# LEG 1 (2 of K=6): VOL_FORECAST — QLIKE variance forecasting
+# Strictly decoupled verdict: independent of BGK_EOD and Cones
+# ==============================================================================
+vol_forecast:
+  target_domain: "VOL_FORECAST"
+  metric: "qlike"
+  candidate: "Pool_C_C_ORATS_FULL_CLEAN"
+  baseline: "Pool_C_C"
+  mre_primary: 0.020                # Non-power-gated P3 economic floor (consistent with P3); binding gate is max(joint_rw_p, joint_holm_p, spa_p) <= 0.05 (powered >=80% against P3 OOS +10.55%/+14.98% vs MDE_B6 8.72%/11.69%)
+  mre_role: "P3_ECONOMIC_MINIMUM_NOT_PROSPECTIVE_POWER_FLOOR"
+  part_a_spa_candidates: ["Pool_C_C_ORATS_FULL_CLEAN"]
+  confirmatory_mcs:                 # 5 models, ZERO intra-family siblings
+    - "Pool_C_C_ORATS_FULL_CLEAN"
+    - "Pool_C_C"
+    - "Pool_HExp_C"
+    - "BaselineATR14"
+    - "RW21"
+  strict_baselines:
+    - "Pool_C_C"
+    - "Pool_HExp_C"
+    - "BaselineATR14"
+    - "RW21"
+  verdicts:
+    NOT_EVALUABLE_VOL_FORECAST: "Any horizon H in {2, 5} yields non-finite Part A/B OR SPY/QQQ guardrail inputs."
+    PROMOTE_VOL_FORECAST: "Both H in {2, 5} pass Part A (rel_gain >= 0.020 & max(joint_rw_p, joint_holm_p, spa_p) <= 0.05) AND Part B (strict_margin > 0 & in_confirmatory_mcs) AND SPY/QQQ guardrails (4/4 MCS & >=2/4 ATR wins)."
+    REJECT_VOL_FORECAST: "Both horizons evaluable and neither passes Part A & Part B."
+    MIXED_VOL_FORECAST: "All remaining cases (e.g., 1/2 horizons pass, or fails guardrails after passing US_FULL)."
+
+# ==============================================================================
+# LEG 2 (2 of K=6): TAIL_CONES_VRP — BGK_ZERO EOD P(touch)
+# Strictly decoupled verdict: independent of VOL_FORECAST and Cones
+# ==============================================================================
+bgk_eod:
+  target_domain: "TAIL_CONES_VRP"
+  monitor: "daily_close"
+  candidate: "Pool_C_C_ORATS_FULL_CLEAN+BGK_ZERO"
+  part_a_metric: "mean_logloss_8b"
+  part_a_barrier_source: "Pool_C_C_ORATS_FULL_CLEAN"
+  part_a_baseline: "Pool_C_C_ORATS_FULL_CLEAN+CONT_REFLECT"
+  mre_primary: 0.050                # Calibrated for 126 holdout sessions: MDE_B6=4.86%/3.96% <= 5.0% vs +15.0%/+8.3% OOS effect
+  part_a_spa_candidates:
+    - "Pool_C_C_ORATS_FULL_CLEAN+BGK_ZERO"
+  part_b_metric: "mean_brier_8b"
+  part_b_barrier_source: "BaselineATR14"
+  confirmatory_mcs:                 # 6 models, ZERO intra-family siblings (no BGK_DRIFT, no FHS_EXTREMA, no EWMA, no HExp_ORATS)
+    - "Pool_C_C_ORATS_FULL_CLEAN+BGK_ZERO"
+    - "Pool_C_C_ORATS_FULL_CLEAN+CONT_REFLECT"
+    - "Pool_C_C+BGK_ZERO"
+    - "Pool_C_C+CONT_REFLECT"
+    - "BaselineATR14+CONT_REFLECT"
+    - "RW21+CONT_REFLECT"
+  strict_baselines:
+    - "Pool_C_C_ORATS_FULL_CLEAN+CONT_REFLECT"
+    - "Pool_C_C+BGK_ZERO"
+    - "Pool_C_C+CONT_REFLECT"
+    - "BaselineATR14+CONT_REFLECT"
+    - "RW21+CONT_REFLECT"
+  verdicts:
+    NOT_EVALUABLE_BGK_EOD: "Any horizon H in {2, 5} yields non-finite Part A/B OR SPY/QQQ guardrail inputs."
+    PROMOTE_BGK_EOD: "Both H in {2, 5} pass Part A (rel_gain >= 0.050 & max(joint_rw_p, joint_holm_p, spa_p) <= 0.05) AND Part B (strict_margin > 0 & in_confirmatory_mcs) AND SPY/QQQ guardrails (4/4 MCS & >=2/4 vs BaselineATR14+CONT_REFLECT)."
+    REJECT_BGK_EOD: "Both horizons evaluable and neither passes Part A & Part B."
+    MIXED_BGK_EOD: "All remaining cases."
+
+# ==============================================================================
+# LEG 3 (2 of K=6): TAIL_CONES_VRP — Parametric GAUSS Cones
+# Strictly decoupled (cannot veto Leg 1 or Leg 2); includes conditional path for
+# known H=5 121-session underpowering (effect ~1.08% vs MDE_B6 1.76%)
+# ==============================================================================
+cones:
+  target_domain: "TAIL_CONES_VRP"
+  metric: "mean_pinball_7q"
+  candidate: "Pool_C_C_ORATS_FULL_CLEAN+GAUSS"
+  baseline: "BaselineATR14+GAUSS"
+  mre_primary: 0.005                # Minimum Pinball 7q economic floor (> 0 to satisfy validation_harness; 0.5% < ~1.0-1.08% OOS gain per QLIKE 12.3-15.2x scaling). H=5 at T=121 remains power-constrained (MDE_B6=1.755%), motivating CONDITIONAL path below.
+  part_a_spa_candidates:
+    - "Pool_C_C_ORATS_FULL_CLEAN+GAUSS"
+  confirmatory_mcs:                 # 5 models, ZERO intra-family siblings (no EWMA_FHS_POOL, no FHS_POOL)
+    - "Pool_C_C_ORATS_FULL_CLEAN+GAUSS"
+    - "Pool_C_C+GAUSS"
+    - "Pool_HExp_C+GAUSS"
+    - "BaselineATR14+GAUSS"
+    - "RW21+GAUSS"
+  strict_baselines:
+    - "Pool_C_C+GAUSS"
+    - "Pool_HExp_C+GAUSS"
+    - "BaselineATR14+GAUSS"
+    - "RW21+GAUSS"
+  tail_calibration_gate:
+    universe: "US_FULL"
+    require_both_horizons: true     # Evaluated individually for each H in {2, 5}
+    fz0_domain_violations_max: 0    # Strict e <= v < 0 across left_05, left_10, right_reflected_05, right_reflected_10
+    p05_hit_rate_range: [0.005, 0.10] # Covers ~3 HAC SE on T=121-124 sessions
+    p95_hit_rate_range: [0.90, 0.995]
+    interval_90_coverage_formula: "hit_rate(0.95) - hit_rate(0.05) per fhs_bgk_oos_validation"
+    interval_90_coverage_range: [0.82, 0.97]
+  verdicts:
+    NOT_EVALUABLE_CONES: "Any horizon H in {2, 5} yields non-finite Part A/B, tail_calibration_gate, OR SPY/QQQ guardrail inputs."
+    PROMOTE_CONES_GAUSS_UNCONDITIONAL: "Both H in {2, 5} pass strict Part A (rel_gain >= 0.005 & max(joint_rw_p, joint_holm_p, spa_p) <= 0.05) + Part B (strict_margin > 0 & in_confirmatory_mcs) + tail_calibration_gate (per H) + SPY/QQQ guardrails (4/4 MCS & >=2/4 ATR wins)."
+    PROMOTE_CONES_GAUSS_CONDITIONAL: "Unconditional does not trigger, AND vol_forecast == PROMOTE_VOL_FORECAST, AND both H in {2, 5} pass rel_gain >= 0.005 + strict_margin > 0 + in_confirmatory_mcs + full tail_calibration_gate (per H: 0 FZ0 violations, p05/p95/interval_90 in band) + SPY/QQQ guardrails (4/4 MCS & >=2/4 ATR wins)."
+    REJECT_CONES: "Both horizons evaluable, neither unconditional nor conditional promotes, and neither horizon achieves (rel_gain >= 0.005 & strict_margin > 0 & in_confirmatory_mcs) with full tail_calibration_gate."
+    MIXED_CONES: "All remaining cases."
+
+# ==============================================================================
+# NON-GATING DIAGNOSTICS & EXPLORATORY ZOO (ZERO impact on verdicts / K)
+# ==============================================================================
+diagnostics:
+  exploratory_zoo_models:
+    vol_forecast: ["Pool_HExp_C_ORATS_FULL_CLEAN", "Pool_C_C_ORATS_FULL_ERN", "Pool_HExp_C_ORATS_FULL_ERN"]
+    cones: ["Pool_C_C_ORATS_FULL_CLEAN+EWMA_FHS_POOL", "Pool_C_C_ORATS_FULL_CLEAN+FHS_POOL", "Pool_C_C+EWMA_FHS_POOL", "Pool_C_C+FHS_POOL"]
+    bgk_eod: ["Pool_C_C_ORATS_FULL_CLEAN+BGK_DRIFT", "Pool_C_C_ORATS_FULL_CLEAN+FHS_EXTREMA_POOL"]
+    intrabar_hl_5m: ["Pool_C_C_ORATS_FULL_CLEAN+EWMA_FHS_EXTREMA_POOL", "Pool_C_C_ORATS_FULL_CLEAN+FHS_EXTREMA_POOL", "Pool_C_C_ORATS_FULL_CLEAN+BGK_ZERO", "Pool_C_C_ORATS_FULL_CLEAN+CONT_REFLECT", "BaselineATR14+CONT_REFLECT"]
+  vrp_v2:
+    min_history: 40
+    wham_symbols: ["SPY", "QQQ", "IWM"]
+    swap_rules: ["VRP_SHORT_GATED", "FORECAST_SIGNED", "UNCONDITIONAL_SHORT"]
+    swap_cost_decimal: [0.00, 0.01, 0.02, 0.04, 0.08]
+    unavailable_regime_policy: "UNAVAILABLE -> NaN; STRESS_INVERTED -> 0.0 (never -0.0)"
+    hac_mode: "gap_preserving_v2_1"
+  regime_strata:
+    vrp_v2: ["STRESS_INVERTED", "NON_STRESS"]
+    asset_class: ["ETF", "SINGLE_STOCK", "ADR_DUAL"]
+    earnings_30d: "is_pre_ern_30d_causal = (0 < iv_30d_dec <= 1e6) & (0 < ex_ern_iv_30d_dec <= 1e6) & ((iv_30d_dec - ex_ern_iv_30d_dec) > 1e-6)"
+  runner_sanitizer_invariants:
+    - "Apply 0-DOF sanitize_summary_field (abs(val) <= 1e6) to panel.orats['contango'] BEFORE vrp_v2 classification."
+    - "Apply 0-DOF sanitize_positive_iv (0 < val <= 1e6) to iv_30d_dec, ex_ern_iv_30d_dec, and or_iv_xern_20d_dec in all VRP/swap/earnings diagnostics."
+    - "Implement VRP_SHORT_GATED cleanly per P5d-b policy (UNAVAILABLE -> NaN; STRESS_INVERTED -> 0.0, never -0.0)."
+  oracle_artifacts_on_any_promote:
+    promotion_dir: "promotions/v2_2_bundle_shot/"
+    deliverables: ["01_prereg.yaml", "02_validation_report.json", "03_frozen_math_spec.md", "04_parity_fixtures.json", "05_ts_pure_module/", "06_ui_dto_contract.ts"]
+
+known_design_risks:
+  - "[RISK 1] 126-session NYSE holdout limits power on Cones H=5 (MDE_B6 ~1.755% vs ~1.08% OOS effect); conditional promotion on PROMOTE_VOL_FORECAST explicitly prevents false rejection while preserving zero extra DOF."
+  - "[RISK 2] Conditional Cones promotion uses empirical calibration bands p05 in [0.005, 0.10], p95 in [0.90, 0.995], interval_90 in [0.82, 0.97] calibrated to ~3 HAC SE on 121-124 holdout sessions."
+  - "[RISK 3] Narrow Brier margin vs Pool_C_C+BGK_ZERO on BGK_EOD Part B (P5c US_FULL gap +0.54%/+0.92%) and narrow ATR14 Cones margin on QQQ H=5 (P5c +0.03%) carry finite-sample flip risk over 121-124 sessions."
+  - "[RISK 4] Evaluating ADR_DUAL as non-gating diagnostic consumes the (ADR_DUAL, VOL_FORECAST/TAIL_CONES_VRP, 2026-05-28..2026-11-24) holdout lock alongside US_FULL (56 symbols total); INTRADAY_ZONES and OPTIONS_FLOW_GEX remain 100% virgin."
+  - "[RISK 5] US_FULL active holdout cross-section is <=33 symbols (11 symbols delisted <= 2025-07-21), widening variance slightly vs P5d-a pilot; WHAM_3ETF VRP_SHORT_GATED spans ~24 weeks (non-gating)."

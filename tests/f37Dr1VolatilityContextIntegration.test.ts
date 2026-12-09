@@ -1106,6 +1106,8 @@ describe('Pieza F3-7 · Contexto de Volatilidad DR-1 Nivel 1 (Paridad Python, Go
       'harForecast.ts',
       'index.ts',
       'types.ts',
+      'v22PromotedEngine.ts',
+      'v22PromotedSnapshots.ts',
     ]);
 
     // Auditoría estática de todos los archivos nuevos de F3-7

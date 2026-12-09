@@ -133,3 +133,6 @@ export {
   type Dr1VrpDualStatus,
   type Dr1VrpSpreadRegime,
 } from './context/volatilityContextBridge.js';
+
+export * from './v22PromotedEngine.js';
+export * from './v22PromotedSnapshots.js';
