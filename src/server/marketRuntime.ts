@@ -238,10 +238,17 @@ import {
 import type { Dr7ConfluenceSnapshotDto } from '../core/confluence/index.js';
 import {
   evaluateDr1VolatilityContext,
+  evaluateV22PromotedVolatility,
+  isValidVolatilityUtcSec,
   toDr1VolatilityContextDto,
+  V22_PRE_HOLDOUT_2026_05_28,
   type Dr1VolatilityContextDto,
   type VolatilityBarInput,
   type VolatilityUniverse,
+  type V22EffectiveOrats,
+  type V22PromotedBundleDto,
+  type V22PromotedRuntimeInput,
+  type V22RthSession,
 } from '../core/volatility/index.js';
 import {
   buildPitBarsFromClosedOhlcv,
@@ -358,12 +365,15 @@ import {
   type MassiveEnvSource,
 } from './massiveKeyPool.js';
 import { UsHistoricalService, serializeHistoricalIntegrity, type UsHistoricalResult } from './usHistoricalService.js';
-import { usHistoricalMtdSessions } from '../core/usHistorical.js';
+import { usHistoricalMtdSessions, usHistoricalSession } from '../core/usHistorical.js';
 import { resolveAdaptiveVisibleBars } from '../data/restHistoricalWindow.js';
 import { buildCanonicalMonthAccumulator, serializeCanonicalMonth, type CanonicalMonthDto } from '../core/avwapCanonicalMonth.js';
 import { computeSessionKeyLevels, serializeSessionKeyLevels, type SessionLevelsDto } from '../core/sessionKeyLevels.js';
 import {
+  ORATS_V22_HISTORY_TTL_MS,
   OratsHybridClient,
+  type OratsV22History,
+  type OratsV22HistoryRow,
   type OratsIvRankPayload,
   type OratsHybridSurfacePayload,
 } from './oratsHybridClient.js';
@@ -1207,6 +1217,7 @@ export interface TerminalSnapshotResponse {
   readonly institutionalAvwapContext?: JsonSafeValue<InstitutionalAvwapSnapshotDto> | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
+  readonly v22PromotedVolatility?: V22PromotedBundleDto | null;
   readonly dataQuality: SnapshotDataQuality;
 }
 
@@ -2605,6 +2616,14 @@ export interface UsVolSurfaceResponse extends OratsMetadata {
   readonly reason: string | null;
   readonly surface: JsonSafeValue<OratsHybridSurfacePayload>;
   readonly ivRank: JsonSafeValue<OratsIvRankPayload>;
+}
+
+type V22SurfaceCacheEntry = { readonly fetchedAtMs: number; readonly response: UsVolSurfaceResponse };
+
+function v22CacheVisibleAt<T extends { readonly fetchedAtMs: number }>(
+  entry: T | undefined, asOfUtc: number,
+): entry is T {
+  return entry !== undefined && Math.floor(entry.fetchedAtMs / 1_000) <= asOfUtc;
 }
 
 export interface EquityRiskReturnMetrics {
@@ -5237,10 +5256,12 @@ export class MarketRuntime {
   private readonly tradierHttpFn: TradierHttpFn | undefined;
   private readonly oratsClient: OratsHybridClient | null;
   private readonly pitLedgers: PitLedgersStore;
-  private readonly usVolSurfaceCache = new Map<
-    string,
-    { readonly fetchedAtMs: number; readonly response: UsVolSurfaceResponse }
-  >();
+  private readonly usVolSurfaceCache = new Map<string, V22SurfaceCacheEntry>();
+  private readonly usV22OratsHistoryCache = new Map<string, OratsV22History>();
+  private readonly v22SnapshotInputs = new WeakMap<TerminalSnapshotResponse, {
+    readonly input: Omit<V22PromotedRuntimeInput, 'oratsHistory' | 'ivAgeSessions' | 'stalenessFlag'>;
+    readonly cachedHistory: OratsV22History | undefined;
+  }>();
   private readonly usVolSurfaceInFlight = new Map<string, Promise<UsVolSurfaceResponse>>();
   private lastUsOptionsPrefetchError: string | null = null;
   private readonly tradierChainCache = new Map<
@@ -7961,7 +7982,60 @@ export class MarketRuntime {
     return toDr1VolatilityContextDto(snap);
   }
 
+  private evaluateUsV22PromotedVolatility(
+    input: Omit<V22PromotedRuntimeInput, 'oratsHistory' | 'ivAgeSessions' | 'stalenessFlag'>,
+    history: OratsV22History | undefined,
+  ): V22PromotedBundleDto {
+    const { calendar, asOfUtc } = input;
+    const asOfMs = asOfUtc * 1_000;
+    const eligibleHistory = v22CacheVisibleAt(history, asOfUtc);
+    const historyExpired = eligibleHistory && asOfMs - history.fetchedAtMs >= ORATS_V22_HISTORY_TTL_MS;
+    const enabledHistory = eligibleHistory && !historyExpired ? history.rows : [];
+    const nextOpenBySourceDay = new Map<number, number>();
+    for (const [index, session] of calendar.entries()) {
+      const effective = calendar[index + 1];
+      if (effective !== undefined && effective.open <= asOfUtc) {
+        nextOpenBySourceDay.set(Math.floor(session.open / 86_400) * 86_400, effective.open);
+      }
+    }
+    const bySourceDay = new Map<number, OratsV22HistoryRow>();
+    for (const row of enabledHistory) {
+      const sourceDay = parseIsoDateToUtcSec(row.tradeDate);
+      if (sourceDay === null) continue;
+      const effectiveOpen = nextOpenBySourceDay.get(sourceDay);
+      if (effectiveOpen !== undefined && (row.updatedAtUtcSec === null || row.updatedAtUtcSec <= effectiveOpen)) {
+        bySourceDay.set(sourceDay, row);
+      }
+    }
+
+    const oratsHistory: V22EffectiveOrats[] = [];
+    let ivAgeSessions: number | null = null;
+    for (const [index, session] of calendar.entries()) {
+      const effective = calendar[index + 1];
+      if (effective === undefined || effective.open > asOfUtc) continue;
+      const row = bySourceDay.get(Math.floor(session.open / 86_400) * 86_400);
+      if (row === undefined) continue;
+      const { orIvXern20dDec, contango, rSlp30, skewing } = row;
+      oratsHistory.push({ effectiveAtUtcSec: effective.open, orIvXern20dDec, contango, rSlp30, skewing });
+      ivAgeSessions = calendar.length - index - 1;
+    }
+
+    return evaluateV22PromotedVolatility({
+      ...input, oratsHistory, ivAgeSessions,
+      stalenessFlag: historyExpired,
+    });
+  }
+
   private overlayLiveSnapshot(base: TerminalSnapshotResponse): TerminalSnapshotResponse {
+    const v22 = this.v22SnapshotInputs.get(base);
+    if (v22 !== undefined) {
+      const currentHistory = this.usV22OratsHistoryCache.get(base.symbol);
+      const { asOfUtc } = v22.input;
+      const history = v22CacheVisibleAt(currentHistory, asOfUtc) ? currentHistory : v22.cachedHistory;
+      if (history !== v22.cachedHistory) {
+        base = { ...base, v22PromotedVolatility: this.evaluateUsV22PromotedVolatility(v22.input, history) };
+      }
+    }
     let resolvedDr1: Dr1VolatilityContextDto | null = base.dr1VolatilityContext ?? null;
     let dr1Updated = false;
     const cachedOrats = this.readCachedOratsIv30d(base.symbol);
@@ -8086,6 +8160,22 @@ export class MarketRuntime {
     return this.overlayLiveSnapshot(result.value);
   }
 
+  private async refreshUsV22OratsHistory(canonicalSymbol: string, snapshotAsOfUtc: number, forceRefresh: boolean): Promise<void> {
+    if (this.oratsClient === null
+        || this.nowMsFn() < V22_PRE_HOLDOUT_2026_05_28[2].calibratedThroughUtcSec * 1_000) return;
+    const history = await this.oratsClient.fetchHistSummariesForV22(canonicalSymbol, forceRefresh);
+    if (this.usV22OratsHistoryCache.get(canonicalSymbol) === history) return;
+    this.usV22OratsHistoryCache.set(canonicalSymbol, history);
+    if (this.usV22OratsHistoryCache.size > 256) {
+      const oldest = this.usV22OratsHistoryCache.keys().next().value;
+      if (oldest !== undefined) this.usV22OratsHistoryCache.delete(oldest);
+    }
+    // A fresh observation belongs to a snapshot whose clock includes its receipt.
+    if (Math.floor(history.fetchedAtMs / 1_000) > snapshotAsOfUtc) {
+      this.snapshotCache.invalidate('snapshot:' + canonicalSymbol);
+    }
+  }
+
   private async computeUsVolSurface(canonicalSymbol: string, forceRefresh: boolean): Promise<UsVolSurfaceResponse> {
     const nowSec = Math.floor(this.nowMsFn() / 1_000);
     if (this.oratsClient === null) {
@@ -8168,6 +8258,10 @@ export class MarketRuntime {
       );
     }
 
+    if (surface.status === 'OPERATIONAL' && surface.tradeDateVerified === true) {
+      await this.refreshUsV22OratsHistory(canonicalSymbol, snapshot.asOfUtcSec, forceRefresh);
+    }
+
     const surfaceOk = surface.status === 'OPERATIONAL';
     const ivRankOk = ivRank.status === 'OPERATIONAL';
     const status: UsVolSurfaceResponse['status'] =
@@ -8208,6 +8302,7 @@ export class MarketRuntime {
     const age = cached ? nowMs - cached.fetchedAtMs : 0;
     const health = this.getOratsFeedHealth();
     if (!forceRefresh && cached && age < US_VOL_SURFACE_TTL_MS && health?.healthStatus === 'OPERATIONAL') {
+      await this.refreshUsV22OratsHistory(parsed.canonicalSymbol, cached.response.asOfUtcSec, false);
       return { ...cached.response, cacheState: 'HIT', stale: false, cacheAgeMs: age };
     }
 
@@ -11566,6 +11661,56 @@ export class MarketRuntime {
       evalSecUs,
     );
 
+    const cachedV22Rth = !isIndex && this.usHistoricalService !== null
+      && evalSecUs >= V22_PRE_HOLDOUT_2026_05_28[2].calibratedThroughUtcSec
+      ? await this.usHistoricalService.resolveVpIntradaySources({
+          symbol: canonicalSymbol,
+          now: evalSecUs,
+          rthOnly: true,
+          provider: this.fmpHistoricalProviderEnabled ? 'FMP' : 'MASSIVE_REST',
+          allowAcquisition: false,
+        })
+      : null;
+    // Keep the long chart prefix and let fresher snapshot bars replace overlapping buckets.
+    const cachedV22Bars = [vpIntradaySourcesSnap, cachedV22Rth].flatMap(source =>
+      source?.adjustmentBasis5m === 'SPLIT_ADJUSTED' ? [source.bars5m] : [],
+    );
+    const v22ByTime = new Map<number, Bar>();
+    for (const source of [...cachedV22Bars, bars5mRes.bars]) {
+      for (const bar of source) {
+        if (isValidVolatilityUtcSec(bar.time) && bar.time + 300 <= evalSecUs) v22ByTime.set(bar.time, bar);
+      }
+    }
+    const v22Bars5m = [...v22ByTime.values()].sort((a, b) => a.time - b.time);
+    // This input belongs to this snapshot's clock, including on a cache hit.
+    const v22Calendar: V22RthSession[] = [];
+    const daySeconds = 86_400;
+    const calendarFloor = Date.UTC(2020, 0, 1) / 1_000;
+    const calendarLimit = Date.UTC(2029, 0, 1) / 1_000;
+    const oldestBar = v22Bars5m.reduce(
+      (earliest, bar) => isValidVolatilityUtcSec(bar.time) ? Math.min(earliest, bar.time) : earliest,
+      Infinity,
+    );
+    const firstDay = Math.max(calendarFloor, Math.floor(oldestBar / daySeconds) * daySeconds - 7 * daySeconds);
+    const lastDay = Math.floor(evalSecUs / daySeconds) * daySeconds;
+    if (lastDay < calendarLimit) {
+      for (let day = firstDay; day <= lastDay; day += daySeconds) {
+        const session = usHistoricalSession(day + daySeconds / 2);
+        if (session !== null && session.close <= evalSecUs) v22Calendar.push(session);
+      }
+    }
+    const v22Input = {
+      symbol: canonicalSymbol,
+      asOfUtc: evalSecUs,
+      universe: classifyDr1UsVolatilityUniverse(canonicalSymbol, isIndex),
+      spot: envelope.snapshot.metrics.spot ?? Number.NaN,
+      bars5m: v22Bars5m,
+      dailyBars: cachedV22Bars.every(source => source.length === 0) ? closedDailyUs : [],
+      calendar: v22Calendar,
+    };
+    const v22History = this.usV22OratsHistoryCache.get(canonicalSymbol);
+    const v22PromotedVolatility = this.evaluateUsV22PromotedVolatility(v22Input, v22History);
+
     const response: TerminalSnapshotResponse = {
       status: envelope.envelopeStatus === 'OK' && warnings.length === 0 ? 'OK' : 'PARTIAL',
       feedMode,
@@ -11640,6 +11785,7 @@ export class MarketRuntime {
         : {}),
       dr7Confluence,
       dr1VolatilityContext,
+      v22PromotedVolatility,
       dataQuality: {
         ownSolvedIvContracts,
         providerFallbackIvContracts,
@@ -11650,6 +11796,7 @@ export class MarketRuntime {
       },
     };
 
+    this.v22SnapshotInputs.set(response, { input: v22Input, cachedHistory: v22History });
     const usSession = classifySessionRegime(nowSec);
     this.pitLedgers.recordIvOnlyObservation({
       asOfUtcSec: nowSec,

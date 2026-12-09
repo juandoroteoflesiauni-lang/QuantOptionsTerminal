@@ -113,6 +113,9 @@ import {
 import { InstitutionalAvwapContextPanel } from './stock-detail/InstitutionalAvwapContextPanel';
 import { Dr7ConfluencePanel } from './stock-detail/Dr7ConfluencePanel';
 import { PreTradeGuardrailPanel } from './stock-detail/PreTradeGuardrailPanel';
+const V22PromotedVolatilityPanel = React.lazy(
+  () => import('./stock-detail/V22PromotedVolatilityPanel'),
+);
 const Dr1VolatilityContextPanel = React.lazy(
   () => import('./stock-detail/Dr1VolatilityContextPanel'),
 );
@@ -2041,6 +2044,9 @@ export const StockDetailView: React.FC<{
   const activeDr7Snapshot = isArMarket
     ? (stockDetail?.dr7Confluence ?? null)
     : (usSnap?.dr7Confluence ?? null);
+  const activeV22Snapshot = isArMarket
+    ? (stockDetail?.v22PromotedVolatility ?? null)
+    : (usSnap?.v22PromotedVolatility ?? null);
   const activeDr1Snapshot = isArMarket
     ? (stockDetail?.dr1VolatilityContext ?? null)
     : (usSnap?.dr1VolatilityContext ?? null);
@@ -3219,6 +3225,12 @@ export const StockDetailView: React.FC<{
                       />
                     </div>
                   </>
+                )}
+
+                {chartFirst.dockTab === 'dr1' && (
+                  <Suspense fallback={null}>
+                    <V22PromotedVolatilityPanel snapshot={activeV22Snapshot} compact />
+                  </Suspense>
                 )}
 
                 {chartFirst.dockTab === 'dr1' && (

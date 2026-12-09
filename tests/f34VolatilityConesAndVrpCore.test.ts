@@ -643,6 +643,8 @@ describe('Pieza F3-4 — Motor Causal de Volatilidad, Log-HAR-RV, Conos Causales
       'harForecast.ts',
       'index.ts',
       'types.ts',
+      'v22PromotedEngine.ts',
+      'v22PromotedSnapshots.ts',
     ]);
 
     for (const fileName of tsFiles) {

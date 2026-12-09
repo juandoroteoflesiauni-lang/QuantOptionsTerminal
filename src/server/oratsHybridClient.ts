@@ -12,6 +12,8 @@
  */
 
 import './envBootstrap.js';
+import { getMarketParts } from '../core/sessions.js';
+import { parseRetryAfterSeconds } from '../data/retry.js';
 
 import type {
   OratsHybridSurfaceOperational,
@@ -36,6 +38,14 @@ import {
 
 export { normalizeOratsSignedRateToDecimal, normalizeOratsVolToDecimal };
 
+interface OratsHttpResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly headers?: Pick<Headers, 'get'>;
+  readonly json: () => Promise<unknown>;
+  readonly text: () => Promise<string>;
+}
+
 export type OratsHttpFn = (
   url: string,
   init?: {
@@ -43,12 +53,7 @@ export type OratsHttpFn = (
     readonly headers?: Readonly<Record<string, string>>;
     readonly timeoutMs?: number;
   },
-) => Promise<{
-  readonly ok: boolean;
-  readonly status: number;
-  readonly json: () => Promise<unknown>;
-  readonly text: () => Promise<string>;
-}>;
+) => Promise<OratsHttpResponse>;
 
 export interface OratsHybridClientDeps {
   readonly apiKey: string | null;
@@ -76,12 +81,7 @@ async function defaultOratsFetch(
     readonly headers?: Readonly<Record<string, string>>;
     readonly timeoutMs?: number;
   },
-): Promise<{
-  readonly ok: boolean;
-  readonly status: number;
-  readonly json: () => Promise<unknown>;
-  readonly text: () => Promise<string>;
-}> {
+): Promise<OratsHttpResponse> {
   const controller = new AbortController();
   const timeoutMs = init?.timeoutMs ?? 10_000;
   const timer = setTimeout(() => {
@@ -100,6 +100,7 @@ async function defaultOratsFetch(
     return {
       ok: resp.ok,
       status: resp.status,
+      headers: resp.headers,
       json: () => Promise.resolve(JSON.parse(body ?? '') as unknown),
       text: () => Promise.resolve(body ?? ''),
     };
@@ -223,6 +224,58 @@ export function parseOratsIvRankRow(row: Record<string, unknown>): OratsIvRankRo
   };
 }
 
+export interface OratsV22HistoryRow {
+  readonly tradeDate: string;
+  readonly updatedAtUtcSec: number | null;
+  readonly orIvXern20dDec: number;
+  readonly contango: number;
+  readonly rSlp30: number;
+  readonly skewing: number;
+}
+
+export interface OratsV22History {
+  readonly fetchedAtMs: number;
+  readonly rows: readonly OratsV22HistoryRow[];
+}
+
+export const ORATS_V22_HISTORY_TTL_MS = 10 * 60 * 1_000;
+const ORATS_V22_HISTORY_SESSIONS = 120;
+const ORATS_V22_RETRY_MS = 30_000;
+
+function indexHistoryRows(rows: readonly Record<string, unknown>[]) {
+  const byDate = new Map<string, Record<string, unknown> | null>();
+  for (const row of rows) {
+    const date = parseOratsTradeDate(row['tradeDate']);
+    if (date !== null) byDate.set(date, byDate.has(date) ? null : row);
+  }
+  return byDate;
+}
+
+function mergeV22History(
+  cores: readonly Record<string, unknown>[],
+  summaries: readonly Record<string, unknown>[],
+): readonly OratsV22HistoryRow[] {
+  const coreByDate = indexHistoryRows(cores);
+  const summaryByDate = indexHistoryRows(summaries);
+  const dates = [...new Set([...coreByDate.keys(), ...summaryByDate.keys()])].sort();
+  return dates.slice(-ORATS_V22_HISTORY_SESSIONS).map(tradeDate => {
+    const core = coreByDate.get(tradeDate) ?? {};
+    const summaryRow = summaryByDate.get(tradeDate);
+    const summary = summaryRow ?? {};
+    const rawIv = readNum(core, 'orIvXern20d');
+    const updatedAt = [parseOratsUpdatedAtUtcSec(core['updatedAt']), parseOratsUpdatedAtUtcSec(summary['updatedAt'])]
+      .filter(value => value !== null);
+    return {
+      tradeDate,
+      updatedAtUtcSec: updatedAt.length === 0 ? null : Math.max(...updatedAt),
+      orIvXern20dDec: Number.isFinite(rawIv) && rawIv > 0 && rawIv <= 1e6 ? rawIv / 100 : Number.NaN,
+      contango: summaryRow === null || summaryRow === undefined ? Number.NaN : readNum(summaryRow, 'contango'),
+      rSlp30: readNum(summary, 'rSlp30'),
+      skewing: readNum(summary, 'skewing'),
+    };
+  });
+}
+
 export class OratsHybridClient {
   private readonly deps: OratsHybridClientDeps;
   private readonly surfaceCache = new Map<
@@ -233,6 +286,13 @@ export class OratsHybridClient {
     string,
     { readonly fetchedAtMs: number; readonly row: OratsIvRankRow }
   >();
+  private readonly v22HistoryCache = new Map<string, {
+    readonly asOfEtDate: string;
+    readonly history: OratsV22History;
+    readonly lastGood: OratsV22History | undefined;
+    readonly retryAfterMs: number;
+  }>();
+  private readonly v22HistoryInFlight = new Map<string, Promise<OratsV22History>>();
   private readonly ivRankInFlight = new Map<string, Promise<OratsIvRankPayload>>();
   private readonly telemetry = new RollingFeedTelemetry({
     latencyKind: 'HTTP_ROUND_TRIP',
@@ -350,12 +410,7 @@ export class OratsHybridClient {
   private async timedFetch(
     url: string,
     timeoutMs: number,
-  ): Promise<{
-    readonly ok: boolean;
-    readonly status: number;
-    readonly json: () => Promise<unknown>;
-    readonly text: () => Promise<string>;
-  }> {
+  ): Promise<OratsHttpResponse> {
     const startedAtMs = this.deps.nowMsFn();
     try {
       const response = await this.deps.fetchFn(url, { timeoutMs });
@@ -439,6 +494,74 @@ export class OratsHybridClient {
     finally { if (this.ivRankInFlight.get(ticker) === request) this.ivRankInFlight.delete(ticker); }
   }
 
+  private async fetchV22HistoryRows(
+    endpoint: '/hist/cores' | '/hist/summaries', ticker: string, asOfMs: number, asOfEtDate: string,
+  ): Promise<{ readonly rows: readonly Record<string, unknown>[]; readonly retryAfterMs: number }> {
+    try {
+      const url = new URL(this.deps.baseUrl + endpoint);
+      url.searchParams.set('token', this.deps.apiKey ?? '');
+      url.searchParams.set('ticker', ticker);
+      url.searchParams.set('fields', endpoint === '/hist/cores'
+        ? 'ticker,tradeDate,updatedAt,orIvXern20d' : 'ticker,tradeDate,updatedAt,contango,rSlp30,skewing');
+      const response = await this.timedFetch(url.href, 10_000);
+      if (response.status === 429) {
+        const now = this.deps.nowMsFn();
+        const seconds = parseRetryAfterSeconds(response.headers?.get('retry-after'), now);
+        const delay = (seconds ?? 0) * 1_000;
+        return { rows: [], retryAfterMs: now + Math.max(60_000, Number.isFinite(delay) ? delay : 0) };
+      }
+      if (!response.ok) return { rows: [], retryAfterMs: this.deps.nowMsFn() + ORATS_V22_RETRY_MS };
+
+      const rows = extractStrictOratsRows(await response.json(), row => {
+        const date = parseOratsTradeDate(row['tradeDate']);
+        const updatedAt = parseOratsUpdatedAtUtcSec(row['updatedAt']);
+        return date !== null && date < asOfEtDate
+          && (updatedAt === null || updatedAt * 1_000 <= asOfMs)
+          && (row['ticker'] === undefined || readStr(row, 'ticker').toUpperCase() === ticker);
+      }) ?? [];
+      return { rows, retryAfterMs: rows.length === 0 ? this.deps.nowMsFn() + ORATS_V22_RETRY_MS : 0 };
+    } catch {
+      return { rows: [], retryAfterMs: this.deps.nowMsFn() + ORATS_V22_RETRY_MS };
+    }
+  }
+
+  /** Optional on-demand history. Its failures do not update the hybrid surface circuit. */
+  public async fetchHistSummariesForV22(rawTicker: string, forceRefresh = false): Promise<OratsV22History> {
+    const ticker = rawTicker.trim().toUpperCase();
+    const now = this.deps.nowMsFn();
+    const empty = { fetchedAtMs: now, rows: [] };
+    if (!this.isConfigured() || ticker === '') return empty;
+    const asOfEtDate = getMarketParts(Math.floor(now / 1_000), 'EQUITY').dateKey;
+    const cached = this.v22HistoryCache.get(ticker);
+    const visible = cached !== undefined && cached.history.fetchedAtMs <= now && cached.asOfEtDate <= asOfEtDate;
+    if (visible && now < cached.retryAfterMs) return cached.history;
+    if (!forceRefresh && visible && cached.retryAfterMs === 0 && cached.asOfEtDate === asOfEtDate
+        && now - cached.history.fetchedAtMs < ORATS_V22_HISTORY_TTL_MS) return cached.history;
+    const inFlight = this.v22HistoryInFlight.get(ticker);
+    if (inFlight !== undefined) return inFlight;
+
+    const request = Promise.all([
+      this.fetchV22HistoryRows('/hist/cores', ticker, now, asOfEtDate),
+      this.fetchV22HistoryRows('/hist/summaries', ticker, now, asOfEtDate),
+    ]).then(([cores, summaries]) => {
+      const fetchedAtMs = this.deps.nowMsFn();
+      const rows = mergeV22History(cores.rows, summaries.rows);
+      const complete = rows.some(row => [row.orIvXern20dDec, row.contango, row.rSlp30, row.skewing].every(Number.isFinite));
+      const lastGood = complete ? { fetchedAtMs, rows } : visible ? cached.lastGood : undefined;
+      const history = lastGood ?? { fetchedAtMs, rows };
+      const retryAfterMs = complete ? 0
+        : Math.max(cores.retryAfterMs, summaries.retryAfterMs, fetchedAtMs + ORATS_V22_RETRY_MS);
+      this.v22HistoryCache.set(ticker, { asOfEtDate, history, lastGood, retryAfterMs });
+      if (this.v22HistoryCache.size > 256) {
+        const oldest = this.v22HistoryCache.keys().next().value;
+        if (oldest !== undefined) this.v22HistoryCache.delete(oldest);
+      }
+      return history;
+    }).finally(() => this.v22HistoryInFlight.delete(ticker));
+    this.v22HistoryInFlight.set(ticker, request);
+    return request;
+  }
+
   public async fetchHybridSurface(
     input: FetchOratsHybridInput,
   ): Promise<OratsHybridSurfacePayload> {
@@ -501,6 +624,7 @@ export class OratsHybridClient {
       massiveSpotPrice: input.massiveSpotPrice, massiveSpotSourceMode: input.massiveSpotSourceMode, yangZhangAdrVol: input.yangZhangAdrVol,
     };
     const tradeDate = cores.health.providerTradeDate;
+    const exErnIv20d = readVol(coreRow, 'exErnIv20d');
     const operational: OratsHybridSurfaceOperational = {
       status: 'OPERATIONAL', healthStatus: 'OPERATIONAL', source: 'ORATS_DELAYED_CORE', ticker,
       tradeDate, providerTradeDate: tradeDate, tradeDateVerified: tradeDate !== null, providerUpdatedAtUtcSec: cores.health.asOf,
@@ -518,7 +642,7 @@ export class OratsHybridClient {
       iv6m: readVol(coreRow, 'iv6m'),
       iv1y: readVol(coreRow, 'iv1y'),
       exErnIv10d: readVol(coreRow, 'exErnIv10d'),
-      exErnIv20d: readVol(coreRow, 'exErnIv20d'),
+      exErnIv20d: Number.isFinite(exErnIv20d) ? exErnIv20d : readVol(coreRow, 'orIvXern20d'),
       exErnIv30d: readVol(coreRow, 'exErnIv30d'),
       exErnIv60d: readVol(coreRow, 'exErnIv60d'),
       exErnIv90d: readVol(coreRow, 'exErnIv90d'),

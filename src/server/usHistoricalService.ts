@@ -210,6 +210,7 @@ export class UsHistoricalService {
     readonly coveredFrom1m: number | null;
     readonly bars5m: readonly Bar[];
     readonly coveredFrom5m: number | null;
+    readonly adjustmentBasis5m: HistoricalObservation['adjustment'] | null;
     readonly acquisitionAttempted: boolean;
   }> {
     const session = request.rthOnly ? 'RTH' : 'EXT';
@@ -284,21 +285,16 @@ export class UsHistoricalService {
     const bars1m = rows1m.map((row) => row.bar);
     const coveredFrom1m = entry1m?.from ?? null;
 
-    let bars5m: readonly Bar[] = [];
-    let coveredFrom5m: number | null = null;
-    if (entry5m !== undefined && (entry1m === undefined || entry5m.from <= entry1m.from)) {
-      bars5m = rollupUsHistorical(entry5m.rows, 5, request.rthOnly, request.now).map((row) => row.bar);
-      coveredFrom5m = entry5m.from;
-    } else if (entry1m !== undefined) {
-      bars5m = rollupUsHistorical(entry1m.rows, 5, request.rthOnly, request.now).map((row) => row.bar);
-      coveredFrom5m = entry1m.from;
-    }
+    const source5m = entry5m !== undefined && (entry1m === undefined || entry5m.from <= entry1m.from)
+      ? entry5m : entry1m;
+    const rows5m = source5m === undefined ? [] : rollupUsHistorical(source5m.rows, 5, request.rthOnly, request.now);
 
     return {
       bars1m,
       coveredFrom1m,
-      bars5m,
-      coveredFrom5m,
+      bars5m: rows5m.map((row) => row.bar),
+      coveredFrom5m: source5m?.from ?? null,
+      adjustmentBasis5m: rows5m[0]?.adjustment ?? null,
       acquisitionAttempted,
     };
   }
