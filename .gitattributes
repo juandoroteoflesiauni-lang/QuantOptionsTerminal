@@ -4,3 +4,5 @@ promotions/**/*.yaml text eol=lf
 research/**/manifests/*.yaml text eol=lf
 research/**/reports/*.json text eol=lf
 research/**/ledger/*.jsonl text eol=lf
+src/core/volatility/v22PromotedSnapshots.ts text eol=lf
+src/core/volatility/context/v22PromotedSymbolLevels.ts text eol=lf
