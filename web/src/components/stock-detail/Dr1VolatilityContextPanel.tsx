@@ -18,6 +18,7 @@ export interface Dr1VolatilityContextPanelProps {
   readonly snapshot: Dr1VolatilityContextDto | null | undefined;
   readonly defaultExpanded?: boolean;
   readonly viewModelOverride?: Dr1VolatilityContextViewModel;
+  readonly compact?: boolean;
 }
 
 function toneBadgeClass(tone: Dr1UiTone): string {
@@ -39,6 +40,7 @@ export function Dr1VolatilityContextPanel({
   snapshot,
   defaultExpanded = true,
   viewModelOverride,
+  compact = false,
 }: Dr1VolatilityContextPanelProps): React.ReactElement {
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded);
 
@@ -198,7 +200,7 @@ export function Dr1VolatilityContextPanel({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
+          <div className={compact ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,390px)_minmax(0,1fr)]'}>
             {/* BLOQUE 1: VRP Dual (ORATS IV30 vs. RV_only) */}
             <div
               data-qot-dr1-block="vrp-dual"
@@ -221,7 +223,7 @@ export function Dr1VolatilityContextPanel({
                 <span>Edad IV: {vm.vrpDual.ivAgeLabel}</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 font-mono-num tabular-nums text-[11px] sm:grid-cols-3">
+              <div className={compact ? 'grid grid-cols-2 gap-2 font-mono-num tabular-nums text-[11px]' : 'grid grid-cols-2 gap-2 font-mono-num tabular-nums text-[11px] sm:grid-cols-3'}>
                 <div className="rounded-[6px] border border-[#1F1F2E] bg-[#11111A] px-2.5 py-2">
                   <span className="block text-[9px] text-[#6B7280]">IV30 Mercado</span>
                   <strong className="text-[14px] text-[#F3F4F6]">

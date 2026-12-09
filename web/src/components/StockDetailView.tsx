@@ -43,7 +43,7 @@ import {
   createChart,
   createSeriesMarkers,
 } from 'lightweight-charts';
-import { ArrowLeft, Keyboard, Zap } from 'lucide-react';
+import { Activity, ArrowLeft, ChevronDown, Code2, Keyboard, Pin, Shield, Target, X, Zap } from 'lucide-react';
 import {
   refreshOverview,
   requestOptionsChain as requestLiveOptionsChain,
@@ -75,6 +75,24 @@ import {
 import { ExecutionBottomDeck } from './stock-detail/ExecutionBottomDeck';
 import { GexStrikeProfileChart } from './stock-detail/GexStrikeProfileChart';
 import { SyncedLowerPaneChart } from './stock-detail/SyncedLowerPaneChart';
+import { StockDetailPitDebugModal } from './stock-detail/StockDetailPitDebugModal';
+import {
+  applyChartFirstPreset,
+  buildDr1HudPill,
+  buildDr7HudPill,
+  buildInstitutionalHudPill,
+  buildPitDebugPayload,
+  closeChartFirstTransientOverlays,
+  countActiveDropdownOverlays,
+  createDefaultChartFirstState,
+  resolveChartFirstShortcut,
+  toggleChartFirstDockPinned,
+  toggleChartFirstDockTab,
+  type ChartFirstDockTab,
+  type ChartFirstDropdownId,
+  type ChartFirstWorkspaceState,
+  type HudPillSummary,
+} from './stock-detail/stockDetailChartFirstLayout';
 import {
   buildInstitutionalAvwapContextViewModel,
   projectVisualInstitutionalAvwapCurve,
@@ -2013,597 +2031,1247 @@ export const StockDetailView: React.FC<{
   const rawLocalSymbol = tickerRaw.replace(/^(?:AR|US):/, '');
   const dualAdr = dualAdrSymbol(rawLocalSymbol);
   const canToggleAdrMode = dualAdr !== null;
+  const [chartFirst, setChartFirst] = useState<ChartFirstWorkspaceState>(() =>
+    createDefaultChartFirstState(),
+  );
+  const topbarDropdownsRef = useRef<HTMLDivElement | null>(null);
+  const rightDockShellRef = useRef<HTMLDivElement | null>(null);
+  const hudPillsRef = useRef<HTMLDivElement | null>(null);
+
+  const activeDr7Snapshot = isArMarket
+    ? (stockDetail?.dr7Confluence ?? null)
+    : (usSnap?.dr7Confluence ?? null);
+  const activeDr1Snapshot = isArMarket
+    ? (stockDetail?.dr1VolatilityContext ?? null)
+    : (usSnap?.dr1VolatilityContext ?? null);
+
+  const dropdownCounts = useMemo(
+    () =>
+      countActiveDropdownOverlays({
+        emasEnabled: overlays.emas,
+        visibleMaFlags: maPreset.visible,
+        mtfEma20Enabled: maPreset.mtfAvailable && !isArMarket && maPreset.mtfEma20,
+        sessionVwapActive: maPreset.sessionVwap && chartBundle.sessionVwapAvailable,
+        avwapEnabled: overlays.avwap,
+        volumeProfileEnabled: overlays.volumeProfile,
+        showVpNodes,
+        sessionLevelsEnabled,
+        optionWallsEnabled: overlays.optionWalls,
+        intradayTriggersEnabled,
+        intradayTriggersEligible:
+          effectiveChartTimeframe === '1m' || effectiveChartTimeframe === '5m',
+        highlightedLevelActive: highlightedLevel !== null,
+        dr7Available: activeDr7Snapshot !== null,
+        dr1Available: activeDr1Snapshot !== null,
+        quantAvwapActive: isQuantAvwapMode && overlays.avwap,
+      }),
+    [
+      activeDr1Snapshot,
+      activeDr7Snapshot,
+      chartBundle.sessionVwapAvailable,
+      effectiveChartTimeframe,
+      highlightedLevel,
+      intradayTriggersEnabled,
+      isArMarket,
+      isQuantAvwapMode,
+      maPreset.mtfAvailable,
+      maPreset.mtfEma20,
+      maPreset.sessionVwap,
+      maPreset.visible,
+      overlays.avwap,
+      overlays.emas,
+      overlays.optionWalls,
+      overlays.volumeProfile,
+      sessionLevelsEnabled,
+      showVpNodes,
+    ],
+  );
+
+  const dr7HudPill = useMemo(() => buildDr7HudPill(activeDr7Snapshot), [activeDr7Snapshot]);
+  const institHudPill = useMemo(
+    () => buildInstitutionalHudPill(institutionalAvwapVm, isArMarket),
+    [institutionalAvwapVm, isArMarket],
+  );
+  const dr1HudPill = useMemo(() => buildDr1HudPill(activeDr1Snapshot), [activeDr1Snapshot]);
+
+  const pitDebugPayload = useMemo(
+    () =>
+      buildPitDebugPayload({
+        ticker: cleanTicker,
+        market: contextInfo.market,
+        timeframe: effectiveChartTimeframe,
+        spot: contextInfo.spot,
+        changePct: contextInfo.changePct,
+        nbboBid: contextInfo.nbboBid,
+        nbboAsk: contextInfo.nbboAsk,
+        nbboSpreadPct: contextInfo.nbboSpreadPct,
+        asOfUtcSec: isArMarket ? (stockDetail?.asOfUtcSec ?? null) : (usSnap?.asOfUtcSec ?? null),
+        keyLevels,
+        exposureTraceInfo,
+        dr7Confluence: activeDr7Snapshot,
+        dr1VolatilityContext: activeDr1Snapshot,
+      }),
+    [
+      activeDr1Snapshot,
+      activeDr7Snapshot,
+      cleanTicker,
+      contextInfo.changePct,
+      contextInfo.market,
+      contextInfo.nbboAsk,
+      contextInfo.nbboBid,
+      contextInfo.nbboSpreadPct,
+      contextInfo.spot,
+      effectiveChartTimeframe,
+      exposureTraceInfo,
+      isArMarket,
+      keyLevels,
+      stockDetail?.asOfUtcSec,
+      usSnap?.asOfUtcSec,
+    ],
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onChartFirstKeyDown = (event: KeyboardEvent): void => {
+      if (selectorOpen) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isEditableTarget =
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable === true;
+      const action = resolveChartFirstShortcut({
+        key: event.key,
+        shiftKey: event.shiftKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        isEditableTarget,
+      });
+      if (action === null) return;
+      event.preventDefault();
+      if (action.kind === 'ESCAPE') {
+        setChartFirst((prev) => closeChartFirstTransientOverlays(prev));
+      } else if (action.kind === 'PRESET') {
+        setChartFirst((prev) => applyChartFirstPreset(prev, action.preset));
+      } else if (action.kind === 'TOGGLE_SUBPANE') {
+        setChartFirst((prev) => ({ ...prev, subPaneOpen: !prev.subPaneOpen }));
+      } else if (action.kind === 'TOGGLE_DOCK_TAB') {
+        setChartFirst((prev) => toggleChartFirstDockTab(prev, action.tab));
+      } else if (action.kind === 'TOGGLE_DEBUG_MODAL') {
+        setChartFirst((prev) => ({ ...prev, debugModalOpen: !prev.debugModalOpen, openDropdown: null }));
+      }
+    };
+    window.addEventListener('keydown', onChartFirstKeyDown);
+    return () => window.removeEventListener('keydown', onChartFirstKeyDown);
+  }, [selectorOpen]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onPointerDown = (event: MouseEvent): void => {
+      const target = event.target as Node | null;
+      if (target === null) return;
+      const insideDropdowns = topbarDropdownsRef.current?.contains(target) ?? false;
+      const insideDock = rightDockShellRef.current?.contains(target) ?? false;
+      const insideHudPills = hudPillsRef.current?.contains(target) ?? false;
+      setChartFirst((prev) => {
+        const closeDropdown = prev.openDropdown !== null && !insideDropdowns;
+        const closeOverlayDock = prev.dockOpen && !prev.dockPinned && !insideDock && !insideHudPills;
+        if (!closeDropdown && !closeOverlayDock) return prev;
+        return {
+          ...prev,
+          openDropdown: closeDropdown ? null : prev.openDropdown,
+          dockOpen: closeOverlayDock ? false : prev.dockOpen,
+        };
+      });
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, []);
+
+  const toggleDropdown = useCallback((id: Exclude<ChartFirstDropdownId, null>) => {
+    setChartFirst((prev) => ({
+      ...prev,
+      openDropdown: prev.openDropdown === id ? null : id,
+    }));
+  }, []);
+
+  const openDockTab = useCallback((tab: ChartFirstDockTab) => {
+    setChartFirst((prev) => toggleChartFirstDockTab(prev, tab));
+  }, []);
+
+  const keyLevelEntries = useMemo(
+    () =>
+      [
+        { id: 'POC', label: 'POC', value: keyLevels.poc, color: '#F5B544' },
+        { id: 'VAH', label: 'VAH', value: keyLevels.vah, color: '#38BDF8' },
+        { id: 'VAL', label: 'VAL', value: keyLevels.val, color: '#38BDF8' },
+        { id: 'CALL_WALL', label: 'Call Wall', value: keyLevels.callWall, color: '#2EDC7E' },
+        { id: 'PUT_WALL', label: 'Put Wall', value: keyLevels.putWall, color: '#FF5C63' },
+        { id: 'ZERO_GAMMA', label: 'Zero-Gamma', value: keyLevels.zeroGamma, color: '#8B7CF6' },
+        { id: 'ATR14', label: 'ATR(14)', value: keyLevels.atr14, color: '#94A3B8' },
+      ] as const,
+    [keyLevels],
+  );
+
+  const dockTabTitleMap: Readonly<Record<ChartFirstDockTab, string>> = {
+    ticket: 'Ticket & Puntas L1',
+    dr7: 'Confluencia DR-7',
+    instit: 'Institucional & GEX',
+    dr1: 'Volatilidad DR-1',
+  };
 
   return (
-    <div className="flex flex-col gap-3 pb-6 text-[#F0F2FA]">
-      {/* Header ejecutivo unificado */}
-      <section className="rounded-[12px] border border-[#1C1C24] bg-[#111116] px-3 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={onBackToMonitor}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#252532] bg-[#0A0A0D] px-2.5 py-1.5 text-[11px] font-semibold text-[#9CA3AF] transition-colors hover:border-[#2E3446] hover:text-white cursor-pointer"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Monitor
-            </button>
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#090B12] text-[#F0F2FA]">
+      {/* 1) TOPBAR COMPACTA CHART-FIRST (44px) */}
+      <header className="relative z-30 flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-[#222940] bg-[#10131E] px-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToMonitor}
+            title="Volver al Monitor"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-[#222940] bg-[#151928] px-2 text-[11px] font-semibold text-[#9CA3AF] transition-colors hover:border-[#343F63] hover:text-white cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Monitor</span>
+          </button>
+
+          {/* Asset Badge + Precio en vivo */}
+          <div className="flex shrink-0 items-center gap-2 border-r border-[#222940] pr-2.5">
             <button
               type="button"
               onClick={() => setSelectorOpen(true)}
-              title="Selector unificado · Ctrl+K o /"
-              className="group flex min-w-0 items-center gap-2 rounded-[10px] border border-transparent px-2 py-1 transition-colors hover:border-[#2E3446] hover:bg-[#161A25] cursor-pointer"
+              title={`${contextInfo.name} · Selector unificado (Ctrl+K o /)`}
+              className="group flex items-center gap-1.5 rounded-[6px] border border-transparent px-1.5 py-0.5 transition-colors hover:border-[#303957] hover:bg-[#151928] cursor-pointer"
             >
-              <CompanyLogo ticker={cleanTicker} name={contextInfo.name} size="lg" />
-              <span className="min-w-0">
-                <span className="flex items-center gap-1.5">
-                  <span className="font-mono-num text-[17px] font-extrabold text-white">{cleanTicker}</span>
-                  <span className="rounded-full border border-[#252532] bg-[#0A0A0D] px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#9CA3AF]">
-                    {currentBadge}
-                  </span>
-                  {canToggleAdrMode && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSelectTicker(
-                          stockMode === 'ADR_USD'
-                            ? `AR:${rawLocalSymbol}`
-                            : `US:${dualAdr}`,
-                        )
-                      }
-                      title={stockMode === 'ADR_USD' ? 'Ver BYMA (ARS)' : 'Ver ADR (USD)'}
-                      className="rounded-full border border-[#8B7CF6]/45 bg-[#8B7CF6]/10 px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold text-[#C4B5FD] transition-colors hover:bg-[#8B7CF6]/20 cursor-pointer"
-                    >
-                      {stockMode === 'ADR_USD' ? 'BYMA' : 'ADR'}
-                    </button>
-                  )}
-                </span>
-                <span className="block max-w-[280px] truncate text-[11.5px] text-[#9CA3AF]">{contextInfo.name}</span>
+              <CompanyLogo ticker={cleanTicker} name={contextInfo.name} size="sm" />
+              <span className="font-mono-num text-[13px] font-extrabold tracking-tight text-white">
+                {cleanTicker}
               </span>
-              <Keyboard className="h-3.5 w-3.5 text-[#6D7282] transition-colors group-hover:text-[#8B7CF6]" />
+              <span className="hidden md:inline rounded border border-[#222940] bg-[#151928] px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#9CA3AF]">
+                {currentBadge}
+              </span>
+              <Keyboard className="h-3 w-3 text-[#6D7282] transition-colors group-hover:text-[#8B7CF6]" />
             </button>
-          </div>
-
-          <div className="flex min-w-[280px] flex-1 flex-wrap items-center gap-4">
-            <div>
-              <div className="font-mono-num text-[24px] font-extrabold leading-none tracking-tight text-white">
-                <span
-                  className="rounded px-1 tabular-nums"
-                  style={{
-                    backgroundColor:
-                      liveHeaderFlash === null
-                        ? 'transparent'
-                        : liveHeaderFlash === 'up'
-                          ? 'rgba(34,197,94,0.15)'
-                          : 'rgba(239,68,68,0.15)',
-                  }}
-                >
-                  {Number.isFinite(contextInfo.spot) ? fmtNum(contextInfo.spot, 2) : '—'}
+            {canToggleAdrMode && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectTicker(
+                    stockMode === 'ADR_USD' ? `AR:${rawLocalSymbol}` : `US:${dualAdr}`,
+                  )
+                }
+                title={stockMode === 'ADR_USD' ? 'Ver BYMA (ARS)' : 'Ver ADR (USD)'}
+                className="rounded border border-[#8B7CF6]/45 bg-[#8B7CF6]/15 px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold text-[#C4B5FD] transition-colors hover:bg-[#8B7CF6]/25 cursor-pointer"
+              >
+                {stockMode === 'ADR_USD' ? 'BYMA' : 'ADR'}
+              </button>
+            )}
+            <div className="flex items-baseline gap-1.5 font-mono-num tabular-nums">
+              <span
+                className="rounded px-1 text-[13px] font-bold text-white"
+                style={{
+                  backgroundColor:
+                    liveHeaderFlash === null
+                      ? 'transparent'
+                      : liveHeaderFlash === 'up'
+                        ? 'rgba(34,197,94,0.18)'
+                        : 'rgba(239,68,68,0.18)',
+                }}
+              >
+                {Number.isFinite(contextInfo.spot) ? fmtNum(contextInfo.spot, 2) : '—'}
+              </span>
+              <span
+                className={`text-[11px] font-semibold ${
+                  contextInfo.changePct != null && contextInfo.changePct >= 0
+                    ? 'text-[#00D285]'
+                    : 'text-[#FF4D6A]'
+                }`}
+              >
+                {contextInfo.changePct != null
+                  ? `${contextInfo.changePct >= 0 ? '+' : ''}${fmtNum(contextInfo.changePct, 2)}%`
+                  : '—'}
+              </span>
+              {usExtendedBadge !== null && (
+                <span className="rounded border border-[#F5B544]/35 bg-[#F5B544]/15 px-1 font-mono-num text-[9px] font-bold text-[#F5B544]">
+                  {usExtendedBadge}
                 </span>
-              </div>
-              <div className={`mt-0.5 flex items-center gap-1.5 font-mono-num text-[12px] font-semibold ${contextInfo.changePct != null && contextInfo.changePct >= 0 ? 'text-[#22C55E]' : 'text-[#F23645]'}`}>
-                {usExtendedBadge !== null && (
-                  <span className="rounded px-1 py-0.2 font-mono-num text-[9px] font-bold tracking-wider bg-[#F5B544]/15 text-[#F5B544] border border-[#F5B544]/35">
-                    {usExtendedBadge}
-                  </span>
-                )}
-                <span>
-                  {contextInfo.changePct != null
-                    ? `${contextInfo.changePct >= 0 ? '+' : ''}${fmtNum(contextInfo.changePct, 2)} %`
-                    : '—'}
-                </span>
-              </div>
-            </div>
-
-            <div className="min-w-[180px]">
-              <div className="flex items-center justify-between font-mono-num text-[10px] text-[#787B86]">
-                <span>Mín {contextInfo.dayLow !== null ? fmtNum(contextInfo.dayLow, 2) : '—'}</span>
-                <span>Máx {contextInfo.dayHigh !== null ? fmtNum(contextInfo.dayHigh, 2) : '—'}</span>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#1C1C24]">
-                {rangePct !== null && (
-                  <div
-                    className="h-full rounded-full bg-[#8B7CF6]"
-                    style={{ width: `${String(rangePct)}%` }}
-                  />
-                )}
-              </div>
-              <div className="mt-0.5 text-center font-mono-num text-[9.5px] text-[#6D7282]">
-                {rangePct !== null ? `${fmtNum(rangePct, 0)} % del rango` : 'Rango —'}
-              </div>
-            </div>
-
-            <div className="font-mono-num text-[11px]">
-              <div className="text-[#787B86]">Operado</div>
-              <div className="text-[#F3F4F6]">{contextInfo.volumeCompact}</div>
-            </div>
-            <div className="font-mono-num text-[11px]">
-              <div className="text-[#787B86]">Vol. Relativo</div>
-              <div className="text-[#F3F4F6]">
-                {contextInfo.volRelative !== null ? `${fmtNum(contextInfo.volRelative, 2)}x` : '—'}
-              </div>
+              )}
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <LiveClockBadge enabled={liveQuote !== null} extended={usExtendedBadge} showClosed />
-            <button
-              type="button"
-              disabled={!optionsEnabled}
-              onClick={() => onGoToOptions(cleanTicker)}
-              title={optionsEnabled ? 'Ir a Opciones' : 'Opciones habilitadas solo para US Stocks y GGAL'}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-bold transition-colors ${
-                optionsEnabled
-                  ? 'bg-[#8B7CF6] text-white hover:bg-[#7A6AE8] cursor-pointer'
-                  : 'cursor-not-allowed bg-[#16161D] text-[#525870]'
-              }`}
-            >
-              <Zap className="h-3.5 w-3.5" />
-              Opciones
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-[#1C1C24] pt-2.5 lg:grid-cols-4">
-          <StockDetailHeaderBookCards
-            isArMarket={isArMarket}
-            cleanTicker={cleanTicker}
-            stockDetailOrderBook={stockDetail?.orderBook5Levels ?? null}
-            stockDetailBid={stockDetail?.stock?.bid ?? null}
-            stockDetailAsk={stockDetail?.stock?.ask ?? null}
-            nbboBid={contextInfo.nbboBid}
-            nbboAsk={contextInfo.nbboAsk}
-            nbboBidSize={contextInfo.nbboBidSize}
-            nbboAskSize={contextInfo.nbboAskSize}
-            nbboSpreadPct={contextInfo.nbboSpreadPct}
-            spot={contextInfo.spot}
-            dayHigh={contextInfo.dayHigh}
-            dayLow={contextInfo.dayLow}
-            prevClose={contextInfo.prevClose}
-          />
-          <ContextCard
-            label={isArMarket ? 'Equivalencia ADR' : 'Equivalencia CEDEAR'}
-            value={
-              isArMarket
-                ? contextInfo.arHasAdr
-                  ? `${contextInfo.adrUsTicker ?? '—'} · ${contextInfo.adrRatio !== null ? `${fmtNum(contextInfo.adrRatio, 0)}:1` : '—'}`
-                  : '—'
-                : contextInfo.cedearTicker !== null
-                  ? `${contextInfo.cedearTicker} · ${contextInfo.cedearRatio !== null ? `${fmtNum(contextInfo.cedearRatio, 0)}:1` : '—'}`
-                  : '—'
-            }
-            hint={
-              isArMarket
-                ? contextInfo.impliedCcl !== null ? `CCL ${fmtNum(contextInfo.impliedCcl, 2)}` : '—'
-                : contextInfo.cedearArsPrice !== null ? `ARS ${fmtNum(contextInfo.cedearArsPrice, 2)}` : '—'
-            }
-          />
-          <ContextCard
-            label="Desfase CCL"
-            value={
-              isArMarket
-                ? contextInfo.arbitrageGapPct !== null ? fmtPct(contextInfo.arbitrageGapPct, 2) : '—'
-                : contextInfo.cedearCclMismatchPct !== null ? fmtPct(contextInfo.cedearCclMismatchPct, 2) : '—'
-            }
-            hint={`CCL ${contextInfo.marketCclMedian !== null ? fmtNum(contextInfo.marketCclMedian, 2) : '—'}`}
-          />
-        </div>
-
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#1C1C24] pt-2.5">
-          {(
-            [
-              { id: 'POC', label: 'POC', value: keyLevels.poc },
-              { id: 'VAH', label: 'VAH', value: keyLevels.vah },
-              { id: 'VAL', label: 'VAL', value: keyLevels.val },
-              { id: 'CALL_WALL', label: 'Call Wall', value: keyLevels.callWall },
-              { id: 'PUT_WALL', label: 'Put Wall', value: keyLevels.putWall },
-              { id: 'ZERO_GAMMA', label: 'Zero-Gamma', value: keyLevels.zeroGamma },
-              { id: 'ATR14', label: 'ATR(14)', value: keyLevels.atr14 },
-            ] as const
-          ).map((level) => (
-            <button
-              key={level.id}
-              type="button"
-              onClick={() => setHighlightedLevel((prev) => (prev === level.id ? null : level.id))}
-              title={level.id === 'POC' || level.id === 'VAH' || level.id === 'VAL' ? vpTooltip : undefined}
-              className={`rounded-full border px-2 py-1 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
-                highlightedLevel === level.id
-                  ? 'border-[#8B7CF6] bg-[#8B7CF6]/15 text-white'
-                  : 'border-[#232733] bg-[#0A0A0D] text-[#9CA3AF] hover:border-[#2E3446] hover:text-white'
-              }`}
-            >
-              {level.label}: {level.value !== null ? fmtNum(level.value, 2) : '—'}
-            </button>
-          ))}
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#141419] pt-1.5 font-mono-num tabular-nums text-[10px] text-[#7C8398]">
-          {exposureTraceInfo.map((item) => (
-            <span key={item.label} title={item.title} className={item.label === 'OI / GEX' ? 'inline-block w-60 truncate' : undefined}>
-              <span className="text-[#565D75]">{item.label}:</span> {item.text}
-            </span>
-          ))}
-        </div>
-      </section>
-
-      {/* Gráfico panorámico + toolbar externa */}
-      <section className="overflow-hidden rounded-[12px] border border-[#1C1C24] bg-[#0A0A0D]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C1C24] bg-[#111116] px-3 py-2">
-          <div className="flex flex-wrap items-center gap-1">
+          {/* Selector de Temporalidades */}
+          <div className="flex shrink-0 items-center gap-0.5 border-r border-[#222940] pr-2">
             {CHART_TIMEFRAMES.map((tf) => (
               <button
                 key={tf.id}
                 type="button"
                 onClick={() => setTimeframe(tf.id)}
-                className={`rounded-[6px] px-2 py-1 font-mono-num text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`rounded-[5px] px-1.5 py-1 font-mono-num text-[11px] font-semibold transition-colors cursor-pointer ${
                   timeframe === tf.id
                     ? 'bg-[#8B7CF6] text-white'
-                    : 'bg-[#161622] text-[#8E95B3] hover:bg-[#1E1E2E] hover:text-white'
+                    : 'text-[#94A3B8] hover:bg-[#151928] hover:text-white'
                 }`}
               >
                 {tf.label}
               </button>
             ))}
-            {loading && <span className="ml-1 font-mono-num text-[10px] text-[#8B7CF6]">Sincronizando…</span>}
-            {arFallbackInfoText !== null && (
-              <span className="ml-1 inline-flex items-center rounded-full border border-[#F5B544]/35 bg-[#F5B544]/10 px-2 py-0.5 font-mono-num text-[10px] font-semibold text-[#F5B544]">
-                {arFallbackInfoText}
-              </span>
-            )}
-            {!chartBundle.barsAvailable && loadError !== null && (
-              <span className="ml-1 font-mono-num text-[10px] text-[#F23645]">{loadError}</span>
-            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <select
-              aria-label="Anclaje AVWAP"
-              value={avwapMode}
-              onChange={(event) => {
-                setAvwapMode(event.target.value as PanoramicAvwapAnchorMode);
-                if (event.target.value !== 'CLICKED_CANDLE') setClickedAnchorTimeSec(null);
-              }}
-              className="rounded border border-[#252536] bg-[#11111A] px-2 py-1 font-mono-num text-[10px] text-[#CBD0E4] outline-none"
-            >
-              {PANORAMIC_AVWAP_MODES.filter((mode) => !isArMarket || mode.id !== 'QUANT_INSTITUTIONAL').map((mode) => (
-                <option key={mode.id} value={mode.id}>
-                  {!isArMarket && mode.id === 'AUTO_INSTITUTIONAL'
-                    ? 'Auto (Legacy SUP/RES/EVT)'
-                    : mode.label}
-                </option>
-              ))}
-            </select>
-            <ToolbarChip active={overlays.emas} label="Medias" onClick={() => handleToggleOverlay('emas')} />
-            {maPreset.fastSelectable&&<select aria-label="Tipo de medias rápidas" value={maPreset.fastType} onChange={e=>updateMaPreset({fastType:e.target.value as 'EMA'|'VWMA'})} className="h-6 rounded bg-[#11111A] px-2 text-[11px] tabular-nums">
-              <option value="EMA">EMA 9/21</option><option value="VWMA">VWMA 9/21</option>
-            </select>}
-            {([9,21,50,200] as const).map((period,i)=><ToolbarChip key={period} active={overlays.emas&&maPreset.visible[i]===true}
-              label={`${i<2?maPreset.fastType:maPreset.slowType} ${period}`} className="h-6 tabular-nums"
-              onClick={()=>updateMaPreset({visible:maPreset.visible.map((value,j)=>j===i?!value:value) as unknown as MaPreset['visible']})}/>)}
-            {maPreset.mtfAvailable&&!isArMarket&&<ToolbarChip active={maPreset.mtfEma20} label="5m EMA20" className="h-6 tabular-nums" onClick={()=>updateMaPreset({mtfEma20:!maPreset.mtfEma20})}/>}
-            <ToolbarChip
-              active={maPreset.sessionVwap && chartBundle.sessionVwapAvailable}
-              disabled={!chartBundle.sessionVwapAvailable}
-              label={
-                chartBundle.sessionVwapAvailable
-                  ? 'VWAP'
-                  : isArMarket
-                    ? 'VWAP (solo intradiario)'
-                    : 'VWAP (1m/5m/15m)'
-              }
-              onClick={() => updateMaPreset({sessionVwap:!maPreset.sessionVwap})}
-            />
-            <ToolbarChip
-              active={overlays.avwap}
-              label={
-                isQuantAvwapMode
-                  ? `AVWAP · Inst (${institutionalAvwapVm.visibleAnchors.length}/${institutionalAvwapVm.effectiveMaxCurves})`
-                  : `${avwapDateLabel !== null ? `AVWAP · ${avwapDateLabel}` : `AVWAP · ${chartBundle.avwapAnchorModeLabel}`}${chartBundle.avwapCoverage === 'partial' ? ' (AVWAP parcial)' : ''}`
-              }
-              title={
-                isQuantAvwapMode
-                  ? `AVWAP Cuantitativo Institucional (${institutionalAvwapVm.timeframe} · ${institutionalAvwapVm.visibleAnchors.length}/${institutionalAvwapVm.effectiveMaxCurves} anclas activas)`
-                  : `AVWAP (${chartBundle.avwapAnchorModeLabel})${avwapDateLabel !== null ? ` · Ancla: ${avwapDateLabel}` : ''}${chartBundle.avwapCoverage === 'partial' ? ' · AVWAP parcial' : ''}`
-              }
-              className="min-w-[132px] font-mono-num tabular-nums text-center"
-              onClick={() => handleToggleOverlay('avwap')}
-            />
-            {isQuantAvwapMode ? (
-              <>
-                <ToolbarChip
-                  active={overlays.avwap && institutionalAvwapVm.focusedBands.visible}
-                  disabled={institutionalAvwapVm.visibleAnchors.length === 0}
-                  label="AVWAP ±1σ/±2σ/±2.5σ"
-                  title={
-                    effectiveChartTimeframe === '1W'
-                      ? 'Bandas híbridas ocultas por defecto en 1W · clic para mostrar/ocultar sobre ancla enfocada'
-                      : 'Bandas híbridas ±1σ/±2σ/±2.5σ (~p95) alrededor del ancla enfocada'
-                  }
-                  onClick={() => {
-                    if (effectiveChartTimeframe === '1W') {
-                      setInstAvwapWeeklyBandsOverride((prev) => !prev);
-                    } else {
-                      setInstAvwapShowFocusedBands((prev) => !prev);
-                    }
-                  }}
-                />
-                {institutionalAvwapVm.visibleAnchors.length > 0 && (
-                  <div className="flex items-center gap-1">
-                    {institutionalAvwapVm.visibleAnchors.map((anchor) => {
-                      const curveOn = quantCurveEnabled[anchor.anchorId] !== false;
-                      const isFocused = institutionalAvwapVm.focusedBands.focusedAnchorId === anchor.anchorId;
-                      const dateShort = anchor.anchorDate ? anchor.anchorDate.slice(5).replace('-', '/') : '';
-                      const decayNote = anchor.decayReasons.length > 0 ? ' · DECAYING' : '';
-                      const tooltip = `${anchor.familyLabel} (${anchor.fsmBadgeLabel}${decayNote}) · Ancla ${anchor.anchorDate ?? '—'} · IASS ${anchor.iassConservativeFormatted} · Dist ${anchor.distanceAtrFormatted} · Clic para enfocar bandas ±σ`;
-                      return (
-                        <button
-                          key={anchor.anchorId}
-                          type="button"
-                          title={tooltip}
-                          onClick={() => {
-                            if (!curveOn) {
-                              setQuantCurveEnabled((prev) => ({ ...prev, [anchor.anchorId]: true }));
-                            }
-                            setInstAvwapFocusedAnchorId((prev) =>
-                              prev === anchor.anchorId ? null : anchor.anchorId,
-                            );
-                          }}
-                          onDoubleClick={() => {
-                            setQuantCurveEnabled((prev) => ({
-                              ...prev,
-                              [anchor.anchorId]: !(prev[anchor.anchorId] !== false),
-                            }));
-                          }}
-                          className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
-                            isFocused
-                              ? 'border-[#8B7CF6] bg-[#1A172B] text-white'
-                              : curveOn
-                                ? 'border-[#2E3446] bg-[#14141F] text-[#CBD0E4]'
-                                : 'border-[#1D1D29] bg-[#111118] text-[#525870] opacity-60'
-                          }`}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: curveOn ? anchor.style.color : '#3A3A4A' }}
-                          />
-                          <span>{dateShort ? `${anchor.shortTag} ${dateShort}` : anchor.shortTag}</span>
-                        </button>
-                      );
-                    })}
+          {/* 4 Menús Desplegables de Overlays */}
+          <div ref={topbarDropdownsRef} className="flex items-center gap-1.5">
+            {/* Dropdown 1: Medias */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={chartFirst.openDropdown === 'medias'}
+                onClick={() => toggleDropdown('medias')}
+                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
+                  chartFirst.openDropdown === 'medias'
+                    ? 'border-[#8B7CF6] bg-[#151928] text-white'
+                    : 'border-[#222940] bg-[#151928] text-[#E2E8F0] hover:border-[#3D4B73]'
+                }`}
+              >
+                <span>Medias</span>
+                <span className="font-mono-num text-[10px] text-[#8B7CF6]">{dropdownCounts.medias}</span>
+                <ChevronDown className="h-3 w-3 text-[#94A3B8]" />
+              </button>
+              {chartFirst.openDropdown === 'medias' && (
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-60 rounded-[10px] border border-[#222940] bg-[#10131E] p-2.5 shadow-2xl space-y-2">
+                  <div className="flex items-center justify-between border-b border-[#222940] pb-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                      Medias Móviles
+                    </span>
+                    <ToolbarChip
+                      active={overlays.emas}
+                      label="Medias"
+                      onClick={() => handleToggleOverlay('emas')}
+                    />
                   </div>
-                )}
-              </>
-            ) : (
-              <>
-                <ToolbarChip
-                  active={!isAutoAvwapMode && showAvwapBands}
-                  disabled={isAutoAvwapMode}
-                  label="AVWAP ±1σ/±2σ"
-                  title="Bandas ±1σ/±2σ disponibles solo en modos de ancla única"
-                  onClick={() => setShowAvwapBands((visible) => !visible)}
-                />
-                {isAutoAvwapMode && chartBundle.autoAvwapLines.length > 0 && (
-                  <div className="flex items-center gap-1">
-                    {chartBundle.autoAvwapLines.map((line) => {
-                      const enabled = autoAnchorEnabled[line.role];
-                      const dateLabel = formatAvwapAnchorLabel(line.anchorTimeSec, autoAnchorTimeZone, false);
-                      const roleLabel = autoAnchorShortLabel(line.role);
-                      const detail = line.eventLabel !== null ? `${line.eventLabel} · ` : '';
-                      const tooltip = line.inRange
-                        ? `Auto-AVWAP ${line.role} · ${detail}${line.sources.join('/')} · score ${fmtNum(line.score, 0)}`
-                        : `Auto-AVWAP ${line.role}: ancla diaria fuera del rango intradiario cargado`;
-                      return (
+                  {maPreset.fastSelectable && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#94A3B8]">Rápidas 9/21</span>
+                      <select
+                        aria-label="Tipo de medias rápidas"
+                        value={maPreset.fastType}
+                        onChange={(e) => updateMaPreset({ fastType: e.target.value as 'EMA' | 'VWMA' })}
+                        className="h-6 rounded border border-[#252536] bg-[#11111A] px-2 text-[11px] text-[#CBD0E4] tabular-nums outline-none"
+                      >
+                        <option value="EMA">EMA 9/21</option>
+                        <option value="VWMA">VWMA 9/21</option>
+                      </select>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1">
+                    {([9, 21, 50, 200] as const).map((period, i) => (
+                      <ToolbarChip
+                        key={period}
+                        active={overlays.emas && maPreset.visible[i] === true}
+                        label={`${i < 2 ? maPreset.fastType : maPreset.slowType} ${period}`}
+                        className="h-6 tabular-nums"
+                        onClick={() =>
+                          updateMaPreset({
+                            visible: maPreset.visible.map((value, j) =>
+                              j === i ? !value : value,
+                            ) as unknown as MaPreset['visible'],
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                  {maPreset.mtfAvailable && !isArMarket && (
+                    <div className="border-t border-[#222940] pt-1.5">
+                      <ToolbarChip
+                        active={maPreset.mtfEma20}
+                        label="5m EMA20"
+                        className="h-6 tabular-nums"
+                        onClick={() => updateMaPreset({ mtfEma20: !maPreset.mtfEma20 })}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Dropdown 2: VWAP / VP */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={chartFirst.openDropdown === 'vwap'}
+                onClick={() => toggleDropdown('vwap')}
+                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
+                  chartFirst.openDropdown === 'vwap'
+                    ? 'border-[#8B7CF6] bg-[#151928] text-white'
+                    : 'border-[#222940] bg-[#151928] text-[#E2E8F0] hover:border-[#3D4B73]'
+                }`}
+              >
+                <span>VWAP / VP</span>
+                <span className="font-mono-num text-[10px] text-[#8B7CF6]">{dropdownCounts.vwap}</span>
+                <ChevronDown className="h-3 w-3 text-[#94A3B8]" />
+              </button>
+              {chartFirst.openDropdown === 'vwap' && (
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-[340px] max-w-[90vw] rounded-[10px] border border-[#222940] bg-[#10131E] p-3 shadow-2xl space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-[#222940] pb-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                      Volumen, AVWAP y Sesión
+                    </span>
+                    <span className="font-mono-num tabular-nums text-[10px] text-[#7C8398]">
+                      VP (OHLCV uniforme)
+                    </span>
+                  </div>
+
+                  {/* VWAP + AVWAP mode */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ToolbarChip
+                      active={maPreset.sessionVwap && chartBundle.sessionVwapAvailable}
+                      disabled={!chartBundle.sessionVwapAvailable}
+                      label={
+                        chartBundle.sessionVwapAvailable
+                          ? 'VWAP'
+                          : isArMarket
+                            ? 'VWAP (solo intradiario)'
+                            : 'VWAP (1m/5m/15m)'
+                      }
+                      onClick={() => updateMaPreset({ sessionVwap: !maPreset.sessionVwap })}
+                    />
+                    <select
+                      aria-label="Anclaje AVWAP"
+                      value={avwapMode}
+                      onChange={(event) => {
+                        setAvwapMode(event.target.value as PanoramicAvwapAnchorMode);
+                        if (event.target.value !== 'CLICKED_CANDLE') setClickedAnchorTimeSec(null);
+                      }}
+                      className="h-6 rounded border border-[#252536] bg-[#11111A] px-2 font-mono-num text-[10px] text-[#CBD0E4] outline-none"
+                    >
+                      {PANORAMIC_AVWAP_MODES.filter((mode) => !isArMarket || mode.id !== 'QUANT_INSTITUTIONAL').map((mode) => (
+                        <option key={mode.id} value={mode.id}>
+                          {!isArMarket && mode.id === 'AUTO_INSTITUTIONAL'
+                            ? 'Auto (Legacy SUP/RES/EVT)'
+                            : mode.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* AVWAP toggle + bands + anchors */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ToolbarChip
+                      active={overlays.avwap}
+                      label={
+                        isQuantAvwapMode
+                          ? `AVWAP · Inst (${institutionalAvwapVm.visibleAnchors.length}/${institutionalAvwapVm.effectiveMaxCurves})`
+                          : `${avwapDateLabel !== null ? `AVWAP · ${avwapDateLabel}` : `AVWAP · ${chartBundle.avwapAnchorModeLabel}`}${chartBundle.avwapCoverage === 'partial' ? ' (AVWAP parcial)' : ''}`
+                      }
+                      title={
+                        isQuantAvwapMode
+                          ? `AVWAP Cuantitativo Institucional (${institutionalAvwapVm.timeframe} · ${institutionalAvwapVm.visibleAnchors.length}/${institutionalAvwapVm.effectiveMaxCurves} anclas activas)`
+                          : `AVWAP (${chartBundle.avwapAnchorModeLabel})${avwapDateLabel !== null ? ` · Ancla: ${avwapDateLabel}` : ''}${chartBundle.avwapCoverage === 'partial' ? ' · AVWAP parcial' : ''}`
+                      }
+                      className="min-w-[132px] font-mono-num tabular-nums text-center"
+                      onClick={() => handleToggleOverlay('avwap')}
+                    />
+                    {isQuantAvwapMode ? (
+                      <ToolbarChip
+                        active={overlays.avwap && institutionalAvwapVm.focusedBands.visible}
+                        disabled={institutionalAvwapVm.visibleAnchors.length === 0}
+                        label="AVWAP ±1σ/±2σ/±2.5σ"
+                        title={
+                          effectiveChartTimeframe === '1W'
+                            ? 'Bandas híbridas ocultas por defecto en 1W · clic para mostrar/ocultar sobre ancla enfocada'
+                            : 'Bandas híbridas ±1σ/±2σ/±2.5σ (~p95) alrededor del ancla enfocada'
+                        }
+                        onClick={() => {
+                          if (effectiveChartTimeframe === '1W') {
+                            setInstAvwapWeeklyBandsOverride((prev) => !prev);
+                          } else {
+                            setInstAvwapShowFocusedBands((prev) => !prev);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <ToolbarChip
+                        active={!isAutoAvwapMode && showAvwapBands}
+                        disabled={isAutoAvwapMode}
+                        label="AVWAP ±1σ/±2σ"
+                        title="Bandas ±1σ/±2σ disponibles solo en modos de ancla única"
+                        onClick={() => setShowAvwapBands((visible) => !visible)}
+                      />
+                    )}
+                  </div>
+
+                  {isQuantAvwapMode && institutionalAvwapVm.visibleAnchors.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {institutionalAvwapVm.visibleAnchors.map((anchor) => {
+                        const curveOn = quantCurveEnabled[anchor.anchorId] !== false;
+                        const isFocused = institutionalAvwapVm.focusedBands.focusedAnchorId === anchor.anchorId;
+                        const dateShort = anchor.anchorDate ? anchor.anchorDate.slice(5).replace('-', '/') : '';
+                        const decayNote = anchor.decayReasons.length > 0 ? ' · DECAYING' : '';
+                        const tooltip = `${anchor.familyLabel} (${anchor.fsmBadgeLabel}${decayNote}) · Ancla ${anchor.anchorDate ?? '—'} · IASS ${anchor.iassConservativeFormatted} · Dist ${anchor.distanceAtrFormatted} · Clic para enfocar bandas ±σ`;
+                        return (
+                          <button
+                            key={anchor.anchorId}
+                            type="button"
+                            title={tooltip}
+                            onClick={() => {
+                              if (!curveOn) {
+                                setQuantCurveEnabled((prev) => ({ ...prev, [anchor.anchorId]: true }));
+                              }
+                              setInstAvwapFocusedAnchorId((prev) =>
+                                prev === anchor.anchorId ? null : anchor.anchorId,
+                              );
+                            }}
+                            onDoubleClick={() => {
+                              setQuantCurveEnabled((prev) => ({
+                                ...prev,
+                                [anchor.anchorId]: !(prev[anchor.anchorId] !== false),
+                              }));
+                            }}
+                            className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
+                              isFocused
+                                ? 'border-[#8B7CF6] bg-[#1A172B] text-white'
+                                : curveOn
+                                  ? 'border-[#2E3446] bg-[#14141F] text-[#CBD0E4]'
+                                  : 'border-[#1D1D29] bg-[#111118] text-[#525870] opacity-60'
+                            }`}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: curveOn ? anchor.style.color : '#3A3A4A' }}
+                            />
+                            <span>{dateShort ? `${anchor.shortTag} ${dateShort}` : anchor.shortTag}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {!isQuantAvwapMode && isAutoAvwapMode && chartBundle.autoAvwapLines.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {chartBundle.autoAvwapLines.map((line) => {
+                        const enabled = autoAnchorEnabled[line.role];
+                        const dateLabel = formatAvwapAnchorLabel(line.anchorTimeSec, autoAnchorTimeZone, false);
+                        const roleLabel = autoAnchorShortLabel(line.role);
+                        const detail = line.eventLabel !== null ? `${line.eventLabel} · ` : '';
+                        const tooltip = line.inRange
+                          ? `Auto-AVWAP ${line.role} · ${detail}${line.sources.join('/')} · score ${fmtNum(line.score, 0)}`
+                          : `Auto-AVWAP ${line.role}: ancla diaria fuera del rango intradiario cargado`;
+                        return (
+                          <button
+                            key={line.role}
+                            type="button"
+                            onClick={() =>
+                              setAutoAnchorEnabled((prev) => ({ ...prev, [line.role]: !prev[line.role] }))
+                            }
+                            title={tooltip}
+                            className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
+                              enabled
+                                ? 'border-[#2E3446] bg-[#14141F] text-white'
+                                : 'border-[#1D1D29] bg-[#111118] text-[#525870]'
+                            } ${line.inRange ? '' : 'opacity-60'}`}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: enabled ? AUTO_ANCHOR_COLORS[line.role] : '#3A3A4A' }}
+                            />
+                            {`${roleLabel} ${dateLabel ?? '—'}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Volume Profile & Session */}
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[#222940] pt-2">
+                    <ToolbarChip
+                      active={overlays.volumeProfile}
+                      label={`POC/VAH/VAL · ${vpWindowTag}`}
+                      title={vpTooltip}
+                      className="font-mono-num tabular-nums"
+                      onClick={() => handleToggleOverlay('volumeProfile')}
+                    />
+                    <select
+                      aria-label="Horizonte VP"
+                      value={vpHorizon}
+                      onChange={(event) => setVpHorizon(event.target.value as VolumeProfileHorizon)}
+                      title="Horizonte de Volume Profile · VP (OHLCV uniforme)"
+                      className="h-6 rounded border border-[#252536] bg-[#11111A] px-1.5 font-mono-num tabular-nums text-[11px] text-[#CBD0E4] outline-none"
+                    >
+                      <option value="1D">1D</option>
+                      <option value="5D">5D</option>
+                      <option value="20D">20D</option>
+                      <option value="252R">1Y · 252R</option>
+                    </select>
+                    <ToolbarChip
+                      active={overlays.volumeProfile && showVpNodes}
+                      label="HVN/LVN"
+                      title="Bandas HVN/LVN · VP (OHLCV uniforme suavizado por prominencia)"
+                      className="h-6 font-mono-num tabular-nums"
+                      onClick={() => setShowVpNodes((v) => !v)}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[#222940] pt-2">
+                    <ToolbarChip
+                      active={sessionLevelsEnabled}
+                      label="Sesión"
+                      onClick={() => setSessionLevelsEnabled((v) => !v)}
+                    />
+                    <select
+                      aria-label="Opening Range"
+                      value={openingRange}
+                      onChange={(e) => setOpeningRange(Number(e.target.value) as OpeningRangeMinutes)}
+                      className="h-6 rounded border border-[#252536] bg-[#111118] px-1.5 text-[11px] text-[#CBD0E4] tabular-nums outline-none"
+                    >
+                      {[5, 15, 30].map((m) => (
+                        <option key={m} value={m}>
+                          OR {m}m
+                        </option>
+                      ))}
+                    </select>
+                    {isAutoAvwapMode && (effectiveChartTimeframe==='1m'||effectiveChartTimeframe==='5m'||effectiveChartTimeframe==='15m'||effectiveChartTimeframe==='1h') && (
+                      <select
+                        aria-label="Proximidad Auto-AVWAP"
+                        value={proximityMode}
+                        onChange={(e) => setProximityMode(e.target.value as AutoAvwapProximityMode)}
+                        className="h-6 rounded border border-[#252536] bg-[#111118] px-1.5 text-[11px] text-[#CBD0E4] tabular-nums outline-none"
+                      >
+                        <option value="PCT_1_5">±1,5%</option>
+                        <option value="ATR_1_5">±1,5 ATR diario</option>
+                        <option value="SHOW_ALL">Mostrar todos</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Dropdown 3: Opciones & Liq */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={chartFirst.openDropdown === 'opts'}
+                onClick={() => toggleDropdown('opts')}
+                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
+                  chartFirst.openDropdown === 'opts'
+                    ? 'border-[#8B7CF6] bg-[#151928] text-white'
+                    : 'border-[#222940] bg-[#151928] text-[#E2E8F0] hover:border-[#3D4B73]'
+                }`}
+              >
+                <span className="hidden sm:inline">Opciones &amp; Liq</span>
+                <span className="sm:hidden">Opc</span>
+                <span className="font-mono-num text-[10px] text-[#8B7CF6]">{dropdownCounts.opts}</span>
+                <ChevronDown className="h-3 w-3 text-[#94A3B8]" />
+              </button>
+              {chartFirst.openDropdown === 'opts' && (
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-72 rounded-[10px] border border-[#222940] bg-[#10131E] p-2.5 shadow-2xl space-y-2.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] border-b border-[#222940] pb-1.5">
+                    Estructura de Opciones y Liquidez
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ToolbarChip
+                      active={overlays.optionWalls}
+                      label="Walls"
+                      onClick={() => handleToggleOverlay('optionWalls')}
+                    />
+                    {(effectiveChartTimeframe === '1m' || effectiveChartTimeframe === '5m') && (
+                      <ToolbarChip
+                        active={intradayTriggersEnabled}
+                        label="Sweeps/FVG"
+                        title="Gatillos causales OHLCV sobre velas cerradas (Liquidity Sweeps + FVG/IFVG)"
+                        className="h-6 font-mono-num tabular-nums"
+                        onClick={() => setIntradayTriggersEnabled((v) => !v)}
+                      />
+                    )}
+                  </div>
+                  <div className="space-y-1 border-t border-[#222940] pt-2">
+                    <div className="text-[10px] text-[#787B86]">Resaltar nivel en gráfico</div>
+                    <div className="flex flex-wrap gap-1">
+                      {keyLevelEntries.map((level) => (
                         <button
-                          key={line.role}
+                          key={level.id}
                           type="button"
                           onClick={() =>
-                            setAutoAnchorEnabled((prev) => ({ ...prev, [line.role]: !prev[line.role] }))
+                            setHighlightedLevel((prev) => (prev === level.id ? null : level.id))
                           }
-                          title={tooltip}
-                          className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
-                            enabled
-                              ? 'border-[#2E3446] bg-[#14141F] text-white'
-                              : 'border-[#1D1D29] bg-[#111118] text-[#525870]'
-                          } ${line.inRange ? '' : 'opacity-60'}`}
+                          title={
+                            level.id === 'POC' || level.id === 'VAH' || level.id === 'VAL'
+                              ? vpTooltip
+                              : undefined
+                          }
+                          className={`rounded-full border px-2 py-0.5 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
+                            highlightedLevel === level.id
+                              ? 'border-[#8B7CF6] bg-[#8B7CF6]/20 text-white'
+                              : 'border-[#232733] bg-[#0A0A0D] text-[#9CA3AF] hover:border-[#384468] hover:text-white'
+                          }`}
                         >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: enabled ? AUTO_ANCHOR_COLORS[line.role] : '#3A3A4A' }}
-                          />
-                          {`${roleLabel} ${dateLabel ?? '—'}`}
+                          {level.label}: {level.value !== null ? fmtNum(level.value, 2) : '—'}
                         </button>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
-                )}
-              </>
-            )}
-            <ToolbarChip
-              active={overlays.volumeProfile}
-              label={`POC/VAH/VAL · ${vpWindowTag}`}
-              title={vpTooltip}
-              className="font-mono-num tabular-nums"
-              onClick={() => handleToggleOverlay('volumeProfile')}
-            />
-            <select
-              aria-label="Horizonte VP"
-              value={vpHorizon}
-              onChange={(event) => setVpHorizon(event.target.value as VolumeProfileHorizon)}
-              title="Horizonte de Volume Profile · VP (OHLCV uniforme)"
-              className="h-6 rounded border border-[#252536] bg-[#11111A] px-1.5 font-mono-num tabular-nums text-[11px] text-[#CBD0E4] outline-none"
-            >
-              <option value="1D">1D</option>
-              <option value="5D">5D</option>
-              <option value="20D">20D</option>
-              <option value="252R">1Y · 252R</option>
-            </select>
-            <ToolbarChip
-              active={overlays.volumeProfile && showVpNodes}
-              label="HVN/LVN"
-              title="Bandas HVN/LVN · VP (OHLCV uniforme suavizado por prominencia)"
-              className="h-6 font-mono-num tabular-nums"
-              onClick={() => setShowVpNodes((v) => !v)}
-            />
-            <span className="font-mono-num tabular-nums text-[10px] text-[#7C8398]">VP (OHLCV uniforme)</span>
-            <ToolbarChip active={sessionLevelsEnabled} label="Sesión" onClick={() => setSessionLevelsEnabled(v=>!v)} />
-            <select aria-label="Opening Range" value={openingRange} onChange={e=>setOpeningRange(Number(e.target.value) as OpeningRangeMinutes)} className="h-6 bg-[#111118] text-[11px] tabular-nums">
-              {[5,15,30].map(m=><option key={m} value={m}>OR {m}m</option>)}
-            </select>
-            {isAutoAvwapMode && (effectiveChartTimeframe==='1m'||effectiveChartTimeframe==='5m'||effectiveChartTimeframe==='15m'||effectiveChartTimeframe==='1h') && <select aria-label="Proximidad Auto-AVWAP" value={proximityMode} onChange={e=>setProximityMode(e.target.value as AutoAvwapProximityMode)} className="h-6 bg-[#111118] text-[11px] tabular-nums">
-              <option value="PCT_1_5">±1,5%</option><option value="ATR_1_5">±1,5 ATR diario</option><option value="SHOW_ALL">Mostrar todos</option>
-            </select>}
-            <ToolbarChip active={overlays.optionWalls} label="Walls" onClick={() => handleToggleOverlay('optionWalls')} />
-            {(effectiveChartTimeframe === '1m' || effectiveChartTimeframe === '5m') && (
-              <ToolbarChip
-                active={intradayTriggersEnabled}
-                label="Sweeps/FVG"
-                title="Gatillos causales OHLCV sobre velas cerradas (Liquidity Sweeps + FVG/IFVG)"
-                className="h-6 font-mono-num tabular-nums"
-                onClick={() => setIntradayTriggersEnabled((v) => !v)}
-              />
-            )}
+                </div>
+              )}
+            </div>
+
+            {/* Dropdown 4: Quant Overlays */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={chartFirst.openDropdown === 'quant'}
+                onClick={() => toggleDropdown('quant')}
+                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
+                  chartFirst.openDropdown === 'quant'
+                    ? 'border-[#8B7CF6] bg-[#8B7CF6]/25 text-white'
+                    : 'border-[#8B7CF6]/45 bg-[#8B7CF6]/15 text-[#DDD6FE] hover:border-[#8B7CF6]'
+                }`}
+              >
+                <span className="hidden md:inline">Quant Overlays</span>
+                <span className="md:hidden">Quant</span>
+                <span className="font-mono-num text-[10px] text-[#C4B5FD]">{dropdownCounts.quant}</span>
+                <ChevronDown className="h-3 w-3 text-[#C4B5FD]" />
+              </button>
+              {chartFirst.openDropdown === 'quant' && (
+                <div className="absolute right-0 top-full z-50 mt-1.5 w-64 rounded-[10px] border border-[#222940] bg-[#10131E] p-2.5 shadow-2xl space-y-2 text-[11px]">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] border-b border-[#222940] pb-1.5">
+                    Capas Cuantitativas PIT
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openDockTab('dr7')}
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                  >
+                    <span>Confluencia DR-7 (8 Familias)</span>
+                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">S</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDockTab('instit')}
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                  >
+                    <span>AVWAP Institucional &amp; GEX</span>
+                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">I</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDockTab('dr1')}
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                  >
+                    <span>Conos Causales &amp; VRP DR-1</span>
+                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">C</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDockTab('ticket')}
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                  >
+                    <span>Puntas L1/L2 &amp; Quick Ticket</span>
+                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">T</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        <PanoramicPriceChart
-          ticker={currentStockKey}
-          market={contextInfo.market}
-          providerSymbol={cleanTicker}
-          bundle={chartBundle}
-          maPreset={maPreset}
-          timeframe={effectiveChartTimeframe}
-          overlays={overlays}
-          showAvwapBands={showAvwapBands}
-          sessionLevelsEnabled={sessionLevelsEnabled}
-          openingRange={openingRange}
-          proximityMode={proximityMode}
-          dailyAtr14={isArMarket ? stockDetail?.institutionalEngines?.atr14 : usSnap?.terminalEngines?.atr14d}
-          dailyAtrAsOf={isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec}
-          autoAnchorEnabled={autoAnchorEnabled}
-          currencySymbol={contextInfo.currencySymbol}
-          keyLevels={keyLevels}
-          vpHorizon={vpHorizon}
-          showVpNodes={showVpNodes}
-          intradayTriggersEnabled={intradayTriggersEnabled}
-          vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
-          highlightedLevel={highlightedLevel}
-          isQuantAvwapMode={isQuantAvwapMode}
-          quantAvwapCurves={quantAvwapCurves}
-          quantFocusedAnchorId={institutionalAvwapVm.focusedBands.focusedAnchorId}
-          quantBandsVisible={institutionalAvwapVm.focusedBands.visible}
-          quantCurveEnabled={quantCurveEnabled}
-          institutionalAvwapPriceLines={quantInstitutionalPriceLines}
-          onAnchorCandleClick={handleAnchorCandleClick}
-          onLogicalRangeSync={handleMainRangeSync}
-          onCrosshairTimeSync={handleMainCrosshairSync}
-          externalLogicalRangeRef={mainLogicalRef}
-          externalCrosshairTimeRef={mainCrosshairRef}
-          getLogicalRangeRef={getMainLogicalRangeRef}
-        />
-      </section>
-
-      <SyncedLowerPaneChart
-        ticker={cleanTicker}
-        market={contextInfo.market}
-        timeframe={effectiveChartTimeframe}
-        mode={lowerMode}
-        onChangeMode={setLowerMode}
-        bundle={lowerPaneBundle}
-        onLogicalRangeSync={handleLowerRangeSync}
-        onCrosshairTimeSync={handleLowerCrosshairSync}
-        externalLogicalRangeRef={lowerLogicalRef}
-        externalCrosshairTimeRef={lowerCrosshairRef}
-        getMainVisibleLogicalRange={handleGetMainLogicalRange}
-      />
-
-      {!isArMarket && (
-        <InstitutionalAvwapContextPanel
-          context={usSnap?.institutionalAvwapContext ?? null}
-          activeTimeframe={mapUiTimeframeToAvwapTimeframe(effectiveChartTimeframe)}
-          currencySymbol={contextInfo.currencySymbol}
-          focusedAnchorId={instAvwapFocusedAnchorId}
-          onSelectFocusAnchor={setInstAvwapFocusedAnchorId}
-          showFocusedBands={
-            effectiveChartTimeframe === '1W'
-              ? instAvwapWeeklyBandsOverride
-              : instAvwapShowFocusedBands
-          }
-          onToggleFocusedBands={(next) => {
-            if (effectiveChartTimeframe === '1W') {
-              setInstAvwapWeeklyBandsOverride(next);
-            } else {
-              setInstAvwapShowFocusedBands(next);
-            }
-          }}
-          showOpexResetMarker={instAvwapShowOpexMarker}
-          onToggleOpexResetMarker={setInstAvwapShowOpexMarker}
-          defaultExpanded={false}
-          viewModelOverride={institutionalAvwapVm}
-        />
-      )}
-
-      <Dr7ConfluencePanel
-        snapshot={isArMarket ? (stockDetail?.dr7Confluence ?? null) : (usSnap?.dr7Confluence ?? null)}
-        currencySymbol={contextInfo.currencySymbol}
-        defaultExpanded={false}
-      />
-
-      {isArMarket && stockDetail?.preTradeGuardrail !== undefined && stockDetail.preTradeGuardrail !== null && (
-        <PreTradeGuardrailPanel
-          snapshot={stockDetail.preTradeGuardrail}
-          defaultExpanded={false}
-        />
-      )}
-
-      {(isArMarket
-        ? stockDetail?.dr1VolatilityContext !== undefined && stockDetail.dr1VolatilityContext !== null
-        : usSnap?.dr1VolatilityContext !== undefined && usSnap.dr1VolatilityContext !== null) && (
-        <Suspense fallback={null}>
-          <Dr1VolatilityContextPanel
-            snapshot={
-              isArMarket
-                ? (stockDetail?.dr1VolatilityContext ?? null)
-                : (usSnap?.dr1VolatilityContext ?? null)
-            }
-            defaultExpanded={false}
-          />
-        </Suspense>
-      )}
-
-      <section className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <StockDetailExecutionSection
-          isArMarket={isArMarket}
-          cleanTicker={cleanTicker}
-          baseDeck={executionDeck}
-          stockDetailOrderBook={stockDetail?.orderBook5Levels ?? null}
-          spot={contextInfo.spot}
-          dayHigh={contextInfo.dayHigh}
-          dayLow={contextInfo.dayLow}
-          prevClose={contextInfo.prevClose}
-          keyLevels={keyLevels}
-          onHighlightLevel={handleToggleHighlight}
-          onOpenOrderTicket={onOpenOrderTicket}
-          onGoToOptions={onGoToOptions}
-        />
-        <div className="rounded-[12px] border border-[#1C1C24] bg-[#111116] p-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-1.5 font-mono-num tabular-nums text-[10px] text-[#7C8398]">
-            {exposureTraceInfo.map((item) => (
-              <span key={`gex-${item.label}`} title={item.title} className={item.label === 'OI / GEX' ? 'inline-block w-60 truncate' : undefined}>
-                <span className="text-[#565D75]">{item.label}:</span> {item.text}
-              </span>
+        {/* Right: Presets + Live Clock + Opciones + Debug Modal */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="hidden lg:flex items-center rounded-[6px] border border-[#222940] bg-[#090B12] p-0.5 text-[11px]">
+            {(
+              [
+                { id: 'focus', label: 'Enfoque', keyHint: 'F' },
+                { id: 'exec', label: 'Ejecución', keyHint: 'T' },
+                { id: 'analysis', label: 'Análisis', keyHint: 'A' },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                title={`Modo ${preset.label} (Atajo: ${preset.keyHint})`}
+                onClick={() => setChartFirst((prev) => applyChartFirstPreset(prev, preset.id))}
+                className={`rounded-[5px] px-2 py-0.5 transition-colors cursor-pointer ${
+                  chartFirst.activePreset === preset.id
+                    ? 'bg-[#151928] font-semibold text-white'
+                    : 'text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                {preset.label}{' '}
+                <span className="font-mono-num text-[9px] text-[#64748B]">{preset.keyHint}</span>
+              </button>
             ))}
           </div>
-          <GexStrikeProfileChart
+          <div className="hidden 2xl:block">
+            <LiveClockBadge enabled={liveQuote !== null} extended={usExtendedBadge} showClosed />
+          </div>
+          <button
+            type="button"
+            disabled={!optionsEnabled}
+            onClick={() => onGoToOptions(cleanTicker)}
+            title={optionsEnabled ? 'Ir a Opciones' : 'Opciones habilitadas solo para US Stocks y GGAL'}
+            className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-bold transition-colors ${
+              optionsEnabled
+                ? 'bg-[#8B7CF6] text-white hover:bg-[#7A6AE8] cursor-pointer'
+                : 'cursor-not-allowed bg-[#16161D] text-[#525870]'
+            }`}
+          >
+            <Zap className="h-3 w-3" />
+            <span className="hidden sm:inline">Opciones</span>
+          </button>
+          <button
+            type="button"
+            title="Payload Técnico PIT JSON (Shift+D)"
+            aria-label="Abrir payload técnico PIT"
+            onClick={() =>
+              setChartFirst((prev) => ({
+                ...prev,
+                debugModalOpen: !prev.debugModalOpen,
+                openDropdown: null,
+              }))
+            }
+            className={`inline-flex h-7 items-center justify-center rounded-[6px] border px-2 font-mono-num text-[11px] font-semibold transition-colors cursor-pointer ${
+              chartFirst.debugModalOpen
+                ? 'border-[#8B7CF6] bg-[#8B7CF6]/20 text-white'
+                : 'border-[#222940] bg-[#151928] text-[#94A3B8] hover:border-[#8B7CF6] hover:text-[#C4B5FD]'
+            }`}
+          >
+            <Code2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* 2) WORKSPACE FULLSCREEN: COLUMNA GRÁFICO + DOCK DERECHO RETRÁCTIL */}
+      <div className="relative flex flex-1 min-h-0 overflow-hidden">
+        {/* COLUMNA CENTRAL: GRÁFICO 100% + SUB-PANE PLEGABLE */}
+        <div className="relative flex flex-1 min-w-0 min-h-0 flex-col bg-[#090B12]">
+          <div className="relative flex-1 min-h-0 w-full overflow-hidden">
+            <PanoramicPriceChart
+              ticker={currentStockKey}
+              market={contextInfo.market}
+              providerSymbol={cleanTicker}
+              bundle={chartBundle}
+              maPreset={maPreset}
+              timeframe={effectiveChartTimeframe}
+              overlays={overlays}
+              showAvwapBands={showAvwapBands}
+              sessionLevelsEnabled={sessionLevelsEnabled}
+              openingRange={openingRange}
+              proximityMode={proximityMode}
+              dailyAtr14={isArMarket ? stockDetail?.institutionalEngines?.atr14 : usSnap?.terminalEngines?.atr14d}
+              dailyAtrAsOf={isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec}
+              autoAnchorEnabled={autoAnchorEnabled}
+              currencySymbol={contextInfo.currencySymbol}
+              keyLevels={keyLevels}
+              vpHorizon={vpHorizon}
+              showVpNodes={showVpNodes}
+              intradayTriggersEnabled={intradayTriggersEnabled}
+              vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
+              highlightedLevel={highlightedLevel}
+              isQuantAvwapMode={isQuantAvwapMode}
+              quantAvwapCurves={quantAvwapCurves}
+              quantFocusedAnchorId={institutionalAvwapVm.focusedBands.focusedAnchorId}
+              quantBandsVisible={institutionalAvwapVm.focusedBands.visible}
+              quantCurveEnabled={quantCurveEnabled}
+              institutionalAvwapPriceLines={quantInstitutionalPriceLines}
+              onAnchorCandleClick={handleAnchorCandleClick}
+              onLogicalRangeSync={handleMainRangeSync}
+              onCrosshairTimeSync={handleMainCrosshairSync}
+              externalLogicalRangeRef={mainLogicalRef}
+              externalCrosshairTimeRef={mainCrosshairRef}
+              getLogicalRangeRef={getMainLogicalRangeRef}
+            />
+
+            {/* HUD FLOTANTE PLEGABLE (SUPERIOR IZQUIERDA · DATOS REALES, CERO BLUR/PULSE) */}
+            <div
+              ref={hudPillsRef}
+              className="absolute left-2.5 top-2 z-20 max-w-[calc(100%-120px)] rounded-[8px] border border-[#222940] bg-[#10131E]/92 shadow-xl"
+            >
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1 font-mono-num tabular-nums text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChartFirst((prev) => ({ ...prev, hudCollapsed: !prev.hudCollapsed }))
+                  }
+                  aria-expanded={!chartFirst.hudCollapsed}
+                  title={chartFirst.hudCollapsed ? 'Expandir HUD' : 'Colapsar HUD'}
+                  className="text-[#94A3B8] hover:text-white cursor-pointer"
+                >
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      chartFirst.hudCollapsed ? '-rotate-90' : ''
+                    }`}
+                  />
+                </button>
+                <span className="font-semibold text-white">
+                  {cleanTicker}{' '}
+                  <span className="text-[#8B7CF6]">{effectiveChartTimeframe}</span>
+                </span>
+                <span className="text-[#94A3B8]">
+                  Mín{' '}
+                  <span className="text-[#E2E8F0]">
+                    {contextInfo.dayLow !== null ? fmtNum(contextInfo.dayLow, 2) : '—'}
+                  </span>{' '}
+                  · Máx{' '}
+                  <span className="text-[#E2E8F0]">
+                    {contextInfo.dayHigh !== null ? fmtNum(contextInfo.dayHigh, 2) : '—'}
+                  </span>
+                  {rangePct !== null ? ` (${fmtNum(rangePct, 0)}%)` : ''}
+                </span>
+                <span className="hidden md:inline text-[#94A3B8]">
+                  Oper. <span className="text-[#E2E8F0]">{contextInfo.volumeCompact}</span>
+                  {contextInfo.volRelative !== null
+                    ? ` · Rel ${fmtNum(contextInfo.volRelative, 2)}x`
+                    : ''}
+                </span>
+                {contextInfo.nbboBid !== null || contextInfo.nbboAsk !== null ? (
+                  <span className="hidden lg:inline text-[#94A3B8]">
+                    BID{' '}
+                    <span className="font-semibold text-[#00D285]">
+                      {contextInfo.nbboBid !== null ? fmtNum(contextInfo.nbboBid, 2) : '—'}
+                    </span>{' '}
+                    ASK{' '}
+                    <span className="font-semibold text-[#FF4D6A]">
+                      {contextInfo.nbboAsk !== null ? fmtNum(contextInfo.nbboAsk, 2) : '—'}
+                    </span>
+                    {contextInfo.nbboSpreadPct !== null
+                      ? ` · Spr ${fmtPct(contextInfo.nbboSpreadPct, 3)}`
+                      : ''}
+                  </span>
+                ) : null}
+                {loading && <span className="text-[#8B7CF6]">Sincronizando…</span>}
+                {arFallbackInfoText !== null && (
+                  <span className="rounded-full border border-[#F5B544]/35 bg-[#F5B544]/10 px-1.5 py-0.2 text-[9.5px] font-semibold text-[#F5B544]">
+                    {arFallbackInfoText}
+                  </span>
+                )}
+                {!chartBundle.barsAvailable && loadError !== null && (
+                  <span className="text-[#FF4D6A]">{loadError}</span>
+                )}
+              </div>
+
+              {!chartFirst.hudCollapsed && (
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-[#222940]/70 px-2.5 py-1 text-[10.5px]">
+                  <HudPillButton pill={dr7HudPill} onClick={() => openDockTab('dr7')} />
+                  <HudPillButton pill={institHudPill} onClick={() => openDockTab('instit')} />
+                  <HudPillButton pill={dr1HudPill} onClick={() => openDockTab('dr1')} />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* SUB-PANE INFERIOR PLEGABLE Y SINCRONIZADO (30px cerrado / 172px abierto · atajo V) */}
+          <SyncedLowerPaneChart
             ticker={cleanTicker}
-            spot={contextInfo.spot}
-            currencySymbol={contextInfo.currencySymbol}
-            strikes={gexProfileStrikes}
-            expectedMove={expectedMoveInfo}
-            keyLevels={keyLevels}
-            mapper={null}
-            hideHeader
+            market={contextInfo.market}
+            timeframe={effectiveChartTimeframe}
+            mode={lowerMode}
+            onChangeMode={setLowerMode}
+            bundle={lowerPaneBundle}
+            onLogicalRangeSync={handleLowerRangeSync}
+            onCrosshairTimeSync={handleLowerCrosshairSync}
+            externalLogicalRangeRef={lowerLogicalRef}
+            externalCrosshairTimeRef={lowerCrosshairRef}
+            getMainVisibleLogicalRange={handleGetMainLogicalRange}
+            compactShell
+            collapsed={!chartFirst.subPaneOpen}
+            onToggleCollapsed={() =>
+              setChartFirst((prev) => ({ ...prev, subPaneOpen: !prev.subPaneOpen }))
+            }
           />
         </div>
-      </section>
+
+        {/* 3) DOCK DERECHO RETRÁCTIL (Panel Overlay/Split 400px + Strip 44px) */}
+        <div ref={rightDockShellRef} className="flex h-full shrink-0">
+          {chartFirst.dockOpen && (
+            <aside
+              id="qot-right-dock"
+              aria-label={dockTabTitleMap[chartFirst.dockTab]}
+              className={`${
+                chartFirst.dockPinned
+                  ? 'relative shrink-0'
+                  : 'absolute bottom-0 right-[44px] top-0 z-30 shadow-2xl'
+              } flex h-full w-[400px] max-w-[85vw] flex-col border-l border-[#222940] bg-[#10131E]`}
+            >
+              <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#222940] px-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11.5px] font-semibold uppercase tracking-wide text-white">
+                    {dockTabTitleMap[chartFirst.dockTab]}
+                  </span>
+                  <span className="rounded bg-[#151928] px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#94A3B8]">
+                    {chartFirst.dockPinned ? 'Fijo (Split)' : 'Overlay'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="Alternar modo Fijo (Split) / Flotante (Overlay)"
+                    aria-pressed={chartFirst.dockPinned}
+                    onClick={() => setChartFirst((prev) => toggleChartFirstDockPinned(prev))}
+                    className={`rounded p-1.5 transition-colors cursor-pointer ${
+                      chartFirst.dockPinned
+                        ? 'bg-[#8B7CF6]/20 text-[#C4B5FD]'
+                        : 'text-[#94A3B8] hover:bg-[#151928] hover:text-white'
+                    }`}
+                  >
+                    <Pin className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Cerrar panel (Esc)"
+                    aria-label="Cerrar panel lateral"
+                    onClick={() => setChartFirst((prev) => ({ ...prev, dockOpen: false }))}
+                    className="rounded p-1.5 text-[#94A3B8] transition-colors hover:bg-[#151928] hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+                {chartFirst.dockTab === 'ticket' && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <StockDetailHeaderBookCards
+                        isArMarket={isArMarket}
+                        cleanTicker={cleanTicker}
+                        stockDetailOrderBook={stockDetail?.orderBook5Levels ?? null}
+                        stockDetailBid={stockDetail?.stock?.bid ?? null}
+                        stockDetailAsk={stockDetail?.stock?.ask ?? null}
+                        nbboBid={contextInfo.nbboBid}
+                        nbboAsk={contextInfo.nbboAsk}
+                        nbboBidSize={contextInfo.nbboBidSize}
+                        nbboAskSize={contextInfo.nbboAskSize}
+                        nbboSpreadPct={contextInfo.nbboSpreadPct}
+                        spot={contextInfo.spot}
+                        dayHigh={contextInfo.dayHigh}
+                        dayLow={contextInfo.dayLow}
+                        prevClose={contextInfo.prevClose}
+                      />
+                      <ContextCard
+                        label={isArMarket ? 'Equivalencia ADR' : 'Equivalencia CEDEAR'}
+                        value={
+                          isArMarket
+                            ? contextInfo.arHasAdr
+                              ? `${contextInfo.adrUsTicker ?? '—'} · ${contextInfo.adrRatio !== null ? `${fmtNum(contextInfo.adrRatio, 0)}:1` : '—'}`
+                              : '—'
+                            : contextInfo.cedearTicker !== null
+                              ? `${contextInfo.cedearTicker} · ${contextInfo.cedearRatio !== null ? `${fmtNum(contextInfo.cedearRatio, 0)}:1` : '—'}`
+                              : '—'
+                        }
+                        hint={
+                          isArMarket
+                            ? contextInfo.impliedCcl !== null ? `CCL ${fmtNum(contextInfo.impliedCcl, 2)}` : '—'
+                            : contextInfo.cedearArsPrice !== null ? `ARS ${fmtNum(contextInfo.cedearArsPrice, 2)}` : '—'
+                        }
+                      />
+                      <ContextCard
+                        label="Desfase CCL"
+                        value={
+                          isArMarket
+                            ? contextInfo.arbitrageGapPct !== null ? fmtPct(contextInfo.arbitrageGapPct, 2) : '—'
+                            : contextInfo.cedearCclMismatchPct !== null ? fmtPct(contextInfo.cedearCclMismatchPct, 2) : '—'
+                        }
+                        hint={`CCL ${contextInfo.marketCclMedian !== null ? fmtNum(contextInfo.marketCclMedian, 2) : '—'}`}
+                      />
+                    </div>
+
+                    <StockDetailExecutionSection
+                      isArMarket={isArMarket}
+                      cleanTicker={cleanTicker}
+                      baseDeck={executionDeck}
+                      stockDetailOrderBook={stockDetail?.orderBook5Levels ?? null}
+                      spot={contextInfo.spot}
+                      dayHigh={contextInfo.dayHigh}
+                      dayLow={contextInfo.dayLow}
+                      prevClose={contextInfo.prevClose}
+                      keyLevels={keyLevels}
+                      onHighlightLevel={handleToggleHighlight}
+                      onOpenOrderTicket={onOpenOrderTicket}
+                      onGoToOptions={onGoToOptions}
+                      stacked
+                    />
+
+                    {isArMarket &&
+                      stockDetail?.preTradeGuardrail !== undefined &&
+                      stockDetail.preTradeGuardrail !== null && (
+                        <PreTradeGuardrailPanel
+                          snapshot={stockDetail.preTradeGuardrail}
+                          defaultExpanded
+                        />
+                      )}
+                  </>
+                )}
+
+                {chartFirst.dockTab === 'dr7' && (
+                  <Dr7ConfluencePanel
+                    snapshot={activeDr7Snapshot}
+                    currencySymbol={contextInfo.currencySymbol}
+                    defaultExpanded
+                    compact
+                  />
+                )}
+
+                {chartFirst.dockTab === 'instit' && (
+                  <>
+                    {!isArMarket && (
+                      <InstitutionalAvwapContextPanel
+                        context={usSnap?.institutionalAvwapContext ?? null}
+                        activeTimeframe={mapUiTimeframeToAvwapTimeframe(effectiveChartTimeframe)}
+                        currencySymbol={contextInfo.currencySymbol}
+                        focusedAnchorId={instAvwapFocusedAnchorId}
+                        onSelectFocusAnchor={setInstAvwapFocusedAnchorId}
+                        showFocusedBands={
+                          effectiveChartTimeframe === '1W'
+                            ? instAvwapWeeklyBandsOverride
+                            : instAvwapShowFocusedBands
+                        }
+                        onToggleFocusedBands={(next) => {
+                          if (effectiveChartTimeframe === '1W') {
+                            setInstAvwapWeeklyBandsOverride(next);
+                          } else {
+                            setInstAvwapShowFocusedBands(next);
+                          }
+                        }}
+                        showOpexResetMarker={instAvwapShowOpexMarker}
+                        onToggleOpexResetMarker={setInstAvwapShowOpexMarker}
+                        defaultExpanded={false}
+                        viewModelOverride={institutionalAvwapVm}
+                        compact
+                      />
+                    )}
+
+                    {/* Radar de Niveles Clave (clic/hover sincronizado al gráfico) */}
+                    <div className="overflow-hidden rounded-[10px] border border-[#222940] bg-[#151928]">
+                      <div className="flex items-center justify-between border-b border-[#222940] px-2.5 py-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#CBD5E1]">
+                          Niveles Clave (Clic → Resaltar)
+                        </span>
+                        <span className="font-mono-num text-[10px] text-[#787B86]">
+                          ATR14 {keyLevels.atr14 !== null ? fmtNum(keyLevels.atr14, 2) : '—'}
+                        </span>
+                      </div>
+                      <div className="divide-y divide-[#222940]/60 font-mono-num tabular-nums text-[11px]">
+                        {keyLevelEntries.map((level) => {
+                          const distAtr =
+                            level.id !== 'ATR14' &&
+                            level.value !== null &&
+                            contextInfo.spot !== null &&
+                            keyLevels.atr14 !== null &&
+                            Number.isFinite(keyLevels.atr14) &&
+                            keyLevels.atr14 > 0
+                              ? (level.value - contextInfo.spot) / keyLevels.atr14
+                              : null;
+                          return (
+                            <button
+                              key={`dock-${level.id}`}
+                              type="button"
+                              onClick={() =>
+                                setHighlightedLevel((prev) =>
+                                  prev === level.id ? null : level.id,
+                                )
+                              }
+                              className={`flex w-full items-center justify-between px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                                highlightedLevel === level.id
+                                  ? 'bg-[#8B7CF6]/15 text-white'
+                                  : 'hover:bg-[#090B12]/60 text-[#CBD5E1]'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{ backgroundColor: level.color }}
+                                />
+                                <span>{level.label}</span>
+                              </span>
+                              <span className="flex items-center gap-3">
+                                <span className="font-semibold text-white">
+                                  {level.value !== null ? fmtNum(level.value, 2) : '—'}
+                                </span>
+                                <span className="w-16 text-right text-[10px] text-[#94A3B8]">
+                                  {distAtr !== null
+                                    ? `${distAtr >= 0 ? '+' : ''}${fmtNum(distAtr, 2)} ATR`
+                                    : '—'}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="rounded-[10px] border border-[#222940] bg-[#151928] p-1.5">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-1 font-mono-num tabular-nums text-[10px] text-[#7C8398]">
+                        {exposureTraceInfo.map((item) => (
+                          <span
+                            key={`gex-${item.label}`}
+                            title={item.title}
+                            className={item.label === 'OI / GEX' ? 'inline-block w-60 truncate' : undefined}
+                          >
+                            <span className="text-[#565D75]">{item.label}:</span> {item.text}
+                          </span>
+                        ))}
+                      </div>
+                      <GexStrikeProfileChart
+                        ticker={cleanTicker}
+                        spot={contextInfo.spot}
+                        currencySymbol={contextInfo.currencySymbol}
+                        strikes={gexProfileStrikes}
+                        expectedMove={expectedMoveInfo}
+                        keyLevels={keyLevels}
+                        mapper={null}
+                        hideHeader
+                      />
+                    </div>
+                  </>
+                )}
+
+                {chartFirst.dockTab === 'dr1' && (
+                  activeDr1Snapshot !== null ? (
+                    <Suspense fallback={null}>
+                      <Dr1VolatilityContextPanel
+                        snapshot={activeDr1Snapshot}
+                        defaultExpanded
+                        compact
+                      />
+                    </Suspense>
+                  ) : (
+                    <div className="rounded-[10px] border border-[#222940] bg-[#151928] p-4 text-center text-[11.5px] text-[#94A3B8]">
+                      Sin contexto de volatilidad DR-1 disponible para {cleanTicker}.
+                    </div>
+                  )
+                )}
+              </div>
+            </aside>
+          )}
+
+          {/* Strip de iconos fijo (44px siempre visible) */}
+          <div className="z-40 flex h-full w-[44px] shrink-0 flex-col items-center gap-1.5 border-l border-[#222940] bg-[#10131E] py-2">
+            {(
+              [
+                { id: 'ticket', label: 'TKT', title: 'Ticket & Puntas L1 (T)', Icon: Zap },
+                { id: 'dr7', label: 'DR-7', title: 'Confluencia DR-7 (S)', Icon: Target },
+                { id: 'instit', label: 'INST', title: 'Institucional & GEX (I)', Icon: Shield },
+                { id: 'dr1', label: 'DR-1', title: 'Volatilidad DR-1 (C)', Icon: Activity },
+              ] as const
+            ).map(({ id, label, title, Icon }) => {
+              const active = chartFirst.dockOpen && chartFirst.dockTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={title}
+                  aria-pressed={active}
+                  onClick={() => openDockTab(id)}
+                  className={`flex h-9 w-9 flex-col items-center justify-center gap-0.5 rounded-[8px] border transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#8B7CF6]/55 bg-[#8B7CF6]/20 text-[#C4B5FD]'
+                      : 'border-transparent text-[#94A3B8] hover:bg-[#151928] hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="font-mono-num text-[8px] font-semibold">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
 
       <StockDetailSymbolSelector
         open={selectorOpen}
@@ -2617,9 +3285,52 @@ export const StockDetailView: React.FC<{
         selectedChangePct={contextInfo.changePct ?? Number.NaN}
         selectedFlash={liveHeaderFlash}
       />
+
+      <StockDetailPitDebugModal
+        open={chartFirst.debugModalOpen}
+        ticker={cleanTicker}
+        payload={pitDebugPayload}
+        onClose={() => setChartFirst((prev) => ({ ...prev, debugModalOpen: false }))}
+      />
     </div>
   );
 };
+
+const HUD_TONE_DOT: Readonly<Record<HudPillSummary['tone'], string>> = {
+  bull: 'bg-[#00D285]',
+  bear: 'bg-[#FF4D6A]',
+  warn: 'bg-[#F5B544]',
+  cyan: 'bg-[#38BDF8]',
+  muted: 'bg-[#64748B]',
+};
+
+const HUD_TONE_TEXT: Readonly<Record<HudPillSummary['tone'], string>> = {
+  bull: 'text-[#00D285]',
+  bear: 'text-[#FF4D6A]',
+  warn: 'text-[#F5B544]',
+  cyan: 'text-[#38BDF8]',
+  muted: 'text-[#94A3B8]',
+};
+
+const HudPillButton: React.FC<{
+  readonly pill: HudPillSummary;
+  readonly onClick: () => void;
+}> = ({ pill, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="inline-flex items-center gap-1.5 rounded-full border border-[#222940] bg-[#151928] px-2 py-0.5 text-[#E2E8F0] transition-colors hover:border-[#8B7CF6] cursor-pointer"
+  >
+    <span className={`h-1.5 w-1.5 rounded-full ${HUD_TONE_DOT[pill.tone]}`} />
+    <span>
+      {pill.prefix}:{' '}
+      <strong className={`font-mono-num ${HUD_TONE_TEXT[pill.tone]}`}>{pill.primary}</strong>
+      {pill.secondary !== null && (
+        <span className="ml-1 font-mono-num text-[#94A3B8]">{pill.secondary}</span>
+      )}
+    </span>
+  </button>
+);
 
 const ContextCard: React.FC<{
   readonly label: string;
@@ -4104,17 +4815,17 @@ const PanoramicPriceChart: React.FC<{
 
 
   return (
-    <div className="relative h-[72vh] min-h-[560px] w-full">
+    <div className="relative h-full min-h-[260px] w-full">
       <div ref={containerRef} className="h-full w-full" />
-      <span ref={maLegendRef} hidden={!overlays.emas} className="pointer-events-none absolute left-3 top-8 text-[11px] tabular-nums text-[#CBD5E1] empty:hidden" />
-      {maPreset.mtfEma20&&timeframe==='1m'&&<span ref={mtfLegendRef} className="pointer-events-none absolute left-3 top-14 text-[11px] tabular-nums text-[#E879F9]">5m EMA20 (prov) {bundle.ema20_5m?.provisional===null||bundle.ema20_5m?.provisional===undefined?'—':fmtNum(bundle.ema20_5m.provisional,6)} · {bundle.ema20_5m?.status??'UNAVAILABLE'}</span>}
+      <span ref={maLegendRef} hidden={!overlays.emas} className="pointer-events-none absolute bottom-2.5 left-3 z-20 rounded bg-[#08080D]/80 px-1.5 py-0.5 text-[11px] tabular-nums text-[#CBD5E1] empty:hidden" />
+      {maPreset.mtfEma20&&timeframe==='1m'&&<span ref={mtfLegendRef} className="pointer-events-none absolute bottom-14 left-3 z-20 rounded bg-[#08080D]/80 px-1.5 py-0.5 text-[11px] tabular-nums text-[#E879F9]">5m EMA20 (prov) {bundle.ema20_5m?.provisional===null||bundle.ema20_5m?.provisional===undefined?'—':fmtNum(bundle.ema20_5m.provisional,6)} · {bundle.ema20_5m?.status??'UNAVAILABLE'}</span>}
 
-      <span ref={proximityBadgeRef} hidden className="absolute right-3 top-7 text-[11px] text-[#E5B567]">ATR n/d</span>
-      <span ref={canonicalCoverageRef} hidden className="pointer-events-none absolute right-3 top-2 text-[11px] text-[#E5B567]">AVWAP parcial</span>
+      <span ref={proximityBadgeRef} hidden className="absolute right-3 top-7 z-20 text-[11px] text-[#E5B567]">ATR n/d</span>
+      <span ref={canonicalCoverageRef} hidden className="pointer-events-none absolute right-3 top-2 z-20 text-[11px] text-[#E5B567]">AVWAP parcial</span>
       <div
         ref={crosshairLegendRef}
         hidden
-        className="pointer-events-none absolute left-3 top-2 z-20 rounded bg-[#08080D]/85 px-2 py-0.5 font-mono-num tabular-nums text-[11px] text-[#CBD5E1] empty:hidden"
+        className="pointer-events-none absolute bottom-8 left-3 z-20 rounded bg-[#08080D]/85 px-2 py-0.5 font-mono-num tabular-nums text-[11px] text-[#CBD5E1] empty:hidden"
       />
       {!bundle.barsAvailable && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#08080D]/90 px-6 text-center">
@@ -4249,6 +4960,7 @@ const StockDetailExecutionSection: React.FC<{
     instrumentLabel: string;
   }) => void;
   readonly onGoToOptions: (t: string) => void;
+  readonly stacked?: boolean;
 }> = memo(({
   isArMarket,
   cleanTicker,
@@ -4262,6 +4974,7 @@ const StockDetailExecutionSection: React.FC<{
   onHighlightLevel,
   onOpenOrderTicket,
   onGoToOptions,
+  stacked = false,
 }) => {
   const liveOrderBook = useAtomicOrderBook(isArMarket ? cleanTicker : null, 100);
   const deck = useMemo<StockExecutionDeckData>(() => {
@@ -4288,6 +5001,7 @@ const StockDetailExecutionSection: React.FC<{
       onHighlightLevel={onHighlightLevel}
       onOpenOrderTicket={onOpenOrderTicket}
       onGoToOptions={onGoToOptions}
+      stacked={stacked}
     />
   );
 });

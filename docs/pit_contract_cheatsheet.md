@@ -21,12 +21,14 @@ Single source of truth for offline research (Python 3.12, `research/`) and pure 
 - `3` unsafe splits: `split_status = 'UNVERIFIED_SPLIT'` (`safe_to_apply = False`, `split_ratio_on_trade_date IS NULL`) — break continuity (`NaN`).
 - `float_snapshots`: `83` blocked rows.
 - `orats_gex_opex`: `47` ineligible rows.
+- `orats_summaries` feed sentinels: `5` rows with `contango = 3.4028234663852886e+40` (`FLT_MAX * 100`: `CERN` `2022-01-19/20`, `2022-02-14`, `2022-04-20`; `VMW` `2023-11-22`) — quarantine `|val| > 1e6 -> NaN` on `contango`, `r_slp_30`, and `skewing` before transforms.
 
 ## 4. Known Schema, Unit & Price Traps
 - **Column renames:** `rth_5m` uses `vw` / `m2_within` and `is_early_close`; `ohlcv` uses `mu` / `M2_within`.
 - **Daily variance vs annualized:** `daily_rv_intraday` stores **daily unannualized variance** (`rv_5m_total = rv_5m_intraday + r_overnight_sq`, verified to `2.776e-17`). Annualized variance = `252 * var_daily`; annualized vol = `sqrt(252 * var_daily)`.
 - **ORATS calendar basis:** `orats_wham` (`iv_d1..d15`, `ivExMacro_d1..d15`) is annualized on **365 calendar days**; `hv` and `rv_5m_total` use **252 trading days**.
 - **ORATS skew vs smirk:** `orats_summaries.r_slp_30` (and `slope`) measure **strike smirk**; `skewing` measures **term tension (`30d` vs `2y`)**.
+- **ORATS earnings fields (`days_to_next_ern` trap):** `orats_cores.days_to_next_ern` is **100% constant `0`** (`next_ern = '0000-00-00'`) in local catalog. Use causal `is_pre_ern_30d_causal = (iv_30d_dec > 0) & (ex_ern_iv_30d_dec > 0) & ((iv_30d_dec - ex_ern_iv_30d_dec) > 1e-6)` instead.
 - **Raw prices + causal splits:** `rth_5m` stores **raw unadjusted prices**. Strictly prefix-causal forward split adjustment: `price_adj = price_raw * price_split_factor`, `volume_adj = volume_raw / price_split_factor` (depends only on verified splits `<= trade_date`).
 - **`massive_unusual`:** **0% intraday RTH availability** (`57.1%` post-close, `42.9%` next open) — always split `POST_CLOSE` vs `NEXT_OPEN` cohorts. **`net_directional_premium` is `NULL` in 100% of rows (`3,458/3,458`)** — derive directional bias from `call_premium` vs `put_premium`.
 - **Unavailable data (NEVER assume or synthesize):** no full historical daily OPRA option chain; local historical `BYMA_LITE` = `DATA_UNAVAILABLE`.
