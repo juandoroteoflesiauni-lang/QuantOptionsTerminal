@@ -1,4 +1,4 @@
-"""Load closed 5-minute RTH bars from the pilot without inspecting future coverage."""
+"""Load closed 5-minute RTH bars within the authorized exploratory PIT window."""
 
 from __future__ import annotations
 
@@ -89,8 +89,10 @@ def ordered_sessions(sessions: Sequence[Session]) -> Iterator[tuple[Session | No
         prior = session
 
 
-def _pilot_calendar() -> dict[date, tuple[int, bool, bool, int, int]]:
-    """Read the two audited calendar constants without importing the other package."""
+def _nyse_calendar(end: date = MAX_PIT_DATE) -> dict[date, tuple[int, bool, bool, int, int]]:
+    """Index NYSE sessions from the pilot start using the audited calendar constants."""
+    if end > MAX_PIT_DATE:
+        raise HoldoutBarrierBreachError("calendar exceeds the hard PIT cutoff")
     tree = ast.parse(_CALENDAR.read_text(encoding="utf-8"))
     dates = {
         node.target.id: frozenset(ast.literal_eval(node.value.args[0]))
@@ -107,7 +109,7 @@ def _pilot_calendar() -> dict[date, tuple[int, bool, bool, int, int]]:
     calendar = {}
     # Start at the calendar boundary of the first pilot month to certify anchors.
     day = PILOT_START.replace(day=1)
-    while day <= PILOT_END:
+    while day <= end:
         if day.weekday() < 5 and day.isoformat() not in dates["CLOSED"]:
             if day >= PILOT_START:
                 week_start = prior is None or day.isocalendar()[:2] != prior.isocalendar()[:2]
@@ -131,8 +133,8 @@ def load_rth_5m(
     """Load observed raw bars, including open session prefixes and interior holes."""
     if max(start, end) > MAX_PIT_DATE or as_of_utc_s > MAX_PIT_UTC_S:
         raise HoldoutBarrierBreachError("rth_5m request exceeds the hard PIT cutoff")
-    if not PILOT_START <= start <= end <= PILOT_END or not PILOT_START_UTC_S <= as_of_utc_s <= PILOT_LAST_CLOSE:
-        raise ValueError("rth_5m P1 requests must stay within the blind pilot")
+    if not PILOT_START <= start <= end or as_of_utc_s < PILOT_START_UTC_S:
+        raise ValueError("rth_5m requires ordered dates and a clock on or after the blind pilot start")
     requested = sorted(set(symbols))
     if not requested:
         return {}
@@ -156,7 +158,7 @@ def load_rth_5m(
           AND symbol IN ({placeholders})
         ORDER BY symbol, trade_date, bucket_id
     """
-    calendar = _pilot_calendar()
+    calendar = _nyse_calendar(end)
     grouped: dict[str, list[Session]] = {symbol: [] for symbol in requested}
     with duckdb.connect(
         str(path), read_only=True, config={"enable_external_access": "false", "temp_directory": "", "threads": "2"}
@@ -170,7 +172,8 @@ def load_rth_5m(
                 batch = cursor.fetchmany(8192)
 
         for (symbol, day), rows in groupby(records(), key=lambda row: row[:2]):
-            if symbol not in grouped or not start <= day <= end or symbol == "META":
+            if (symbol not in grouped or not start <= day <= end
+                    or (symbol == "META" and day < date(2022, 6, 9))):
                 raise HoldoutBarrierBreachError("rth_5m row outside the requested date or universe")
             ordinal, week_start, month_start, expected, opening = calendar[day]
             bars = []
@@ -179,7 +182,7 @@ def load_rth_5m(
             for row in rows:
                 (_, _, time, available, bucket, o, h, l, c, v, vw, m2,
                  f, ratio, status, so, sc, is_early_close, n_source_minutes) = row
-                if available > as_of_utc_s or available > MAX_PIT_UTC_S:
+                if available > min(as_of_utc_s, MAX_PIT_UTC_S, sc):
                     raise HoldoutBarrierBreachError("rth_5m row exceeds its effective UTC cutoff")
                 signature = (f, ratio, status, so, sc)
                 if metadata is None:

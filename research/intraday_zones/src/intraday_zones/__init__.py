@@ -1,1 +1,1 @@
-"""Point-in-time intraday zone research, restricted to the P1 pilot."""
+"""Point-in-time intraday zone research with pilot and exploratory validation."""

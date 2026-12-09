@@ -335,7 +335,7 @@ def temp_pilot_catalog(tmp_path, monkeypatch):
     return catalog
 
 
-def test_pit_rejects_holdout_and_oos_before_sql(monkeypatch, temp_pilot_catalog, tmp_path):
+def test_pit_rejects_holdout_before_sql(monkeypatch, temp_pilot_catalog, tmp_path):
     def forbidden(*_, **__):
         pytest.fail("DuckDB connection attempted for a forbidden request")
 
@@ -344,8 +344,6 @@ def test_pit_rejects_holdout_and_oos_before_sql(monkeypatch, temp_pilot_catalog,
         load_rth_5m(temp_pilot_catalog, ["SPY"], end=pit.MAX_PIT_DATE + timedelta(days=1))
     with pytest.raises(pit.HoldoutBarrierBreachError):
         load_rth_5m(temp_pilot_catalog, ["SPY"], as_of_utc_s=pit.MAX_PIT_UTC_S + 1)
-    with pytest.raises(ValueError, match="blind pilot"):
-        load_rth_5m(temp_pilot_catalog, ["SPY"], end=PILOT_END + timedelta(days=1))
     with pytest.raises(ValueError, match="blind pilot"):
         load_rth_5m(temp_pilot_catalog, ["SPY"], start=PILOT_START - timedelta(days=1))
     with pytest.raises(ValueError, match="blind pilot"):
@@ -392,6 +390,41 @@ def test_pit_sql_pushdown_and_meta_quarantine(monkeypatch, temp_pilot_catalog):
     for symbol in ("WRONG_CLOSE", "WRONG_MINUTES"):
         with pytest.raises(ValueError, match="invalid RTH bar coordinates"):
             load_rth_5m(temp_pilot_catalog, [symbol])
+
+
+def test_pit_oos_calendar_and_meta_admission(temp_pilot_catalog):
+    calendar = pit._nyse_calendar()
+    assert {day: coords for day, coords in calendar.items() if day <= PILOT_END} == pit._nyse_calendar(PILOT_END)
+    first = date(2022, 1, 14)
+    oos = date(2022, 2, 16)
+    assert calendar[first][0] == 252 and calendar[oos][0] == 274
+    assert date(2025, 1, 9) not in calendar  # NYSE national day of mourning.
+    assert calendar[date(2025, 11, 28)][3] == 42
+    assert calendar[pit.MAX_PIT_DATE][0] - calendar[oos][0] + 1 == 1072
+    assert calendar[pit.MAX_PIT_DATE][4] + 78 * BAR_S == pit.MAX_PIT_UTC_S
+
+    symbols_dates = [("SPY", first), ("META", date(2022, 6, 8)), ("META", date(2022, 6, 9)),
+                     ("SPY", pit.MAX_PIT_DATE)]
+    rows = []
+    for symbol, day in symbols_dates:
+        _, _, _, expected, opening = calendar[day]
+        close = opening + expected * BAR_S
+        bucket = expected - 1 if day == pit.MAX_PIT_DATE else 0
+        start = opening + bucket * BAR_S
+        rows.append((symbol, day, start, start + BAR_S, bucket, opening, close))
+    with pit.duckdb.connect(str(temp_pilot_catalog)) as connection:
+        connection.executemany("""
+            INSERT INTO rth_5m (
+                symbol, trade_date, time, effective_at_utc_s, bucket_id,
+                session_open_utc_s, session_close_utc_s, price_split_factor,
+                split_ratio_on_trade_date, split_status, is_early_close, n_source_minutes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 'NO_SPLIT', FALSE, 5)
+        """, rows)
+    loaded = load_rth_5m(temp_pilot_catalog, ["SPY", "META"], start=first, end=pit.MAX_PIT_DATE,
+                         as_of_utc_s=pit.MAX_PIT_UTC_S)
+    assert tuple(s.trade_date for s in loaded["META"]) == (date(2022, 6, 9),)
+    assert tuple(s.trade_date for s in loaded["SPY"]) == (first, pit.MAX_PIT_DATE)
+    assert loaded["SPY"][-1].bars[0].time + BAR_S == pit.MAX_PIT_UTC_S
 
 
 @pytest.mark.parametrize("asof, count", [(1610686800, 0), (1610721299, 0), (1610721300, 1)])
