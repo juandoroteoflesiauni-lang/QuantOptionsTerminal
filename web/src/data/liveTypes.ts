@@ -516,6 +516,7 @@ export interface ArStockDetailResponse {
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly preTradeGuardrail?: PreTradeGuardrailSnapshotDto | null;
   readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
+  readonly v22PromotedVolatility?: V22PromotedBundleDto | null;
   readonly orderBook5Levels?: OrderBook5LevelsDto | null;
   readonly orderBookCi?: OrderBook5LevelsDto | null;
   readonly rofexFrontContract?: PrimaryDlrContractDto | null;
@@ -1616,6 +1617,53 @@ export interface InstitutionalAvwapConfluenceContextDto {
   readonly degradationFlags?: readonly AvwapDegradationFlag[];
 }
 
+export type V22VrpRegime = 'ELEVATED_VRP' | 'NEUTRAL_VRP' | 'COMPRESSED_VRP' | 'STRESS_INVERTED' | 'UNAVAILABLE';
+
+export interface V22PromotedDto {
+  /** Forecast in unannualized variance per trading session. */
+  readonly value: number | null;
+  /** GAUSS p05 and p95 in the spot's price units. */
+  readonly uncertainty_band: readonly [number, number] | null;
+  readonly gauss_quantiles: readonly {
+    readonly probability: number;
+    readonly log_return: number | null;
+    readonly price: number | null;
+  }[];
+  /** Unit-interval probability of a one-sided EOD barrier touch. */
+  readonly bgk_zero_eod_p_touch: number | null;
+  readonly regime_label: V22VrpRegime;
+  readonly as_of_utc: number;
+  readonly pit_lag_policy: 'NEXT_SESSION_OPEN_T_LAG1';
+  readonly staleness_flag: boolean;
+  readonly sample_quality_badge: string;
+  readonly model_version: string;
+  readonly governance: {
+    readonly stage: 'PROMOTED_SEALED_HOLDOUT';
+    readonly reportSha256: string;
+    readonly manifestSha256: string;
+  };
+}
+
+export type V22PromotedBundleStatus =
+  | 'VALID' | 'DEGRADED' | 'PRE_HOLDOUT_ABSTAIN'
+  | 'INSUFFICIENT_HISTORY' | 'NOT_SUPPORTED' | 'UNAVAILABLE';
+
+export type V22PromotedVintageKey = 'V22_PRE_HOLDOUT_2026_05_28' | 'V22_PRODUCTION_2026_11_24';
+
+export interface V22PromotedBundleDto {
+  readonly h2: V22PromotedDto;
+  readonly h5: V22PromotedDto;
+  readonly symbolLogVarLevel: number | null;
+  readonly status: V22PromotedBundleStatus;
+  readonly reasonCode: string;
+  readonly universe: VolatilityUniverse;
+  readonly asOfUtc: number;
+  readonly vintageKey: V22PromotedVintageKey | null;
+  readonly regimeLabel: V22VrpRegime;
+  /** Upper barrier at spot × exp(1.0 × horizon sigma). */
+  readonly bgkBarrierSigmaMultiplier: 1.0;
+}
+
 export interface UsSnapshotResponseDto {
   readonly status: 'OK' | 'PARTIAL';
   readonly feedMode?: 'LIVE' | 'EOD_CIERRE' | 'PARTIAL' | 'NO_DATA';
@@ -1770,6 +1818,7 @@ export interface UsSnapshotResponseDto {
   readonly institutionalAvwapContext?: InstitutionalAvwapConfluenceContextDto | null;
   readonly dr7Confluence?: Dr7ConfluenceSnapshotDto | null;
   readonly dr1VolatilityContext?: Dr1VolatilityContextDto | null;
+  readonly v22PromotedVolatility?: V22PromotedBundleDto | null;
   readonly optionsChain?: {
     readonly selectedExpirationDate?: string | null;
     readonly selectionReason?: string | null;
