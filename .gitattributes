@@ -1,1 +1,6 @@
 fixtures/*.json text eol=lf
+promotions/**/*.json text eol=lf
+promotions/**/*.yaml text eol=lf
+research/**/manifests/*.yaml text eol=lf
+research/**/reports/*.json text eol=lf
+research/**/ledger/*.jsonl text eol=lf
