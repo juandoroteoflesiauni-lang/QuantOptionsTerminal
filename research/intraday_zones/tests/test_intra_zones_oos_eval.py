@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, replace
 from datetime import date, timedelta
+from hashlib import sha256
 import json
 from math import isnan, nan
 from pathlib import Path
@@ -37,9 +38,10 @@ def readonly(data):
     return result
 
 
-def row(symbol, offset, arm, value=nan, *, net2=nan, net4=nan, atr=None, wsd=None, family=ORB, horizon=6):
+def row(symbol, offset, arm, value=nan, *, net2=nan, net4=nan, atr=None, wsd=None, family=ORB, horizon=6,
+        gross=nan):
     return p2.EventRecord(symbol, BASE + timedelta(days=offset), offset, family, arm, horizon, 26, 0, False,
-                          EventOutcome(value, net2, net4, BarrierOutcome(nan, atr), BarrierOutcome(nan, wsd)))
+                          EventOutcome(value, net2, net4, BarrierOutcome(nan, atr), BarrierOutcome(nan, wsd)), raw_return_bps=gross)
 
 
 def test_reference_reproducible(tmp_path):
@@ -145,6 +147,21 @@ def test_pbo_support_minima_preserve_partition_diagnostics():
     assert isnan(few_partitions["pbo"])
 
 
+def test_cscv_temporal_stability_decimal_reference(reference):
+    for case in reference["stability"]:
+        s, purge, embargo, min_dates, min_usable = case["params"]
+        values = readonly(case["input"])
+        before = values.tobytes()
+        actual = p2.cscv_nonpositive_fraction(values, S=s, purge=purge, embargo=embargo,
+                                              min_complete_dates=min_dates, min_usable_partitions=min_usable)
+        for key, value in case["output"].items():
+            if value is None:
+                assert isnan(actual[key])
+            else:
+                assert actual[key] == pytest.approx(value, abs=1e-9, rel=0)
+        assert values.tobytes() == before
+
+
 def test_stationary_bootstrap_inference_against_fixed_path_oracle(monkeypatch, reference):
     data = reference["bootstrap"]
     paths = np.asarray(data["paths"], dtype=np.int64)
@@ -172,10 +189,10 @@ def test_stationary_bootstrap_inference_against_fixed_path_oracle(monkeypatch, r
                    for i in range(n)
                    for arm, val in ((p2.REAL, real[i]), (TRANSFER, control[i]), (MIRROR, mirror[i])))
     mcs = p2.family_mcs(events, VP, settings, alpha=0.3)
-    assert tuple(mcs["p_values"]) == (p2.REAL, TRANSFER, MIRROR, p2.ZERO_NULL)
+    assert tuple(mcs["p_values"]) == (p2.REAL, TRANSFER, p2.ZERO_NULL)
     assert tuple(mcs["p_values"].values()) == pytest.approx(expected["mcs"], abs=1e-9)
     assert mcs["included"] == tuple(tuple(mcs["p_values"])[i] for i in expected["mcs_included"])
-    assert mcs["strict_margin"] == pytest.approx(np.min(np.mean(columns[:, [0]] - columns[:, 1:], axis=0)))
+    assert mcs["strict_margin"] == pytest.approx(np.min(np.mean(columns[:, [0]] - columns[:, (1, 3)], axis=0)))
     assert mcs["pass"]
     assert mcs["eliminates_all_comparators"]
     assert columns.tobytes() == before and not columns.flags.writeable
@@ -184,20 +201,25 @@ def test_stationary_bootstrap_inference_against_fixed_path_oracle(monkeypatch, r
 @pytest.mark.parametrize("remaining, passes, eliminates_all", (
     ((p2.REAL, TRANSFER), False, False),
     ((p2.REAL, p2.ZERO_NULL), False, False),
-    ((p2.REAL, MIRROR), True, False),
     ((p2.REAL,), True, True),
-    ((MIRROR,), False, False),
+    ((TRANSFER,), False, False),
 ))
-def test_mcs_gate_requires_exclusion_of_transfer_and_zero(monkeypatch, remaining, passes, eliminates_all):
+@pytest.mark.parametrize("family", p2.PRIMARY_FAMILIES)
+def test_mcs_gate_requires_exclusion_of_transfer_and_zero(monkeypatch, remaining, passes, eliminates_all, family):
     def confidence_set(losses, *, model_names, **_):
-        assert model_names == (p2.REAL, TRANSFER, MIRROR, p2.ZERO_NULL)
+        assert model_names == (p2.REAL, TRANSFER, p2.ZERO_NULL)
+        expected_real = -(1 + np.arange(4) * 0.01)
+        np.testing.assert_allclose(losses[:, 0], expected_real, atol=1e-9, rtol=0)
         assert np.all(losses[:, 0] < losses[:, 1:].min(axis=1))
         return SimpleNamespace(included_names=remaining, p_values={name: 1.0 for name in model_names})
 
     monkeypatch.setattr(p2, "model_confidence_set", confidence_set)
-    records = tuple(row("A", i, arm, value + i * 0.01, family=VP)
-                    for i in range(4) for arm, value in ((p2.REAL, 1), (TRANSFER, 0.1), (MIRROR, 0.2)))
-    result = p2.family_mcs(records, VP)
+    records = tuple(row("A", i, arm, value + i * 0.01, family=family)
+                    for i in range(4) for arm, value in ((p2.REAL, 1), (TRANSFER, 0.1)))
+    records += (row("A", 0, MIRROR, 10, family=family), row("B", 2, p2.REAL, 500, family=family),
+                row("C", 2, TRANSFER, 500, family=family))
+    result = p2.family_mcs(records, family)
+    assert result["n_dates"] == len(p2.paired_daily(records)) == 4
     assert result["strict_margin"] > 0
     assert result["pass"] is passes
     assert result["eliminates_all_comparators"] is eliminates_all
@@ -215,13 +237,17 @@ def test_missing_and_degenerate_joint_support():
 def test_real_only_economics_and_block_boundaries(reference):
     raw = reference["net"]["input"]
     records = tuple(row(symbol, day, arm, net2=nan if n2 is None else n2,
-                        net4=nan if n4 is None else n4, atr=atr, wsd=wsd)
-                    for symbol, day, arm, n2, n4, atr, wsd in raw)
+                        net4=nan if n4 is None else n4, atr=atr, wsd=wsd, gross=gross)
+                    for symbol, day, arm, n2, n4, atr, wsd, gross in raw)
     actual = p2.real_net(records)
     for key, expected in reference["net"]["output"].items():
         assert actual[key] == pytest.approx(expected, abs=1e-9)
     assert actual["n_dates_2bps"] == 2 and actual["n_dates_4bps"] == 1
-    assert not actual["atr_ambiguity_le_threshold"] and not actual["wsd_ambiguity_le_threshold"]
+    assert not actual["atr_ambiguity_lt_threshold"] and not actual["wsd_ambiguity_lt_threshold"]
+    assert actual["promotion_gate"] is False and actual["ambiguity_policy"] == "STOP-FIRST"
+    boundary = tuple(row("A", i, p2.REAL, atr=i == 0) for i in range(20))
+    assert p2.real_net(boundary)["atr_ambiguity_lt_threshold"] is False
+    assert p2.real_net(boundary + (row("A", 20, p2.REAL, atr=False),))["atr_ambiguity_lt_threshold"] is True
     assert [p2.block_of_bucket(b) for b in (0, 25, 26, 51, 52, 77)] == [0, 0, 1, 1, 2, 2]
     assert [p2.block_of_bucket(b, 65) for b in range(0, 78, 13)] == list(range(6))
 
@@ -268,8 +294,9 @@ def _promotion_inputs(spec):
                 family: {
                     "part_a": {"dm": dm, "pass": True, **gates},
                     "part_b": {"pass": True, "strict_margin": 0.01},
-                    "part_c": {"pass": True, "intra_family": {"pbo": 0.2}, "global_pbo": 0.2},
-                    "part_d": {"pass": True, "net_2bps": 0.01},
+                    "part_c": {"pass": True, "temporal_stability": {"nonpositive_fraction": 0.05}},
+                    "intra_family_pbo": {"pbo": nan},
+                    "part_d": {"promotion_gate": False, "net_2bps": 0.01},
                 } for family in spec["families"]
             },
         },
@@ -283,10 +310,15 @@ def _promotion_inputs(spec):
     ("none", "PROMOTE", "PROMOTE_FAMILY"),
     ("one_rejected", "MIXED", "REJECT_FAMILY"),
     ("all_rejected", "REJECT", "REJECT_FAMILY"),
-    ("all_part_d_failed", "MIXED", "MIXED_FAMILY"),
-    ("spy_negative", "MIXED", "MIXED_FAMILY"),
-    ("spy_zero", "MIXED", "MIXED_FAMILY"),
-    ("qqq_nonfinite", "NOT_EVALUABLE", "NOT_EVALUABLE"),
+    ("all_part_d_failed", "PROMOTE", "PROMOTE_FAMILY"),
+    ("spy_negative", "PROMOTE", "PROMOTE_FAMILY"),
+    ("spy_zero", "PROMOTE", "PROMOTE_FAMILY"),
+    ("qqq_nonfinite", "PROMOTE", "PROMOTE_FAMILY"),
+    ("both_etfs_nonpositive", "MIXED", "MIXED_FAMILY"),
+    ("index_zero", "MIXED", "MIXED_FAMILY"),
+    ("etf_verdict_unknown", "NOT_EVALUABLE", "NOT_EVALUABLE"),
+    ("index_nonfinite", "NOT_EVALUABLE", "NOT_EVALUABLE"),
+    ("temporal_gate_failed", "MIXED", "MIXED_FAMILY"),
 ))
 def test_promotion_decision(perturbation, aggregate, orb_verdict):
     spec = runner.read_frozen_prereg()
@@ -299,12 +331,17 @@ def test_promotion_decision(perturbation, aggregate, orb_verdict):
             report["part_a"]["pass"] = False
     elif perturbation == "all_part_d_failed":
         for report in primary.values():
-            report["part_d"].update({"net_2bps": -0.01, "pass": False})
-    elif perturbation in ("spy_negative", "spy_zero", "qqq_nonfinite"):
-        symbol, mean = {"spy_negative": ("SPY", -0.01), "spy_zero": ("SPY", 0.0),
-                        "qqq_nonfinite": ("QQQ", nan)}[perturbation]
-        a = panels[symbol]["families"][ORB]["part_a"]
-        a["dm"] = replace(a["dm"], mean_delta_wsd=mean)
+            report["part_d"]["net_2bps"] = nan
+    elif perturbation == "temporal_gate_failed":
+        primary[ORB]["part_c"] = {"pass": False, "temporal_stability": {"nonpositive_fraction": 0.1}}
+    else:
+        edits = {"spy_negative": (("SPY", -0.01),), "spy_zero": (("SPY", 0.0),),
+                 "qqq_nonfinite": (("QQQ", nan),), "both_etfs_nonpositive": (("SPY", -0.01), ("QQQ", 0.0)),
+                 "index_zero": (("US_INDEX", 0.0),), "index_nonfinite": (("US_INDEX", nan),),
+                 "etf_verdict_unknown": (("SPY", -0.01), ("QQQ", nan))}
+        for symbol, mean in edits.get(perturbation, ()):
+            a = panels[symbol]["families"][ORB]["part_a"]
+            a["dm"] = replace(a["dm"], mean_delta_wsd=mean)
     verdict = runner.promotion_decision(panels, spec)
     assert verdict["verdict"] == aggregate
     assert verdict["families"][ORB] == orb_verdict
@@ -313,7 +350,7 @@ def test_promotion_decision(perturbation, aggregate, orb_verdict):
 
 @pytest.mark.parametrize("metric", (
     "mean_delta_wsd", "p_dm_hac", "p_holm_k4", "p_rw_k4", "p_spa_k4",
-    "strict_margin", "intra_family_pbo", "global_pbo", "net_2bps",
+    "strict_margin", "nonpositive_fraction",
 ))
 def test_promotion_requires_each_finite_primary_metric(metric):
     spec = runner.read_frozen_prereg()
@@ -323,11 +360,10 @@ def test_promotion_requires_each_finite_primary_metric(metric):
         primary["part_a"]["dm"] = replace(primary["part_a"]["dm"], mean_delta_wsd=nan)
     elif metric in spec["part_a"]["p_values"]:
         primary["part_a"][metric] = nan
-    elif metric == "intra_family_pbo":
-        primary["part_c"]["intra_family"]["pbo"] = nan
+    elif metric == "nonpositive_fraction":
+        primary["part_c"]["temporal_stability"][metric] = nan
     else:
-        part = {"strict_margin": "part_b", "global_pbo": "part_c", "net_2bps": "part_d"}[metric]
-        primary[part][metric] = nan
+        primary["part_b"][metric] = nan
     decision = runner.promotion_decision(panels, spec)
     assert decision["verdict"] == decision["families"][ORB] == "NOT_EVALUABLE"
 
@@ -340,13 +376,13 @@ def test_dsr_trial_pool_requires_ten_finite_dates():
     assert sharpe == pytest.approx((5.5 / np.sqrt(55 / 6),), rel=0, abs=1e-9)
     assert len(p2.panel_trial_sharpes(records, dates, min_obs=9)) == 2
 
-    panel = p2.evaluate_panel(records, dates, gates=p2.Gates(require_pbo_gate=False))
+    panel = p2.evaluate_panel(records, dates, gates=p2.Gates(require_cscv_gate=False))
     assert panel["dsr_trial_pool"] == {"n_trials_m": 24, "n_finite_trial_sharpes": 1}
     net = panel["families"][ORB]["part_d"]
     assert net["dsr_stats_2bps"].n_obs == 9 and net["dsr_stats_4bps"].n_obs == 10
 
 
-def test_panel_pbo_scope_and_shared_dsr_trial_grid():
+def test_panel_stability_scope_and_shared_dsr_trial_grid():
     spec = runner.read_frozen_prereg()
     dates = tuple(BASE + timedelta(days=i) for i in range(12))
     rows = tuple(
@@ -363,12 +399,14 @@ def test_panel_pbo_scope_and_shared_dsr_trial_grid():
         trial_count = 24 if name == "ADR_DUAL" else 96
         assert result["dsr_trial_pool"] == {"n_trials_m": trial_count, "n_finite_trial_sharpes": trial_count}
         a, c, d = (result["families"][ORB][f"part_{part}"] for part in "acd")
-        assert a["pass"] and d["pass"]
+        assert a["pass"] and d["promotion_gate"] is False
         assert d["dsr_stats_2bps"].n_trials_m == d["dsr_stats_4bps"].n_trials_m == trial_count
         assert d["dsr_meets_reference"] == (d["dsr_2bps"] >= 0.95)
-        assert c["intra_family"]["min_complete_dates"] == 252
-        assert c["intra_family"]["min_usable_partitions"] == 126
-        assert isnan(c["intra_family"]["pbo"]) and isnan(c["global_pbo"])
+        stability = c["temporal_stability"]
+        assert stability["min_complete_dates"] == 252 and stability["min_usable_partitions"] == 126
+        assert isnan(stability["nonpositive_fraction"])
+        assert isnan(result["families"][ORB]["intra_family_pbo"]["pbo"])
+        assert isnan(result["global_pbo"]["pbo"])
         assert c["required"] is (name == "US_FULL")
         assert c["pass"] is (False if name == "US_FULL" else None)
         if name in spec["guardrails"]:
@@ -424,7 +462,7 @@ def _event_bits(record):
             outcome.atr.is_ambiguous, outcome.wsd.is_ambiguous)
 
 
-def test_smoke_duckdb_and_parallel_determinism(monkeypatch, synthetic_db, capsys):
+def test_smoke_duckdb_and_parallel_determinism(monkeypatch, synthetic_db, capsys, tmp_path):
     monkeypatch.setattr(pit, "PILOT_CATALOG", synthetic_db)
     seen = []
     loader = pit.load_rth_5m
@@ -447,15 +485,25 @@ def test_smoke_duckdb_and_parallel_determinism(monkeypatch, synthetic_db, capsys
     panel = report["panels"]["SMOKE"]
     assert panel["dsr_trial_pool"]["n_trials_m"] == 24
     assert panel["families"][ORB]["part_c"]["required"] is False
-    assert panel["families"][ORB]["part_c"]["intra_family"]["min_complete_dates"] == 252
-    assert panel["families"][ORB]["part_c"]["intra_family"]["min_usable_partitions"] == 126
+    assert panel["families"][ORB]["part_c"]["temporal_stability"]["min_complete_dates"] == 252
+    assert panel["families"][ORB]["part_c"]["temporal_stability"]["min_usable_partitions"] == 126
     assert panel["global_pbo"]["n_configs"] == 12 and panel["global_pbo"]["n_partitions"] == 252
     assert panel["n_joint_dates_k4"] >= 4
-    assert panel["families"][ORB]["part_c"]["intra_family"]["n_configs"] == 9
+    assert panel["families"][ORB]["intra_family_pbo"]["n_configs"] == 9
     assert panel["families"][ORB]["part_d"]["n_dates_2bps"] > 0
     assert set(report["non_gating"]["horizons"]["cells"]) == {f"{f}:{h}" for f in p2.PRIMARY_FAMILIES for h in (3, 12)}
 
     inputs = loader(synthetic_db, ("QQQ", "SPY"))
+    assert report["holdout_access"] is False and report["oos_access"] is False
+    assert report["max_loaded_trade_date"] == max(s.trade_date for seq in inputs.values() for s in seq).isoformat()
+    assert report["max_loaded_effective_utc_s"] == max(
+        bar.time + pit.BAR_S for seq in inputs.values() for s in seq for bar in s.bars
+    )
+    assert '"holdout_window"' not in serial
+    assert set(report["non_gating"]["blocks"]) == {"130", "65"}
+    assert set(report["non_gating"]["blocks"]["130"]) == {"0", "1", "2"}
+    assert "mirror_replication" in report["non_gating"]
+    _check_written_artifacts(report, serial, tmp_path)
     original = {symbol: tuple(asdict(s) for s in seq) for symbol, seq in inputs.items()}
     one = tuple(map(_event_bits, p2.score_sessions(inputs)))
     two = tuple(map(_event_bits, p2.score_sessions(dict(reversed(tuple(inputs.items()))), workers=2)))
@@ -482,6 +530,53 @@ def test_causal_truncation_synthetic_and_real_pilot(monkeypatch, synthetic_db):
     monkeypatch.setattr(pit, "PILOT_CATALOG", synthetic_db)
     synthetic = pit.load_rth_5m(synthetic_db, ("SPY",))["SPY"]
     _compare_prefixes(synthetic_db, synthetic, cuts)
+
+
+def _check_written_artifacts(report, serial, tmp_path):
+    def digest(payload):
+        canonical = json.dumps(payload, allow_nan=False, separators=(",", ":"), sort_keys=True)
+        return sha256(canonical.encode("utf-8")).hexdigest()
+
+    payload = dict(report)
+    assert payload.pop("report_sha256") == digest(payload)
+    assert all(len(bytes.fromhex(report[name])) == 32 for name in ("data_sha256", "code_sha"))
+    report_path = tmp_path / "reports/v2_3_oos_report.json"
+    ledger_path = tmp_path / "ledger/v2_3_oos_ledger.jsonl"
+    runner.write_oos_artifacts(report, report_path=report_path, ledger_path=ledger_path)
+    assert report_path.read_bytes() == serial.encode("utf-8")
+    ledger = ledger_path.read_bytes()
+    assert b"\r" not in ledger and ledger.endswith(b"\n") and b'"holdout_window"' not in ledger
+    rows = [json.loads(line) for line in ledger.splitlines()]
+    # 4 primary, 8 alternate horizons, 2 mirror, 8 barriers, 36 blocks,
+    # 12 regime, 8 exclusions and 2 overnight gap contrasts.
+    assert len({tuple(row["contrast_path"]) for row in rows}) == len(rows) == 80
+    for entry in rows:
+        assert entry["report_sha256"] == report["report_sha256"]
+        assert entry["data_sha256"] == report["data_sha256"] and entry["code_sha"] == report["code_sha"]
+        actual = report
+        for key in entry["contrast_path"]:
+            actual = actual[key]
+        assert entry["contrast"] == actual and entry["contrast_sha256"] == digest(actual)
+    with pytest.raises(FileExistsError):
+        runner.write_oos_artifacts(report, report_path=report_path, ledger_path=ledger_path)
+    assert report_path.read_bytes() == serial.encode("utf-8") and ledger_path.read_bytes() == ledger
+    report_path.unlink()
+    with pytest.raises(FileExistsError):
+        runner.write_oos_artifacts(report, report_path=report_path, ledger_path=ledger_path)
+    assert not report_path.exists() and ledger_path.read_bytes() == ledger
+
+
+def test_strict_report_round_trip():
+    report = runner.seal_report({"holdout_access": False, "missing": nan,
+                                 "limits": [float("inf"), -float("inf")]})
+    raw = json.dumps(report, allow_nan=False, sort_keys=True)
+    assert json.loads(raw) == report
+    assert report["missing"] is None and report["limits"] == [None, None]
+    assert runner.seal_report(report) == report
+    with pytest.raises(ValueError, match="forbidden"):
+        runner.seal_report({"holdout_access": False, "config": {"holdout_window": "sealed"}})
+    with pytest.raises(ValueError, match="false"):
+        runner.seal_report({"holdout_access": True})
 
 
 def test_split_cut_uses_market_index_and_symbol():

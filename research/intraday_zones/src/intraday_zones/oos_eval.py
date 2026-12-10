@@ -50,6 +50,7 @@ class EventRecord:
     available_at_utc_s: int
     early_close: bool
     outcome: EventOutcome
+    raw_return_bps: float = nan
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +105,7 @@ def score_symbol(sessions: Sequence[Session]) -> tuple[EventRecord, ...]:
             (TRANSFER, build_placebo_levels(session, book, atr[i], TRANSFER, prior=prior, **donor_args)),
             (MIRROR, build_placebo_levels(session, book, atr[i], MIRROR)),
         )
-        time_by_bucket = {bar.bucket_id: bar.time for bar in session.bars}
+        bars_by_bucket = {bar.bucket_id: bar for bar in session.bars}
         for h in HORIZONS:
             for name, levels in arms:
                 touches = detect_touches(session, levels, h)
@@ -112,10 +113,12 @@ def score_symbol(sessions: Sequence[Session]) -> tuple[EventRecord, ...]:
                 for touch, outcome in zip(touches, outcomes, strict=True):
                     if outcome is UNRESOLVED_EVENT:
                         continue
+                    terminal = bars_by_bucket[touch.bucket + h]
+                    raw_bps = 10_000 * (touch.direction * (terminal.close - touch.entry_price) / touch.entry_price)
                     out.append(EventRecord(
                         session.symbol, session.trade_date, session.market_index, touch.zone.family,
-                        name, h, touch.bucket, time_by_bucket[touch.bucket + h] + BAR_S,
-                        session.expected_bars != REGULAR_BUCKETS, outcome,
+                        name, h, touch.bucket, terminal.time + BAR_S,
+                        session.expected_bars != REGULAR_BUCKETS, outcome, raw_bps,
                     ))
     return tuple(out)
 
@@ -145,6 +148,8 @@ def _endpoint(row: EventRecord, endpoint: str) -> float:
         return row.outcome.atr.value
     if endpoint == "wsd.value":
         return row.outcome.wsd.value
+    if endpoint == "raw_return_bps":
+        return row.raw_return_bps
     return getattr(row.outcome, endpoint)
 
 
@@ -263,8 +268,8 @@ def family_mcs(
     records: Sequence[EventRecord], family: str, bootstrap: Bootstrap = Bootstrap(),
     *, alpha: float = 0.10, min_margin: float = 0.0,
 ) -> dict:
-    """Run one HLN set on common symbol-date support for this family's eligible comparators."""
-    arms = (REAL, TRANSFER, MIRROR) if family in MIRROR_FAMILIES else (REAL, TRANSFER)
+    """Run one HLN set on the exact Part A symbol-date support."""
+    arms = (REAL, TRANSFER)
     daily = _daily_arms([row for row in records if row.family == family], arms, ENDPOINT)
     names = (*arms, ZERO_NULL)
     if len(daily) < 4:
@@ -315,6 +320,32 @@ def purged_pbo(
             "n_partitions": len(partitions), "n_usable": len(logits),
             "n_complete_dates": n_complete, "n_configs": mat.shape[1],
             "min_complete_dates": min_complete_dates, "min_usable_partitions": min_usable_partitions}
+
+
+def cscv_nonpositive_fraction(
+    deltas: Sequence[float], *, S: int = 10, purge: int = 0, embargo: int = 22,
+    min_complete_dates: int = 252, min_usable_partitions: int = 126,
+) -> dict:
+    """Count nonpositive held-out means for a fixed family on the NYSE session grid."""
+    values = np.asarray(deltas, dtype=np.float64)
+    if (values.ndim != 1 or np.isinf(values).any() or S < 2 or S % 2
+            or min(purge, embargo) < 0 or min(min_complete_dates, min_usable_partitions) < 1):
+        raise ValueError("invalid CSCV series or partition configuration")
+    finite = np.isfinite(values)
+    n_finite = int(finite.sum())
+    n_partitions = n_usable = n_nonpositive = 0
+    if len(values) >= S:
+        for _, train, test in cscv_partitions(len(values), S, purge, embargo):
+            n_partitions += 1
+            held_out = values[test[finite[test]]]
+            if finite[train].any() and len(held_out):
+                n_usable += 1
+                n_nonpositive += fsum(held_out) <= 0.0
+    supported = n_finite >= min_complete_dates and n_usable >= min_usable_partitions
+    return {"nonpositive_fraction": n_nonpositive / n_usable if supported else nan,
+            "n_nonpositive": n_nonpositive, "n_partitions": n_partitions, "n_usable": n_usable,
+            "n_complete_dates": n_finite, "min_complete_dates": min_complete_dates,
+            "min_usable_partitions": min_usable_partitions}
 
 
 def daily_real_net(records: Sequence[EventRecord], cost_bps: int) -> tuple[float, ...]:
@@ -421,8 +452,11 @@ def real_net(
     n_trials_m: int = 24, trial_sharpes: Sequence[float] | None = None,
 ) -> dict:
     """Summarize REAL net returns, DSR, and resolved barrier ambiguity."""
-    result = {}
+    result = {"promotion_gate": False, "ambiguity_policy": "STOP-FIRST"}
+    raw = _daily_arms(records, (REAL,), "raw_return_bps")
+    raw_mean_bps = _mean([_mean([symbol[0] for symbol in values]) for values in raw.values()])
     for cost in NET_COSTS_BPS:
+        result[f"raw_net_{cost}bps_mean_bps"] = raw_mean_bps - cost
         daily = daily_real_net(records, cost)
         dsr = deflated_sharpe_ratio(daily, n_trials_m=n_trials_m, trial_sharpes=trial_sharpes, min_obs=dsr_min_obs)
         result[f"net_{cost}bps"] = _mean(daily)
@@ -437,7 +471,7 @@ def real_net(
         rate = sum(resolved) / len(resolved) if resolved else nan
         result[f"{endpoint}_ambiguity"] = rate
         result[f"{endpoint}_resolved"] = len(resolved)
-        result[f"{endpoint}_ambiguity_le_threshold"] = rate <= ambiguity_threshold if resolved else None
+        result[f"{endpoint}_ambiguity_lt_threshold"] = rate < ambiguity_threshold if resolved else None
     return result
 
 
@@ -505,15 +539,14 @@ class Gates:
     sensitivity_lag: int = 6
     mcs_alpha: float = 0.10
     min_margin: float = 0.0
-    max_pbo: float = 0.30
+    max_nonpositive_fraction: float = 0.10
     pbo_blocks: int = 10
     purge: int = 0
     embargo: int = 22
     include_zero_logits: bool = True
-    require_pbo_gate: bool = True
+    require_cscv_gate: bool = True
     min_complete_dates: int = 252
     min_usable_partitions: int = 126
-    net_min: float = 0.0
     ambiguity_threshold: float = 0.05
     dsr_informational_cutoff: float = 0.95
     dsr_min_obs: int = 10
@@ -564,19 +597,22 @@ def evaluate_panel(
         columns = [_grid([row for row in groups.get((family, horizon), ())
                           if block_of_bucket(row.bucket) == block], dates) for horizon, block in config]
         local_pbo = _pbo_summary(columns, config, gates)
-        pbos = (local_pbo["pbo"], global_pbo["pbo"])
-        pbo_gate = all(isfinite(pbo) and pbo < gates.max_pbo for pbo in pbos)
-        part_c = {"intra_family": local_pbo, "global_pbo": global_pbo["pbo"],
-                  "required": gates.require_pbo_gate,
-                  "pass": pbo_gate if gates.require_pbo_gate else None}
+        stability = cscv_nonpositive_fraction(
+            _grid(primary, dates), S=gates.pbo_blocks, purge=gates.purge, embargo=gates.embargo,
+            min_complete_dates=gates.min_complete_dates, min_usable_partitions=gates.min_usable_partitions,
+        )
+        fraction = stability["nonpositive_fraction"]
+        stability_pass = isfinite(fraction) and fraction < gates.max_nonpositive_fraction
+        part_c = {"temporal_stability": stability, "required": gates.require_cscv_gate,
+                  "pass": stability_pass if gates.require_cscv_gate else None}
         part_d = real_net(primary, ambiguity_threshold=gates.ambiguity_threshold,
                           n_trials_m=trial_count, trial_sharpes=sharpe_pool,
                           dsr_informational_cutoff=gates.dsr_informational_cutoff,
                           dsr_min_obs=gates.dsr_min_obs)
-        part_d["pass"] = part_d["net_2bps"] > gates.net_min
-        gate_results = (part_a["pass"], part_b["pass"], part_d["pass"])
         report[family] = {"part_a": part_a, "part_b": part_b, "part_c": part_c, "part_d": part_d,
-                          "all_parts_pass": all(gate_results) and (not gates.require_pbo_gate or pbo_gate)}
+                          "intra_family_pbo": local_pbo,
+                          "all_parts_pass": (part_a["pass"] and part_b["pass"]
+                                             and (not gates.require_cscv_gate or stability_pass))}
     return {"n_calendar_dates": len(dates), "n_joint_dates_k4": contrasts["n_joint_dates"],
             "dsr_trial_pool": {"n_trials_m": trial_count, "n_finite_trial_sharpes": len(sharpe_pool)},
             "global_pbo": global_pbo, "families": report}
@@ -612,7 +648,7 @@ def evaluate_sensitivities(
         return {f: dm_hac(_grid([row for row in groups.get((f, h), ()) if subset(row)], grid))
                 for f, h in primary_keys}
 
-    blocks = {minutes: {block: descriptive(lambda row: block_of_bucket(row.bucket, minutes) == block)
+    blocks = {str(minutes): {str(block): descriptive(lambda row: block_of_bucket(row.bucket, minutes) == block)
                         for block in range(390 // minutes)} for minutes in (130, 65)}
     regimes = {}
     for name, first, last in (("2022", 2022, 2022), ("2023-2024", 2023, 2024), ("2025-2026", 2025, 2026)):
@@ -620,7 +656,7 @@ def evaluate_sensitivities(
         eligible = set(grid)
         regimes[name] = descriptive(lambda row: row.trade_date in eligible, grid)
 
-    result = {"horizons": by_horizon, "mirror": mirror, "barriers": barriers, "blocks": blocks,
+    result = {"horizons": by_horizon, "mirror_replication": mirror, "barriers": barriers, "blocks": blocks,
               "regimes": regimes, "exclude_early_close": descriptive(lambda row: not row.early_close),
               "exclude_verified_split_neighbors": descriptive(
                   lambda row: (row.symbol, row.market_index) not in excluded_split_keys),

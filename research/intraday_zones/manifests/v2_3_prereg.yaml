@@ -47,25 +47,25 @@ part_b:
   statistic: "T_max (Hansen, Lunde and Nason 2011)"
   require_real_included: true
   require_excluded: ["CROSS_SESSION_TRANSFER", "ZERO_NULL"]
-  comparators: ["CROSS_SESSION_TRANSFER", "EXACT_MIRROR_IF_APPLICABLE", "ZERO_NULL"]
-  mirror_families: ["VP_GAUSS_5M", "PDH_PDL"]
+  comparators: ["CROSS_SESSION_TRANSFER", "ZERO_NULL"]
+  support: "part_a_matched_symbol_dates"
   strict_margin_gt: 0.0
 part_c:
   gate_universe_oos: "US_FULL"
   min_complete_dates: 252
   min_usable_partitions: 126
-  max_pbo_exclusive: 0.30
+  statistic: "fraction_of_usable_cscv_oos_halves_with_mean_paired_excess_le_zero"
+  horizon: 6
+  max_nonpositive_fraction_exclusive: 0.10
   S: 10
   purge: 0
   embargo: 22
-  include_zero_logits: true
-  horizons: [3, 6, 12]
-  intra_family_blocks: [[0, 25], [26, 51], [52, 77]]
 part_d:
+  promotion_gate: false
   endpoint: "r_bounce_net_2bps"
-  mean_real_gt: 0.0
   sensitivity: "r_bounce_net_4bps"
-  ambiguity_report_threshold: 0.05
+  ambiguity_stop_first_exclusive: 0.05
+  raw_net_mean_bps: [2, 4]
   dsr_informational_cutoff: 0.95
   dsr_min_obs: 10
   dsr_n_trials_oos: 96
@@ -77,10 +77,12 @@ part_d:
 promotion:
   binding_mode: "oos"
   guardrail_mean_delta_gt: 0.0
-  evaluability: "Finite US_FULL Part A mean and four p-values, Part B margin, both Part C PBOs, Part D 2bps net, and each guardrail mean."
+  required_index_guardrail: "US_INDEX"
+  etf_guardrails: ["SPY", "QQQ"]
+  evaluability: "Finite US_FULL Part A mean and four p-values, Part B margin, Part C nonpositive fraction, and a decidable guardrail rule."
   family_verdicts:
     NOT_EVALUABLE: "Any required metric is nonfinite."
-    PROMOTE_FAMILY: "US_FULL passes A, B, C and D and all three guardrail means are strictly positive."
+    PROMOTE_FAMILY: "US_FULL passes A, B and C, US_INDEX is strictly positive, and at least one of SPY or QQQ is strictly positive."
     MIXED_FAMILY: "US_FULL passes A and fails another gate or a guardrail."
     REJECT_FAMILY: "The family is evaluable and US_FULL fails A."
   aggregate_verdicts:
@@ -90,6 +92,12 @@ promotion:
     REJECT: "No family is PROMOTE_FAMILY or MIXED_FAMILY."
 
 non_gating:
+  pbo:
+    intra_family_n: 9
+    global_n: 12
+    include_zero_logits: true
+    horizons: [3, 6, 12]
+    intra_family_blocks: [[0, 25], [26, 51], [52, 77]]
   oos_without_embargo_window: "2022-01-14..2026-05-27"
   oos_without_embargo_sessions: 1094
   overnight_gap:

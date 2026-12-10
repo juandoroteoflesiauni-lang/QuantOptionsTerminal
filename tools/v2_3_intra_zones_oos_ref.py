@@ -120,9 +120,12 @@ def bootstrap_reference(series, paths, alpha):
                                       for d, m, t, s in zip(draw, means, stats, ses))))
     spa = [finite_sample_p(max(ZERO, t), spa_draws) for t in stats]
 
-    # Measure each loss relative to every competitor, including itself.
-    remaining = list(range(len(series)))
-    inclusion = [D(1)] * len(series)
+    # The confirmatory MCS uses REAL, TRANSFER and the pointwise zero benchmark.
+    # Subtracting the benchmark path leaves pairwise loss differences unchanged.
+    means = [means[j] for j in (0, 1, 3)]
+    deltas = [deltas[j] for j in (0, 1, 3)]
+    remaining = list(range(len(means)))
+    inclusion = [D(1)] * len(means)
     step = ZERO
     while len(remaining) > 1:
         contrasts = {
@@ -149,7 +152,7 @@ def real_net(rows):
         daily = []
         for day in days:
             groups = {}
-            for symbol, d, arm, net2, net4, _, _ in rows:
+            for symbol, d, arm, net2, net4, _, _, _ in rows:
                 v = net2 if endpoint == 2 else net4
                 if d == day and arm == "REAL" and v is not None:
                     groups.setdefault(symbol, []).append(D(str(v)))
@@ -159,7 +162,37 @@ def real_net(rows):
     for column, label in ((5, "atr"), (6, "wsd")):
         resolved = [row[column] for row in rows if row[2] == "REAL" and row[column] is not None]
         result[f"{label}_ambiguity"] = D(sum(resolved)) / len(resolved)
+    cohort = {}
+    for symbol, day, arm, *_, gross in rows:
+        if arm == "REAL" and gross is not None:
+            cohort.setdefault(day, {}).setdefault(symbol, []).append(D(str(gross)))
+    for cost in (2, 4):
+        result[f"raw_net_{cost}bps_mean_bps"] = mean(
+            mean(mean(events) - cost for events in symbols.values()) for symbols in cohort.values()
+        )
     return result
+
+
+def temporal_stability(values, blocks, purge, embargo, min_dates, min_usable):
+    """Enumerate held-out blocks with Decimal sums and explicit calendar offsets."""
+    total = len(values)
+    counts = [total // blocks + (block < total % blocks) for block in range(blocks)]
+    dates = [tuple(range(sum(counts[:j]), sum(counts[:j + 1]))) for j in range(blocks)]
+    observed = {i: D(str(v)) for i, v in enumerate(values) if v is not None}
+    n_used = n_nonpositive = n_partitions = 0
+    for indices in combinations(range(blocks), blocks // 2):
+        n_partitions += 1
+        hold = set().union(*(dates[i] for i in indices))
+        excluded = set().union(*(range(dates[i][0] - purge, dates[i][-1] + embargo + 1) for i in indices))
+        test = observed.keys() & hold
+        if test and observed.keys() - excluded:
+            n_used += 1
+            n_nonpositive += sum(observed[i] for i in test) <= 0
+    enough = len(observed) >= min_dates and n_used >= min_usable
+    return {"nonpositive_fraction": D(n_nonpositive) / n_used if enough else None,
+            "n_nonpositive": n_nonpositive, "n_usable": n_used, "n_partitions": n_partitions,
+            "n_complete_dates": len(observed), "min_complete_dates": min_dates,
+            "min_usable_partitions": min_usable}
 
 
 def gaussian_upper_quantile(tail):
@@ -251,14 +284,20 @@ def fixture():
     scores[7][2] = None
     ties = [[0, 0, 0] for _ in range(23)]
     net_rows = [
-        ("A", 0, "REAL", 0.12, 0.08, True, False), ("A", 0, "REAL", 0.22, 0.18, False, False),
-        ("B", 0, "REAL", 0.33, 0.29, None, True), ("A", 2, "REAL", -0.5, None, False, None),
-        ("A", 0, "CROSS_SESSION_TRANSFER", 2, 1, True, True),
+        ("A", 0, "REAL", 0.12, 0.08, True, False, 7), ("A", 0, "REAL", 0.22, 0.18, False, False, 11),
+        ("B", 0, "REAL", 0.33, 0.29, None, True, 15), ("A", 2, "REAL", -0.5, None, False, None, -6),
+        ("A", 0, "CROSS_SESSION_TRANSFER", 2, 1, True, True, 200),
     ]
     raw = [[18, 17, 13, 16, 15, 12, 20, 11], [7, 1, 5, 8, 2, 12, 3, 6],
            [-4, -1, 3, 0, -7, 1, -2, -5], [-14, -19, -10, -13, -12, -15, -9, -11]]
     paths = [[(s + t + ((s * t * t) % 7)) % 8 for t in range(8)] for s in range(1, 8)]
+    stability = [([(-1, 0, 0, 1, 1, 2, -2, 3, -3, -1)[i // 26]
+                   if i not in (5, 40) else None for i in range(260)], (10, 0, 22, 252, 126)),
+                 ([0] * 20, (10, 0, 22, 1, 126)),
+                 ([1] * 20, (10, 0, 22, 252, 126))]
     return {
+        "stability": [{"input": values, "params": params, "output": temporal_stability(values, *params)}
+                      for values, params in stability],
         "pairs": {"input": rows, "output": paired(rows)},
         "hac": {"input": values, "output": {lag: hac(values, lag) for lag in (0, 6)}},
         "holm": {"input": ps, "output": holm(ps)},
