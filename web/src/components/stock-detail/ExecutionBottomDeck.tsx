@@ -158,15 +158,15 @@ export const ExecutionBottomDeck: React.FC<{
     atrSizing.suggestedQty > 0;
 
   return (
-    <section className={stacked ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 lg:grid-cols-3 gap-4'}>
+    <section className={stacked ? 'grid grid-cols-1 gap-3' : 'qot-deck-grid'}>
       {/* COLUMNA 1: Libro de Órdenes L2 (5 Niveles) / L1 NBBO */}
-      <div className="rounded-[12px] bg-[#11111A] border border-[#1E1E2B] p-4 flex flex-col gap-3">
+      <div className="rounded-[12px] bg-[var(--qot-panel)] border border-[var(--qot-line)] p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#CBD0E4]">
+            <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--qot-fg)]">
               {isL2Depth ? 'Libro de Órdenes L2 (5 Niveles)' : 'Puntas L1 / NBBO'}
             </h3>
-            <span className="text-[10px] font-mono-num text-[#7E85A3]">
+            <span className="text-[10px] font-mono-num text-[var(--qot-muted)]">
               Fuente: {book?.source ?? 'Sin puntas'} · Liq. {book?.settlement ?? '24hs'}
             </span>
           </div>
@@ -188,8 +188,8 @@ export const ExecutionBottomDeck: React.FC<{
 
         {/* Spread & VWAP Book */}
         <div className="grid grid-cols-3 gap-2 text-[11px] font-mono-num">
-          <div className="px-2.5 py-1.5 rounded-[8px] bg-[#0B0B12] border border-[#1B1B28]">
-            <div className="text-[9px] uppercase text-[#767C99]">Mejor Bid</div>
+          <div className="px-2.5 py-1.5 rounded-[8px] bg-[var(--qot-bg)] border border-[var(--qot-line)]">
+            <div className="text-[9px] uppercase text-[var(--qot-muted)]">Mejor Bid</div>
             <ImperativePriceCell
               cellKey={`L2:${deck.ticker}:BEST_BID`}
               symbol={`${deck.market}:${deck.ticker}`}
@@ -203,9 +203,9 @@ export const ExecutionBottomDeck: React.FC<{
               textClassName="font-semibold text-[#2EDC7E]"
             />
           </div>
-          <div className="px-2.5 py-1.5 rounded-[8px] bg-[#0B0B12] border border-[#1B1B28]">
-            <div className="text-[9px] uppercase text-[#767C99]">Spread</div>
-            <div className="font-semibold text-[#F0F2FA]">
+          <div className="px-2.5 py-1.5 rounded-[8px] bg-[var(--qot-bg)] border border-[var(--qot-line)]">
+            <div className="text-[9px] uppercase text-[var(--qot-muted)]">Spread</div>
+            <div className="font-semibold text-[var(--qot-fg)]">
               {book?.spreadPct !== null && book?.spreadPct !== undefined && Number.isFinite(book.spreadPct)
                 ? `${fmtNum(book.spreadPct, 3)} %`
                 : '—'}
@@ -214,8 +214,8 @@ export const ExecutionBottomDeck: React.FC<{
                 : ''}
             </div>
           </div>
-          <div className="px-2.5 py-1.5 rounded-[8px] bg-[#0B0B12] border border-[#1B1B28]">
-            <div className="text-[9px] uppercase text-[#767C99]">Mejor Ask</div>
+          <div className="px-2.5 py-1.5 rounded-[8px] bg-[var(--qot-bg)] border border-[var(--qot-line)]">
+            <div className="text-[9px] uppercase text-[var(--qot-muted)]">Mejor Ask</div>
             <ImperativePriceCell
               cellKey={`L2:${deck.ticker}:BEST_ASK`}
               symbol={`${deck.market}:${deck.ticker}`}
@@ -235,7 +235,7 @@ export const ExecutionBottomDeck: React.FC<{
         {book && (book.bids.length > 0 || book.asks.length > 0) ? (
           <div className="perf-table-viewport grid grid-cols-2 gap-2 font-mono-num tabular-nums text-[11px]">
             <div className="flex flex-col gap-1">
-              <div className="flex justify-between text-[9px] uppercase text-[#6D738E] px-1">
+              <div className="flex justify-between text-[9px] uppercase text-[var(--qot-muted)] px-1">
                 <span>Vol.</span>
                 <span>Bid</span>
               </div>
@@ -245,13 +245,13 @@ export const ExecutionBottomDeck: React.FC<{
                 return (
                   <div
                     key={`bid-${i}`}
-                    className="relative flex justify-between items-center px-2 py-1 rounded-[5px] bg-[#0B0B12] overflow-hidden"
+                    className="relative flex justify-between items-center px-2 py-1 rounded-[5px] bg-[var(--qot-bg)] overflow-hidden"
                   >
                     <div
                       className="absolute right-0 top-0 bottom-0 bg-[#2EDC7E]/14 pointer-events-none"
                       style={{ width: `${fillPct}%` }}
                     />
-                    <span className="relative z-10 text-[#9DA4C2] text-[10px]">
+                    <span className="relative z-10 text-[var(--qot-muted)] text-[10px]">
                       {row ? (row.size > 0 ? fmtNum(row.size, 0) : 'L1') : '—'}
                     </span>
                     <ImperativePriceCell
@@ -271,7 +271,7 @@ export const ExecutionBottomDeck: React.FC<{
             </div>
 
             <div className="flex flex-col gap-1">
-              <div className="flex justify-between text-[9px] uppercase text-[#6D738E] px-1">
+              <div className="flex justify-between text-[9px] uppercase text-[var(--qot-muted)] px-1">
                 <span>Ask</span>
                 <span>Vol.</span>
               </div>
@@ -281,7 +281,7 @@ export const ExecutionBottomDeck: React.FC<{
                 return (
                   <div
                     key={`ask-${i}`}
-                    className="relative flex justify-between items-center px-2 py-1 rounded-[5px] bg-[#0B0B12] overflow-hidden"
+                    className="relative flex justify-between items-center px-2 py-1 rounded-[5px] bg-[var(--qot-bg)] overflow-hidden"
                   >
                     <div
                       className="absolute left-0 top-0 bottom-0 bg-[#FF5468]/14 pointer-events-none"
@@ -298,7 +298,7 @@ export const ExecutionBottomDeck: React.FC<{
                       className="relative z-10 h-5 w-[88px] shrink-0 rounded-[4px]"
                       textClassName="font-semibold text-[#FF5468]"
                     />
-                    <span className="relative z-10 text-[#9DA4C2] text-[10px]">
+                    <span className="relative z-10 text-[var(--qot-muted)] text-[10px]">
                       {row ? (row.size > 0 ? fmtNum(row.size, 0) : 'L1') : '—'}
                     </span>
                   </div>
@@ -307,22 +307,22 @@ export const ExecutionBottomDeck: React.FC<{
             </div>
           </div>
         ) : (
-          <div className="flex-1 flex items-center justify-center rounded-[9px] bg-[#0B0B12] border border-[#1B1B28] px-3 py-6 text-center text-[11px] text-[#7E85A3]">
+          <div className="flex-1 flex items-center justify-center rounded-[9px] bg-[var(--qot-bg)] border border-[var(--qot-line)] px-3 py-6 text-center text-[11px] text-[var(--qot-muted)]">
             Sin puntas Bid/Ask en vivo para esta rueda o fuera de horario operativo.
           </div>
         )}
       </div>
 
       {/* COLUMNA 2: Radar de Confluencia Espacial (< 0.15 ATR) */}
-      <div className="rounded-[12px] bg-[#11111A] border border-[#1E1E2B] p-4 flex flex-col gap-3">
+      <div className="rounded-[12px] bg-[var(--qot-panel)] border border-[var(--qot-line)] p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Radar className="w-4 h-4 text-[#8B7CF6]" />
             <div>
-              <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#CBD0E4]">
+              <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--qot-fg)]">
                 Radar de Confluencia (&lt; 0.15 ATR)
               </h3>
-              <span className="text-[10px] font-mono-num text-[#7E85A3]">
+              <span className="text-[10px] font-mono-num text-[var(--qot-muted)]">
                 ATR(14): {deck.atr14 ? `${pxPrefix}${fmtNum(deck.atr14, 2)}` : '—'} · Banda ±
                 {deck.atr14 ? `${pxPrefix}${fmtNum(deck.atr14 * 0.15, 2)}` : '—'}
               </span>
@@ -375,7 +375,7 @@ export const ExecutionBottomDeck: React.FC<{
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[7px] border text-left font-mono-num text-[11px] transition-colors ${
                   item.withinBand
                     ? 'bg-[#2EDC7E]/10 border-[#2EDC7E]/40 text-white'
-                    : 'bg-[#0B0B12] border-[#1A1A26] text-[#CBD0E4] hover:border-[#2E2E42]'
+                    : 'bg-[var(--qot-bg)] border-[#1A1A26] text-[var(--qot-fg)] hover:border-[#2E2E42]'
                 } ${item.highlightId ? 'cursor-pointer' : 'cursor-default'}`}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -400,7 +400,7 @@ export const ExecutionBottomDeck: React.FC<{
                         ? 'bg-[#2EDC7E]/25 text-[#2EDC7E]'
                         : item.distanceAtr <= 0.35
                         ? 'bg-[#F5B544]/18 text-[#F5B544]'
-                        : 'bg-[#171724] text-[#7E85A3]'
+                        : 'bg-[#171724] text-[var(--qot-muted)]'
                     }`}
                   >
                     {fmtNum(item.distanceAtr, 2)} ATR
@@ -409,7 +409,7 @@ export const ExecutionBottomDeck: React.FC<{
               </button>
             ))
           ) : (
-            <div className="flex-1 flex items-center justify-center rounded-[9px] bg-[#0B0B12] border border-[#1B1B28] px-3 py-6 text-center text-[11px] text-[#7E85A3]">
+            <div className="flex-1 flex items-center justify-center rounded-[9px] bg-[var(--qot-bg)] border border-[var(--qot-line)] px-3 py-6 text-center text-[11px] text-[var(--qot-muted)]">
               Sin niveles estructurales o ATR(14) suficientes para calcular proximidad.
             </div>
           )}
@@ -417,9 +417,9 @@ export const ExecutionBottomDeck: React.FC<{
       </div>
 
       {/* COLUMNA 3: Arbitraje / Catalizadores & Quick Ticket ATR */}
-      <div className="rounded-[12px] bg-[#11111A] border border-[#1E1E2B] p-4 flex flex-col gap-3">
+      <div className="rounded-[12px] bg-[var(--qot-panel)] border border-[var(--qot-line)] p-4 flex flex-col gap-3">
         <div>
-          <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#CBD0E4]">
+          <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--qot-fg)]">
             Arbitraje, Catalizadores &amp; Quick Ticket
           </h3>
         </div>
@@ -428,31 +428,31 @@ export const ExecutionBottomDeck: React.FC<{
         <div className="grid grid-cols-2 gap-2 font-mono-num text-[11px]">
           {deck.market === 'AR' ? (
             <>
-              <div className="px-2.5 py-2 rounded-[8px] bg-[#0B0B12] border border-[#1B1B28]">
-                <div className="text-[9px] uppercase text-[#767C99]">Pase Implícito CI↔24hs</div>
-                <div className="font-semibold text-[#F0F2FA]">
+              <div className="px-2.5 py-2 rounded-[8px] bg-[var(--qot-bg)] border border-[var(--qot-line)]">
+                <div className="text-[9px] uppercase text-[var(--qot-muted)]">Pase Implícito CI↔24hs</div>
+                <div className="font-semibold text-[var(--qot-fg)]">
                   {Number.isFinite(ci24hCarry.impliedTnaPct)
                     ? `${fmtNum(ci24hCarry.impliedTnaPct, 1)} % TNA`
                     : '—'}
                 </div>
-                <div className="text-[9px] text-[#6D738E]">
+                <div className="text-[9px] text-[var(--qot-muted)]">
                   {Number.isFinite(ci24hCarry.spreadPct)
                     ? `Spread ${fmtPct(ci24hCarry.spreadPct, 2)}`
                     : 'Requiere CI y 24hs'}
                 </div>
               </div>
-              <div className="px-2.5 py-2 rounded-[8px] bg-[#0B0B12] border border-[#1B1B28]">
-                <div className="text-[9px] uppercase text-[#767C99]">
+              <div className="px-2.5 py-2 rounded-[8px] bg-[var(--qot-bg)] border border-[var(--qot-line)]">
+                <div className="text-[9px] uppercase text-[var(--qot-muted)]">
                   {deck.nextExpiry ? `Vto. ${deck.nextExpiry.expiryCode}` : 'DLR Front ROFEX'}
                 </div>
-                <div className="font-semibold text-[#F0F2FA]">
+                <div className="font-semibold text-[var(--qot-fg)]">
                   {deck.nextExpiry && deck.nextExpiry.daysToExpiry !== null
                     ? `${deck.nextExpiry.daysToExpiry} DTE (${deck.nextExpiry.expirationDate.slice(5)})`
                     : deck.rofexFrontContract?.price
                     ? `$ ${fmtNum(deck.rofexFrontContract.price, 2)}`
                     : '—'}
                 </div>
-                <div className="text-[9px] text-[#6D738E]">
+                <div className="text-[9px] text-[var(--qot-muted)]">
                   {deck.rofexFrontContract?.implicitTnaPct
                     ? `ROFEX TNA ${fmtNum(deck.rofexFrontContract.implicitTnaPct, 1)}%`
                     : 'Sin vencimientos activos'}
@@ -461,18 +461,18 @@ export const ExecutionBottomDeck: React.FC<{
             </>
           ) : (
             <>
-              <div className="px-2.5 py-2 rounded-[8px] bg-[#0B0B12] border border-[#1B1B28]">
-                <div className="text-[9px] uppercase text-[#767C99]">Cascada MTF</div>
-                <div className="font-semibold text-[#F0F2FA] truncate">
+              <div className="px-2.5 py-2 rounded-[8px] bg-[var(--qot-bg)] border border-[var(--qot-line)]">
+                <div className="text-[9px] uppercase text-[var(--qot-muted)]">Cascada MTF</div>
+                <div className="font-semibold text-[var(--qot-fg)] truncate">
                   {deck.mtfSummary?.regime ?? '—'}
                 </div>
-                <div className="text-[9px] text-[#6D738E] truncate">
+                <div className="text-[9px] text-[var(--qot-muted)] truncate">
                   Setup: {deck.mtfSummary?.setupStatus ?? '—'}
                 </div>
               </div>
-              <div className="px-2.5 py-2 rounded-[8px] bg-[#0B0B12] border border-[#1B1B28]">
-                <div className="text-[9px] uppercase text-[#767C99]">Catalizador / OPEX</div>
-                <div className="font-semibold text-[#F0F2FA]">
+              <div className="px-2.5 py-2 rounded-[8px] bg-[var(--qot-bg)] border border-[var(--qot-line)]">
+                <div className="text-[9px] uppercase text-[var(--qot-muted)]">Catalizador / OPEX</div>
+                <div className="font-semibold text-[var(--qot-fg)]">
                   {deck.relativeStrength?.hoursToEarnings !== null &&
                   deck.relativeStrength?.hoursToEarnings !== undefined
                     ? `Bal. en ${fmtNum(deck.relativeStrength.hoursToEarnings, 0)}h`
@@ -491,9 +491,9 @@ export const ExecutionBottomDeck: React.FC<{
         </div>
 
         {/* Sizing por ATR y Botón Enviar a /posiciones */}
-        <div className="rounded-[9px] bg-[#0B0B12] border border-[#1B1B28] p-3 flex flex-col gap-2.5">
+        <div className="rounded-[9px] bg-[var(--qot-bg)] border border-[var(--qot-line)] p-3 flex flex-col gap-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#9DA4C2]">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--qot-muted)]">
               Quick Ticket · Sizing por ATR
             </span>
             <div className="inline-flex rounded-[6px] bg-[#161622] border border-[#252536] p-0.5 text-[10px] font-semibold">
@@ -519,7 +519,7 @@ export const ExecutionBottomDeck: React.FC<{
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-[10px] font-mono-num">
-            <label className="flex flex-col gap-0.5 text-[#7E85A3]">
+            <label className="flex flex-col gap-0.5 text-[var(--qot-muted)]">
               Capital ({deck.currencySymbol})
               <input
                 type="text"
@@ -528,7 +528,7 @@ export const ExecutionBottomDeck: React.FC<{
                 className="px-2 py-1 rounded-[6px] bg-[#14141F] border border-[#252536] text-white focus:border-[#8B7CF6] focus:outline-none"
               />
             </label>
-            <label className="flex flex-col gap-0.5 text-[#7E85A3]">
+            <label className="flex flex-col gap-0.5 text-[var(--qot-muted)]">
               Riesgo %
               <input
                 type="text"
@@ -537,7 +537,7 @@ export const ExecutionBottomDeck: React.FC<{
                 className="px-2 py-1 rounded-[6px] bg-[#14141F] border border-[#252536] text-white focus:border-[#8B7CF6] focus:outline-none"
               />
             </label>
-            <label className="flex flex-col gap-0.5 text-[#7E85A3]">
+            <label className="flex flex-col gap-0.5 text-[var(--qot-muted)]">
               Stop × ATR
               <input
                 type="text"
@@ -550,7 +550,7 @@ export const ExecutionBottomDeck: React.FC<{
 
           <div className="grid grid-cols-3 gap-2 pt-1 text-[11px] font-mono-num">
             <div>
-              <span className="text-[9px] uppercase text-[#767C99] block">Stop Loss</span>
+              <span className="text-[9px] uppercase text-[var(--qot-muted)] block">Stop Loss</span>
               <span className="text-[#FF5468] font-semibold">
                 {Number.isFinite(atrSizing.stopLossPrice)
                   ? `${pxPrefix}${fmtNum(atrSizing.stopLossPrice, 2)}`
@@ -558,15 +558,15 @@ export const ExecutionBottomDeck: React.FC<{
               </span>
             </div>
             <div>
-              <span className="text-[9px] uppercase text-[#767C99] block">Riesgo Máx.</span>
-              <span className="text-[#CBD0E4] font-semibold">
+              <span className="text-[9px] uppercase text-[var(--qot-muted)] block">Riesgo Máx.</span>
+              <span className="text-[var(--qot-fg)] font-semibold">
                 {Number.isFinite(atrSizing.riskBudget)
                   ? `${pxPrefix}${fmtNum(atrSizing.riskBudget, 0)}`
                   : '—'}
               </span>
             </div>
             <div>
-              <span className="text-[9px] uppercase text-[#767C99] block">Cantidad Sug.</span>
+              <span className="text-[9px] uppercase text-[var(--qot-muted)] block">Cantidad Sug.</span>
               <span className="text-[#2EDC7E] font-bold">
                 {Number.isFinite(atrSizing.suggestedQty)
                   ? `${fmtNum(atrSizing.suggestedQty, 0)} nom.`

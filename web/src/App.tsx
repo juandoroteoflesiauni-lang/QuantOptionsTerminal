@@ -567,9 +567,10 @@ export default function App() {
   return (
     <div
       className={`${
-        isChartFirstStockDetail ? 'h-screen overflow-hidden' : 'min-h-screen'
+        isChartFirstStockDetail ? 'qot-terminal qot-app-chart' : 'min-h-screen'
       } flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]`}
     >
+      <a href="#qot-main" className="qot-skip-link">Ir al contenido principal</a>
       {/* BARRA SUPERIOR DE MERCADO CON MARQUEE INFINITO (`MarketTickerBar`) */}
       <AppMarketChrome
         sidebarCollapsed={sidebarCollapsed}
@@ -588,7 +589,8 @@ export default function App() {
       {/* CUERPO PRINCIPAL: SIDEBAR (232 px / 64 px / 48 px rail en Detalle de Acción) + CONTENIDO */}
       <div className={`flex-1 flex min-h-0 ${isChartFirstStockDetail ? 'overflow-hidden' : ''}`}>
         <aside
-          className={`${
+          data-collapsed={sidebarCollapsed}
+          className={`qot-main-nav ${
             isChartFirstStockDetail
               ? sidebarCollapsed
                 ? 'w-[54px]'
@@ -602,11 +604,13 @@ export default function App() {
         >
           <div className="space-y-1">
             {/* Árbol de Navegación (14 módulos) */}
-            <nav className="space-y-0.5 text-[12px]">
+            <nav aria-label="Módulos de la terminal" className="space-y-0.5 text-[12px]">
               {/* Inicio */}
               <button
                 type="button"
                 onClick={() => setActivePage('inicio')}
+                aria-label="Inicio"
+                aria-current={activePage === 'inicio' ? 'page' : undefined}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'inicio'
                     ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)] border border-[var(--accent-primary)]/50'
@@ -621,6 +625,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('macro')}
+                aria-label="Macro (AR · Mundo)"
+                aria-current={activePage === 'macro' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.macro}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'macro'
@@ -636,6 +642,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('eeuu')}
+                aria-label="Mercado EE.UU."
+                aria-current={activePage === 'eeuu' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.eeuu}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'eeuu'
@@ -655,6 +663,8 @@ export default function App() {
                     setActivePage('monitoreo');
                     if (!sidebarCollapsed) setMonitorGroupOpen((v) => !v);
                   }}
+                  aria-label="Monitor de mercados"
+                  aria-current={activePage === 'monitoreo' ? 'page' : undefined}
                   {...SIDEBAR_PREFETCH.monitoreo}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                     activePage === 'monitoreo'
@@ -708,6 +718,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('acciones')}
+                aria-label="Detalle de acción"
+                aria-current={activePage === 'acciones' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.acciones}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'acciones'
@@ -734,6 +746,8 @@ export default function App() {
                     setActivePage('opciones');
                     if (!sidebarCollapsed) setOptionsGroupOpen((v) => !v);
                   }}
+                  aria-label="Opciones"
+                  aria-current={activePage === 'opciones' ? 'page' : undefined}
                   {...SIDEBAR_PREFETCH.opciones}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                     activePage === 'opciones'
@@ -790,6 +804,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('futuros')}
+                aria-label="Futuros"
+                aria-current={activePage === 'futuros' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.futuros}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'futuros'
@@ -805,6 +821,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('bonos')}
+                aria-label="Curva de bonos"
+                aria-current={activePage === 'bonos' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.bonos}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'bonos'
@@ -820,6 +838,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('relaciones')}
+                aria-label="Relaciones"
+                aria-current={activePage === 'relaciones' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.relaciones}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'relaciones'
@@ -835,6 +855,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('ggal-specialist')}
+                aria-label="GGAL Specialist"
+                aria-current={activePage === 'ggal-specialist' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH['ggal-specialist']}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'ggal-specialist'
@@ -857,6 +879,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('posiciones')}
+                aria-label="Posiciones"
+                aria-current={activePage === 'posiciones' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.posiciones}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'posiciones'
@@ -879,6 +903,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('espacios')}
+                aria-label="Espacios de trabajo"
+                aria-current={activePage === 'espacios' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.espacios}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
                   activePage === 'espacios'
@@ -913,6 +939,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActivePage('configuracion')}
+              aria-label="Configuración y tokens"
+              aria-current={activePage === 'configuracion' ? 'page' : undefined}
               {...SIDEBAR_PREFETCH.configuracion}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] text-[12px] font-semibold transition-colors cursor-pointer ${
                 activePage === 'configuracion'
@@ -928,6 +956,8 @@ export default function App() {
 
         {/* CONTENIDO CENTRAL (Chart-First 100% viewport en Detalle de Acción; max-width 1680 px en el resto) */}
         <main
+          id="qot-main"
+          tabIndex={-1}
           className={
             isChartFirstStockDetail
               ? 'flex-1 min-w-0 min-h-0 p-0 overflow-hidden flex flex-col'

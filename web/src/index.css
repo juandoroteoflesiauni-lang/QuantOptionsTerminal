@@ -1,5 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 @import 'tailwindcss';
+@import './terminal.css';
 
 :root {
   /* Dark Aesthetic Financial (suite de Opciones) */
@@ -125,7 +126,7 @@
   body {
     background-color: var(--bg-app);
     color: var(--text-primary);
-    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: var(--qot-font-ui);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
@@ -133,7 +134,7 @@
 }
 
 .font-mono-num {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--qot-font-data);
   font-variant-numeric: tabular-nums;
 }
 

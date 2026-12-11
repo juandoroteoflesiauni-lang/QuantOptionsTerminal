@@ -371,7 +371,7 @@ const MarketSessionStatusPill: React.FC<{
         ? 'CONECTANDO ...'
         : 'SIN FEED';
 
-  const isOpen = marketStatus === 'Abierto' && feedStatus !== 'NO_DATA';
+  const isOpen = marketStatus === 'Abierto' && feedStatus === 'LIVE';
   const isExtended =
     marketStatus === 'Pre-Market' ||
     marketStatus === 'After-Hours' ||
@@ -384,7 +384,9 @@ const MarketSessionStatusPill: React.FC<{
       <button
         type="button"
         onClick={onCycleMarketStatus}
-        title="Click para cambiar sesión (Abierto, Pre-Market, After-Hours, Cerrado)"
+        aria-label="Cambiar sesión de mercado"
+        title="Cambiar sesión de mercado"
+        data-session-tone={isOpen ? 'live' : isExtended ? 'delayed' : 'unavailable'}
         className={`inline-flex items-center gap-2 px-3 h-[30px] rounded-full border text-[11.5px] font-mono-num font-semibold cursor-pointer ${
           isOpen
             ? 'bg-[#0D221E] text-[#22C55E] border-[#164E3F] hover:border-[#22C55E]/60'
@@ -403,7 +405,7 @@ const MarketSessionStatusPill: React.FC<{
             }`}
           />
         </span>
-        <span className="tracking-tight whitespace-nowrap">
+        <span className="qot-session-label tracking-tight whitespace-nowrap">
           NYSE / BYMA: {marketStatus} · {feedTag}
           {streamIsFresh && (
             <>
@@ -456,8 +458,9 @@ const FeedsHealthTriggerButton = memo(function FeedsHealthTriggerButton({
           {...FEEDS_PREFETCH_HANDLERS}
           aria-expanded={open}
           aria-haspopup="dialog"
+          aria-label="Salud de feeds"
           title="Monitor unificado de salud, latencia y ticks de proveedores"
-          className={`hidden md:inline-flex h-[26px] w-[125px] items-center gap-1.5 rounded-full border px-2.5 font-mono-num text-[10.5px] font-semibold transition-colors cursor-pointer ${feedsBadgeTone.bg} ${feedsBadgeTone.text} ${feedsBadgeTone.border} hover:brightness-110`}
+          className={`qot-market-feeds inline-flex h-[26px] w-[125px] items-center gap-1.5 rounded-full border px-2.5 font-mono-num text-[10.5px] font-semibold transition-colors cursor-pointer ${feedsBadgeTone.bg} ${feedsBadgeTone.text} ${feedsBadgeTone.border} hover:brightness-110`}
         >
           <span
             className={`inline-flex h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -561,7 +564,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
 
   return (
     <>
-      <header className="sticky top-0 z-40 h-[50px] w-full bg-[#0B0E14] border-b border-[#1E222D] px-3 flex items-center justify-between gap-3 select-none">
+      <header className="qot-market-header sticky top-0 z-40 h-[50px] w-full bg-[#0B0E14] border-b border-[#1E222D] px-3 flex items-center justify-between gap-3 select-none">
       {/* =====================================================================
           A) EXTREMO IZQUIERDO FIJO: Colapsar Sidebar + Badge Estado de Mercado
           ===================================================================== */}
@@ -571,6 +574,8 @@ export const MarketTickerBar = memo(function MarketTickerBar({
             type="button"
             onClick={onToggleSidebar}
             title="Colapsar / Expandir barra lateral ([)"
+          aria-label={sidebarCollapsed ? "Expandir navegación" : "Colapsar navegación"}
+            aria-expanded={!sidebarCollapsed}
             className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center text-[#787B86] hover:text-[#D1D4DC] hover:bg-[#131722] border border-transparent hover:border-[#2A2E3D] transition-colors cursor-pointer"
           >
             {sidebarCollapsed ? (
@@ -612,6 +617,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
           type="button"
           onClick={onOpenCommandPalette}
           {...CMD_PREFETCH_HANDLERS}
+          aria-label="Buscar o ir a un módulo"
           className="inline-flex items-center gap-2.5 px-2.5 h-[30px] rounded-[8px] bg-[#131722] hover:bg-[#1A1F2C] border border-[#2A2E3D] hover:border-[#3D4358] text-[12px] text-[#787B86] hover:text-[#D1D4DC] transition-colors cursor-pointer"
         >
           <Search className="w-3.5 h-3.5 text-[#8B7CF6]" />
@@ -628,6 +634,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
           type="button"
           onClick={onOpenAlerts}
           title="Centro de Alertas Cuantitativas"
+          aria-label="Centro de alertas"
           className="relative w-8 h-[30px] rounded-[8px] inline-flex items-center justify-center text-[#8A8F9E] hover:text-[#D1D4DC] hover:bg-[#131722] border border-transparent hover:border-[#2A2E3D] transition-colors cursor-pointer"
         >
           <Bell className="w-4 h-4" />
@@ -641,6 +648,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
           type="button"
           onClick={onToggleTheme}
           title="Alternar tema Dark / Light"
+          aria-label="Alternar tema claro u oscuro"
           className="w-8 h-[30px] rounded-[8px] inline-flex items-center justify-center text-[#8A8F9E] hover:text-[#D1D4DC] hover:bg-[#131722] border border-transparent hover:border-[#2A2E3D] transition-colors cursor-pointer"
         >
           {theme === 'dark' ? (
@@ -656,6 +664,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
           onClick={onOpenShortcuts}
           {...SHORTCUTS_PREFETCH_HANDLERS}
           title="Atajos de teclado y ayuda (?)"
+          aria-label="Atajos de teclado y ayuda"
           className="w-8 h-[30px] rounded-[8px] inline-flex items-center justify-center text-[#8A8F9E] hover:text-[#D1D4DC] hover:bg-[#131722] border border-transparent hover:border-[#2A2E3D] transition-colors cursor-pointer"
         >
           <HelpCircle className="w-4 h-4" />
@@ -665,7 +674,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
         <button
           type="button"
           title="Perfil Institucional: Quant Macro Desk (QM)"
-          className="w-[30px] h-[30px] rounded-full bg-[#241F48] border border-[#8B7CF6] inline-flex items-center justify-center text-[11px] font-bold text-[#F3F3F9] hover:brightness-110 transition-all cursor-pointer shrink-0"
+          className="qot-avatar w-[30px] h-[30px] rounded-full bg-[#241F48] border border-[#8B7CF6] inline-flex items-center justify-center text-[11px] font-bold text-[#F3F3F9] hover:brightness-110 transition-all cursor-pointer shrink-0"
         >
           QM
         </button>

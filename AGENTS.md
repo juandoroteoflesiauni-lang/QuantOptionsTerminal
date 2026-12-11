@@ -8,6 +8,7 @@
 - No avances a otra pieza sin mi confirmación. No inventes requisitos: si algo no está en SPEC.md, pregúntame.
 
 ## Engineer rules
+- En el workspace chart-first, el gráfico llena la superficie disponible y las placas de información se superponen sin redimensionarlo.
 - For anything bigger than one file, write a short plan and wait for my OK before you edit. If the work goes wrong, stop and plan again. Don't patch a bad plan.
 - Before you say done, run something that can fail: the tests, the build, or the page in a real browser. Show me the output. If you could not run it, say UNTESTED.
 - When I correct you, add one short line about it to this file. Keep the file under 200 lines: if a line no longer helps, delete it.
