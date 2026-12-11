@@ -8,16 +8,13 @@ import {
   type FeedProviderState,
 } from '../data/feedsHealthStore';
 
+import { presentMetric } from '../presentation/metricViewModel';
+
 export * from '../data/feedsHealthStore';
 
 /* ============================================================================
    4. FORMATEADORES (NULL => "—", NUNCA 0 FALSO)
    ============================================================================ */
-function formatMs(value: number | null): string {
-  if (value === null || !Number.isFinite(value) || value < 0) return '—';
-  return `${String(Math.round(value))} ms`;
-}
-
 function formatAgeMs(value: number | null): string {
   if (value === null || !Number.isFinite(value) || value < 0) return '—';
   if (value >= 60_000) return `${(value / 60_000).toFixed(1)} min`;
@@ -68,10 +65,10 @@ function stateStyles(state: FeedProviderState): { readonly bg: string; readonly 
 /* ============================================================================
    5. TARJETA POR PROVEEDOR
    ============================================================================ */
-const DetailRow: React.FC<{ readonly label: string; readonly value: string }> = ({ label, value }) => (
+const DetailRow: React.FC<{ readonly label: string; readonly value: string; readonly title?: string }> = ({ label, value, title }) => (
   <div className="flex items-baseline justify-between gap-3">
     <span className="text-[10.5px] uppercase tracking-wide text-[#787B86]">{label}</span>
-    <span className="font-mono-num text-[11.5px] font-semibold text-[#D1D4DC]">{value}</span>
+    <span title={title} className="font-mono-num text-[11.5px] font-semibold text-[#D1D4DC]">{value}</span>
   </div>
 );
 
@@ -81,10 +78,11 @@ const ProviderCard: React.FC<{
   readonly onReconnect: (provider: FeedProviderId) => void;
 }> = ({ provider, reconnecting, onReconnect }) => {
   const styles = stateStyles(provider.state);
-  const latencyLabel =
-    provider.latencyMs === null
-      ? '—'
-      : `${formatMs(provider.latencyMs)}${provider.latencyKind === null ? '' : provider.latencyKind === 'PROVIDER_EVENT_AGE' ? ' · evento' : ' · HTTP'}`;
+  const latency = presentMetric('FeedsHealthPulseProvider.latencyMs', provider.latencyMs, {
+    source: provider.id, sourceStatus: provider.state, invalid: provider.latencyMs !== null && provider.latencyMs < 0,
+  });
+  const latencyKind = provider.latencyKind === null ? '' : provider.latencyKind === 'PROVIDER_EVENT_AGE' ? ' · evento' : ' · HTTP';
+  const latencyLabel = latency.status === 'available' ? latency.text + latencyKind : latency.text;
   const symbolsLabel =
     provider.activeSymbolCount === null
       ? `${String(provider.subscribedSymbols.length)} suscriptos`
@@ -107,7 +105,7 @@ const ProviderCard: React.FC<{
       <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
         <DetailRow label="Región / Sesión" value={`${provider.region} · ${provider.sessionMode}`} />
         <DetailRow label="Conectado" value={provider.connected === null ? '—' : provider.connected ? 'SÍ' : 'NO'} />
-        <DetailRow label="Latencia" value={latencyLabel} />
+        <DetailRow label={latency.definition.shortLabel} value={latencyLabel} title={latency.tooltip} />
         <DetailRow label="Último tick" value={formatAgeMs(provider.lastTickAgeMs)} />
         <DetailRow label="Mensajes/min" value={formatCount(provider.messagesPerMinute)} />
         <DetailRow label="Símbolos" value={symbolsLabel} />
