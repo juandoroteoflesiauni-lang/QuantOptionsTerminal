@@ -1,0 +1,15 @@
+# Herramientas de frontend del proyecto.
+[mcp_servers.playwright]
+command = "cmd.exe"
+args = ["/d", "/c", "npx.cmd", "--yes", "@playwright/mcp@0.0.87", "--headless", "--isolated", "--browser=chrome", "--viewport-size=1440x900", "--block-service-workers", "--no-webmcp"]
+startup_timeout_sec = 45
+
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+
+[mcp_servers.chrome-devtools]
+command = "cmd.exe"
+args = ["/d", "/c", "npx.cmd", "--yes", "chrome-devtools-mcp@1.16.0", "--headless", "--isolated", "--viewport=1440x900", "--no-usage-statistics", "--no-performance-crux", "--no-file-navigations"]
+env = { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS = "1" }
+startup_timeout_sec = 45
+enabled = false
