@@ -2368,6 +2368,7 @@ export const StockDetailView: React.FC<{
             <div className="flex items-baseline gap-1.5 font-mono-num tabular-nums">
               <span
                 className="qot-summary-price rounded px-1"
+                data-available={Number.isFinite(contextInfo.spot)}
                 style={{
                   backgroundColor:
                     liveHeaderFlash === null
@@ -2803,7 +2804,7 @@ export const StockDetailView: React.FC<{
                           }
                           className={`rounded-full border px-2 py-0.5 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
                             highlightedLevel === level.id
-                              ? 'border-[#8B7CF6] bg-[#8B7CF6]/20 text-[var(--qot-fg)]'
+                              ? 'qot-selected border-[#8B7CF6] bg-[#8B7CF6]/20 text-[var(--qot-fg)]'
                               : 'border-[#232733] bg-[#0A0A0D] text-[var(--qot-muted)] hover:border-[#384468] hover:text-[var(--qot-fg)]'
                           }`}
                         >
@@ -2909,7 +2910,7 @@ export const StockDetailView: React.FC<{
             title={optionsEnabled ? 'Ir a Opciones' : 'Opciones habilitadas solo para US Stocks y GGAL'}
             className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-bold transition-colors ${
               optionsEnabled
-                ? 'bg-[#8B7CF6] text-[var(--qot-fg)] hover:bg-[#7A6AE8] cursor-pointer'
+                ? 'qot-primary bg-[#8B7CF6] text-[var(--qot-fg)] hover:bg-[#7A6AE8] cursor-pointer'
                 : 'cursor-not-allowed bg-[#16161D] text-[#525870]'
             }`}
           >
@@ -2946,7 +2947,7 @@ export const StockDetailView: React.FC<{
             }
             className={`inline-flex h-7 items-center justify-center rounded-[6px] border px-2 font-mono-num text-[11px] font-semibold transition-colors cursor-pointer ${
               chartFirst.debugModalOpen
-                ? 'border-[#8B7CF6] bg-[#8B7CF6]/20 text-[var(--qot-fg)]'
+                ? 'qot-selected border-[#8B7CF6] bg-[#8B7CF6]/20 text-[var(--qot-fg)]'
                 : 'border-[var(--qot-line)] bg-[var(--qot-raised)] text-[var(--qot-muted)] hover:border-[#8B7CF6] hover:text-[#C4B5FD]'
             }`}
           >
@@ -3463,7 +3464,7 @@ const ToolbarChip: React.FC<{
       disabled
         ? 'cursor-not-allowed border-[#1D1D29] bg-[#111118] text-[#525870]'
         : active
-          ? 'border-[#8B7CF6]/60 bg-[#8B7CF6]/20 text-white cursor-pointer'
+          ? 'qot-selected border-[#8B7CF6]/60 bg-[#8B7CF6]/20 text-white cursor-pointer'
           : 'border-[#252536] bg-[#14141F] text-[#848BA8] hover:border-[#3A3A54] hover:text-white cursor-pointer'
     }`}
   >

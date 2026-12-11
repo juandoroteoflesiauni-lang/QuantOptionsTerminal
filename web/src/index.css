@@ -22,34 +22,34 @@
   --fx-be: #F59E0B;
   --fx-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-  --bg-app: #08080D;
-  --bg-sidebar: #0C0C13;
-  --surface-1: #11111A;
-  --surface-2: #171722;
-  --surface-3: #1F1F2D;
-  --border-subtle: #1E1E2B;
-  --border-strong: #30303F;
-  --text-primary: #F3F3F9;
-  --text-secondary: #A4A4BA;
-  --text-tertiary: #6D6D84;
-  --accent-primary: #8B7CF6;
-  --accent-subtle: #241F48;
-  --pos-fg: #2EDC7E;
-  --pos-bg: #0E2F20;
-  --pos-border: #1C5C3C;
-  --neg-fg: #FF5C63;
-  --neg-bg: #331519;
-  --neg-border: #6C2931;
-  --warn-fg: #F5B544;
-  --warn-bg: #35280F;
-  --call-fg: #4BA3FF;
-  --call-tint: #0B1A2C;
-  --call-bg: #0F2641;
-  --put-fg: #E5558F;
-  --put-tint: #2A1124;
-  --put-bg: #3A1631;
-  --info-fg: #5B8CFF;
-  --info-bg: #14203D;
+  --bg-app: var(--qot-bg);
+  --bg-sidebar: var(--qot-panel);
+  --surface-1: var(--qot-panel);
+  --surface-2: #212121;
+  --surface-3: var(--qot-raised);
+  --border-subtle: var(--qot-line);
+  --border-strong: var(--qot-edge);
+  --text-primary: var(--qot-fg);
+  --text-secondary: var(--qot-muted);
+  --text-tertiary: var(--qot-missing);
+  --accent-primary: var(--qot-accent);
+  --accent-subtle: var(--qot-raised);
+  --pos-fg: var(--qot-price-up);
+  --pos-bg: #12291A;
+  --pos-border: #245933;
+  --neg-fg: var(--qot-price-down);
+  --neg-bg: #301715;
+  --neg-border: #70332E;
+  --warn-fg: var(--qot-alert);
+  --warn-bg: #32270E;
+  --call-fg: var(--qot-call);
+  --call-tint: #28261D;
+  --call-bg: #383528;
+  --put-fg: var(--qot-put);
+  --put-tint: #27232B;
+  --put-bg: #342F39;
+  --info-fg: #8ABAF1;
+  --info-bg: #172434;
 
   --heat-pos-1: #0E2F20;
   --heat-pos-2: #14472F;
@@ -75,10 +75,10 @@
   --gauge-range: #4A4A5C;
   --gauge-rich: #A88A2A;
 
-  --glass-bg: rgba(13, 17, 23, 0.94);
+  --glass-bg: rgb(23 23 23 / 96%);
 
-  --elev-1: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.40);
-  --elev-2: 0 8px 24px -8px rgba(0, 0, 0, 0.55);
+  --elev-1: none;
+  --elev-2: var(--qot-shadow);
   --elev-3: 0 16px 40px -12px rgba(0, 0, 0, 0.65), 0 2px 6px rgba(0, 0, 0, 0.40);
   --elev-4: 0 32px 80px -20px rgba(0, 0, 0, 0.75);
   --glow-accent: 0 0 0 1px #8B7CF6, 0 0 24px -4px rgba(139, 124, 246, 0.45);
@@ -178,13 +178,202 @@
   transform: scale(0.98);
 }
 
+/* Keep the existing light scheme, including dark-only option widgets, independent. */
+:root:not([data-theme="light"]) {
+  --fx-base: var(--qot-bg);
+  --fx-base-2: #101010;
+  --fx-panel: var(--qot-panel);
+  --fx-panel-2: #212121;
+  --fx-line: var(--qot-line);
+  --fx-line-strong: var(--qot-edge);
+  --fx-gain: var(--qot-price-up);
+  --fx-gain-2: var(--qot-price-up);
+  --fx-loss: var(--qot-price-down);
+  --fx-loss-2: #FF7166;
+  --fx-call: var(--qot-call);
+  --fx-call-2: #F2E4A0;
+  --fx-put: var(--qot-put);
+  --fx-put-2: #DEBEF0;
+  --fx-target: var(--info-fg);
+  --fx-be: var(--qot-alert);
+  --glow-accent: 0 0 0 1px var(--qot-edge);
+  --glow-pos: 0 0 0 1px var(--pos-border);
+  --glow-neg: 0 0 0 1px var(--neg-border);
+  accent-color: var(--qot-selected);
+
+  ::selection {
+    color: var(--qot-on-selected);
+    background: var(--qot-selected);
+  }
+  :is(.qot-market-header, .qot-main-nav) {
+    border-color: var(--qot-grid);
+  }
+  .qot-market-header {
+    background: var(--qot-bg);
+  }
+  .qot-market-header :is(.qot-avatar, kbd) {
+    background: var(--qot-raised);
+    border-color: var(--qot-edge);
+  }
+  .qot-market-header button:not(.qot-avatar) {
+    border-radius: 999px;
+  }
+  .qot-market-header button > svg,
+  .qot-main-nav button svg { color: inherit; }
+  .qot-main-nav nav button {
+    border-radius: 12px;
+    transition: background-color var(--qot-motion-fast), color var(--qot-motion-fast);
+  }
+  .qot-main-nav [aria-current="page"] {
+    border-color: transparent;
+    background-color: var(--qot-raised);
+    color: var(--qot-fg);
+  }
+  :is(.qot-main-nav, .qot-market-header, main) :focus-visible {
+    outline: 2px solid var(--qot-focus);
+    outline-offset: 2px;
+  }
+  .qc-card {
+    border-radius: 20px;
+    border-color: transparent;
+    background-image: none;
+  }
+  .qc-card-interactive:hover {
+    border-color: var(--qot-edge);
+    transform: none;
+  }
+  .qc-cta-primary {
+    color: var(--qot-on-selected);
+    background: var(--qot-selected);
+    box-shadow: none;
+  }
+  .qc-cta-primary:hover { background: var(--qot-accent); }
+}
+
+/* Compatibility with existing Tailwind literals. Exact utility tokens only, so
+   opacity variants, semantic heatmaps, hover and focus keep their own state. */
+@layer utilities {
+  :where(:root:not([data-theme="light"])) {
+    :is(
+      [class~="bg-[#090B10]"], [class~="bg-[#08080D]"], [class~="bg-[#0A0A0D]"],
+      [class~="bg-[#0B0B11]"], [class~="bg-[#0B0B12]"], [class~="bg-[#0B0D14]"],
+      [class~="bg-[#0B0E14]"], [class~="bg-[#0D0D14]"], [class~="bg-[#0F0F18]"]
+    ) { background-color: var(--qot-bg); }
+    :is(
+      [class~="bg-[#0D1017]"], [class~="bg-[#0E1118]"], [class~="bg-[#101218]"],
+      [class~="bg-[#111116]"], [class~="bg-[#111118]"], [class~="bg-[#11111A]"],
+      [class~="bg-[#12141A]"], [class~="bg-[#131722]"], [class~="bg-[#14141F]"],
+      [class~="bg-[#151928]"]
+    ) { background-color: var(--qot-panel); }
+    :is(
+      [class~="bg-[#16161D]"], [class~="bg-[#161622]"], [class~="bg-[#161922]"],
+      [class~="bg-[#161A25]"], [class~="bg-[#171722]"], [class~="bg-[#171724]"],
+      [class~="bg-[#181C27]"], [class~="bg-[#1A1A26]"], [class~="bg-[#1A1E29]"],
+      [class~="bg-[#10131E]"], [class~="bg-[#1A1F2C]"], [class~="bg-[#1C202B]"], [class~="bg-[#1F2433]"]
+    ) { background-color: var(--surface-2); }
+    :is(
+      [class~="bg-[#1E222D]"], [class~="bg-[#1D2230]"], [class~="bg-[#211B3A]"],
+      [class~="bg-[#171E2E]"], [class~="bg-[#1E1E2E]"]
+    ) { background-color: var(--qot-raised); }
+    :is(
+      [class~="border-[#181822]"], [class~="border-[#181824]"], [class~="border-[#1A1A26]"],
+      [class~="border-[#1B1B28]"], [class~="border-[#1C1C24]"], [class~="border-[#1D1D29]"],
+      [class~="border-[#1E1E2B]"], [class~="border-[#1E222D]"], [class~="border-[#1F1F2E]"],
+      [class~="border-[#222940]"], [class~="border-[#232733]"], [class~="border-[#252536]"],
+      [class~="border-[#262B3B]"]
+    ) { border-color: var(--qot-line); }
+    :is(
+      [class~="border-[#2A2E3D]"], [class~="border-[#2A2A3B]"], [class~="border-[#2B2E3E]"],
+      [class~="border-[#2D3242]"], [class~="border-[#2E3446]"], [class~="border-[#343B4F]"],
+      [class~="border-[#3A3A54]"]
+    ) { border-color: var(--qot-edge); }
+    :is(
+      [class~="text-[#FFFFFF]"], [class~="text-[#D1D4DC]"], [class~="text-[#E5E7EB]"],
+      [class~="text-[#ECEDEF]"], [class~="text-[#ECEDF2]"], [class~="text-[#F3F4F6]"]
+    ) { color: var(--qot-fg); }
+    :is(
+      [class~="text-[#CBD0E4]"], [class~="text-[#CBD5E1]"], [class~="text-[#D1D5DB]"],
+      [class~="text-[#E2E8F0]"]
+    ) { color: var(--qot-accent); }
+    :is(
+      [class~="text-[#787B86]"], [class~="text-[#7E85A3]"], [class~="text-[#848BA8]"],
+      [class~="text-[#8A8F9E]"], [class~="text-[#8E90A6]"], [class~="text-[#8E95B3]"],
+      [class~="text-[#94A3B8]"], [class~="text-[#9A9CA6]"], [class~="text-[#9CA3AF]"],
+      [class~="text-[#A2A8C2]"]
+    ) { color: var(--qot-muted); }
+    :is(
+      [class~="text-[#64748B]"], [class~="text-[#6B7280]"], [class~="text-[#6D6D84]"],
+      [class~="text-[#6D7282]"], [class~="text-[#7C8398]"], [class~="text-[#5D637A]"],
+      [class~="text-[#525870]"]
+    ) { color: var(--qot-missing); }
+    :is(
+      [class~="text-[#22C55E]"], [class~="text-[#2EDC7E]"], [class~="text-[#00D285]"]
+    ) { color: var(--qot-price-up); }
+    :is(
+      [class~="text-[#EF4444]"], [class~="text-[#F23645]"], [class~="text-[#FF5468]"],
+      [class~="text-[#FF5C63]"], [class~="text-[#FF4D6A]"]
+    ) { color: var(--qot-price-down); }
+    :is(
+      [class~="text-[#E5C76B]"], [class~="text-[#EAB308]"]
+    ) { color: var(--qot-call); }
+    [class~="text-[#C084FC]"] { color: var(--qot-put); }
+    [class~="bg-[#2B2819]"] { background-color: var(--call-bg); }
+    [class~="bg-[#261D30]"] { background-color: var(--put-bg); }
+    [class~="text-[#F5B544]"] { color: var(--qot-alert); }
+    [class~="bg-[#EAECEF]"] { background-color: var(--qot-selected); }
+    :is(
+      [class~="text-[#0B0E14]"], [class~="text-[#08080D]"]
+    ) { color: var(--qot-on-selected); }
+  }
+}
+
+:root:not([data-theme="light"]) {
+  :is(.qot-market-header, .qot-main-nav) button:not([aria-current]):hover {
+    background-color: var(--surface-2);
+    border-color: var(--qot-edge);
+  }
+  :is(.qot-market-header, .qot-main-nav) button:focus-visible { color: var(--qot-fg); }
+  .qot-market-header .qc-marquee-track button {
+    border-color: var(--qot-grid);
+    transition: background-color var(--qot-motion-fast), border-color var(--qot-motion-fast);
+  }
+  .qot-market-header .qc-marquee-track button:hover { border-color: var(--qot-edge); }
+  .qot-market-header [data-session-tone] { border-color: var(--qot-line); }
+  .qot-indicators-toggle span:first-child { color: inherit; }
+  .qot-toolbar-group .qot-primary { border-radius: 999px; }
+  .qot-toolbar-group .qot-primary:enabled,
+  .qot-context button[aria-pressed="true"],
+  .qot-selected, button[class~="bg-[var(--accent-primary)]"],
+  button[class~="hover:bg-[var(--accent-primary)]"]:hover,
+  button[class~="bg-[#8B7CF6]"] {
+    background: var(--qot-selected);
+    color: var(--qot-on-selected);
+    border-color: transparent;
+  }
+  .qot-toolbar-group .qot-primary:enabled:hover,
+  button[class~="bg-[#8B7CF6]"]:hover { background: var(--qot-accent); }
+  .qot-toolbar [aria-expanded="true"] + div { border-radius: 14px; }
+  .qot-toolbar .qot-selected { border-radius: 999px; }
+  .qot-toolbar :is(input, select), .qot-deck-grid input {
+    background: var(--surface-2);
+    color: var(--qot-fg);
+    border-color: var(--qot-edge);
+  }
+  .qot-deck-grid button[class~="bg-[#FF5468]"] { background: var(--qot-price-down); color: var(--qot-on-selected); }
+  .qot-deck-grid button[class~="bg-[#2EDC7E]"] { background: var(--qot-price-up); color: var(--qot-on-selected); }
+  .qot-main-nav [class~="bg-[#211B3A]"] { color: var(--qot-accent); }
+  .qot-module-panel { border-radius: 20px; border-color: transparent; }
+  .qot-module-panel:hover { border-color: var(--qot-line); }
+  :is(tbody tr, .perf-virtual-row)[class*="hover:bg-"]:hover { background-color: var(--surface-2); }
+}
+
 @keyframes tickFlashUp {
-  0% { background-color: rgba(46, 220, 126, 0.36); }
+  0% { background-color: color-mix(in srgb, var(--qot-price-up) 20%, transparent); }
   100% { background-color: transparent; }
 }
 
 @keyframes tickFlashDown {
-  0% { background-color: rgba(255, 92, 99, 0.36); }
+  0% { background-color: color-mix(in srgb, var(--qot-price-down) 20%, transparent); }
   100% { background-color: transparent; }
 }
 
@@ -194,7 +383,7 @@
 }
 
 @keyframes moduleCascade {
-  0% { opacity: 0; transform: translateY(8px); }
+  0% { opacity: 0; transform: translateY(4px); }
   100% { opacity: 1; transform: translateY(0); }
 }
 
@@ -204,20 +393,20 @@
 }
 
 .tick-up {
-  animation: tickFlashUp 600ms cubic-bezier(0, 0, 0.2, 1);
+  animation: tickFlashUp var(--qot-motion-panel) cubic-bezier(0, 0, 0.2, 1);
 }
 
 .tick-down {
-  animation: tickFlashDown 600ms cubic-bezier(0, 0, 0.2, 1);
+  animation: tickFlashDown var(--qot-motion-panel) cubic-bezier(0, 0, 0.2, 1);
 }
 
 .num-roll {
   display: inline-block;
-  animation: numberRoll 140ms cubic-bezier(0, 0, 0.2, 1);
+  animation: numberRoll var(--qot-motion-fast) cubic-bezier(0, 0, 0.2, 1);
 }
 
 .animate-module {
-  animation: moduleCascade 220ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: moduleCascade var(--qot-motion-state) var(--qot-ease-out) both;
 }
 
 .chart-line-draw {
@@ -309,11 +498,11 @@
 }
 
 .cell-flash-overlay[data-dir='up'] {
-  background-color: #22c55e;
+  background-color: var(--qot-price-up);
 }
 
 .cell-flash-overlay[data-dir='down'] {
-  background-color: #ef4444;
+  background-color: var(--qot-price-down);
 }
 
 @keyframes qc-chip-flash-up {
@@ -347,7 +536,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tick-up, .tick-down, .num-roll, .animate-module, .chart-line-draw, .qc-marquee-track {
+  .tick-up, .tick-down, .num-roll, .animate-module, .chart-line-draw, .qc-marquee-track,
+  .qc-chip-flash-up, .qc-chip-flash-down {
     animation: none !important;
   }
+  .qot-main-nav *, .qot-market-header *, #qot-main button, .qc-card, .qc-cta-primary {
+    transition-duration: 0s !important;
+  }
+  .cell-flash-overlay { visibility: hidden; }
 }

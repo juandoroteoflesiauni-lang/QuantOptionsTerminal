@@ -160,6 +160,90 @@ async function checkDrawer(page) {
   assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
 }
 
+async function checkDarkTheme(browser) {
+  const generator = fileURLToPath(new URL('./gen_dark_theme_fixture.py', import.meta.url));
+  const bytes = await readFile(new URL('../fixtures/dark_theme_reference.json', import.meta.url));
+  assert.deepEqual(execFileSync('python', [generator, '--stdout']), bytes);
+  const { css, plot, revealMs } = JSON.parse(bytes.toString('utf8'));
+  const { context, page, errors } = await openWorkspace(browser, reference.viewports[1], false);
+  try {
+    const color = (locator, property = 'backgroundColor') =>
+      locator.evaluate((element, key) => getComputedStyle(element)[key], property);
+    const snapshot = (name) => page.screenshot({ path: join(screenshotPath, name + '.png'), animations: 'disabled' });
+    const nav = page.locator('.qot-main-nav');
+    assert.equal(await color(nav), css.panel);
+    assert.equal(await color(nav.locator('[aria-current="page"]')), css.navSelection);
+    assert.equal(await color(page.locator('.qot-toolbar')), css.base);
+    const active = page.locator('.qot-timeframes [aria-pressed="true"]');
+    await active.hover();
+    assert.equal(await color(active), css.selected);
+    assert.equal(await color(active, 'color'), css.selectedInk);
+
+    // Inspect actual opaque pixels, independently of the CSS passed to the chart.
+    const counts = await page.locator('.qot-chart-plot canvas').evaluateAll((layers, expected) => {
+      const result = {};
+      for (const [name, [r, g, b]] of Object.entries(expected)) {
+        result[name] = 0;
+        for (const canvas of layers) {
+          if (!canvas.width || !canvas.height) continue;
+          const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i] === r && pixels[i + 1] === g && pixels[i + 2] === b && pixels[i + 3] === 255) result[name]++;
+          }
+        }
+      }
+      return result;
+    }, plot);
+    assert.ok(counts.background > 10000 && counts.up > 100 && counts.down > 100, JSON.stringify(counts));
+    await active.press('Tab');
+    const focus = page.locator('.qot-timeframes :focus-visible');
+    assert.equal(await color(focus, 'outlineStyle'), 'solid');
+    assert.equal(await color(focus, 'outlineColor'), css.selected);
+    const menu = page.getByRole('button', { name: /^Medias \d+$/ });
+    await menu.click();
+    assert.equal(await color(menu), css.selected);
+    assert.equal(await color(menu.locator('span').first(), 'color'), css.selectedInk);
+    await snapshot('menu');
+    await page.keyboard.press('Escape');
+    const toggle = page.getByRole('button', { name: 'Volatilidad DR-1 (C)', exact: true });
+    await toggle.click();
+    const panel = page.locator('#qot-right-dock');
+    assert.equal(await color(panel), css.panel);
+    assert.equal(await color(panel, 'animationName'), 'none');
+    await snapshot('panel');
+    await page.keyboard.press('Escape');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await toggle.click();
+    assert.equal(await color(panel, 'animationName'), 'qot-reveal');
+    assert.equal(await color(panel, 'animationDuration'), revealMs / 1000 + 's');
+    await page.keyboard.press('Escape');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Pantalla completa', exact: true }).click();
+    await page.waitForFunction(() => document.fullscreenElement !== null);
+    await snapshot('fullscreen');
+    await page.getByRole('button', { name: 'Salir de pantalla completa' }).click();
+    await page.waitForFunction(() => document.fullscreenElement === null);
+
+    await nav.getByRole('button', { name: 'Inicio', exact: true }).click();
+    await page.getByRole('button', { name: 'Expandir navegación', exact: true }).click();
+    assert.equal(await color(page.locator('.qot-module-panel').first()), css.panel);
+    await snapshot('home');
+    await nav.getByRole('button', { name: 'Opciones', exact: true }).click();
+    const options = page.locator('[data-qot-module-ready="opciones"]');
+    assert.equal(await color(options.locator('.qot-module-panel').first()), css.panel);
+    assert.equal(await color(options.locator('button.qot-selected').first()), css.selected);
+    await snapshot('options');
+    await nav.getByRole('button', { name: 'Monitor de mercados', exact: true }).click();
+    const monitor = page.locator('[data-qot-module-ready="monitoreo"]');
+    assert.equal(await color(monitor.locator('.qc-card').first()), css.panel);
+    await snapshot('monitor');
+    assert.deepEqual(errors, [], 'Theme page errors');
+    console.log('Dark theme | exact Canvas colors, selections, reduced motion, Home, Options and Monitor | OK');
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
 try {
   console.log('Playwright offline, Chromium ' + browser.version());
@@ -236,7 +320,7 @@ try {
             const pixels = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data;
             if (!pixels) return false;
             for (let i = 0; i < pixels.length; i += 4) {
-              if (pixels[i] === 105 && pixels[i + 1] === 218 && pixels[i + 2] === 180) return true;
+              if (pixels[i] === 52 && pixels[i + 1] === 199 && pixels[i + 2] === 88) return true;
             }
             return false;
           }));
@@ -263,10 +347,15 @@ try {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, [], 'No-data page errors');
+    const missing = page.locator('.qot-summary-price');
+    assert.equal(await missing.getAttribute('data-available'), 'false');
+    assert.equal(await missing.evaluate((element) =>
+      getComputedStyle(element).color === getComputedStyle(element.parentElement).color), true);
     console.log('No-data chart and feed error, Escape and focus restoration | OK');
   } finally {
     await context.close();
   }
+  await checkDarkTheme(browser);
 } finally {
   await browser.close();
 }

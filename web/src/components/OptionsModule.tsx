@@ -1,5 +1,5 @@
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   ChevronDown,
   ChevronRight,
@@ -884,6 +884,7 @@ export const OptionsModule: React.FC<{
   density,
   onOpenOrderTicket,
 }) => {
+  const reduceMotion = useReducedMotion();
   const selectedUnderlyingKey = parseOptionsUnderlyingKey(selectedUnderlying).key;
   const underlyingMeta = parseOptionsUnderlyingKey(selectedUnderlyingKey);
   const upperUnderlying = underlyingMeta.symbol;
@@ -2227,7 +2228,7 @@ export const OptionsModule: React.FC<{
       {/* =====================================================================
           1. HEADER DEL ACTIVO SUBYACENTE Y DATOS CLAVE
           ===================================================================== */}
-      <div className="rounded-[12px] bg-[#0D1017] border border-[#1E222D] px-5 py-3.5 flex flex-col gap-3 min-h-[168px]">
+      <div className="qot-module-panel rounded-[12px] bg-[#0D1017] border border-[#1E222D] px-5 py-3.5 flex flex-col gap-3 min-h-[168px]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-6">
             <div className="flex items-center gap-3">
@@ -2535,7 +2536,7 @@ export const OptionsModule: React.FC<{
                 title={meta ? `${meta.name} · ${meta.market} · ${meta.currency}` : symbol}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono-num font-semibold transition-colors cursor-pointer shrink-0 ${
                   active
-                    ? 'bg-[#211B3A] border-[#8B7CF6]/70 text-[#FFFFFF]'
+                    ? 'qot-selected bg-[#211B3A] border-[#8B7CF6]/70 text-[#FFFFFF]'
                     : 'bg-[#090B10] border-[#1E222D] text-[#9CA3AF] hover:text-[#FFFFFF] hover:border-[#2E3446]'
                 }`}
               >
@@ -2586,7 +2587,7 @@ export const OptionsModule: React.FC<{
                     <motion.span
                       layoutId="options-subview-pill"
                       className="absolute inset-0 rounded-full bg-[#EAECEF]"
-                      transition={{ duration: 0.4, ease: FX_EASE }}
+                      transition={{ duration: reduceMotion ? 0 : 0.16, ease: FX_EASE }}
                     />
                   )}
                   <span className="relative inline-flex items-center gap-1.5">
@@ -4767,7 +4768,7 @@ export const OptionsModule: React.FC<{
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.35, ease: FX_EASE }}
+            transition={{ duration: reduceMotion ? 0 : 0.2, ease: FX_EASE }}
           >
             {activeSubView === 'mapa' && (
               <ModuleLoadErrorBoundary

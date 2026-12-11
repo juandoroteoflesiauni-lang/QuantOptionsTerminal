@@ -22,7 +22,7 @@ export function connectChartTheme(
         textColor: muted,
         fontFamily: token('font-data'),
       },
-      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+      grid: { vertLines: { color: token('grid-vertical') }, horzLines: { color: grid } },
       crosshair: {
         vertLine: { color: muted, labelBackgroundColor: raised },
         horzLine: { color: muted, labelBackgroundColor: raised },

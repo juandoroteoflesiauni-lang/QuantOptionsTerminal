@@ -996,7 +996,7 @@ export default function App() {
                         onClick={() => setDensity(d)}
                         className={`px-2 py-0.5 rounded capitalize cursor-pointer ${
                           density === d
-                            ? 'bg-[var(--surface-3)] text-[var(--text-primary)] font-semibold'
+                            ? 'qot-selected bg-[var(--surface-3)] text-[var(--text-primary)] font-semibold'
                             : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
                         }`}
                       >
