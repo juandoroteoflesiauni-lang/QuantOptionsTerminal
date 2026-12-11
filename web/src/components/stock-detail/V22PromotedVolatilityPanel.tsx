@@ -1,24 +1,19 @@
 import React from 'react';
 import type { V22PromotedBundleDto } from '../../data/liveTypes';
-import { buildV22PromotedViewModel } from './v22PromotedViewModel';
+import { buildV22PromotedViewModel, V22_VRP_TONE_COLOR } from './v22PromotedViewModel';
 
 interface V22PromotedVolatilityPanelProps {
   readonly snapshot: V22PromotedBundleDto | null | undefined;
   readonly compact?: boolean;
+  readonly horizonControl?: React.ReactNode;
 }
 
 const BADGE = 'rounded-full border border-[#2B2E3E] bg-[#14141F] px-2 py-0.5 font-mono-num text-[10px]';
-const TONE = {
-  positive: 'text-[#2EDC7E]',
-  neutral: 'text-[#93C5FD]',
-  warning: 'text-[#F5B544]',
-  danger: 'text-[#FF5468]',
-  muted: 'text-[#9CA3AF]',
-} as const;
 
 export function V22PromotedVolatilityPanel({
   snapshot,
   compact = false,
+  horizonControl,
 }: V22PromotedVolatilityPanelProps): React.ReactElement {
   const vm = buildV22PromotedViewModel(snapshot);
   return (
@@ -33,10 +28,11 @@ export function V22PromotedVolatilityPanel({
         <summary className="cursor-pointer rounded-sm text-[12px] font-semibold focus-visible:outline focus-visible:outline-[#38BDF8]">
           Volatilidad Promovida v2-2
         </summary>
+        {horizonControl && <div className="mt-2">{horizonControl}</div>}
         <div className="mt-2 flex flex-wrap gap-1">
           <span className={BADGE + ' text-[#9CA3AF]'}>{vm.governanceStage}</span>
-          <span className={BADGE + ' ' + (vm.status === 'VALID' ? TONE.positive : TONE.muted)}>{vm.status}</span>
-          <span className={BADGE + ' ' + TONE[vm.regimeTone]}>VRP v2 · {vm.regime}</span>
+          <span className={BADGE} style={{ color: V22_VRP_TONE_COLOR[vm.status === 'VALID' ? 'positive' : 'muted'] }}>{vm.status}</span>
+          <span className={BADGE} style={{ color: V22_VRP_TONE_COLOR[vm.regimeTone] }}>VRP v2 · {vm.regime}</span>
         </div>
         {vm.stalenessFlag && (
           <p role="status" className="mt-2 text-[11px] text-[#F5B544]">Alerta de vigencia del modelo o de sus datos.</p>

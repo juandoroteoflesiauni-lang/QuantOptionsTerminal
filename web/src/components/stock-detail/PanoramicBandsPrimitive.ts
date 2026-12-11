@@ -1,6 +1,6 @@
 /**
  * Primitiva LWC v5 (`ISeriesPrimitive<Time>`) para renderizar bandas horizontales
- * `HVN` / `LVN` y gatillos opcionales OHLCV (`FVG`/`IFVG` + `Liquidity Sweeps`)
+ * `HVN` / `LVN`, gatillos opcionales OHLCV y el corredor promovido v2-2
  * en `PanoramicPriceChart` sin contribuir jamás al autoescalado del eje derecho
  * (`autoscaleInfo(): null`).
  */
@@ -19,6 +19,7 @@ import type {
   LiquiditySweepEventDto,
   VolumeProfileNodeZoneDto,
 } from '../../data/liveTypes.js';
+import { V22_EMPTY_VALUE, type V22ChartOverlay } from './v22PromotedViewModel.js';
 
 export const HVN_BAND_FILL_COLOR = 'rgba(56, 189, 248, 0.09)';
 export const HVN_BAND_BORDER_COLOR = 'rgba(56, 189, 248, 0.28)';
@@ -61,6 +62,132 @@ export function computeClippedBandLabelY(
   return Math.min(clippedBottom - 3, clippedTop + BAND_LABEL_TOP_PADDING_PX);
 }
 
+const V22_LEVEL_STYLE = {
+  p05: { alpha: 0.8, dash: [] },
+  p10: { alpha: 0.55, dash: [4, 4] },
+  p25: { alpha: 0.7, dash: [] },
+  p50: { alpha: 0.9, dash: [1, 3] },
+  p75: { alpha: 0.7, dash: [] },
+  p90: { alpha: 0.55, dash: [4, 4] },
+  p95: { alpha: 0.8, dash: [] },
+};
+
+function drawV22Projection(
+  target: Parameters<IPrimitivePaneRenderer['draw']>[0],
+  series: SeriesAttachedParameter<Time, SeriesType>['series'],
+  overlay: V22ChartOverlay,
+): void {
+  target.useMediaCoordinateSpace(({ context, mediaSize: { width, height } }) => {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 48 || height < 34) return;
+
+    const project = (price: number | null): number | null => {
+      if (price === null || !Number.isFinite(price) || price <= 0) return null;
+      const y = series.priceToCoordinate(price);
+      return y !== null && Number.isFinite(y) ? y : null;
+    };
+    const quantiles = overlay.quantiles.flatMap(({ label, price }) => {
+      if (price === null) return [];
+      const y = project(price);
+      return y === null ? [] : [{
+        label,
+        text: `${label} $${price.toFixed(2)}`,
+        y,
+        color: overlay.regimeColor,
+        lineWidth: 1,
+        ...V22_LEVEL_STYLE[label],
+      }];
+    });
+    const pct = (value: number | null) => value === null ? V22_EMPTY_VALUE : `${(value * 100).toFixed(2)}%`;
+    const barrierPrice = overlay.barrierPrice;
+    const barrierY = project(barrierPrice);
+    const barrier = barrierPrice !== null && barrierY !== null ? {
+      text: `v2-2 ${overlay.horizon}D +1σ BGK ${pct(overlay.pTouch)} ($${barrierPrice.toFixed(2)})`,
+      y: barrierY,
+      color: '#FDE68A',
+      lineWidth: 2,
+      alpha: 1,
+      dash: [6, 3],
+    } : null;
+    const levels = barrier === null ? quantiles : [barrier, ...quantiles];
+    if (levels.length === 0) return;
+
+    const right = width - 6;
+    const left = Math.max(6, right - Math.min(380, Math.max(280, width * 0.38)));
+    const boxWidth = right - left;
+    const lineEnd = left + boxWidth * 0.36;
+    const labelX = lineEnd + 6;
+    const clipY = (y: number) => Math.max(0, Math.min(height, y));
+
+    context.save();
+    context.fillStyle = overlay.regimeColor;
+    for (const [low, high, alpha] of [['p05', 'p95', 0.09], ['p25', 'p75', 0.16]] as const) {
+      const lowY = quantiles.find(point => point.label === low)?.y;
+      const highY = quantiles.find(point => point.label === high)?.y;
+      if (lowY === undefined || highY === undefined) continue;
+      const top = clipY(Math.min(lowY, highY));
+      const bottom = clipY(Math.max(lowY, highY));
+      if (bottom <= top) continue;
+      context.globalAlpha = alpha;
+      context.fillRect(left, top, boxWidth, bottom - top);
+    }
+
+    const firstBaseline = 44;
+    const lastBaseline = height - 4;
+    const spacing = 14;
+    const capacity = Math.max(0, Math.floor((lastBaseline - firstBaseline) / spacing) + 1);
+    const labels = levels.slice(0, capacity).sort((a, b) => a.y - b.y);
+    const labelBaselines = new Map<(typeof levels)[number], number>();
+    let minBaseline = firstBaseline;
+    labels.forEach((level, index) => {
+      const maxBaseline = lastBaseline - (labels.length - index - 1) * spacing;
+      const baseline = Math.min(maxBaseline, Math.max(minBaseline, level.y + 3));
+      labelBaselines.set(level, baseline);
+      minBaseline = baseline + spacing;
+    });
+
+    for (const level of levels) {
+      const baseline = labelBaselines.get(level);
+      const y = clipY(level.y);
+      const visible = y === level.y;
+      context.globalAlpha = level.alpha;
+      context.strokeStyle = level.color;
+      context.lineWidth = level.lineWidth;
+      context.setLineDash(level.dash);
+      context.beginPath();
+      if (visible) {
+        context.moveTo(left, y);
+        context.lineTo(right, y);
+      }
+      if (baseline !== undefined) {
+        context.moveTo(lineEnd, y);
+        context.lineTo(labelX - 2, baseline - 3);
+      }
+      context.stroke();
+    }
+
+    context.globalAlpha = 1;
+    context.font = "10px 'Geist Mono', ui-monospace, SFMono-Regular, monospace";
+    for (const [level, baseline] of labelBaselines) {
+      const direction = level.y < 0 ? ' ↑' : level.y > height ? ' ↓' : '';
+      const text = level.text + direction;
+      const maxWidth = right - labelX;
+      if (maxWidth <= 0) continue;
+      context.fillStyle = '#10131E';
+      context.fillRect(labelX - 2, baseline - 10, Math.min(maxWidth, context.measureText(text).width) + 4, 13);
+      context.fillStyle = level.color;
+      context.fillText(text, labelX, baseline, maxWidth);
+    }
+
+    context.fillStyle = '#10131E';
+    context.fillRect(left, 3, boxWidth, 29);
+    context.fillStyle = overlay.regimeColor;
+    context.fillText(`v2-2 ${overlay.horizon}D · VRP v2 · ${overlay.regime}`, left + 4, 14, boxWidth - 8);
+    context.fillStyle = '#CBD5E1';
+    context.fillText(`Vol. an. ${pct(overlay.annualizedVol)} / Sigma H ${pct(overlay.horizonSigma)}`, left + 4, 27, boxWidth - 8);
+    context.restore();
+  });
+}
+
 export interface PanoramicBandsDrawState {
   readonly enabled: boolean;
   readonly tickSize: number | null;
@@ -69,6 +196,7 @@ export interface PanoramicBandsDrawState {
   readonly triggersEnabled?: boolean;
   readonly triggerZones?: readonly IntradayTriggerZoneDto[];
   readonly sweepMarkers?: readonly LiquiditySweepEventDto[];
+  readonly v22Overlay?: V22ChartOverlay | null;
 }
 
 export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
@@ -97,6 +225,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
     const nextTriggerZones = next.triggerZones ?? this.state.triggerZones ?? [];
     const nextSweeps = next.sweepMarkers ?? this.state.sweepMarkers ?? [];
     const nextTriggersEnabled = next.triggersEnabled ?? this.state.triggersEnabled ?? false;
+    const nextV22Overlay = next.v22Overlay === undefined ? this.state.v22Overlay ?? null : next.v22Overlay;
     if (
       this.state.enabled === next.enabled &&
       this.state.tickSize === next.tickSize &&
@@ -104,7 +233,8 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       this.state.lvnZones === next.lvnZones &&
       (this.state.triggersEnabled ?? false) === nextTriggersEnabled &&
       (this.state.triggerZones ?? []) === nextTriggerZones &&
-      (this.state.sweepMarkers ?? []) === nextSweeps
+      (this.state.sweepMarkers ?? []) === nextSweeps &&
+      (this.state.v22Overlay ?? null) === nextV22Overlay
     ) {
       return;
     }
@@ -113,6 +243,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       triggersEnabled: nextTriggersEnabled,
       triggerZones: nextTriggerZones,
       sweepMarkers: nextSweeps,
+      v22Overlay: nextV22Overlay,
     };
     this.cachedSignature = '';
     this.param?.requestUpdate();
@@ -130,6 +261,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
           : (this.state.triggersEnabled ?? false),
       triggerZones: partial.triggerZones ?? this.state.triggerZones ?? [],
       sweepMarkers: partial.sweepMarkers ?? this.state.sweepMarkers ?? [],
+      v22Overlay: partial.v22Overlay === undefined ? this.state.v22Overlay ?? null : partial.v22Overlay,
     });
   }
 
@@ -158,10 +290,11 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       triggersEnabled = false,
       triggerZones = [],
       sweepMarkers = [],
+      v22Overlay = null,
     } = this.state;
     const hasBands = enabled && (hvnZones.length > 0 || lvnZones.length > 0);
     const hasTriggers = triggersEnabled && (triggerZones.length > 0 || sweepMarkers.length > 0);
-    if (param === null || (!hasBands && !hasTriggers)) {
+    if (param === null || (!hasBands && !hasTriggers && v22Overlay === null)) {
       if (this.cachedViews.length > 0) {
         this.cachedViews = [];
         this.cachedSignature = '';
@@ -169,7 +302,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       return this.cachedViews;
     }
 
-    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}`;
+    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${String(v22Overlay !== null)}`;
     if (this.cachedViews.length === 1 && this.cachedSignature === sig) {
       return this.cachedViews;
     }
@@ -358,6 +491,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
             }
           }
         });
+        if (this.state.v22Overlay) drawV22Projection(target, param.series, this.state.v22Overlay);
       },
     };
 

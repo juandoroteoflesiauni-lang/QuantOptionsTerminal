@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   V22_PRODUCTION_2026_11_24,
   type V22PromotedBundleDto as CoreBundle,
   type V22PromotedDto as CoreDto,
 } from '../src/core/volatility/index.js';
 import type { V22PromotedBundleDto, V22PromotedDto } from '../web/src/data/liveTypes.js';
-import { buildV22PromotedViewModel } from '../web/src/components/stock-detail/v22PromotedViewModel.js';
+import { buildV22ChartOverlay, buildV22PromotedViewModel } from '../web/src/components/stock-detail/v22PromotedViewModel.js';
+import { PanoramicBandsPrimitive } from '../web/src/components/stock-detail/PanoramicBandsPrimitive.js';
 
 interface Forecast {
   readonly dailyVarianceForecast: number;
@@ -175,6 +176,203 @@ describe('v2-2 promoted volatility view model', () => {
     expectMissing(vm.h5);
     expect(vm.h2.asOfUtc).toBe('—');
     expect(JSON.stringify(vm)).not.toMatch(/\b(?:NaN|Infinity)\b/);
+  });
+});
+
+describe('v2-2 chart projection view model', () => {
+  // Python Decimal.exp (50 digits) from the fixture's independent p50 and horizonSigma.
+  const barriers = { 2: 104.74808121662778, 5: 108.66497245057434 };
+
+  it.each([[2, '2D'], [5, '5D']] as const)('projects the Python reference for %iD', (horizon, mode) => {
+    const snapshot = bundle(valid, post.forecasts);
+    const overlay = buildV22ChartOverlay(snapshot, mode);
+    if (overlay === null) throw new Error('Missing projection');
+    const forecast = post.forecasts[horizon];
+    expect(overlay.horizon).toBe(horizon);
+    expect(overlay.quantiles).toEqual(forecast.gauss.map((q, i) => ({ label: labels[i], price: q.price })));
+    expect(overlay.annualizedVol).toBeCloseTo(forecast.annualizedVol, 9);
+    expect(overlay.horizonSigma).toBeCloseTo(forecast.horizonSigma, 9);
+    expect(overlay.pTouch).toBeCloseTo(forecast.bgk, 9);
+    expect(overlay.barrierPrice).toBeCloseTo(barriers[horizon], 9);
+  });
+
+  it('uses the snapshot multiplier and preserves the frozen regimes and metadata', () => {
+    const stale = reference.cases.staleFlag.expected;
+    const overlays = post.regimes.map(test => buildV22ChartOverlay(
+      bundle({ ...stale, regimeLabel: test.expectedRegime }, test.forecasts), '5D',
+    ));
+    expect(overlays.map(overlay => [overlay?.regime, overlay?.regimeTone, overlay?.regimeColor])).toEqual([
+      ['ELEVATED_VRP', 'positive', '#2EDC7E'],
+      ['NEUTRAL_VRP', 'neutral', '#93C5FD'],
+      ['COMPRESSED_VRP', 'warning', '#F5B544'],
+      ['STRESS_INVERTED', 'danger', '#FF5468'],
+      ['UNAVAILABLE', 'muted', '#9CA3AF'],
+    ]);
+    for (const overlay of overlays) {
+      expect(overlay).toMatchObject({
+        status: stale.status, stalenessFlag: true, reasonLabel: 'El historial de ORATS está desactualizado.',
+      });
+    }
+    const snapshot = Object.freeze({
+      ...bundle(valid, post.forecasts),
+      bgkBarrierSigmaMultiplier: 2 as V22PromotedBundleDto['bgkBarrierSigmaMultiplier'],
+    });
+    expect(buildV22ChartOverlay(snapshot, '2D')?.barrierPrice).toBeCloseTo(109.7216051856525, 9);
+  });
+
+  it('hides OFF and unavailable prices without borrowing from the other horizon', () => {
+    const snapshot = bundle(valid, post.forecasts);
+    expect(buildV22ChartOverlay(snapshot, 'OFF')).toBeNull();
+    expect(buildV22ChartOverlay(null, '2D')).toBeNull();
+    expect(buildV22ChartOverlay(undefined, '5D')).toBeNull();
+    const mixed = Object.freeze({ ...snapshot, h2: bundle(unsupported).h2 });
+    expect(buildV22ChartOverlay(mixed, '2D')).toBeNull();
+    expect(buildV22ChartOverlay(mixed, '5D')?.barrierPrice).toBeCloseTo(barriers[5], 9);
+  });
+
+  it('preserves partial quantiles and rejects missing p50 and nonfinite metrics', () => {
+    const snapshot = bundle(valid, post.forecasts);
+    const h2 = Object.freeze({
+      ...snapshot.h2, value: NaN, bgk_zero_eod_p_touch: Infinity,
+      gauss_quantiles: Object.freeze([
+        { probability: 0.05, log_return: NaN, price: Infinity },
+        { probability: 0.10, log_return: NaN, price: 0 },
+        { probability: 0.25, log_return: NaN, price: -1 },
+        { probability: 0.75, log_return: NaN, price: NaN },
+        { probability: 0.95, log_return: NaN, price: 110 },
+      ]),
+    });
+    expect(buildV22ChartOverlay(Object.freeze({ ...snapshot, h2 }), '2D')).toMatchObject({
+      quantiles: labels.map(label => ({ label, price: label === 'p95' ? 110 : null })),
+      annualizedVol: null, horizonSigma: null, barrierPrice: null, pTouch: null,
+    });
+    const finiteVariance = Object.freeze({ ...h2, value: snapshot.h2.value });
+    expect(buildV22ChartOverlay({ ...snapshot, h2: finiteVariance }, '2D')).toMatchObject({
+      horizonSigma: post.forecasts[2].horizonSigma, barrierPrice: null,
+    });
+  });
+
+  it.each([NaN, Infinity, -1, 0, Number.MAX_VALUE])('omits the barrier when multiplier %s is unusable', multiplier => {
+    const snapshot = {
+      ...bundle(valid, post.forecasts),
+      bgkBarrierSigmaMultiplier: multiplier as V22PromotedBundleDto['bgkBarrierSigmaMultiplier'],
+    };
+    expect(buildV22ChartOverlay(snapshot, '2D')?.barrierPrice).toBeNull();
+  });
+
+  it.each([[-0.01, null], [0, 0], [1, 1], [1.01, null]] as const)('validates the BGK probability %s independently', (pTouch, expected) => {
+    const snapshot = bundle(valid, post.forecasts);
+    const h2 = { ...snapshot.h2, bgk_zero_eod_p_touch: pTouch };
+    const overlay = buildV22ChartOverlay({ ...snapshot, h2 }, '2D');
+    expect(overlay?.pTouch).toBe(expected);
+    expect(overlay?.barrierPrice).toBeCloseTo(barriers[2], 9);
+  });
+});
+
+function attachProjection(priceToCoordinate: (price: number) => number | null) {
+  const primitive = new PanoramicBandsPrimitive();
+  const requestUpdate = vi.fn();
+  primitive.attached({
+    chart: {}, series: { priceToCoordinate }, requestUpdate,
+  } as unknown as Parameters<PanoramicBandsPrimitive['attached']>[0]);
+  const context = {
+    beginPath: vi.fn(), save: vi.fn(), restore: vi.fn(), stroke: vi.fn(),
+    fillRect: vi.fn<(x: number, y: number, width: number, height: number) => void>(),
+    fillText: vi.fn<(text: string, x: number, y: number, maxWidth: number) => void>(),
+    moveTo: vi.fn<(x: number, y: number) => void>(),
+    lineTo: vi.fn<(x: number, y: number) => void>(),
+    measureText: (text: string) => ({ width: text.length * 6 }),
+    setLineDash: vi.fn(),
+  };
+  const draw = (width = 800, height = 160) => {
+    const renderer = primitive.paneViews()[0]?.renderer();
+    if (renderer == null) return;
+    type Target = Parameters<typeof renderer.draw>[0];
+    renderer.draw({
+      useMediaCoordinateSpace: (fn: (scope: { context: unknown; mediaSize: { width: number; height: number } }) => void) => {
+        fn({ context, mediaSize: { width, height } });
+      },
+    } as unknown as Target);
+  };
+  return { primitive, context, draw, requestUpdate };
+}
+
+describe('v2-2 projection on PanoramicBandsPrimitive', () => {
+  it('draws both bands, all seven distinct labels and the barrier with no autoscale contribution', () => {
+    const width = 800;
+    const height = 160;
+    const { primitive, context, draw, requestUpdate } = attachProjection(price => {
+      if (price < 94) return height + 7;
+      if (price > 107) return -20;
+      return 80 - (price - 100) / 2;
+    });
+    const snapshot = bundle(valid, post.forecasts);
+    const overlay = buildV22ChartOverlay(snapshot, '2D');
+    expect(primitive.autoscaleInfo()).toBeNull();
+    expect(primitive.paneViews()).toHaveLength(0);
+    primitive.patchState({ v22Overlay: overlay });
+    expect(primitive.autoscaleInfo()).toBeNull();
+    expect(primitive.paneViews()).toHaveLength(1);
+    draw(width, height);
+
+    const text = context.fillText.mock.calls.map(([label]) => label);
+    for (const [i, q] of post.forecasts[2].gauss.entries()) {
+      const label = labels[i];
+      if (label === undefined || q.price === null) throw new Error('Missing GAUSS reference price');
+      expect(text).toEqual(expect.arrayContaining([expect.stringContaining(`${label} $${q.price.toFixed(2)}`)]));
+    }
+    expect(text).toContain(`v2-2 2D +1σ BGK ${pct(post.forecasts[2].bgk)} ($104.75)`);
+    expect(text).toContain('v2-2 2D · VRP v2 · ELEVATED_VRP');
+    expect(text).toContain(`Vol. an. ${pct(post.forecasts[2].annualizedVol)} / Sigma H ${pct(post.forecasts[2].horizonSigma)}`);
+    expect(context.setLineDash).toHaveBeenCalledWith([1, 3]);
+    expect(context.setLineDash).toHaveBeenCalledWith([6, 3]);
+
+    const [outer, inner] = context.fillRect.mock.calls;
+    expect(outer?.[0]).toBeGreaterThan(width / 2);
+    expect(outer?.[1]).toBe(0);
+    expect(outer?.[3]).toBe(height);
+    expect(inner?.[1]).toBeGreaterThan(0);
+    expect(inner?.[3]).toBeLessThan(height);
+    const baselines = context.fillText.mock.calls.slice(0, 8).map(([, x, y, maxWidth]) => {
+      expect(x).toBeGreaterThan(width / 2);
+      expect(x + maxWidth).toBeLessThanOrEqual(width);
+      return y;
+    });
+    expect(baselines).toHaveLength(8);
+    for (const [i, y] of baselines.entries()) {
+      expect(y).toBeGreaterThanOrEqual(44);
+      expect(y).toBeLessThan(height);
+      if (i > 0) expect(y - (baselines[i - 1] ?? NaN)).toBeGreaterThanOrEqual(14);
+    }
+
+    primitive.patchState({ v22Overlay: buildV22ChartOverlay(snapshot, '5D') });
+    context.fillText.mockClear();
+    draw();
+    expect(context.fillText.mock.calls.some(([text]) => text.startsWith('v2-2 5D +1σ BGK'))).toBe(true);
+    expect(primitive.autoscaleInfo()).toBeNull();
+    primitive.patchState({ v22Overlay: null });
+    expect(primitive.paneViews()).toHaveLength(0);
+    expect(primitive.autoscaleInfo()).toBeNull();
+    expect(requestUpdate).toHaveBeenCalledTimes(3);
+  });
+
+  it('skips nonfinite coordinates and keeps a valid barrier with an honest missing probability', () => {
+    const { primitive, context, draw } = attachProjection(price => price < 99 ? NaN : 72);
+    const snapshot = bundle(valid, post.forecasts);
+    const h2 = { ...snapshot.h2, bgk_zero_eod_p_touch: NaN };
+    primitive.patchState({ v22Overlay: buildV22ChartOverlay({ ...snapshot, h2 }, '2D') });
+    draw();
+    const text = context.fillText.mock.calls.map(([label]) => label);
+    expect(text).toContain('v2-2 2D +1σ BGK — ($104.75)');
+    expect(text.some(label => label.startsWith('p05 '))).toBe(false);
+    expect(text.join(' ')).not.toMatch(/\b(?:NaN|Infinity)\b/);
+    for (const args of [...context.fillRect.mock.calls, ...context.moveTo.mock.calls, ...context.lineTo.mock.calls]) {
+      expect(args.every(Number.isFinite)).toBe(true);
+    }
+    context.fillText.mockClear();
+    draw(NaN);
+    draw(800, Infinity);
+    expect(context.fillText).not.toHaveBeenCalled();
   });
 });
 

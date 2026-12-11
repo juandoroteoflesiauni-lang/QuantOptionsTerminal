@@ -20,6 +20,17 @@ const VRP_TONE = {
   UNAVAILABLE: 'muted',
 } as const satisfies Record<V22VrpRegime, string>;
 
+export const V22_VRP_TONE_COLOR = {
+  positive: '#2EDC7E',
+  neutral: '#93C5FD',
+  warning: '#F5B544',
+  danger: '#FF5468',
+  muted: '#9CA3AF',
+} as const satisfies Record<(typeof VRP_TONE)[V22VrpRegime], string>;
+
+export const V22_OVERLAY_MODES = ['OFF', '2D', '5D'] as const;
+export type V22OverlayMode = (typeof V22_OVERLAY_MODES)[number];
+
 const REASON_LABELS: Readonly<Partial<Record<string, string>>> = {
   BYMA_LITE: 'La volatilidad promovida no está disponible para BYMA Lite.',
   SYMBOL_LEVEL_UNAVAILABLE: 'El símbolo carece de un nivel de varianza para esta añada.',
@@ -71,14 +82,10 @@ function horizonView(horizon: 2 | 5, dto: V22PromotedDto | undefined) {
   };
 }
 
-export function buildV22PromotedViewModel(bundle: V22PromotedBundleDto | null | undefined) {
-  const h2 = horizonView(2, bundle?.h2);
-  const h5 = horizonView(5, bundle?.h5);
+function promotedMetadata(bundle: V22PromotedBundleDto | null | undefined) {
   const regime = bundle?.h2.regime_label ?? bundle?.regimeLabel ?? 'UNAVAILABLE';
   const reasonCode = bundle?.reasonCode ?? V22_EMPTY_VALUE;
   return {
-    h2,
-    h5,
     status: bundle?.status ?? 'UNAVAILABLE',
     regime,
     regimeTone: VRP_TONE[regime],
@@ -87,6 +94,51 @@ export function buildV22PromotedViewModel(bundle: V22PromotedBundleDto | null | 
       : bundle == null ? 'Snapshot de volatilidad promovida no disponible.'
         : Object.prototype.hasOwnProperty.call(REASON_LABELS, reasonCode) ? REASON_LABELS[reasonCode] : reasonCode,
     governanceStage: 'PROMOTED_SEALED_HOLDOUT' as const,
-    stalenessFlag: h2.stalenessFlag || h5.stalenessFlag,
+    stalenessFlag: bundle?.h2.staleness_flag === true || bundle?.h5.staleness_flag === true,
   };
 }
+
+export function buildV22PromotedViewModel(bundle: V22PromotedBundleDto | null | undefined) {
+  return {
+    ...promotedMetadata(bundle),
+    h2: horizonView(2, bundle?.h2),
+    h5: horizonView(5, bundle?.h5),
+  };
+}
+
+function positiveFinite(value: number | null | undefined): number | null {
+  return finite(value) && value > 0 ? value : null;
+}
+
+export function buildV22ChartOverlay(bundle: V22PromotedBundleDto | null | undefined, mode: V22OverlayMode) {
+  if (bundle == null || mode === 'OFF') return null;
+  const horizon = mode === '2D' ? 2 : 5;
+  const dto = horizon === 2 ? bundle.h2 : bundle.h5;
+  const quantiles = GAUSS_QUANTILES.map(({ label, probability }) => ({
+    label,
+    price: positiveFinite(dto.gauss_quantiles.find(point => point.probability === probability)?.price),
+  }));
+  if (quantiles.every(point => point.price === null)) return null;
+
+  const variance = positiveFinite(dto.value);
+  const annualizedVol = variance === null ? null : positiveFinite(Math.sqrt(252 * variance));
+  const horizonSigma = variance === null ? null : positiveFinite(Math.sqrt(horizon * variance));
+  const spot = quantiles.find(point => point.label === 'p50')?.price ?? null;
+  const multiplier = positiveFinite(bundle.bgkBarrierSigmaMultiplier);
+  const pTouch = dto.bgk_zero_eod_p_touch;
+  const metadata = promotedMetadata(bundle);
+  return {
+    ...metadata,
+    regimeColor: V22_VRP_TONE_COLOR[metadata.regimeTone],
+    horizon,
+    quantiles,
+    annualizedVol,
+    horizonSigma,
+    barrierPrice: spot === null || horizonSigma === null || multiplier === null
+      ? null
+      : positiveFinite(spot * Math.exp(multiplier * horizonSigma)),
+    pTouch: finite(pTouch) && pTouch >= 0 && pTouch <= 1 ? pTouch : null,
+  };
+}
+
+export type V22ChartOverlay = NonNullable<ReturnType<typeof buildV22ChartOverlay>>;

@@ -113,6 +113,12 @@ import {
 import { InstitutionalAvwapContextPanel } from './stock-detail/InstitutionalAvwapContextPanel';
 import { Dr7ConfluencePanel } from './stock-detail/Dr7ConfluencePanel';
 import { PreTradeGuardrailPanel } from './stock-detail/PreTradeGuardrailPanel';
+import {
+  buildV22ChartOverlay,
+  V22_OVERLAY_MODES,
+  type V22ChartOverlay,
+  type V22OverlayMode,
+} from './stock-detail/v22PromotedViewModel';
 const V22PromotedVolatilityPanel = React.lazy(
   () => import('./stock-detail/V22PromotedVolatilityPanel'),
 );
@@ -577,6 +583,7 @@ export const StockDetailView: React.FC<{
   const [highlightedLevel, setHighlightedLevel] = useState<HighlightLevelId>(null);
   const [vpHorizon, setVpHorizon] = useState<VolumeProfileHorizon>('252R');
   const [showVpNodes, setShowVpNodes] = useState<boolean>(true);
+  const [v22HorizonMode, setV22HorizonMode] = useState<V22OverlayMode>('2D');
   const [intradayTriggersEnabled, setIntradayTriggersEnabled] = useState<boolean>(false);
   const [instAvwapFocusedAnchorId, setInstAvwapFocusedAnchorId] = useState<string | null>(null);
   const [instAvwapShowFocusedBands, setInstAvwapShowFocusedBands] = useState<boolean>(true);
@@ -2047,6 +2054,30 @@ export const StockDetailView: React.FC<{
   const activeV22Snapshot = isArMarket
     ? (stockDetail?.v22PromotedVolatility ?? null)
     : (usSnap?.v22PromotedVolatility ?? null);
+  const v22Overlay = useMemo(
+    () => buildV22ChartOverlay(activeV22Snapshot, v22HorizonMode),
+    [activeV22Snapshot, v22HorizonMode],
+  );
+  const v22HorizonControl = (
+    <div role="group" aria-label="Horizonte de proyección v2-2" className="flex flex-wrap items-center gap-1">
+      <span className="mr-0.5 text-[11px] text-[#94A3B8]">Proyección v2-2</span>
+      {V22_OVERLAY_MODES.map(mode => (
+        <button
+          key={mode}
+          type="button"
+          aria-pressed={v22HorizonMode === mode}
+          onClick={() => setV22HorizonMode(mode)}
+          className={`h-6 rounded border px-1.5 font-mono-num text-[10px] focus-visible:outline focus-visible:outline-[#38BDF8] ${
+            v22HorizonMode === mode
+              ? 'border-[#8B7CF6]/60 bg-[#8B7CF6]/20 text-white'
+              : 'border-[#252536] bg-[#14141F] text-[#CBD0E4] hover:border-[#3A3A54]'
+          }`}
+        >
+          {mode}
+        </button>
+      ))}
+    </div>
+  );
   const activeDr1Snapshot = isArMarket
     ? (stockDetail?.dr1VolatilityContext ?? null)
     : (usSnap?.dr1VolatilityContext ?? null);
@@ -2687,6 +2718,7 @@ export const StockDetailView: React.FC<{
                       />
                     )}
                   </div>
+                  <div className="border-t border-[#222940] pt-2">{v22HorizonControl}</div>
                   <div className="space-y-1 border-t border-[#222940] pt-2">
                     <div className="text-[10px] text-[#787B86]">Resaltar nivel en gráfico</div>
                     <div className="flex flex-wrap gap-1">
@@ -2866,6 +2898,7 @@ export const StockDetailView: React.FC<{
               keyLevels={keyLevels}
               vpHorizon={vpHorizon}
               showVpNodes={showVpNodes}
+              v22Overlay={v22Overlay}
               intradayTriggersEnabled={intradayTriggersEnabled}
               vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
               highlightedLevel={highlightedLevel}
@@ -3229,7 +3262,7 @@ export const StockDetailView: React.FC<{
 
                 {chartFirst.dockTab === 'dr1' && (
                   <Suspense fallback={null}>
-                    <V22PromotedVolatilityPanel snapshot={activeV22Snapshot} compact />
+                    <V22PromotedVolatilityPanel snapshot={activeV22Snapshot} horizonControl={v22HorizonControl} compact />
                   </Suspense>
                 )}
 
@@ -3410,6 +3443,7 @@ const PanoramicPriceChart: React.FC<{
   readonly keyLevels: ChartKeyLevels;
   readonly vpHorizon: VolumeProfileHorizon;
   readonly showVpNodes: boolean;
+  readonly v22Overlay: V22ChartOverlay | null;
   readonly intradayTriggersEnabled: boolean;
   readonly vpLiveSeed: MultiHorizonVpLiveSeed | null;
   readonly highlightedLevel: HighlightLevelId;
@@ -3440,6 +3474,7 @@ const PanoramicPriceChart: React.FC<{
   keyLevels,
   vpHorizon,
   showVpNodes,
+  v22Overlay,
   intradayTriggersEnabled,
   vpLiveSeed,
   highlightedLevel,
@@ -3860,6 +3895,10 @@ const PanoramicPriceChart: React.FC<{
       timeScale: { timeVisible: timeframe !== '1D' && timeframe !== '1W', secondsVisible: false },
     });
   }, [timeframe]);
+
+  useEffect(() => {
+    bandsPrimitiveRef.current?.patchState({ v22Overlay: bundle.barsAvailable ? v22Overlay : null });
+  }, [bundle.barsAvailable, v22Overlay]);
 
   // Carga histórica: setData únicamente cuando cambian símbolo, moneda, timeframe o dataset histórico.
   useEffect(() => {
