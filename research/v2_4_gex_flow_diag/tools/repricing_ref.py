@@ -8,6 +8,7 @@ import json
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timezone
 from decimal import Context, Decimal, localcontext
+from fractions import Fraction
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -326,8 +327,13 @@ class ZeroGamma:
     selected: Decimal | None = None
 
 
-def zero_gamma(positions: tuple[Position, ...], grid: tuple[Decimal, ...]) -> ZeroGamma:
-    """Find sampled zeros and bracketed crossings on a caller-specified grid."""
+def zero_gamma(
+    positions: tuple[Position, ...], grid: tuple[Decimal, ...], *, spot_at_valuation: Decimal,
+) -> ZeroGamma:
+    """Select from sign-changing crossings of the frozen book on the given grid."""
+    if (not isinstance(spot_at_valuation, Decimal)
+            or not spot_at_valuation.is_finite() or spot_at_valuation <= 0):
+        raise ValueError("INVALID_VALUATION_SPOT")
     if (len(grid) < 2 or any(not s.is_finite() or s <= 0 for s in grid)
             or any(a >= b for a, b in zip(grid, grid[1:]))):
         raise ValueError("INVALID_SPOT_GRID")
@@ -355,18 +361,21 @@ def zero_gamma(positions: tuple[Position, ...], grid: tuple[Decimal, ...]) -> Ze
 
     with localcontext(Context(prec=PRECISION)):
         try:
-            return _grid_roots(curve, grid)
+            return _grid_roots(curve, grid, spot_at_valuation=spot_at_valuation)
         except ArithmeticError:
             return ZeroGamma("GAMMA_DID_NOT_CONVERGE")
 
 
-def _grid_roots(curve, grid: tuple[Decimal, ...]) -> ZeroGamma:
+def _grid_roots(curve, grid: tuple[Decimal, ...], *, spot_at_valuation: Decimal) -> ZeroGamma:
     samples = tuple(curve(s) for s in grid)
     if not any(samples):
         return ZeroGamma("UNRESOLVED_GRID")
     roots = []
+
     def slope_sign(s: Decimal) -> int:
-        bump = s * D("1e-7")
+        bump = min(s * D("1e-7"), s - grid[0], grid[-1] - s)
+        if s + bump / 2 == s or s - bump / 2 == s:
+            return 0
         coarse = (curve(s + bump) - curve(s - bump)) / (2 * bump)
         fine = (curve(s + bump / 2) - curve(s - bump / 2)) / bump
         slope = (4 * fine - coarse) / 3
@@ -374,16 +383,42 @@ def _grid_roots(curve, grid: tuple[Decimal, ...]) -> ZeroGamma:
             return 0
         return (slope > 0) - (slope < 0)
 
-    for s, value in zip(grid, samples):
-        if value == 0:
-            roots.append(Root(s, slope_sign(s)))
-    for lo, hi, flo, fhi in zip(grid, grid[1:], samples, samples[1:]):
-        if not (flo < 0 < fhi or fhi < 0 < flo):
-            continue
+    brackets = [
+        (lo, hi, flo, None)
+        for lo, hi, flo, fhi in zip(grid, grid[1:], samples, samples[1:])
+        if flo < 0 < fhi or fhi < 0 < flo
+    ]
+    brackets.extend(
+        (lo, hi, flo, node)
+        for lo, node, hi, flo, fnode, fhi in zip(
+            grid, grid[1:], grid[2:], samples, samples[1:], samples[2:],
+        )
+        if fnode == 0 and (flo < 0 < fhi or fhi < 0 < flo)
+    )
+    tolerance = D("1e-20")
+    for lo, hi, flo, sampled_zero in brackets:
         for _ in range(160):
-            mid = (lo + hi) / 2
+            mid = sampled_zero if sampled_zero is not None else (lo + hi) / 2
+            sampled_zero = None
             fmid = curve(mid)
-            if fmid == 0 or hi - lo <= D("1e-20"):
+            if fmid == 0:
+                # A bracket with opposite signs can still contain a tangency.
+                bump = min(tolerance, (mid - lo) / 2, (hi - mid) / 2)
+                left, right = mid - bump, mid + bump
+                if not left < mid < right:
+                    return ZeroGamma("ROOT_DID_NOT_CONVERGE")
+                fleft, fright = curve(left), curve(right)
+                if fleft == 0 or fright == 0:
+                    return ZeroGamma("ROOT_DID_NOT_CONVERGE")
+                if fleft < 0 < fright or fright < 0 < fleft:
+                    roots.append(Root(mid, slope_sign(mid)))
+                    break
+                if (fleft > 0) == (flo > 0):
+                    lo, flo = right, fright
+                else:
+                    hi = left
+                continue
+            if hi - lo <= tolerance:
                 roots.append(Root(mid, slope_sign(mid)))
                 break
             if (fmid > 0) == (flo > 0):
@@ -397,10 +432,15 @@ def _grid_roots(curve, grid: tuple[Decimal, ...]) -> ZeroGamma:
         return ZeroGamma("NO_ROOT_ON_GRID")
     if len(ordered) == 1:
         return ZeroGamma("UNIQUE_ROOT", ordered, ordered[0].spot)
-    positive = tuple(root for root in ordered if root.slope_sign > 0)
-    if len(positive) == 1:
-        return ZeroGamma("POSITIVE_SLOPE_SELECTED", ordered, positive[0].spot)
-    return ZeroGamma("AMBIGUOUS_ROOTS", ordered)
+    positive_spots = [root.spot for root in ordered if root.slope_sign > 0]
+    if not positive_spots:
+        return ZeroGamma("AMBIGUOUS_ROOTS", ordered)
+    # Compare the resolved Decimal spots exactly, without context rounding in subtraction.
+    anchor = Fraction(spot_at_valuation)
+    distances = sorted((abs(Fraction(s) - anchor), s) for s in positive_spots)
+    if len(distances) > 1 and distances[0][0] == distances[1][0]:
+        return ZeroGamma("EQUIDISTANT_POSITIVE_ROOTS", ordered)
+    return ZeroGamma("POSITIVE_SLOPE_SELECTED", ordered, distances[0][1])
 
 
 def reference() -> dict:
@@ -443,18 +483,21 @@ def reference() -> dict:
         total, diagnostic = aggregate(b1, *diagnostic_inputs)
         masks[name] = dict(b1=asdict(b1), total=asdict(total), b2_b3=asdict(diagnostic))
     grid = tuple(map(D, (75, 85, 90, 95, 100, 105, 110, 115, 125, 135)))
+    three_strikes = ((80, -100), (95, 100), (110, -100), (125, 100))
     curves = {
-        "one": ((90, -100), (110, 100)),
-        "two": ((85, 100), (100, -100), (115, 100)),
-        "three": ((80, -100), (95, 100), (110, -100), (125, 100)),
-        "none": ((90, 100), (110, 100)),
-        "zero": ((90, -100), (90, 100)),
+        "one": (((90, -100), (110, 100)), spot),
+        "two": (((85, 100), (100, -100), (115, 100)), spot),
+        "three": (three_strikes, spot),
+        "three_at_110": (three_strikes, D(110)),
+        "none": (((90, 100), (110, 100)), spot),
+        "zero": (((90, -100), (90, 100)), spot),
     }
     roots = {}
-    for name, strikes in curves.items():
+    for name, (strikes, spot_at_valuation) in curves.items():
         positions = tuple(Position(Terms(D(k), D("0.1"), rate, D("0.012"), D("0.16")),
                                    max(oi, 0), max(-oi, 0)) for k, oi in strikes)
-        roots[name] = dict(strike_and_signed_oi=strikes, **asdict(zero_gamma(positions, grid)))
+        result = zero_gamma(positions, grid, spot_at_valuation=spot_at_valuation)
+        roots[name] = dict(strike_and_signed_oi=strikes, spot_at_valuation=spot_at_valuation, **asdict(result))
     return {
         "schema": 1,
         "synthetic": True,

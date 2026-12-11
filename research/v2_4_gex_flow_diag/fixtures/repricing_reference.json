@@ -169,6 +169,7 @@
       "none": {
         "roots": [],
         "selected": null,
+        "spot_at_valuation": "101",
         "status": "NO_ROOT_ON_GRID",
         "strike_and_signed_oi": [
           [
@@ -189,6 +190,7 @@
           }
         ],
         "selected": "99.1927590383196085344239296553887907936797319052857346832752227783203125",
+        "spot_at_valuation": "101",
         "status": "UNIQUE_ROOT",
         "strike_and_signed_oi": [
           [
@@ -216,8 +218,46 @@
             "spot": "116.8988819486756869777605827276888150745293160071014426648616790771484375"
           }
         ],
-        "selected": null,
-        "status": "AMBIGUOUS_ROOTS",
+        "selected": "86.9100257239850981663646583099715192677336972337798215448856353759765625",
+        "spot_at_valuation": "101",
+        "status": "POSITIVE_SLOPE_SELECTED",
+        "strike_and_signed_oi": [
+          [
+            80,
+            -100
+          ],
+          [
+            95,
+            100
+          ],
+          [
+            110,
+            -100
+          ],
+          [
+            125,
+            100
+          ]
+        ]
+      },
+      "three_at_110": {
+        "roots": [
+          {
+            "slope_sign": 1,
+            "spot": "86.9100257239850981663646583099715192677336972337798215448856353759765625"
+          },
+          {
+            "slope_sign": -1,
+            "spot": "101.9127159565499336804767673415710038664627745674806647002696990966796875"
+          },
+          {
+            "slope_sign": 1,
+            "spot": "116.8988819486756869777605827276888150745293160071014426648616790771484375"
+          }
+        ],
+        "selected": "116.8988819486756869777605827276888150745293160071014426648616790771484375",
+        "spot_at_valuation": "110",
+        "status": "POSITIVE_SLOPE_SELECTED",
         "strike_and_signed_oi": [
           [
             80,
@@ -249,6 +289,7 @@
           }
         ],
         "selected": "106.9081345654986448722990506079132122518871028660214506089687347412109375",
+        "spot_at_valuation": "101",
         "status": "POSITIVE_SLOPE_SELECTED",
         "strike_and_signed_oi": [
           [
@@ -268,6 +309,7 @@
       "zero": {
         "roots": [],
         "selected": null,
+        "spot_at_valuation": "101",
         "status": "IDENTICALLY_ZERO",
         "strike_and_signed_oi": [
           [

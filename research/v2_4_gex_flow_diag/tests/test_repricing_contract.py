@@ -225,13 +225,16 @@ def test_positive_oi_with_missing_iv_is_not_cancelled_out():
     terms = replace(TERMS, iv=None)
     assert ref.bucket_gamma(SPOT, (ref.Position(terms, 5, 5),)) == ref.Value("IV_UNAVAILABLE")
     assert ref.bucket_gamma(SPOT, (ref.Position(terms, 0, 0),)) == ref.Value("OK", D(0))
-    assert ref.zero_gamma((ref.Position(terms, 5, 5),), (D(90), D(110))).status == "IV_UNAVAILABLE"
+    assert ref.zero_gamma(
+        (ref.Position(terms, 5, 5),), (D(90), D(110)), spot_at_valuation=SPOT,
+    ).status == "IV_UNAVAILABLE"
 
 
 @pytest.mark.parametrize(("name", "status", "directions", "selected_index"), [
     ("one", "UNIQUE_ROOT", (1,), 0),
     ("two", "POSITIVE_SLOPE_SELECTED", (-1, 1), 1),
-    ("three", "AMBIGUOUS_ROOTS", (1, -1, 1), None),
+    ("three", "POSITIVE_SLOPE_SELECTED", (1, -1, 1), 0),
+    ("three_at_110", "POSITIVE_SLOPE_SELECTED", (1, -1, 1), 2),
     ("none", "NO_ROOT_ON_GRID", (), None),
     ("zero", "IDENTICALLY_ZERO", (), None),
 ])
@@ -245,33 +248,103 @@ def test_zero_gamma_masks_and_selection_on_frozen_terms(name, status, directions
         for k, w in case["strike_and_signed_oi"]
     )
     original = tuple(asdict(p) for p in positions)
-    result = ref.zero_gamma(positions, grid)
+    result = ref.zero_gamma(positions, grid, spot_at_valuation=D(case["spot_at_valuation"]))
     assert tuple(asdict(p) for p in positions) == original
     assert result.status == case["status"] == status
     assert tuple(root.slope_sign for root in result.roots) == directions
     assert tuple(root.spot for root in result.roots) == tuple(D(root["spot"]) for root in case["roots"])
-    assert result.selected == (None if selected_index is None else result.roots[selected_index].spot)
+    expected = None if selected_index is None else result.roots[selected_index].spot
+    assert result.selected == (None if case["selected"] is None else D(case["selected"])) == expected
 
 
-def test_sampled_zero_is_counted_once_and_tangency_is_not_a_positive_slope():
+def test_sampled_crossing_is_counted_once_and_tangency_is_excluded():
+    grid = tuple(map(D, (98, 100, 102, 103, 105)))
     with localcontext(Context(prec=80)):
         curve = lambda spot: (spot - 100) ** 2 * (spot - 103)
-        result = ref._grid_roots(curve, tuple(map(D, (98, 100, 102, 103, 105))))
-    assert result == ref.ZeroGamma("POSITIVE_SLOPE_SELECTED", (ref.Root(D(100), 0), ref.Root(D(103), 1)), D(103))
+        result = ref._grid_roots(curve, grid, spot_at_valuation=SPOT)
+    assert result == ref.ZeroGamma("UNIQUE_ROOT", (ref.Root(D(103), 1),), D(103))
+
+
+def test_single_interior_tangency_has_no_level():
+    result = ref._grid_roots(lambda s: (s - 100) ** 2, (D(98), D(100), D(102)), spot_at_valuation=D(100))
+    assert result == ref.ZeroGamma("NO_ROOT_ON_GRID")
+
+
+@pytest.mark.parametrize("grid", [(95, 100, 105), (95, 105)])
+def test_exact_zero_inside_sign_change_bracket_can_be_a_tangency(grid):
+    with localcontext(Context(prec=80)):
+        curve = lambda s: (s - 100) ** 2 * (s - 103)
+        result = ref._grid_roots(curve, tuple(map(D, grid)), spot_at_valuation=D(100))
+    assert result.status == "UNIQUE_ROOT"
+    assert len(result.roots) == 1 and result.roots[0].slope_sign == 1
+    assert abs(result.selected - D(103)) <= D("1e-20")
+
+
+@pytest.mark.parametrize("boundary", [D(98), D(102)])
+def test_exact_zero_at_either_boundary_has_no_level(boundary):
+    grid = (D(98), D(100), D(102))
+
+    def curve(s):
+        assert grid[0] <= s <= grid[-1]
+        return s - boundary
+
+    assert ref._grid_roots(curve, grid, spot_at_valuation=boundary) == ref.ZeroGamma("NO_ROOT_ON_GRID")
+
+
+def test_boundary_zero_does_not_hide_a_downward_interior_crossing():
+    curve = lambda s: (s - 98) * (100 - s)
+    result = ref._grid_roots(curve, tuple(map(D, (98, 99, 100, 101, 102))), spot_at_valuation=D(98))
+    assert result == ref.ZeroGamma("UNIQUE_ROOT", (ref.Root(D(100), -1),), D(100))
+
+
+def test_slope_probe_stays_inside_grid_near_boundary():
+    grid = (D(99), D("99.0000001"), D(101))
+
+    def curve(s):
+        assert grid[0] <= s <= grid[-1]
+        return s - grid[1]
+
+    result = ref._grid_roots(curve, grid, spot_at_valuation=grid[0])
+    assert result == ref.ZeroGamma("UNIQUE_ROOT", (ref.Root(grid[1], 1),), grid[1])
+
+
+@pytest.mark.parametrize(("anchor", "status", "selected"), [
+    (D(100), "EQUIDISTANT_POSITIVE_ROOTS", None),
+    (D(99), "POSITIVE_SLOPE_SELECTED", D(90)),
+    (D("100." + "0" * 80 + "1"), "POSITIVE_SLOPE_SELECTED", D(110)),
+    (D("1e100"), "POSITIVE_SLOPE_SELECTED", D(110)),
+])
+def test_nearest_positive_slope_uses_exact_distances(anchor, status, selected):
+    grid = tuple(map(D, (85, 90, 95, 100, 105, 110, 115)))
+    with localcontext(Context(prec=80)):
+        curve = lambda s: (s - 90) * (s - 100) * (s - 110)
+        result = ref._grid_roots(curve, grid, spot_at_valuation=anchor)
+    roots = (ref.Root(D(90), 1), ref.Root(D(100), -1), ref.Root(D(110), 1))
+    assert result == ref.ZeroGamma(status, roots, selected)
+
+
+@pytest.mark.parametrize("invalid_spot", [None, D(0), D(-1), D("NaN"), D("sNaN"), D("Infinity")])
+def test_zero_gamma_requires_a_positive_finite_valuation_spot(invalid_spot):
+    with pytest.raises(ValueError, match="INVALID_VALUATION_SPOT"):
+        ref.zero_gamma((), (D(90), D(110)), spot_at_valuation=invalid_spot)
 
 
 def test_all_zero_grid_without_certified_identity_is_unresolved():
-    result = ref._grid_roots(lambda _: D(0), (D(90), D(110)))
+    result = ref._grid_roots(lambda _: D(0), (D(90), D(110)), spot_at_valuation=SPOT)
     assert result == ref.ZeroGamma("UNRESOLVED_GRID")
 
 
 def test_same_sign_0dte_book_has_no_tail_roots():
     terms = replace(TERMS, r=D(0), q=D(0), iv=D("0.2"))
-    result = ref.zero_gamma((ref.Position(terms, 100, 0),), tuple(map(D, (75, 95, 100, 105, 135))))
+    result = ref.zero_gamma(
+        (ref.Position(terms, 100, 0),), tuple(map(D, (75, 95, 100, 105, 135))), spot_at_valuation=SPOT,
+    )
     assert result == ref.ZeroGamma("NO_ROOT_ON_GRID")
 
 
 def test_bisection_can_bracket_small_nonzero_opposite_values():
     with localcontext(Context(prec=80)):
-        result = ref._grid_roots(lambda spot: (spot - 100) * D("1e-800000"), (D(99), D(101)))
+        result = ref._grid_roots(
+            lambda spot: (spot - 100) * D("1e-800000"), (D(99), D(101)), spot_at_valuation=SPOT,
+        )
     assert result == ref.ZeroGamma("UNIQUE_ROOT", (ref.Root(D(100), 1),), D(100))
