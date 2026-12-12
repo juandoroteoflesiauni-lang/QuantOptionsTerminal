@@ -1,5 +1,6 @@
+import { draftCash, forecastScale, ratio } from './usOptionsSnapshotAnalysis.js';
 /**
- * Pieza EXPORT-1: serializador determinista Markdown UTF-8 (8 secciones §6).
+ * Serializador determinista Markdown UTF-8.
  *
  * Reglas:
  * - Cero NaN, Infinity, undefined ni fallbacks silenciosos -> siempre `N/D`.
@@ -71,10 +72,10 @@ function fmtCountKnown(value: number, known: boolean): string {
 
 function renderChainTableRows(rows: readonly UnifiedContractCalcResult[]): string[] {
   if (rows.length === 0) {
-    return ['| Sin contratos elegibles bajo filtro activo | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |'];
+    return ['| Sin contratos elegibles |' + ' N/D |'.repeat(19)];
   }
   return rows.map((r) =>
-    `| ${fmtNum(r.strike, 2)} | ${fmtPremium(r.bid)} | ${fmtPremium(r.ask)} | ${fmtPremium(r.mid)} | ${fmtPremium(r.spreadUsd)} | ${fmtPct(r.spreadPct)} | ${fmtNum(r.delta, PRECISION_POLICY.delta)} | ${fmtGamma(r.gamma)} | ${fmtNum(r.thetaDaily, PRECISION_POLICY.thetaDaily)} | ${fmtNum(r.vegaPer1Pct, PRECISION_POLICY.vegaPer1Pct)} | ${fmtPct(r.ivPct)} | ${fmtPremium(r.intrinsic)} | ${fmtPremium(r.timeValue)} | ${fmtCountKnown(r.volume, r.volumeKnown)} | ${fmtCountKnown(r.openInterest, r.openInterestKnown)} | ${fmtNum(r.gex, PRECISION_POLICY.exposureUsd, true)} | ${fmtPct(r.distanceSpotPct, true)} |`,
+    `| ${fmtNum(r.strike, 2)} | ${fmtPremium(r.bid)} | ${fmtPremium(r.ask)} | ${fmtPremium(r.mid)} | ${fmtPremium(r.spreadUsd)} | ${fmtPct(r.spreadPct)} | ${fmtNum(r.delta, PRECISION_POLICY.delta)} | ${fmtGamma(r.gamma)} | ${fmtNum(r.thetaDaily, PRECISION_POLICY.thetaDaily)} | ${fmtNum(r.vegaPer1Pct, PRECISION_POLICY.vegaPer1Pct)} | ${fmtPct(r.ivPct)} | ${fmtPremium(r.intrinsic)} | ${fmtPremium(r.timeValue)} | ${fmtCountKnown(r.volume, r.volumeKnown)} | ${fmtCountKnown(r.openInterest, r.openInterestKnown)} | ${fmtNum(r.gex, PRECISION_POLICY.exposureUsd, true)} | ${fmtPct(r.distanceSpotPct, true)} | ${fmtNum(r.vanna, 6)} | ${fmtNum(r.charm, 6)} | ${r.validBook ? "OK" : escapeMarkdownCell(r.bookInvalidReason ?? "N/D")} |`,
   );
 }
 
@@ -100,7 +101,7 @@ export function renderUsOptionsSnapshotMarkdown(
   lines.push(`- Schema: ${s.schemaVersion}`);
   lines.push(`- Capturado: ${s.meta.capturedAt.artFormatted} / ${s.meta.capturedAt.etFormatted} (UTC: ${s.meta.capturedAt.isoUtc})`);
   lines.push(`- Sesión: ${s.meta.sessionRegime}`);
-  lines.push(`- Modo: ${s.meta.mode.toUpperCase()}`);
+  lines.push(`- Perfil de cadena: ${s.profile?.chainFilter ?? filtered.swingChainFilter ?? 'DELTA_045_085'}`);
   lines.push(`- Vencimientos: ${s.meta.selectedExpirations.map((e) => {
     const m = s.metadataByExpiry[e];
     return m ? `${e} (${String(m.daysToExpiry)} DTE)` : e;
@@ -143,14 +144,49 @@ export function renderUsOptionsSnapshotMarkdown(
   }
   lines.push('');
 
+  const promoted = s.v22PromotedVolatility;
+  if (promoted) {
+    lines.push('### Volatilidad promovida v2-2', '',
+      `- ${promoted.status} · ${promoted.reasonCode} · VRP v2 ${promoted.regimeLabel} · PIT ${promoted.vintageKey ?? 'N/D'}`);
+    for (const h of [2, 5] as const) {
+      const model = h === 2 ? promoted.h2 : promoted.h5;
+      lines.push(`- H=${fmtNum(h, 0)}D · Vol anualizada ${fmtPct(forecastScale(model.value, 252))} · Sigma H ${fmtPct(forecastScale(model.value, h))} · Banda 90 % ${fmtUsd(model.uncertainty_band?.[0] ?? Number.NaN)} / ${fmtUsd(model.uncertainty_band?.[1] ?? Number.NaN)} · BGK_ZERO EOD P(touch +1σ) ${fmtPct((model.bgk_zero_eod_p_touch ?? Number.NaN) * 100)}`,
+        `- ${model.model_version} · ${model.pit_lag_policy} · ${fmtNum(model.as_of_utc, 0)} UTC s · ${model.sample_quality_badge} · STALE ${String(model.staleness_flag)}`,
+        '', '| GAUSS | Retorno log | Precio |', '|---:|---:|---:|');
+      for (const q of model.gauss_quantiles) lines.push(`| ${fmtPct(q.probability * 100)} | ${fmtPct((q.log_return ?? Number.NaN) * 100)} | ${fmtUsd(q.price ?? Number.NaN)} |`);
+      lines.push('');
+    }
+  }
+
   // ## 2. Flujo y régimen GEX
   lines.push('## 2. Flujo y régimen GEX');
   lines.push('');
   lines.push(`- Régimen (Global): ${fg.regimeLabel} (${fg.regime}) | Posición vs Zero Gamma: ${fg.spotVsZeroGamma} (${fmtPct(fg.distanceToZeroGammaPct, true)}) | Señal estructura: ${fg.creditStrategySignal}`);
   lines.push(`- GEX global (${fg.engineExpirationDates.length > 0 ? fg.engineExpirationDates.join(',') : 'universo'}): Net=${fmtNum(fg.netGex, 0, true)} USD/1% | Call=${fmtNum(fg.callGex, 0, true)} USD/1% | Put=${fmtNum(fg.putGex, 0, true)} USD/1% (modelo teórico dealers calls +1 / puts -1 sobre OI T-1; no inventario real observado)`);
+  lines.push(`- Net DEX global ${fmtNum(fg.netDex, 2)} USD`);
+  const agg = s.aggregate;
+  if (agg) {
+    lines.push('', '### Exposición agregada multi-vencimiento', '',
+      `- Net GEX ${fmtNum(agg.netGex, 2)} · Call GEX ${fmtNum(agg.callGex, 2)} · Put GEX ${fmtNum(agg.putGex, 2)} · Net DEX ${fmtNum(agg.netDex, 2)} · Net VEX ${fmtNum(agg.netVex, 2)} · Net CEX ${fmtNum(agg.netCex, 2)}`,
+      `- OI Call/Put ${fmtNum(agg.callOi, 0)} / ${fmtNum(agg.putOi, 0)} · P/C OI ${fmtNum(agg.pcOi, 4)} · Vol Call/Put ${fmtNum(agg.callVolume, 0)} / ${fmtNum(agg.putVolume, 0)} · P/C Vol ${fmtNum(agg.pcVolume, 4)}`,
+      `- Call Wall ${fmtUsd(agg.callWall)} · Put Wall ${fmtUsd(agg.putWall)} · Max Pain combinado ${fmtUsd(agg.maxPain)}`, '',
+      '| Strike | OI C | OI P | Vol C | Vol P | Call GEX | Put GEX | Net GEX | VEX | CEX |',
+      '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+    for (const r of agg.strikes) lines.push(`| ${[r.strike,r.callOi,r.putOi,r.callVolume,r.putVolume,r.callGex,r.putGex,r.netGex,r.vex,r.cex].map((n,i) => fmtNum(n,i > 0 && i < 5 ? 0 : 2)).join(' | ')} |`);
+    lines.push('');
+  }
+  lines.push('### Desglose por vencimiento', '',
+    '| Vto | OI Call | OI Put | Vol Call | Vol Put | Call GEX | Put GEX | Net DEX |',
+    '|:---|---:|---:|---:|---:|---:|---:|---:|');
+  for (const date of s.meta.selectedExpirations) {
+    const f = filtered.flowByExpiry[date];
+    if (f) lines.push(`| ${date} | ${[f.totalCallOi, f.totalPutOi, f.totalCallVolume, f.totalPutVolume,
+      f.callGex, f.putGex, f.netDex].map((n,i) => fmtNum(n, i < 4 ? 0 : 2)).join(' | ')} |`);
+  }
+  lines.push('');
   lines.push(`- GEX por vencimiento seleccionado: ${s.meta.selectedExpirations.map((e) => {
     const fl = filtered.flowByExpiry[e];
-    return `${e}: Net=${fmtNum(fl?.netGex ?? Number.NaN, 0, true)} USD/1% (${fl?.regime ?? 'NO_DATA'})`;
+    return `${e}: DEX=${fmtNum(fl?.netDex ?? Number.NaN, 2)} · Net=${fmtNum(fl?.netGex ?? Number.NaN, 0, true)} USD/1% (${fl?.regime ?? 'NO_DATA'})`;
   }).join(' | ')}`);
   lines.push(`- Net VEX (Global): ${fmtNum(fg.netVex, 0, true)} USD delta/1% IV | por vto: ${s.meta.selectedExpirations.map((e) => `${e}=${fmtNum(filtered.flowByExpiry[e]?.netVex ?? Number.NaN, 0, true)}`).join(' | ')}`);
   lines.push(`- Net CEX (Global): ${fmtNum(fg.netCex, 0, true)} USD delta/día | por vto: ${s.meta.selectedExpirations.map((e) => `${e}=${fmtNum(filtered.flowByExpiry[e]?.netCex ?? Number.NaN, 0, true)}`).join(' | ')}`);
@@ -189,32 +225,30 @@ export function renderUsOptionsSnapshotMarkdown(
   // ## 3. Volatilidad, cono y curva temporal
   lines.push('## 3. Volatilidad, cono y curva temporal');
   lines.push('');
-  const primExp = s.meta.selectedExpirations[0] ?? '';
-  const primVol = vol.byExpiry[primExp];
-  lines.push(`- IV ATM (${primExp || 'N/D'}): ${fmtPct(primVol?.ivAtmPct ?? Number.NaN)} (fuente: ${primVol?.ivAtmSource ?? 'N/D'} | IV30d global: ${fmtPct(vol.iv30dPct)})`);
-  lines.push(`- RV20 / RV60 / RV120: ${fmtPct(vol.rv20Pct)} / ${fmtPct(vol.rv60Pct)} / ${fmtPct(vol.rv120Pct)}`);
-  lines.push(`- IV/RV20: ${fmtNum(primVol?.ivRv20Ratio ?? Number.NaN, 2)}x`);
-  lines.push(`- VRP (${primVol?.vrpRvRefLabel ?? 'RV23d'}, dif. volatilidad IV - RV): ${fmtNum(primVol?.vrpPts ?? Number.NaN, 2, true)} pts`);
-  lines.push(`- IV Rank / Percentile: ${fmtPct(primVol?.ivRank ?? Number.NaN)} (${escapeMarkdownCell(primVol?.ivRankSource ?? 'N/D')}) / ${fmtPct(primVol?.ivPercentile ?? Number.NaN)} (${escapeMarkdownCell(primVol?.ivPercentileSource ?? 'N/D')})`);
-  lines.push(`- Skew 25Δ (IV_25P - IV_25C): ${s.meta.selectedExpirations.map((e) => {
-    const ev = vol.byExpiry[e];
-    return `${e}: ${fmtNum(ev?.skew25PutMinusCallPts ?? Number.NaN, 2, true)} pts [25P=${fmtPct(ev?.iv25PutPct ?? Number.NaN)} vs 25C=${fmtPct(ev?.iv25CallPct ?? Number.NaN)}]`;
-  }).join(' | ')}`);
-  lines.push(`- Expected Move ±1σ: ${s.meta.selectedExpirations.map((e) => {
-    const ev = vol.byExpiry[e];
-    return `${e}: ±${fmtUsd(ev?.em1SigmaUsd ?? Number.NaN)} (±${fmtPct(ev?.em1SigmaPct ?? Number.NaN)}; rango ${fmtNum(ev?.lower1Sigma ?? Number.NaN, 2)}–${fmtNum(ev?.upper1Sigma ?? Number.NaN, 2)} USD; straddle=${fmtUsd(ev?.emStraddleUsd ?? Number.NaN)})`;
-  }).join(' | ')}`);
-  lines.push(`- Expected Move ±2σ: ${s.meta.selectedExpirations.map((e) => {
-    const ev = vol.byExpiry[e];
-    return `${e}: ±${fmtUsd(ev?.em2SigmaUsd ?? Number.NaN)} (±${fmtPct(ev?.em2SigmaPct ?? Number.NaN)}; rango ${fmtNum(ev?.lower2Sigma ?? Number.NaN, 2)}–${fmtNum(ev?.upper2Sigma ?? Number.NaN, 2)} USD)`;
-  }).join(' | ')}`);
-  lines.push(`- Curva temporal: ${vol.termRegime} (spread largo-corto: ${fmtNum(vol.termSpreadPp, 2, true)} pp)`);
-  lines.push(`- Colas Q vs P (vencimiento front = ${primVol?.qAndP.frontExpiryDate ?? 'N/D'}, ${Number.isFinite(primVol?.qAndP.frontDte ?? Number.NaN) ? `${String(primVol?.qAndP.frontDte)} DTE` : 'N/D'}): ${s.meta.mode === 'swing' ? '**Nota:** las densidades Q y P corresponden exclusivamente al vencimiento `front`, no al vencimiento Swing seleccionado salvo coincidencia explícita. ' : ''}Q(mean=${fmtUsd(primVol?.qAndP.qMean ?? Number.NaN)}, std=${fmtUsd(primVol?.qAndP.qStdDev ?? Number.NaN)}, skew=${fmtNum(primVol?.qAndP.qSkewness ?? Number.NaN, 2, true)}) | P(H=${String(primVol?.qAndP.pHorizonDays ?? 0)}d, n=${String(primVol?.qAndP.pSamples ?? 0)}, cola>3σ=${fmtPct(primVol?.qAndP.pTailFreqPct ?? Number.NaN)}, ON share=${fmtPct(primVol?.qAndP.pOvernightSharePct ?? Number.NaN)}) | ${primVol?.qAndP.comparableHorizon ? primVol.qAndP.comparisons.map((c) => `${escapeMarkdownCell(c.label)}(${fmtNum(c.price, 2)}): P=${fmtPct(c.probP * 100)} vs Q=${fmtPct(c.probQ * 100)} [${c.classification}]`).join(' ; ') : `Comparación Q vs P = N/D (${escapeMarkdownCell(primVol?.qAndP.note ?? 'horizonte no equivalente')})`}`);
+  lines.push(`- IV30d global ${fmtPct(vol.iv30dPct)} · RV20 / RV60 / RV120 ${fmtPct(vol.rv20Pct)} / ${fmtPct(vol.rv60Pct)} / ${fmtPct(vol.rv120Pct)}`);
+  lines.push(`- Curva temporal ${vol.termRegime} · diferencial largo-corto ${fmtNum(vol.termSpreadPp, 2, true)} pp`);
   lines.push(`- Quintil actual: ${vol.currentQuintile ? `${escapeMarkdownCell(vol.currentQuintile.label)} (${escapeMarkdownCell(vol.currentQuintile.rangeLabel)}, n=${String(vol.currentQuintile.occurrences)}, Δvol+30d=${fmtNum(vol.currentQuintile.avgVolChange30dPts, 2, true)} pts, ret+30d=${fmtPct(vol.currentQuintile.avgUnderlyingReturn30dPct, true)}, prob. caída vol=${fmtPct(vol.currentQuintile.pctVolDecreased)})` : 'N/D'}`);
   lines.push(`- Estacionalidad del mes actual (${vol.currentMonthSeasonality?.monthLabel ?? 'N/D'}): ${vol.currentMonthSeasonality ? `ret. prom=${fmtPct(vol.currentMonthSeasonality.avgMonthlyReturnPct, true)}, vol=${fmtPct(vol.currentMonthSeasonality.annualizedVolPct)}, meses positivos=${fmtPct(vol.currentMonthSeasonality.positiveMonthRatePct)} (${String(vol.currentMonthSeasonality.monthsSampled)} años)` : 'N/D'}`);
-  lines.push(`- Costo relativo de estructuras (BS2002): ${primVol && primVol.relativeStructureCosts.length > 0 ? primVol.relativeStructureCosts.map((c) => `${escapeMarkdownCell(c.name)}=${fmtPct(c.costPctOfMaxProfit)} del máx. beneficio (P${fmtNum(c.historicalPercentile, 0)} vs mediana ${fmtPct(c.historicalMedianPct)}, n=${String(c.obs)})`).join(' | ') : 'N/D'}`);
+  lines.push('- Las densidades precalculadas corresponden exclusivamente al vencimiento `front`. El resto se evalúa con cadena propia e historia diaria disponible.', '');
+  for (const date of s.meta.selectedExpirations) {
+    const primVol = vol.byExpiry[date];
+    if (!primVol) continue;
+    const v = primVol, q = v.qAndP;
+    lines.push(`### ${date} · ${fmtNum(v.daysToExpiry, 0)} DTE`, '',
+      `- IV ATM ${fmtPct(v.ivAtmPct)} (${v.ivAtmSource}) · IV/RV20 ${fmtNum(v.ivRv20Ratio, 3)} · VRP vs ${v.vrpRvRefLabel} ${fmtNum(v.vrpPts, 2)} pts`,
+      `- IV Rank ${fmtPct(v.ivRank)} (${v.ivRankSource}) · Percentile ${fmtPct(v.ivPercentile)} (${v.ivPercentileSource})`,
+      `- Expected Move ±1σ ${fmtUsd(v.em1SigmaUsd)} (${fmtPct(v.em1SigmaPct)}, ${fmtUsd(v.lower1Sigma)} a ${fmtUsd(v.upper1Sigma)}) · ±2σ ${fmtUsd(v.em2SigmaUsd)} (${fmtPct(v.em2SigmaPct)}, ${fmtUsd(v.lower2Sigma)} a ${fmtUsd(v.upper2Sigma)}) · Straddle ATM ${fmtUsd(v.emStraddleUsd)} · ${v.emMethodology}`,
+      `- RR25 (25P − 25C) ${fmtNum(v.skew25PutMinusCallPts, 3)} pts · BF25 ${fmtNum(v.bf25Pts, 3)} pts · Libre de arbitraje butterfly ${v.butterflyStatus}`, '',
+      '| Smile OTM | 10Δ Put | 25Δ Put | ATM | 25Δ Call | 10Δ Call |','|:---|---:|---:|---:|---:|---:|',
+      `| IV | ${[v.iv10PutPct,v.iv25PutPct,v.ivAtmPct,v.iv25CallPct,v.iv10CallPct].map(n => fmtPct(n)).join(' | ')} |`,'',
+      `- Q vs P · Q media ${fmtUsd(q.qMean)} · desvío ${fmtUsd(q.qStdDev)} · asimetría ${fmtNum(q.qSkewness,3)} · P H=${fmtNum(q.pHorizonDays, 0)} ruedas · n=${fmtNum(q.pSamples, 0)} · cola >3σ ${fmtPct(q.pTailFreqPct)} · overnight ${fmtPct(q.pOvernightSharePct)}`,
+      q.comparableHorizon ? `- ${q.comparisons.map(r => `${escapeMarkdownCell(r.label)} (${fmtUsd(r.price)}) P=${fmtPct(r.probP*100)} Q=${fmtPct(r.probQ*100)} ${r.classification}`).join(' · ')}` : `- Comparación Q vs P = N/D (${q.note})`);
+    lines.push(`- Costo relativo de estructuras (BS2002): ${primVol.relativeStructureCosts.length > 0 ? primVol.relativeStructureCosts.map((c) => `${escapeMarkdownCell(c.name)}=${fmtPct(c.costPctOfMaxProfit)} del máx. beneficio (P${fmtNum(c.historicalPercentile, 0)} vs mediana ${fmtPct(c.historicalMedianPct)}, n=${String(c.obs)})`).join(' | ') : 'N/D'}`);
   lines.push('');
-  lines.push('### Estructura temporal');
+  }
+  lines.push('### Forward IV entre vencimientos', '', '| Corto | Largo | Forward IV % | Estado | Calendario invertido |','|:---|:---|---:|:---|:---|');
+  for (const f of s.forwards ?? []) lines.push(`| ${f.nearExpiryCode ?? 'N/D'} | ${f.farExpiryCode ?? 'N/D'} | ${fmtPct((f.forwardIv ?? Number.NaN)*100)} | ${f.status} | ${f.calendarArbFlag ? 'Sí' : 'No'} |`);
+  lines.push('', '### Estructura temporal');
   lines.push('');
   lines.push('| Vto | DTE | IV ATM | EM 1σ USD | EM 1σ % | Skew | Calidad |');
   lines.push('|:---|---:|---:|---:|---:|---:|:---|');
@@ -230,9 +264,7 @@ export function renderUsOptionsSnapshotMarkdown(
   // ## 4. Cadena de opciones unificada
   lines.push('## 4. Cadena de opciones unificada');
   lines.push('');
-  lines.push(`- Filtro aplicado: ${s.meta.mode === 'intraday' ? 'Intraday (0.45 <= |delta| <= 0.85 + libro bilateral válido no cruzado)' : `Swing (${filtered.swingChainFilter ?? 'DELTA_005_055'} + libro bilateral válido no cruzado)`}`);
-  lines.push('');
-
+  lines.push(`- Filtro aplicado: ${s.profile?.chainFilter ?? filtered.swingChainFilter ?? 'DELTA_045_085'} · Libros inválidos ${s.profile?.includeInvalidBooks ? 'incluidos con motivo' : 'excluidos'}`, '');
   for (const expDate of s.meta.selectedExpirations) {
     const ch = filtered.chainsByExpiry[expDate];
     const sampleRow = ch?.calls.rows[0] ?? ch?.puts.rows[0] ?? null;
@@ -242,28 +274,40 @@ export function renderUsOptionsSnapshotMarkdown(
     }
     lines.push(`### CALLS — ${expDate} (${String(ch?.calls.included ?? 0)}/${String(ch?.calls.totalAvailable ?? 0)})`);
     lines.push('');
-    lines.push('| Strike | Bid | Ask | Mid | Spread USD | Spread % | Delta | Gamma | Theta | Vega | IV | Intrínseco | Valor Tiempo | Vol | OI | GEX | Distancia Spot % |');
-    lines.push('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+    lines.push('| Strike | Bid | Ask | Mid | Spread USD | Spread % | Delta | Gamma | Theta | Vega | IV | Intrínseco | Valor Tiempo | Vol | OI | GEX | Distancia Spot % | Vanna | Charm | Calidad libro |');
+    lines.push('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---|');
     lines.push(...renderChainTableRows(ch?.calls.rows ?? []));
     lines.push('');
     lines.push(`### PUTS — ${expDate} (${String(ch?.puts.included ?? 0)}/${String(ch?.puts.totalAvailable ?? 0)})`);
     lines.push('');
-    lines.push('| Strike | Bid | Ask | Mid | Spread USD | Spread % | Delta | Gamma | Theta | Vega | IV | Intrínseco | Valor Tiempo | Vol | OI | GEX | Distancia Spot % |');
-    lines.push('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+    lines.push('| Strike | Bid | Ask | Mid | Spread USD | Spread % | Delta | Gamma | Theta | Vega | IV | Intrínseco | Valor Tiempo | Vol | OI | GEX | Distancia Spot % | Vanna | Charm | Calidad libro |');
+    lines.push('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---|');
     lines.push(...renderChainTableRows(ch?.puts.rows ?? []));
     lines.push('');
   }
 
-  // ## 5. Spreads precalculados — Solo Swing
-  lines.push('## 5. Spreads precalculados — Solo Swing');
-  lines.push('');
-  if (s.meta.mode === 'intraday') {
-    lines.push('- Estado: Desactivado en modo Intraday (0DTE / 1DTE).');
+  lines.push('## 5. Estrategias por vencimiento y planificación', '');
+  for (const draft of s.profile?.drafts ?? []) {
+    lines.push(`### Borrador · ${escapeMarkdownCell(draft.name)}`, '',
+      `- Neto Mid ${fmtUsd(draftCash(draft, false))} · Conservador ${fmtUsd(draftCash(draft, true))} · Max Profit ${draft.unlimitedGain ? 'Ilimitado' : fmtUsd(draft.maxProfit)} · Max Loss ${draft.unlimitedLoss ? 'Ilimitada' : fmtUsd(draft.maxLoss)} · Breakevens ${draft.breakevens.map(n => fmtUsd(n)).join(' / ') || 'N/D'}`,
+      `- Griegas netas ${Object.entries(draft.greeks).map(([name,n]) => `${name} ${fmtNum(n, 5)}`).join(' · ')}`,
+      '', '| Vto | Tipo | Strike | Cantidad | Mult. | Bid | Ask |','|:---|:---|---:|---:|---:|---:|---:|');
+    for (const l of draft.legs) lines.push(`| ${l.expiry} | ${l.type} | ${fmtUsd(l.strike)} | ${fmtNum(l.quantity,0,true)} | ${fmtNum(l.multiplier,0)} | ${fmtPremium(l.bid)} | ${fmtPremium(l.ask)} |`);
     lines.push('');
-  } else {
+  }
+  {
     for (const expDate of s.meta.selectedExpirations) {
       const sp = filtered.spreadsByExpiry[expDate];
       if (!sp) continue;
+      lines.push(`### ${expDate} · ${fmtNum(sp.daysToExpiry, 0)} DTE`, '');
+      if (!sp.enabled) lines.push(`- **${sp.shortPremiumBreakerStatus}** · ${sp.daysToExpiry <= 1 ? 'Alerta 0DTE / 1DTE.' : ''} Solo simulación. Sin autorización operativa.`);
+      if (sp.butterflies?.length) {
+        lines.push('', 'Butterflies +1 / −2 / +1 por beneficio/riesgo dentro de cada tipo. Débitos por estructura en USD.', '',
+          '| Tipo | Ala baja | Centro | Ala alta | Mult. | Mid | Conservador / pérdida | Beneficio máx. | BE bajo | BE alto |',
+          '|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+        for (const b of sp.butterflies) lines.push(`| ${b.type} | ${[b.low,b.body,b.high,b.lot,b.mid,b.loss,b.gain,b.lower,b.upper].map(n => fmtNum(n,2)).join(' | ')} |`);
+        lines.push('');
+      }
       lines.push(`- Estrategias habilitadas (${expDate}): ${sp.enabled ? 'Bull Put Spread, Bear Call Spread, Iron Condor' : `BLOQUEADAS (${escapeMarkdownCell(sp.disabledReason ?? sp.shortPremiumBreakerStatus)})`}`);
       lines.push(`- Filtros: anchos monetarios reales ${String(sp.widthFilterUsd.min)}–${String(sp.widthFilterUsd.max)} USD | top ${String(sp.candidates.length)} del ranking existente (sin reordenar ni crear combinaciones nuevas)`);
       lines.push(`- Candidatos evaluados / exportados: ${String(sp.evaluatedCount)} evaluados / ${String(sp.candidates.length)} exportados (excluidos por ancho USD=${String(sp.excludedCount)})`);
@@ -303,8 +347,25 @@ export function renderUsOptionsSnapshotMarkdown(
     lines.push('');
   }
 
+  if (s.pairs?.length) {
+    lines.push('### Matriz de vencimientos · ATM al strike más cercano, Call en empate de tipo', '',
+      '| Vto | RR25 | BF25 | VEX | CEX | Call Wall | Put Wall | Zero Gamma | Theta | Vega | Theta/Vega | Mejor estructura |',
+      '|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---|');
+    for (const row of filtered.expiryComparison) {
+      const date = row.expirationDate, v = vol.byExpiry[date], f = filtered.flowByExpiry[date];
+      if (v && f) lines.push(`| ${date} | ${[v.skew25PutMinusCallPts, v.bf25Pts, f.netVex, f.netCex, f.callWallStrike, f.putWallStrike, f.zeroGammaSpot, v.atmTheta, v.atmVega, ratio(v.atmTheta,v.atmVega)].map(n => fmtNum(n,4)).join(' | ')} | ${escapeMarkdownCell(row.bestSpreadSummary ?? 'N/D')} |`);
+    }
+    lines.push('', '### Calendars y diagonales', '', 'IV y Theta netos = largo − corto. Ratio Theta = Theta neto / |Theta corto|.', '',
+      '| Corto | Largo | Diferencial IV ATM (pts) | Forward IV | Estado | Theta neto | Ratio Theta |','|:---|:---|---:|---:|:---|---:|---:|');
+    for (const pair of s.pairs) lines.push(`| ${pair.near} | ${pair.far} | ${fmtNum(pair.ivSpread, 4)} | ${fmtPct(pair.forwardPct)} | ${pair.status} | ${fmtNum(pair.netTheta, 5)} | ${fmtNum(pair.thetaRatio, 5)} |`);
+    lines.push('');
+  }
   // ## 7. Procedencia y calidad
-  lines.push('## 7. Procedencia y calidad');
+  lines.push('## 7. Catalizadores, procedencia y calidad PIT', '', escapeMarkdownCell(s.meta.catalystWindow.detailLabel));
+  lines.push('');
+  for (const [date, window] of Object.entries(s.meta.catalystWindows ?? {})) {
+    lines.push(`- ${date} · ${escapeMarkdownCell(window.badgeLabel)} · ${escapeMarkdownCell(window.detailLabel)}`);
+  }
   lines.push('');
   lines.push('| Bloque | Fuente | AsOf | Estado | Cobertura |');
   lines.push('|:---|:---|:---|:---|:---|');
@@ -317,12 +378,6 @@ export function renderUsOptionsSnapshotMarkdown(
   lines.push(`- Campos no disponibles: ${escapeMarkdownCell(integrity.unavailableFields.join(' ; '))}`);
   lines.push(`- Filas excluidas: ${escapeMarkdownCell(filtered.excludedRowsSummary.join(' ; ') || 'Ninguna')}`);
   lines.push(`- Limitaciones relevantes: ${escapeMarkdownCell(integrity.limitations.join(' ; '))}`);
-  lines.push('');
-
-  // ## 8. Gráficos adjuntos — Opcional
-  lines.push('## 8. Gráficos adjuntos — Opcional');
-  lines.push('');
-  lines.push('- No incluidos en EXPORT-1 (la captura PNG aislada `chart_precio_niveles.png`, `chart_gex_por_base.png`, `chart_cono_smile.png` y el PDF diferido se habilitan en Pieza EXPORT-2).');
   lines.push('');
 
   const markdown = lines.join('\n');

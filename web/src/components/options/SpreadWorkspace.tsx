@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Pin, PinOff } from 'lucide-react';
 import type { CreditStructureKind, RankCreditStructuresResult, SpreadExecutionMode } from '../../../../src/core/terminal/structureOptimizer';
 import { fmtNum } from '../../data/marketData';
@@ -8,6 +8,7 @@ import { SpreadPayoff, curveColors } from './SpreadPayoff';
 import './spreads.css';
 
 interface Props {
+  onScenarioChange?: (row: SpreadRow | null) => void;
   mode: SpreadExecutionMode;
   currency: string;
   spot: number;
@@ -56,6 +57,11 @@ export function SpreadWorkspace(props: Props) {
     : initialDebit ? debitRow(initialDebit, multiplier).id : null;
   const selected = rows.find(row => row.id === (chosen ?? best) && (kind === 'ALL' || row.kind === kind));
   const active = selected ?? ranked[0] ?? null;
+  const { onScenarioChange } = props;
+  useEffect(() => {
+    onScenarioChange?.(simOpen ? active : null);
+    return () => onScenarioChange?.(null);
+  }, [active, simOpen, onScenarioChange]);
   const cell = active && !credit ? debits.get(active.id) : null;
   const lookup = useMemo(() => new Map(credits.allCandidates.map(c => [c.id, c])), [credits]);
   const candidate = active && credit ? lookup.get(active.id) : null;

@@ -1,3 +1,6 @@
+import { contractExposure, remainingSessions, butterflies, aggregateSelected, calendarPairs, wingIv } from './usOptionsSnapshotAnalysis.js';
+import { computeForwardIvTermStructure } from './volSurface.js';
+import { analyzeEmpiricalDistributionP, evaluatePqLevelDivergence, extractRiskNeutralDistributionQ } from './probabilisticDivergence.js';
 /**
  * Pieza EXPORT-1: núcleo cuantitativo puro de US Options Intelligence Export Engine.
  *
@@ -31,7 +34,6 @@ import {
   type DealerExposureUnits,
 } from './exposure.js';
 import {
-  MIN_EXPECTED_MOVE_T_YEARS,
   buildHardenedBlDensity,
   calendarDteEt,
   expectedMoveSigma,
@@ -87,10 +89,6 @@ const INTRADAY_FLOW_HALF_WINDOW = 10;
 const SWING_FLOW_HALF_WINDOW = 15;
 const SWING_MIN_WIDTH_USD = 2;
 const SWING_MAX_WIDTH_USD = 5;
-const SWING_MAX_SPREAD_CANDIDATES = 10;
-const MAX_TERM_STRUCTURE_ROWS = 6;
-const MAX_ACTIVE_FVGS = 3;
-const MAX_NAKED_POCS = 3;
 
 const nyDateTimeFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: NY_TZ,
@@ -182,7 +180,7 @@ function formatZonedParts(formatter: Intl.DateTimeFormat, utcSec: number, fallba
  * Convierte segundos UTC enteros en representación ISO-8601 + ET (con DST) + ART.
  */
 export function formatDualTimezoneTimestamp(utcSec: number): DualTimezoneTimestamp {
-  if (!Number.isFinite(utcSec) || Math.abs(utcSec) > MAX_TIME_SECONDS || utcSec <= 0) {
+  if (!Number.isInteger(utcSec) || Math.abs(utcSec) > MAX_TIME_SECONDS || utcSec <= 0) {
     throw new Error(`Invalid UTC seconds timestamp: ${String(utcSec)}`);
   }
   const sec = Math.floor(utcSec);
@@ -339,6 +337,7 @@ export function computeUnifiedContractMetrics(
     ticker: input.ticker,
     contractType: input.contractType,
     strike: input.strike,
+    vanna: toFiniteOrNaN(input.vanna), charm: toFiniteOrNaN(input.charm),
     validBook: book.valid,
     bookInvalidReason: book.reason,
     bid: validBid,
@@ -769,6 +768,7 @@ function buildFlowBlock(params: {
     netGex,
     callGex,
     putGex,
+    netDex: toFiniteOrNaN(summary?.netDex),
     netVex: toFiniteOrNaN(summary?.netVex),
     netCex: toFiniteOrNaN(summary?.netCex),
     callWallStrike,
@@ -1012,14 +1012,12 @@ export function buildUsOptionsIntelligenceSnapshot(
     (bins ?? [])
       .map((b) => b.price)
       .filter((p): p is number => isPositiveFinite(p))
-      .sort((a, b) => Math.abs(a - valuationSpot) - Math.abs(b - valuationSpot))
-      .slice(0, 3);
+      .sort((a, b) => Math.abs(a - valuationSpot) - Math.abs(b - valuationSpot));
 
   const nakedPocs = (usSnapshot.terminalEngines?.nakedPocs?.activeNakedPocs ?? [])
     .filter((np) => isPositiveFinite(np.sessionPoc))
     .slice()
     .sort((a, b) => Math.abs((a.sessionPoc ?? 0) - valuationSpot) - Math.abs((b.sessionPoc ?? 0) - valuationSpot))
-    .slice(0, MAX_NAKED_POCS)
     .map((np) => ({
       sessionDate: np.sessionDate,
       price: np.sessionPoc as number,
@@ -1034,7 +1032,6 @@ export function buildUsOptionsIntelligenceSnapshot(
         Math.abs((a.consequentEncroachment ?? 0) - valuationSpot) -
         Math.abs((b.consequentEncroachment ?? 0) - valuationSpot),
     )
-    .slice(0, MAX_ACTIVE_FVGS)
     .map((f) => ({
       type: f.type === 'BULLISH_FVG' ? 'BULLISH_FVG' : 'BEARISH_FVG',
       gapLow: f.gapLow as number,
@@ -1138,7 +1135,7 @@ export function buildUsOptionsIntelligenceSnapshot(
   }> = {};
 
   const allQuoteTimes: number[] = [];
-  const expDatesSelected = request.expirations.slice(0, 2);
+  const expDatesSelected = [...new Set(request.expirations)].sort();
 
   for (const expBundle of expiries) {
     const expDate = expBundle.expirationDate;
@@ -1152,8 +1149,12 @@ export function buildUsOptionsIntelligenceSnapshot(
       sourceKind: expBundle.sourceKind,
     };
 
+    const traced = expBundle.exposureSummary?.trace?.engineExpirationDates;
+    const globalInput = expDatesSelected.length > 1 && expBundle.exposureSummary === usSnapshot.exposureSummary;
+    const summary = expBundle.exposureSummary && ((!traced?.length && !globalInput) || (traced?.length === 1 && traced[0] === expDate))
+      ? expBundle.exposureSummary : contractExposure(expBundle.contracts, valuationSpot);
     const gexByStrike = new Map<number, { callGex: number | null; putGex: number | null }>();
-    for (const s of expBundle.exposureSummary?.byStrike ?? []) {
+    for (const s of summary.byStrike ?? []) {
       gexByStrike.set(s.strike, { callGex: s.callGex, putGex: s.putGex });
     }
 
@@ -1178,6 +1179,7 @@ export function buildUsOptionsIntelligenceSnapshot(
         ivSource: row.ivSource,
         delta: row.delta,
         gamma: row.gamma,
+        vanna: row.vanna, charm: row.charm,
         thetaDaily: row.thetaDaily,
         vegaPer1Pct: row.vegaPer1Pct,
         strikeGex: row.contractType === 'call' ? (strikeGexSlot?.callGex ?? null) : (strikeGexSlot?.putGex ?? null),
@@ -1200,7 +1202,7 @@ export function buildUsOptionsIntelligenceSnapshot(
       scope: 'EXPIRY',
       expirationDate: expDate,
       spot: valuationSpot,
-      summary: expBundle.exposureSummary ?? usSnapshot.exposureSummary ?? null,
+      summary,
       terminalEngines: usSnapshot.terminalEngines ?? null,
       fallbackContracts: [...calls, ...puts],
     });
@@ -1212,9 +1214,11 @@ export function buildUsOptionsIntelligenceSnapshot(
       expBundle.volAnalyticsExpiry ??
       (isVolAnalyticsExpiryRef(rawSuiteExp) ? rawSuiteExp : null);
     const slice = expBundle.volSlice ?? usSnapshot.volSurfaceSummary?.slices?.find((s) => s.expirationDate === expDate) ?? null;
-    const expRate = firstFinite(slice?.rate, suite?.rateContinuous, 0.04);
-    const expDiv = firstFinite(slice?.dividendYield, suite?.dividendYield, 0);
+    const expRate = firstFinite(slice?.rate, suite?.rateContinuous);
+    const expDiv = firstFinite(slice?.dividendYield, suite?.dividendYield);
 
+    const tYears = isPositiveFinite(slice?.timeToExpiryYears) ? slice.timeToExpiryYears
+      : (expBundle.expiryUtcSec - capturedAtUtcSec) / (365 * 86400);
     const smileAtmPct = toFiniteOrNaN(expSuite?.smileOtmOnly?.atmIvPct);
     const sliceAtmPct = isPositiveFinite(slice?.ivAtm) ? slice.ivAtm * 100 : Number.NaN;
     const ivAtmPct = Number.isFinite(smileAtmPct) ? smileAtmPct : sliceAtmPct;
@@ -1233,16 +1237,16 @@ export function buildUsOptionsIntelligenceSnapshot(
     }
 
     let computedSkewRegime: ReturnType<typeof computeActiveExpirySkewAndIvRegime> | null = null;
-    if ((!Number.isFinite(iv25PutPct) || !Number.isFinite(iv25CallPct) || !oratsIvRank) && isPositiveFinite(valuationSpot)) {
-      const tExpY = Math.max(MIN_EXPECTED_MOVE_T_YEARS, dte / 365);
+    if ((!Number.isFinite(iv25PutPct) || !Number.isFinite(iv25CallPct) || !oratsIvRank) && isPositiveFinite(valuationSpot) && isFiniteNum(expRate) && isFiniteNum(expDiv)) {
+      const tExpY = tYears;
       const histRvDecSeries = (suite?.historicalConditional?.historySeries ?? [])
         .map((pt) => (isPositiveFinite(pt.rvPct) ? pt.rvPct / 100 : null))
         .filter((v): v is number => v !== null);
       computedSkewRegime = computeActiveExpirySkewAndIvRegime({
         spot: valuationSpot,
         timeToExpiryYears: tExpY,
-        rate: Number.isFinite(expRate) ? expRate : 0,
-        dividendYield: Number.isFinite(expDiv) ? expDiv : 0,
+        rate: expRate,
+        dividendYield: expDiv,
         historicalIv1y: histRvDecSeries,
         currentIvOverride: Number.isFinite(ivAtmPct) ? ivAtmPct / 100 : null,
         contracts: [...calls, ...puts].map((c) => ({
@@ -1260,7 +1264,13 @@ export function buildUsOptionsIntelligenceSnapshot(
       }
     }
 
-    const skew25PutMinusCallPts = computeSkew25PutMinusCallPts(iv25PutPct, iv25CallPct);
+    if (isFiniteNum(slice?.riskReversal25) && isFiniteNum(slice.butterfly25) && isPositiveFinite(slice.ivAtm)) {
+      const center = slice.ivAtm + slice.butterfly25;
+      if (!isPositiveFinite(iv25PutPct)) iv25PutPct = (center + slice.riskReversal25/2)*100;
+      if (!isPositiveFinite(iv25CallPct)) iv25CallPct = (center - slice.riskReversal25/2)*100;
+    }
+    const skew25PutMinusCallPts = firstFinite(computeSkew25PutMinusCallPts(iv25PutPct, iv25CallPct),
+      toFiniteOrNaN(slice?.riskReversal25)*100);
     const rvRefPct = Number.isFinite(rv23RefPct) ? rv23RefPct : rv20Pct;
     const rvRefLabel = Number.isFinite(rv23RefPct) ? 'RV23d' : 'RV20d';
     const rawVrpActive = expSuite?.activeExpiryVrp?.vrpActiveExpiryPts;
@@ -1287,7 +1297,6 @@ export function buildUsOptionsIntelligenceSnapshot(
         : 'N/D';
 
     // Expected Move ±1σ / ±2σ
-    const tYears = dte > 0 ? dte / 365 : MIN_EXPECTED_MOVE_T_YEARS;
     const cone = expSuite?.expectedCone ?? null;
     const coneMove1Sigma = cone?.horizonMove1SigmaPct;
     const em1SigmaPct = isPositiveFinite(coneMove1Sigma)
@@ -1321,28 +1330,42 @@ export function buildUsOptionsIntelligenceSnapshot(
         : Number.NaN;
     const em2SigmaPct = Number.isFinite(em1SigmaPct) ? em1SigmaPct * 2 : Number.NaN;
     const em2SigmaUsd = Number.isFinite(em1SigmaUsd) ? em1SigmaUsd * 2 : Number.NaN;
-    const emStraddleUsd = toFiniteOrNaN(expBundle.exposureSummary?.expectedMove?.straddleMove);
+    const atm = isPositiveFinite(valuationSpot) ? [...calls, ...puts].sort((a,b) =>
+      Math.abs(a.strike - valuationSpot) - Math.abs(b.strike - valuationSpot))[0] : undefined;
+    const atmCall = calls.find(r => r.strike === atm?.strike);
+    const atmPut = puts.find(r => r.strike === atm?.strike);
+    const emStraddleUsd = atmCall?.validBook && atmPut?.validBook && atmCall.sharesPerContract === atmPut.sharesPerContract ? atmCall.mid + atmPut.mid
+      : summary === expBundle.exposureSummary ? toFiniteOrNaN(expBundle.exposureSummary.expectedMove?.straddleMove) : Number.NaN;
 
-    // Q vs P with strict horizon comparison & explicit Swing front-expiry note
-    const qDist = usSnapshot.terminalEngines?.qDistribution ?? null;
-    const pDist = usSnapshot.terminalEngines?.pDistribution ?? null;
-    const pqDiv = usSnapshot.terminalEngines?.pqDivergence ?? null;
-    const pHorizonDays = Math.max(1, Number.isFinite(frontDte) ? frontDte : 1);
-    const comparableHorizon =
-      qDist?.status === 'OK' &&
-      pDist?.status === 'OK' &&
-      frontExpiryDate !== null &&
-      expDate === frontExpiryDate &&
-      Number.isFinite(dte) &&
-      Math.max(1, dte) === pHorizonDays;
-    const note =
-      expDate !== frontExpiryDate && request.mode === 'swing'
-        ? `Las densidades neutral al riesgo (Q) y empírica (P) corresponden al vencimiento front (${frontExpiryDate ?? 'N/D'}, ${Number.isFinite(frontDte) ? `${String(frontDte)} DTE` : 'N/D'}); no son equivalentes al horizonte Swing ${expDate} (${String(dte)} DTE) y la comparación directa Q vs P queda bloqueada (N/D). La densidad Q no constituye una predicción empírica directa.`
-        : comparableHorizon
-          ? `Densidades Q (Breeden-Litzenberger PCHIP) y P (histórica H=${String(pHorizonDays)}d) alineadas al vencimiento front (${expDate}). La densidad Q es medida neutral al riesgo bajo no-arbitraje, no una predicción empírica directa.`
-          : `Horizonte P (${String(pHorizonDays)}d) y vencimiento ${expDate} (${String(dte)} DTE) no equivalentes; comparación Q vs P no aplicable. La densidad Q corresponde al vencimiento front (${frontExpiryDate ?? 'N/D'}) y no constituye predicción empírica directa.`;
+    const front = expDate === frontExpiryDate;
+    const pHorizonDays = remainingSessions(capturedAtUtcSec, expBundle.expiryUtcSec);
+    const nodes = [...puts.filter(r => r.strike < valuationSpot), ...calls.filter(r => r.strike >= valuationSpot)]
+      .filter(r => r.validBook && r.ivPct > 0)
+      .map(r => ({ strike: r.strike, iv: r.ivPct / 100, bid: r.bid, ask: r.ask }));
+    const localQ = nodes.length >= 5 && isFiniteNum(expRate) && isFiniteNum(expDiv)
+      ? extractRiskNeutralDistributionQ({ spot: valuationSpot, timeToExpiry: tYears, dte,
+          rate: expRate, dividendYield: expDiv, nodes, expectedMove: em1SigmaUsd, smoothTotalVariancePchip: true })
+      : null;
+    const localP = input.dailyBars?.length && pHorizonDays > 0 && isFiniteNum(expRate) ? analyzeEmpiricalDistributionP(
+      input.dailyBars.filter(bar => Math.floor(bar.time/86400) < Math.floor(capturedAtUtcSec/86400)),
+      { spot: valuationSpot, asOfUtcSec: capturedAtUtcSec, horizonDays: pHorizonDays, dailyRiskFreeRate: expRate / 252 }) : null;
+    const local = localQ?.status === 'OK' && localP?.status === 'OK';
+    const frontAligned = front && pHorizonDays === dte && dte > 0;
+    const qDist = local || !frontAligned ? localQ : usSnapshot.terminalEngines?.qDistribution ?? localQ;
+    const pDist = local || !frontAligned ? localP : usSnapshot.terminalEngines?.pDistribution ?? localP;
+    const pqDiv = local ? evaluatePqLevelDivergence({
+      spot: valuationSpot, qDistribution: localQ, pDistribution: localP,
+      targetLevels: [{label: '-1σ', price: lower1Sigma, direction: 'BELOW'}, {label: '+1σ', price: upper1Sigma, direction: 'ABOVE'}],
+    }) : frontAligned ? usSnapshot.terminalEngines?.pqDivergence : null;
+    const comparableHorizon = qDist?.status === 'OK' && pDist?.status === 'OK' && Boolean(pqDiv?.levels.length);
+    const note = comparableHorizon ? `Horizonte H=${String(pHorizonDays)}d` : 'Faltan densidades válidas para este horizonte.';
 
     volByExpiry[expDate] = {
+      timeYears: tYears,
+      atmTheta: atm?.thetaDaily ?? Number.NaN, atmVega: atm?.vegaPer1Pct ?? Number.NaN,
+      iv10CallPct: wingIv(calls, valuationSpot, 0.1), iv10PutPct: wingIv(puts, valuationSpot, 0.1),
+      bf25Pts: firstFinite((iv25PutPct + iv25CallPct) / 2 - ivAtmPct, toFiniteOrNaN(slice?.butterfly25) * 100),
+      butterflyStatus: slice?.butterflyCheckStatus ?? (slice ? (slice.isButterflyArbitrageFree ? 'PASS' : 'FAIL') : 'NOT_EVALUATED'),
       expirationDate: expDate,
       daysToExpiry: dte,
       ivAtmPct,
@@ -1380,7 +1403,7 @@ export function buildUsOptionsIntelligenceSnapshot(
       qAndP: {
         frontExpiryDate,
         frontDte,
-        correspondsToFrontOnly: true,
+        correspondsToFrontOnly: frontAligned && !local,
         comparableHorizon,
         note,
         qMean: toFiniteOrNaN(qDist?.meanQ),
@@ -1388,7 +1411,7 @@ export function buildUsOptionsIntelligenceSnapshot(
         qSkewness: toFiniteOrNaN(qDist?.skewnessQ),
         qExcessKurtosis: toFiniteOrNaN(qDist?.excessKurtosisQ),
         pHorizonDays,
-        pSamples: pDist?.horizonSamplesCount ?? 0,
+        pSamples: pDist?.horizonSamplesCount ?? Number.NaN,
         pTailFreqPct: toFiniteOrNaN(pDist?.tailFrequencyPct),
         pOvernightSharePct: isFiniteNum(pDist?.overnightVarianceShare)
           ? pDist.overnightVarianceShare * 100
@@ -1407,25 +1430,20 @@ export function buildUsOptionsIntelligenceSnapshot(
       },
     };
 
-    // Spreads block (evaluated strictly in Swing mode, disabled in Intraday)
-    if (request.mode === 'intraday') {
-      spreadsByExpiry[expDate] = {
-        expirationDate: expDate,
-        daysToExpiry: dte,
-        enabled: false,
-        disabledReason: 'Modo Intraday (0DTE / 1DTE): estrategias multi-pierna desactivadas por política operativa.',
-        shortPremiumBreakerStatus: 'NO_SHORT_PREMIUM_RISK',
-        shortPremiumBreakerReason: '0DTE / 1DTE circuit breaker activo.',
-        dealerCreditSignal: expFlow.creditStrategySignal,
-        spotVsZeroGamma: expFlow.spotVsZeroGamma,
-        zeroGammaOperationalNote: null,
-        widthFilterUsd: { min: SWING_MIN_WIDTH_USD, max: SWING_MAX_WIDTH_USD },
-        evaluatedCount: 0,
-        excludedCount: 0,
-        candidates: [],
-      };
-    } else {
+    // Legacy callers retain their historical width preset. The modal always supplies a range.
+    {
+      const width = request.spreadWidth ?? (request.chainFilter
+        ? { min: 1, max: 25 } : { min: SWING_MIN_WIDTH_USD, max: SWING_MAX_WIDTH_USD });
+      if (!(Number.isFinite(width.min) && Number.isFinite(width.max) && width.min > 0 && width.min <= width.max)) {
+        throw new RangeError('Rango de anchos inválido.');
+      }
       const ivDecForVrp = Number.isFinite(ivAtmPct) ? ivAtmPct / 100 : null;
+      // v1 callers may supply the global regime as an explicit spread risk input.
+      // Never include that regime's dollar exposures in the selected portfolio.
+      const riskFlow = expBundle.exposureSummary && summary !== expBundle.exposureSummary
+        ? buildFlowBlock({ scope: 'GLOBAL', expirationDate: null, spot: valuationSpot,
+            summary: expBundle.exposureSummary, terminalEngines: usSnapshot.terminalEngines })
+        : expFlow;
       const vrpEval = computeActiveExpiryVrpAndRegime({
         expiryCode: expDate,
         daysToExpiry: dte,
@@ -1433,19 +1451,19 @@ export function buildUsOptionsIntelligenceSnapshot(
         rvReferencePct: Number.isFinite(rvRefPct) ? rvRefPct : null,
         rvReferenceLabel: rvRefLabel,
         spot: valuationSpot,
-        putWallStrike: Number.isFinite(expFlow.putWallStrike) ? expFlow.putWallStrike : null,
-        netGex: Number.isFinite(expFlow.netGex) ? expFlow.netGex : null,
+        putWallStrike: Number.isFinite(riskFlow.putWallStrike) ? riskFlow.putWallStrike : null,
+        netGex: Number.isFinite(riskFlow.netGex) ? riskFlow.netGex : null,
       });
       const breaker = evaluateShortPremiumBreaker({
         dte,
         spot: valuationSpot,
-        putWall: Number.isFinite(expFlow.putWallStrike) ? expFlow.putWallStrike : null,
-        netGex: Number.isFinite(expFlow.netGex) ? expFlow.netGex : Number.NaN,
+        putWall: Number.isFinite(riskFlow.putWallStrike) ? riskFlow.putWallStrike : null,
+        netGex: Number.isFinite(riskFlow.netGex) ? riskFlow.netGex : Number.NaN,
       });
       const zeroGammaOperationalNote =
-        expFlow.spotVsZeroGamma === 'BELOW_ZERO_GAMMA' ||
-        expFlow.creditStrategySignal === 'CAUTION_SHORT_WINGS'
-          ? `AVISO OPERATIVO (${expFlow.creditStrategySignal}): spot (${Number.isFinite(valuationSpot) ? valuationSpot.toFixed(2) : 'N/D'}) por debajo de Zero Gamma (${Number.isFinite(expFlow.zeroGammaSpot) ? expFlow.zeroGammaSpot.toFixed(2) : 'N/D'}, dist ${Number.isFinite(expFlow.distanceToZeroGammaPct) ? expFlow.distanceToZeroGammaPct.toFixed(2) : 'N/D'}%). El motor vigente no prohíbe Bull Put / Iron Condor solo por estar debajo de Zero Gamma (solo bloquea si spot < Put Wall con Net GEX < 0 o DTE <= 1), por lo que se reportan los candidatos con cautela explícita de régimen Short Gamma.`
+        riskFlow.spotVsZeroGamma === 'BELOW_ZERO_GAMMA' ||
+        riskFlow.creditStrategySignal === 'CAUTION_SHORT_WINGS'
+          ? `AVISO OPERATIVO (${riskFlow.creditStrategySignal}): spot (${Number.isFinite(valuationSpot) ? valuationSpot.toFixed(2) : 'N/D'}) por debajo de Zero Gamma (${Number.isFinite(riskFlow.zeroGammaSpot) ? riskFlow.zeroGammaSpot.toFixed(2) : 'N/D'}, dist ${Number.isFinite(riskFlow.distanceToZeroGammaPct) ? riskFlow.distanceToZeroGammaPct.toFixed(2) : 'N/D'}%). El motor vigente no prohíbe Bull Put / Iron Condor solo por estar debajo de Zero Gamma (solo bloquea si spot < Put Wall con Net GEX < 0 o DTE <= 1), por lo que se reportan los candidatos con cautela explícita de régimen Short Gamma.`
           : null;
 
       // Build BL density + run rankCreditStructures identically to OptionsModule
@@ -1473,11 +1491,11 @@ export function buildUsOptionsIntelligenceSnapshot(
         }
       }
       const densityRes =
-        densityInputs.length >= 5 && isPositiveFinite(valuationSpot) && isPositiveFinite(ivDecForVrp)
+        densityInputs.length >= 5 && isFiniteNum(expRate) && isFiniteNum(expDiv) && isPositiveFinite(valuationSpot) && isPositiveFinite(ivDecForVrp)
           ? buildHardenedBlDensity({
               spot: valuationSpot,
-              rate: Number.isFinite(expRate) ? expRate : 0,
-              dividendYield: Number.isFinite(expDiv) ? expDiv : 0,
+              rate: expRate,
+              dividendYield: expDiv,
               timeToExpiry: tYears,
               dte,
               expectedMove: em1SigmaUsd,
@@ -1485,9 +1503,11 @@ export function buildUsOptionsIntelligenceSnapshot(
             })
           : null;
 
-      const creditQuotes: CreditOptionQuoteInput[] = [];
+      const buckets = new Map<number, CreditOptionQuoteInput[]>();
       for (const c of [...calls, ...puts]) {
-        if (!c.validBook) continue;
+        if (!c.validBook || !c.sharesPerContractKnown || !isFiniteNum(expDiv)) continue;
+        const creditQuotes = buckets.get(c.sharesPerContract) ?? [];
+        buckets.set(c.sharesPerContract, creditQuotes);
         creditQuotes.push({
           strike: c.strike,
           contractType: c.contractType,
@@ -1501,32 +1521,37 @@ export function buildUsOptionsIntelligenceSnapshot(
         });
       }
 
-      const multSample =
-        calls.find((c) => c.sharesPerContractKnown)?.sharesPerContract ??
-        puts.find((p) => p.sharesPerContractKnown)?.sharesPerContract ??
-        100;
+      const allRanked = [...buckets].flatMap(([lotSize, creditQuotes]) => {
+        // Include every strike step inside the requested dollar range, even on dense grids.
+        const strikes = [...new Set(creditQuotes.map(q => q.strike))].sort((a,b) => a-b);
+        let first = 0, steps = 1;
+        for (const [i,k] of strikes.entries()) {
+          while (first < i && k - (strikes[first] ?? Number.NaN) > width.max) first++;
+          steps = Math.max(steps, i-first);
+        }
+        const ranking = rankCreditStructures({
+          maxWidthSteps: steps,
+          spot: valuationSpot,
+          daysToExpiry: dte === 0 ? tYears * 365 : dte,
+          rate: expRate,
+          dividendYield: expDiv,
+          atmIv: ivDecForVrp ?? Number.NaN,
+          lotSize,
+          contracts: creditQuotes,
+          densityNodes: densityRes?.status === 'OK' ? densityRes.nodes : [],
+          operativeRegimeCode: vrpEval.operativeRegime.code,
+        });
 
-      const ranking = rankCreditStructures({
-        spot: valuationSpot,
-        daysToExpiry: dte,
-        rate: Number.isFinite(expRate) ? expRate : 0,
-        dividendYield: Number.isFinite(expDiv) ? expDiv : 0,
-        atmIv: ivDecForVrp ?? Number.NaN,
-        lotSize: multSample,
-        contracts: creditQuotes,
-        densityNodes: densityRes?.status === 'OK' ? densityRes.nodes : [],
-        operativeRegimeCode: vrpEval.operativeRegime.code,
-      });
-
-      const allRanked = ranking.allCandidates;
+        return ranking.allCandidates.map(cand => ({ cand, lotSize }));
+      }).sort((a,b) => b.cand.compositeScore - a.cand.compositeScore);
       const inWidth: ExportSpreadCandidateRow[] = [];
       let excludedCount = 0;
-      for (const cand of allRanked) {
-        if (cand.widthPerShare < SWING_MIN_WIDTH_USD - 1e-9 || cand.widthPerShare > SWING_MAX_WIDTH_USD + 1e-9) {
+      for (const { cand, lotSize } of allRanked) {
+        if (cand.widthPerShare < width.min - 1e-9 || cand.widthPerShare > width.max + 1e-9) {
           excludedCount += 1;
           continue;
         }
-        inWidth.push(mapRankedSpreadCandidate(cand, expDate, multSample, valuationSpot, em1SigmaUsd, zeroGammaOperationalNote !== null));
+        inWidth.push(mapRankedSpreadCandidate(cand, expDate, lotSize, valuationSpot, em1SigmaUsd, zeroGammaOperationalNote !== null));
       }
 
       spreadsByExpiry[expDate] = {
@@ -1536,24 +1561,25 @@ export function buildUsOptionsIntelligenceSnapshot(
         disabledReason: breaker.blocked ? (breaker.message ?? vrpEval.operativeRegime.rationale) : null,
         shortPremiumBreakerStatus: breaker.status,
         shortPremiumBreakerReason: breaker.message,
-        dealerCreditSignal: expFlow.creditStrategySignal,
-        spotVsZeroGamma: expFlow.spotVsZeroGamma,
+        dealerCreditSignal: riskFlow.creditStrategySignal,
+        spotVsZeroGamma: riskFlow.spotVsZeroGamma,
         zeroGammaOperationalNote,
-        widthFilterUsd: { min: SWING_MIN_WIDTH_USD, max: SWING_MAX_WIDTH_USD },
+        widthFilterUsd: width,
+        butterflies: [...butterflies(calls,width.min,width.max), ...butterflies(puts,width.min,width.max)],
         evaluatedCount: allRanked.length,
         excludedCount,
-        candidates: breaker.blocked ? [] : inWidth.slice(0, SWING_MAX_SPREAD_CANDIDATES),
+        candidates: inWidth,
       };
     }
   }
 
-  // Term structure up to 6 already-available slices (0 extra fetches)
+  // Complete in-memory surface.
   const termMap = new Map<string, ExportTermStructurePoint>();
   for (const sl of usSnapshot.volSurfaceSummary?.slices ?? []) {
     const dte = calendarDteEt(sl.expirationDate, capturedAtUtcSec * 1_000);
     const effDte = Number.isFinite(dte) ? dte : sl.timeToExpiryDays;
     const ivAtmPct = isPositiveFinite(sl.ivAtm) ? sl.ivAtm * 100 : Number.NaN;
-    const t = effDte > 0 ? effDte / 365 : MIN_EXPECTED_MOVE_T_YEARS;
+    const t = sl.timeToExpiryYears;
     const emUsd =
       isPositiveFinite(valuationSpot) && isPositiveFinite(sl.ivAtm)
         ? expectedMoveSigma(valuationSpot, sl.ivAtm, t)
@@ -1593,8 +1619,13 @@ export function buildUsOptionsIntelligenceSnapshot(
     }
   }
   const termStructureTop6 = [...termMap.values()]
-    .sort((a, b) => a.daysToExpiry - b.daysToExpiry)
-    .slice(0, MAX_TERM_STRUCTURE_ROWS);
+    .sort((a, b) => a.daysToExpiry - b.daysToExpiry);
+  const forwards = computeForwardIvTermStructure(termStructureTop6.map(pt => ({
+    expiryCode: pt.expirationDate, dte: pt.daysToExpiry, atmIv: pt.ivAtmPct / 100,
+    timeToExpiry: volByExpiry[pt.expirationDate]?.timeYears ??
+      usSnapshot.volSurfaceSummary?.slices?.find(sl => sl.expirationDate === pt.expirationDate)?.timeToExpiryYears ??
+      pt.daysToExpiry / 365,
+  })));
 
   const flowGlobal = buildFlowBlock({
     scope: 'GLOBAL',
@@ -1604,27 +1635,29 @@ export function buildUsOptionsIntelligenceSnapshot(
     terminalEngines: usSnapshot.terminalEngines ?? null,
   });
 
-  // Catalyst window against primary selected expiry
-  const primaryMeta = metadataByExpiry[expDatesSelected[0] ?? ''];
-  const catalystWindow = evaluateCatalystWindow({
+  // Evaluate catalysts against each selected horizon.
+
+  const catalystsFor = (date: string) => evaluateCatalystWindow({
     asOfUtcSec: capturedAtUtcSec,
-    activeExpiryUtcSec: primaryMeta?.expiryUtcSec ?? null,
+    activeExpiryUtcSec: metadataByExpiry[date]?.expiryUtcSec ?? null,
     nextEarnings: usSnapshot.catalysts?.nextEarnings ?? null,
     lastEarnings: usSnapshot.catalysts?.lastEarnings ?? null,
     macroEvents: usSnapshot.catalysts?.macroEvents ?? [],
   });
 
+  const catalystWindows = Object.fromEntries(expDatesSelected.map(date => [date, catalystsFor(date)]));
+  const catalystWindow = catalystWindows[expDatesSelected[0] ?? ''] ?? catalystsFor('');
   const traceMinQ = usSnapshot.exposureSummary?.trace?.quoteTimes?.minUpdatedAtSec;
   const traceMaxQ = usSnapshot.exposureSummary?.trace?.quoteTimes?.maxUpdatedAtSec;
   const minQuoteSec = isPositiveFinite(traceMinQ)
     ? Math.floor(traceMinQ)
     : allQuoteTimes.length > 0
-      ? Math.min(...allQuoteTimes)
+      ? allQuoteTimes.reduce((a,b) => Math.min(a,b))
       : null;
   const maxQuoteSec = isPositiveFinite(traceMaxQ)
     ? Math.floor(traceMaxQ)
     : allQuoteTimes.length > 0
-      ? Math.max(...allQuoteTimes)
+      ? allQuoteTimes.reduce((a,b) => Math.max(a,b))
       : null;
   const medianQuoteSec = resolveMedianNumber(allQuoteTimes) ?? maxQuoteSec;
 
@@ -1640,7 +1673,8 @@ export function buildUsOptionsIntelligenceSnapshot(
         : usSnapshot.asOfUtcSec;
 
   const snapshotId = `usopt-${ticker}-${request.mode}-${String(capturedAt.utcSec)}-${fnv1aHash8(
-    `${ticker}|${request.mode}|${expDatesSelected.join(',')}|${String(valuationSpot)}`,
+    JSON.stringify([ticker,request.mode,expDatesSelected,valuationSpot,request.chainFilter,
+      request.swingChainFilter,request.includeInvalidBooks,request.spreadWidth,request.drafts]),
   )}`;
 
   const institutionalAvwapContext =
@@ -1651,6 +1685,18 @@ export function buildUsOptionsIntelligenceSnapshot(
 
   return {
     schemaVersion: US_OPTIONS_EXPORT_SCHEMA_VERSION,
+    profile: {
+      ...(request.chainFilter ? { chainFilter: request.chainFilter } : {}),
+      includeInvalidBooks: request.includeInvalidBooks === true,
+      ...(request.spreadWidth ? { spreadWidth: request.spreadWidth } : {}),
+      ...(request.drafts ? { drafts: request.drafts } : {}),
+    },
+    v22PromotedVolatility: usSnapshot.v22PromotedVolatility,
+    forwards,
+    ...(expDatesSelected.length >= 2 ? {
+      aggregate: aggregateSelected(Object.values(flowByExpiry), valuationSpot),
+      pairs: calendarPairs(Object.values(volByExpiry)),
+    } : {}),
     snapshotId,
     meta: {
       ticker,
@@ -1665,7 +1711,7 @@ export function buildUsOptionsIntelligenceSnapshot(
           : usSnapshot.status === 'OK'
             ? 'OK'
             : 'PARTIAL',
-      catalystWindow,
+      catalystWindow, catalystWindows,
       warnings: [...(usSnapshot.dataQuality?.warnings ?? [])],
       additionalRequestsCount,
     },
@@ -1854,7 +1900,7 @@ function mapRankedSpreadCandidate(
 }
 
 /**
- * Valida reglas DTE por modo, consistencia temporal entre fuentes y procedencia por bloque.
+ * Valida fechas de vencimiento, consistencia temporal entre fuentes y procedencia por bloque.
  */
 export function validateSnapshotIntegrity(
   snapshot: UsOptionsIntelligenceSnapshotV1,
@@ -1862,10 +1908,10 @@ export function validateSnapshotIntegrity(
   const blockingErrors: string[] = [];
   const warnings = [...snapshot.meta.warnings];
   const clockSkewWarnings: string[] = [];
-  const { mode, selectedExpirations, capturedAt, sessionRegime } = snapshot.meta;
+  const { selectedExpirations, capturedAt, sessionRegime } = snapshot.meta;
 
-  if (selectedExpirations.length < 1 || selectedExpirations.length > 2) {
-    blockingErrors.push(`Cantidad de vencimientos inválida (${String(selectedExpirations.length)}): se requieren 1 o 2.`);
+  if (selectedExpirations.length < 1) {
+    blockingErrors.push(`Cantidad de vencimientos inválida (${String(selectedExpirations.length)}): se requiere al menos uno.`);
   }
 
   for (const expDate of selectedExpirations) {
@@ -1874,15 +1920,12 @@ export function validateSnapshotIntegrity(
       blockingErrors.push(`Falta cadena cargada para vencimiento ${expDate}.`);
       continue;
     }
-    if (mode === 'intraday' && (meta.daysToExpiry < 0 || meta.daysToExpiry > 1)) {
-      blockingErrors.push(
-        `Vencimiento ${expDate} (${String(meta.daysToExpiry)} DTE) incompatible con modo Intraday (0–1 DTE). No se amplía el rango DTE automáticamente.`,
-      );
+    const chain = snapshot.chainsByExpiry[expDate];
+    if (!chain || chain.calls.length + chain.puts.length === 0) {
+      warnings.push(`Sin contratos para ${expDate}. Cobertura parcial.`);
     }
-    if (mode === 'swing' && (meta.daysToExpiry < 6 || meta.daysToExpiry > 17)) {
-      blockingErrors.push(
-        `Vencimiento ${expDate} (${String(meta.daysToExpiry)} DTE) incompatible con modo Swing (6–17 DTE). No se amplía el rango DTE automáticamente.`,
-      );
+    if (!Number.isInteger(meta.daysToExpiry) || meta.daysToExpiry < 0) {
+      blockingErrors.push(`Vencimiento expirado o sin DTE válido: ${expDate}.`);
     }
   }
 
@@ -1956,7 +1999,7 @@ export function validateSnapshotIntegrity(
       ? 'UNAVAILABLE'
       : snapshot.meta.globalQuality === 'EOD_REFERENCE'
         ? 'EOD_REFERENCE'
-        : clockSkewWarnings.length > 0 || snapshot.technical.barsTimeframe === null
+        : clockSkewWarnings.length > 0 || warnings.length > 0 || snapshot.technical.barsTimeframe === null
           ? 'PARTIAL'
           : 'OK';
 
@@ -1968,7 +2011,7 @@ export function validateSnapshotIntegrity(
     clockSkewWarnings,
     provenanceTable,
     gexMethodology: `GEX (${'USD_PER_1PCT_SPOT_MOVE' satisfies DealerExposureUnits['dollarGex']}), VEX (${'USD_DELTA_PER_1PCT_IV_MOVE' satisfies DealerExposureUnits['vannaExposure']}), CEX (${'USD_DELTA_PER_DAY' satisfies DealerExposureUnits['charmExposure']}). Supuesto teórico de dealers (calls +1, puts -1 sobre OI OCC cerrado T-1); NO representa inventarios reales observados de dealers. Flujo y agresión OPRA estimados desde snapshot (lastTrade + BBO), no cinta tick-a-tick.`,
-    volatilityMethodology: 'VRP definido exclusivamente como diferencia de volatilidades en puntos porcentuales (IV_ATM - RV_ref; ref RV23d/RV20d), no diferencia de varianzas. Skew 25Δ estandarizado a IV_25P - IV_25C. Expected Move lognormal S*exp(±k*σ*√T). Densidad Q (Breeden-Litzenberger PCHIP) y P (histórica) refieren al vencimiento front y no son predicción directa.',
+    volatilityMethodology: 'VRP definido exclusivamente como diferencia de volatilidades en puntos porcentuales (IV_ATM - RV_ref; ref RV23d/RV20d), no diferencia de varianzas. Skew 25Δ estandarizado a IV_25P - IV_25C. Expected Move lognormal S*exp(±k*σ*√T). Q neutral al riesgo y P histórica comparadas por horizonte en ruedas verificadas. Sin comparación histórica intradía.',
     unavailableFields: [
       'EMA 20 (no implementado — se proveen EMA 9/21/50/200)',
       'IFVG / Inverse FVG (no implementado — se proveen FVGs estándar)',
@@ -1992,6 +2035,7 @@ function filterChainSide(params: {
   readonly contracts: readonly UnifiedContractCalcResult[];
   readonly mode: SnapshotMode;
   readonly swingFilter: SwingChainFilterMode;
+  readonly profile: UsOptionsIntelligenceSnapshotV1['profile'];
   readonly spot: number;
   readonly em1SigmaUsd: number;
 }): ExportFilteredChainSide {
@@ -2003,11 +2047,16 @@ function filterChainSide(params: {
   const rows: UnifiedContractCalcResult[] = [];
 
   for (const c of contracts) {
-    if (!c.validBook) {
+    if (!c.validBook && !params.profile?.includeInvalidBooks) {
       addExcl(c.bookInvalidReason ?? 'INVALID_BOOK');
       continue;
     }
-    if (mode === 'intraday') {
+    const filter = params.profile?.chainFilter ?? (mode === 'intraday' ? 'DELTA_045_085' : swingFilter);
+    if (filter === 'FULL') {
+      rows.push(c);
+      continue;
+    }
+    if (filter === 'DELTA_045_085') {
       if (!Number.isFinite(c.delta)) {
         addExcl('MISSING_DELTA');
         continue;
@@ -2021,7 +2070,7 @@ function filterChainSide(params: {
       continue;
     }
 
-    if (swingFilter === 'DELTA_005_055') {
+    if (filter === 'DELTA_005_055') {
       if (!Number.isFinite(c.delta)) {
         addExcl('MISSING_DELTA');
         continue;
@@ -2033,7 +2082,7 @@ function filterChainSide(params: {
       }
       rows.push(c);
     } else {
-      const kMult = swingFilter === 'SIGMA_1_5' ? 1.5 : 2.0;
+      const kMult = filter === 'SIGMA_1_5' ? 1.5 : 2.0;
       if (!isPositiveFinite(spot) || !isPositiveFinite(em1SigmaUsd)) {
         addExcl('MISSING_EM_FOR_SIGMA_FILTER');
         continue;
@@ -2138,9 +2187,10 @@ export function filterSnapshotByMode(
   for (const expDate of snapshot.meta.selectedExpirations) {
     const rawFlow = snapshot.flowByExpiry[expDate];
     if (rawFlow !== undefined) {
-      const sliced = sliceFlowWindow(rawFlow, snapshot.technical.valuationSpot, flowHalfWindow);
+      const sliced = sliceFlowWindow(rawFlow, snapshot.technical.valuationSpot,
+        snapshot.profile?.chainFilter === 'FULL' ? rawFlow.allStrikes.length : flowHalfWindow);
       flowByExpiry[expDate] = sliced;
-      if (sliced.windowStats) {
+      if (sliced.windowStats && snapshot.profile?.chainFilter !== 'FULL') {
         excludedRowsSummary.push(
           `Flujo ${expDate}: ${String(sliced.windowStats.included)}/${String(sliced.windowStats.totalAvailable)} strikes incluidos (±${String(flowHalfWindow)} alrededor de ATM ${Number.isFinite(sliced.windowStats.atmStrike) ? sliced.windowStats.atmStrike.toFixed(2) : 'N/D'}; excluidos ${String(sliced.windowStats.excluded)} — totales globales intactos).`,
         );
@@ -2153,6 +2203,7 @@ export function filterSnapshotByMode(
       const callsFiltered = filterChainSide({
         contracts: rawChain.calls,
         mode,
+        profile: snapshot.profile,
         swingFilter: swingFilter ?? 'DELTA_005_055',
         spot: snapshot.technical.valuationSpot,
         em1SigmaUsd: expVol?.em1SigmaUsd ?? Number.NaN,
@@ -2160,6 +2211,7 @@ export function filterSnapshotByMode(
       const putsFiltered = filterChainSide({
         contracts: rawChain.puts,
         mode,
+        profile: snapshot.profile,
         swingFilter: swingFilter ?? 'DELTA_005_055',
         spot: snapshot.technical.valuationSpot,
         em1SigmaUsd: expVol?.em1SigmaUsd ?? Number.NaN,
@@ -2176,34 +2228,25 @@ export function filterSnapshotByMode(
     }
   }
 
-  // Expiry comparison when 2 dates are selected
+  // Expiry comparison when multiple dates are selected
   const expiryComparison: ExportExpiryComparisonRow[] = [];
-  if (snapshot.meta.selectedExpirations.length === 2) {
+  if (snapshot.meta.selectedExpirations.length >= 2) {
     for (const expDate of snapshot.meta.selectedExpirations) {
       const vol = snapshot.volatility.byExpiry[expDate];
       const fl = flowByExpiry[expDate];
       const sp = snapshot.spreadsByExpiry[expDate];
-      const rawCh = snapshot.chainsByExpiry[expDate];
-      const allContracts = [...(rawCh?.calls ?? []), ...(rawCh?.puts ?? [])];
-      const atmContract = allContracts
-        .filter((c) => Number.isFinite(c.thetaDaily))
-        .sort(
-          (a, b) =>
-            Math.abs(a.strike - snapshot.technical.valuationSpot) -
-            Math.abs(b.strike - snapshot.technical.valuationSpot),
-        )[0];
-      const bestCand = sp?.candidates[0] ?? null;
+      const bestCand = sp?.enabled ? sp.candidates[0] : null;
       expiryComparison.push({
         expirationDate: expDate,
-        daysToExpiry: vol?.daysToExpiry ?? fl?.allStrikes.length ?? 0,
+        daysToExpiry: vol?.daysToExpiry ?? Number.NaN,
         ivAtmPct: vol?.ivAtmPct ?? Number.NaN,
         em1SigmaUsd: vol?.em1SigmaUsd ?? Number.NaN,
         em1SigmaPct: vol?.em1SigmaPct ?? Number.NaN,
         skew25Pts: vol?.skew25PutMinusCallPts ?? Number.NaN,
         netGex: fl?.netGex ?? Number.NaN,
         maxPainStrike: fl?.maxPainStrike ?? Number.NaN,
-        atmThetaDaily: atmContract?.thetaDaily ?? Number.NaN,
-        validSpreadCandidates: sp?.candidates.length ?? 0,
+        atmThetaDaily: vol?.atmTheta ?? Number.NaN,
+        validSpreadCandidates: sp?.enabled ? sp.candidates.length : 0,
         bestSpreadSummary: bestCand ? `${bestCand.strategy} (${bestCand.legsSummary})` : null,
         bestConservativeCreditUsd: bestCand?.conservativeCreditContractUsd ?? Number.NaN,
         bestRiskUsd: bestCand?.maxLossContractUsd ?? Number.NaN,

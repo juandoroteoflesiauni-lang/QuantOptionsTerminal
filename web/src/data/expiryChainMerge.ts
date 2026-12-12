@@ -42,6 +42,10 @@ export function mapSerializedContractRowToArContract(
   const mark = r.mid ?? r.lastPrice ?? null;
   return {
     symbol: r.ticker,
+    ivSource: r.ivSource,
+    usQuoteSource: r.quoteSource ?? null,
+    ...(r.sharesPerContract !== undefined ? { sharesPerContract: r.sharesPerContract } : {}),
+    ...(r.sharesPerContract != null && r.sharesPerContract > 0 ? { contractMultiplier: r.sharesPerContract } : {}),
     underlying: clean,
     contractType: r.contractType,
     strike: r.strike,
@@ -185,6 +189,7 @@ export function mergeUsExpiryChainIntoOptions(
     expirationDate,
     expiryUtcSec: Number.isFinite(expiryUtcSec) ? expiryUtcSec : response.asOfUtcSec,
     days,
+    usSlice: response.slice,
     ivAtm: response.slice?.ivAtm ?? null,
     riskReversal25: response.slice?.riskReversal25 ?? null,
     butterfly25: response.slice?.butterfly25 ?? null,

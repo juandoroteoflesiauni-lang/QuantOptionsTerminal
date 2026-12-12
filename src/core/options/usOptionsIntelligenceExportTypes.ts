@@ -86,7 +86,32 @@ export const PRECISION_POLICY = Object.freeze({
   ratio: 2,
 });
 
-export interface ExportUsOptionsSnapshotRequest {
+export type ChainProfile = SwingChainFilterMode | 'FULL' | 'DELTA_045_085';
+export interface SnapshotDraft {
+  readonly name: string;
+  readonly legs: readonly {
+    readonly expiry: string;
+    readonly type: 'Call' | 'Put' | 'Subyacente';
+    readonly strike: number;
+    readonly quantity: number;
+    readonly bid: number;
+    readonly ask: number;
+    readonly multiplier: number;
+  }[];
+  readonly maxProfit: number;
+  readonly maxLoss: number;
+  readonly unlimitedGain: boolean;
+  readonly unlimitedLoss: boolean;
+  readonly breakevens: readonly number[];
+  readonly greeks: Readonly<Record<string, number>>;
+}
+export interface SnapshotProfile {
+  readonly chainFilter?: ChainProfile;
+  readonly includeInvalidBooks?: boolean;
+  readonly spreadWidth?: { readonly min: number; readonly max: number };
+  readonly drafts?: readonly SnapshotDraft[];
+}
+export interface ExportUsOptionsSnapshotRequest extends SnapshotProfile {
   readonly ticker: string;
   readonly expirations: readonly string[];
   readonly mode: SnapshotMode;
@@ -112,6 +137,8 @@ export interface UnifiedContractCalcInput {
   readonly spot: number;
   readonly bid: number | null | undefined;
   readonly ask: number | null | undefined;
+  readonly vanna?: number | null | undefined;
+  readonly charm?: number | null | undefined;
   readonly lastPrice: number | null | undefined;
   readonly volume: number | null | undefined;
   readonly openInterest: number | null | undefined;
@@ -135,6 +162,8 @@ export interface UnifiedContractCalcResult {
   readonly ticker: string;
   readonly contractType: 'call' | 'put';
   readonly strike: number;
+  readonly vanna: number;
+  readonly charm: number;
   readonly validBook: boolean;
   readonly bookInvalidReason: string | null;
   readonly bid: number;
@@ -389,6 +418,7 @@ export interface RawExpiryInputBundle {
 }
 
 export interface RawUsOptionsSnapshotInput {
+  readonly dailyBars?: readonly import('./probabilisticDivergence.js').DailyBarInput[];
   readonly request: ExportUsOptionsSnapshotRequest;
   readonly capturedAtUtcSec: number;
   readonly usSnapshot: ExportUsSnapshotInputDto;
@@ -449,6 +479,7 @@ export interface ExportStrikeFlowRow {
 }
 
 export interface ExportFlowSummaryBlock {
+  readonly netDex: number;
   readonly scope: 'GLOBAL' | 'EXPIRY';
   readonly expirationDate: string | null;
   readonly regime: string;
@@ -508,6 +539,13 @@ export interface ExportTermStructurePoint {
 }
 
 export interface ExportExpiryVolatilityBlock {
+  readonly bf25Pts: number;
+  readonly butterflyStatus: string;
+  readonly iv10PutPct: number;
+  readonly iv10CallPct: number;
+  readonly timeYears: number;
+  readonly atmTheta: number;
+  readonly atmVega: number;
   readonly expirationDate: string;
   readonly daysToExpiry: number;
   readonly ivAtmPct: number;
@@ -596,6 +634,7 @@ export interface ExportSpreadCandidateRow {
 }
 
 export interface ExportSpreadsBlock {
+  readonly butterflies?: ReturnType<typeof import('./usOptionsSnapshotAnalysis.js').butterflies>;
   readonly expirationDate: string;
   readonly daysToExpiry: number;
   readonly enabled: boolean;
@@ -637,6 +676,11 @@ export interface ExportFilteredChainSide {
 }
 
 export interface UsOptionsIntelligenceSnapshotV1 {
+  readonly profile?: SnapshotProfile;
+  readonly v22PromotedVolatility?: UsSnapshotResponseDto['v22PromotedVolatility'];
+  readonly aggregate?: ReturnType<typeof import('./usOptionsSnapshotAnalysis.js').aggregateSelected>;
+  readonly forwards?: readonly import('./volSurface.js').ForwardIvSegmentResult[];
+  readonly pairs?: ReturnType<typeof import('./usOptionsSnapshotAnalysis.js').calendarPairs>;
   readonly schemaVersion: typeof US_OPTIONS_EXPORT_SCHEMA_VERSION;
   readonly snapshotId: string;
   readonly meta: {
@@ -648,6 +692,7 @@ export interface UsOptionsIntelligenceSnapshotV1 {
     readonly sessionRegime: UsSessionRegime;
     readonly globalQuality: BlockQualityStatus;
     readonly catalystWindow: CatalystWindowResult;
+    readonly catalystWindows?: Readonly<Record<string, CatalystWindowResult>>;
     readonly warnings: readonly string[];
     readonly additionalRequestsCount: number;
   };
