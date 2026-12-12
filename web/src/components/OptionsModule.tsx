@@ -161,6 +161,10 @@ import {
 } from '../../../src/core/options/zeroDteFixes';
 import { validateChainIntegrity } from '../../../src/core/options/chainIntegrity';
 import type { WhatIfOptionLeg } from '../../../src/core/options/whatIfPayoff';
+import type { PriceType } from '../../../src/core/execution/types';
+import { openAlpacaTicket } from '../data/alpacaExecStore';
+import { contextDecimal, createBridgeLegs, readGammaRegime } from './execution/alpacaExecViewModel';
+import type { SeedLeg } from './execution/alpacaExecViewModel';
 import { WhatIfPayoffSimulator } from './options/WhatIfPayoffSimulator';
 
 export type OptionsSubView =
@@ -986,7 +990,7 @@ export const OptionsModule: React.FC<{
   // Estado del Módulo 2: Spreads (Pieza 46: toggle Débito / Crédito conectado al régimen)
   const [spreadFilter, setSpreadFilter] = useState<'donde_estoy' | 'cerca' | 'tenencia' | 'todas'>('cerca');
   const [spreadViewMode, setSpreadViewMode] = useState<'pares' | 'escalera'>('escalera');
-  const [selectedSpreadCell, setSelectedSpreadCell] = useState<SpreadCellMetric | null>(null);
+  const [spreadSelection, setSpreadSelection] = useState<{ readonly scope: string; readonly cell: SpreadCellMetric } | null>(null);
   const [spreadModeOverride, setSpreadModeOverride] = useState<{
     readonly token: string;
     readonly mode: SpreadExecutionMode;
@@ -1529,14 +1533,18 @@ export const OptionsModule: React.FC<{
 
   const spreadScrollRef = useRef<HTMLDivElement | null>(null);
 
+  const spreadSelectionScope = canonicalUnderlyingKey + '/' + (activeExpiry?.id ?? '');
+  const selectedSpreadCell = spreadSelection !== null && (!isUsMarket || spreadSelection.scope === spreadSelectionScope)
+    ? spreadSelection.cell : null;
+
   const handleSpreadLadderClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-spread-key]');
     if (!target) return;
     const key = target.dataset['spreadKey'];
     if (key === undefined) return;
     const cell = spreadMetricByKeyRef.current.get(key);
-    if (cell !== undefined) setSelectedSpreadCell(cell);
-  }, []);
+    if (cell !== undefined) setSpreadSelection({ scope: spreadSelectionScope, cell });
+  }, [spreadSelectionScope]);
 
   const handleSpreadLadderDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1933,6 +1941,42 @@ export const OptionsModule: React.FC<{
     }
     return visiblePayoffCards[0] ?? null;
   }, [visiblePayoffCards, selectedStrategyInspectorId]);
+
+  const alpacaBridge = (() => {
+    if (!isUsMarket || activeExpiry === null || (activeSubView !== 'estrategias'
+        && activeSubView !== 'spreads' && activeSubView !== 'armado')) return null;
+    const seed = (strike: number, optionType: 'C' | 'P', side: 'buy' | 'sell', qty: number,
+      expiryId = activeExpiry.id): SeedLeg => {
+      const expiry = expiryId === activeExpiry.id ? activeExpiry : liveOptions?.expiries.find(item => item.expiryCode === expiryId);
+      const expiration = expiry === undefined ? '' : 'expiryDate' in expiry ? expiry.expiryDate : expiry.expirationDate;
+      const row = expiryId === activeExpiry.id ? safeActiveRows.find(item => item.strike === strike) : undefined;
+      const symbol = row === undefined ? '' : optionType === 'C' ? row.callTicker : row.putTicker;
+      return { strike, optionType, side, qty, expiration, symbol };
+    };
+    let priceType: PriceType | null = null;
+    let candidates: readonly SeedLeg[] = [];
+    if (activeSubView === 'estrategias' && focusedStrategyCard !== null) {
+      candidates = focusedStrategyCard.pricedLegs.map(leg => seed(leg.K, leg.type, leg.side > 0 ? 'buy' : 'sell',
+        leg.ratio, leg.expiryCode ?? activeExpiry.id));
+    } else if (activeSubView === 'spreads') {
+      if (activeSpreadMode === 'CREDIT' && focusedCreditCandidate !== null) {
+        priceType = 'CREDIT';
+        candidates = focusedCreditCandidate.legs.map(leg => seed(leg.strike, leg.contractType === 'call' ? 'C' : 'P',
+          leg.side === 'BUY' ? 'buy' : 'sell', leg.quantity));
+      } else if (activeSpreadMode === 'DEBIT' && spreadSummaryStats.focusedCell !== null) {
+        priceType = 'DEBIT';
+        const cell = spreadSummaryStats.focusedCell;
+        const kind = cell.side === 'CALL' ? 'C' : 'P';
+        candidates = [seed(cell.longStrike, kind, 'buy', 1), seed(cell.shortStrike, kind, 'sell', 1)];
+      }
+    } else if (activeSubView === 'armado' && legs.every(leg => leg.type !== 'Subyacente')) {
+      candidates = legs.map(leg => seed(leg.strike, leg.type === 'Call' ? 'C' : 'P',
+        leg.side === 'Compra' ? 'buy' : 'sell', leg.qty));
+    }
+    const prepared = createBridgeLegs(upperUnderlying, candidates);
+    if (prepared === null) return { prepared: null, priceType };
+    return { prepared, priceType };
+  })();
 
   const activeTickAggression = useMemo(() => {
     type AgresionTicksShape = {
@@ -2583,6 +2627,26 @@ export const OptionsModule: React.FC<{
               );
             })}
           </div>
+          {alpacaBridge !== null && <button type="button"
+            className="shrink-0 rounded border border-sky-400/50 px-2 py-1 text-[11px] font-semibold text-sky-300 disabled:opacity-45"
+            disabled={alpacaBridge.prepared === null}
+            onClick={() => {
+              if (alpacaBridge.prepared === null) return;
+              const v22 = usSnapshot?.v22PromotedVolatility;
+              const dr1 = usSnapshot?.dr1VolatilityContext?.vrpDual.vrpVolSpread;
+              const variance = v22?.h2.staleness_flag === false ? v22.h2.value : null;
+              openAlpacaTicket({ underlying: upperUnderlying, ...alpacaBridge.prepared,
+                ...(alpacaBridge.priceType === null ? {} : { priceType: alpacaBridge.priceType }),
+                contextSnapshot: {
+                  spot: contextDecimal(displaySpot), gammaRegime: readGammaRegime(usSnapshot?.envelope?.snapshot),
+                  zeroGamma: contextDecimal(activeExposureSummary?.gammaFlipSpot),
+                  callWall: contextDecimal(activeExposureSummary?.callWallStrike),
+                  putWall: contextDecimal(activeExposureSummary?.putWallStrike), sma200_1h: null,
+                  dr1VrpSpreadPts: contextDecimal(dr1 == null ? null : dr1 * 100),
+                  v22VrpRegime: v22?.h2.staleness_flag === false ? v22.regimeLabel : null,
+                  v22Sigma2dPct: contextDecimal(variance != null && variance > 0 ? Math.sqrt(2 * variance) * 100 : null),
+                } });
+            }}>Enviar a Alpaca Multi-Leg</button>}
           <span className="text-[11px] font-mono-num text-[#787B86] hidden lg:inline">
             {Number.isFinite(headerOneSigmaAbs) && Number.isFinite(headerOneSigmaPct) && activeExpiry
               ? `1σ hoy = $${formatSigma(headerOneSigmaAbs)} (±${fmtNum(headerOneSigmaPct, 1)}% al ${activeExpiry.label})`

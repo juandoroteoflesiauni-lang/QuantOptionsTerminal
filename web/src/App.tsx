@@ -25,6 +25,7 @@ import {
   CheckCircle2,
   CandlestickChart,
   Scale,
+  Zap,
 } from 'lucide-react';
 import {
   GLOBAL_INDICATORS,
@@ -150,6 +151,12 @@ const LazySettingsAndDesignSystemModule = createRegisteredLazyModule('configurac
   loadMarketModules().then((m) => ({ default: m.SettingsAndDesignSystemModule })),
 );
 
+const LazyAlpacaExecutionModule = createRegisteredLazyModule('ejecucion', () =>
+  import('./components/execution/AlpacaExecutionModule').then(m => ({ default: m.AlpacaExecutionModule })),
+);
+const LazyAlpacaWindow = createRegisteredLazyModule('overlay:alpaca-exec', () =>
+  import('./components/execution/AlpacaFloatingExecWindow').then(m => ({ default: m.AlpacaGlobalChrome })),
+);
 const LazyOrderTicketDrawer = createRegisteredLazyModule('overlay:order-ticket', () =>
   loadOverlays().then((m) => ({ default: m.OrderTicketDrawer })),
 );
@@ -173,6 +180,7 @@ const SIDEBAR_PREFETCH: Record<DeferredPageId, ReturnType<typeof createPrefetchH
   relaciones: createPrefetchHandlers('relaciones'),
   'ggal-specialist': createPrefetchHandlers('ggal-specialist'),
   posiciones: createPrefetchHandlers('posiciones'),
+  ejecucion: createPrefetchHandlers('ejecucion'),
   espacios: createPrefetchHandlers('espacios'),
   alertas: createPrefetchHandlers('alertas'),
   configuracion: createPrefetchHandlers('configuracion'),
@@ -247,6 +255,7 @@ type PageId =
   | 'relaciones'
   | 'ggal-specialist'
   | 'posiciones'
+  | 'ejecucion'
   | 'espacios'
   | 'alertas'
   | 'configuracion';
@@ -288,7 +297,17 @@ const AppMarketChrome = memo(function AppMarketChrome(props: React.ComponentProp
   const handleDismiss = useCallback(() => setArMarketStatus('Abierto'), []);
   return (
     <>
-      <MarketTickerBar {...props} marketStatus={arMarketStatus} onCycleMarketStatus={handleCycleMarketStatus} />
+      <div className="sticky top-0 z-40 flex h-[50px] shrink-0 bg-[#0B0E14]">
+        <div className="min-w-0 flex-1">
+          <MarketTickerBar {...props} marketStatus={arMarketStatus} onCycleMarketStatus={handleCycleMarketStatus} />
+        </div>
+        <div className="flex w-24 shrink-0 items-center justify-center border-b border-l border-[#1E222D] px-1 sm:w-28">
+          <button type="button" onClick={() => { window.dispatchEvent(new Event('qot:alpaca-open-ticket')); }}
+            className="rounded border border-sky-500/50 px-2 py-1 font-mono-num text-[10px] font-bold whitespace-nowrap text-sky-300 hover:border-sky-300 focus-visible:outline focus-visible:outline-sky-300">
+            ALPACA EXEC
+          </button>
+        </div>
+      </div>
       {arMarketStatus !== 'Abierto' && (
         <MarketClosedBanner arMarketStatus={arMarketStatus} onDismiss={handleDismiss} />
       )}
@@ -296,6 +315,23 @@ const AppMarketChrome = memo(function AppMarketChrome(props: React.ComponentProp
   );
 });
 
+const AlpacaGlobalMount = memo(function AlpacaGlobalMount({ openStation, stationVisible }: {
+  readonly openStation: () => void;
+  readonly stationVisible: boolean;
+}) {
+  const [mounted, setMounted] = useState(false);
+  const [openRequest, setOpenRequest] = useState(0);
+  useEffect(() => {
+    const open = () => { setMounted(true); setOpenRequest(count => count + 1); };
+    const timer = setTimeout(() => { setMounted(true); }, 750);
+    window.addEventListener('qot:alpaca-open-ticket', open);
+    return () => { clearTimeout(timer); window.removeEventListener('qot:alpaca-open-ticket', open); };
+  }, []);
+  if (!mounted && !stationVisible) return null;
+  return <React.Suspense fallback={null}>
+    <LazyAlpacaWindow.Component openStation={openStation} stationVisible={stationVisible} openRequest={openRequest} />
+  </React.Suspense>;
+});
 const AppConnectivityBadges = memo(function AppConnectivityBadges() {
   const liveMarket = useLiveMarketStatus();
   const providers = useGlobalConnectivityProviders();
@@ -504,6 +540,7 @@ export default function App() {
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleToggleTheme = useCallback(() => setTheme((t) => t === 'dark' ? 'light' : 'dark'), []);
   const handleNavigate = useCallback((page: string) => setActivePage(page as PageId), []);
+  const openExecutionStation = useCallback(() => { setActivePage('ejecucion'); }, []);
   const handleGoToOptions = useCallback((ticker: string) => {
     setSelectedOptionsUnderlying(ticker);
     setActivePage('opciones');
@@ -525,6 +562,7 @@ export default function App() {
     relaciones: '/relaciones',
     'ggal-specialist': '/ar/ggal-specialist',
     posiciones: '/posiciones',
+    ejecucion: '/ejecucion',
     espacios: '/espacios',
     alertas: '/alertas',
     configuracion: '/configuracion',
@@ -550,6 +588,7 @@ export default function App() {
     relaciones: 'Relaciones y Arbitraje Estadístico (Z-Score)',
     'ggal-specialist': 'GGAL Specialist · Dual BYMA / ADR / OPRA / IAMC',
     posiciones: 'Posiciones y Riesgo Agregado de Cartera',
+    ejecucion: 'Ejecución',
     espacios: 'Espacios de Trabajo Multimonitor',
     alertas: 'Centro de Alertas Cuantitativas',
     configuracion: 'Configuración y Sistema de Diseño (Figma v1.0)',
@@ -853,6 +892,15 @@ export default function App() {
                 )}
               </button>
 
+              <button type="button" onClick={openExecutionStation} {...SIDEBAR_PREFETCH.ejecucion}
+                aria-label="Ejecución" aria-current={activePage === 'ejecucion' ? 'page' : undefined}
+                className={'flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 font-semibold cursor-pointer ' +
+                  (activePage === 'ejecucion' ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)]' :
+                    'text-[var(--text-secondary)] hover:bg-[var(--surface-2)] hover:text-[var(--text-primary)]')}>
+                <Zap className="h-4 w-4 shrink-0 text-sky-400" />
+                {!sidebarCollapsed && <span>Ejecución</span>}
+              </button>
+
               {/* Posiciones */}
               <button
                 type="button"
@@ -1046,6 +1094,7 @@ export default function App() {
                     {activePage === 'ggal-specialist' && (
                       <LazyGgalSpecialistModule.Component onOpenOrderTicket={handleOpenOrderTicket} />
                     )}
+                    {activePage === 'ejecucion' && <LazyAlpacaExecutionModule.Component />}
                     {activePage === 'posiciones' && (
                       <LazyPositionsModule.Component
                         positions={positions}
@@ -1081,6 +1130,8 @@ export default function App() {
           </div>
         </main>
       </div>
+
+      <AlpacaGlobalMount openStation={openExecutionStation} stationVisible={activePage === 'ejecucion'} />
 
       {/* DRAWER DE TICKET DE ORDEN (380 px) */}
       {(orderDrawerEverOpened || orderDrawerOpen) && (

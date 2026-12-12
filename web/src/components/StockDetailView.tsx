@@ -119,6 +119,9 @@ import {
   type V22ChartOverlay,
   type V22OverlayMode,
 } from './stock-detail/v22PromotedViewModel';
+import { openAlpacaTicket, useAlpacaExec } from '../data/alpacaExecStore';
+import type { ExecutionContextSnapshot } from '../../../src/core/execution/types';
+import { contextDecimal, formatExecValue, readGammaRegime } from './execution/alpacaExecViewModel';
 const V22PromotedVolatilityPanel = React.lazy(
   () => import('./stock-detail/V22PromotedVolatilityPanel'),
 );
@@ -3110,6 +3113,23 @@ export const StockDetailView: React.FC<{
                       />
                     </div>
 
+                    {!isArMarket && <AlpacaStockTicketBridge ticker={cleanTicker} contextSnapshot={() => {
+                      const promoted = buildV22ChartOverlay(activeV22Snapshot, '2D');
+                      const dr1 = activeDr1Snapshot?.vrpDual.vrpVolSpread;
+                      return {
+                        spot: contextDecimal(contextInfo.spot),
+                        gammaRegime: readGammaRegime(usSnap?.envelope?.snapshot),
+                        zeroGamma: contextDecimal(keyLevels.zeroGamma),
+                        callWall: contextDecimal(keyLevels.callWall),
+                        putWall: contextDecimal(keyLevels.putWall),
+                        sma200_1h: effectiveChartTimeframe === '1h'
+                          ? contextDecimal(chartBundle.movingAverages?.values.sma200.at(-1)) : null,
+                        dr1VrpSpreadPts: contextDecimal(dr1 == null ? null : dr1 * 100),
+                        v22VrpRegime: promoted == null || promoted.stalenessFlag ? null : promoted.regime,
+                        v22Sigma2dPct: contextDecimal(promoted == null || promoted.stalenessFlag || promoted.horizonSigma === null
+                          ? null : promoted.horizonSigma * 100),
+                      };
+                    }} />}
                     <StockDetailExecutionSection
                       isArMarket={isArMarket}
                       cleanTicker={cleanTicker}
@@ -5056,3 +5076,21 @@ const StockDetailExecutionSection: React.FC<{
     />
   );
 });
+
+function AlpacaStockTicketBridge({ ticker, contextSnapshot }: {
+  readonly ticker: string;
+  readonly contextSnapshot: () => ExecutionContextSnapshot;
+}) {
+  const positions = useAlpacaExec(s => s.positions);
+  const combos = positions?.combos.filter(combo => combo.underlying === ticker);
+  return <section className="grid gap-2 rounded border border-[var(--border-subtle)] p-2.5 text-[12px]">
+    <h3 className="font-semibold">Ejecución Opciones Multi-Leg (Alpaca)</h3>
+    {combos === undefined ? <span>Combos activos · —</span> : combos.length === 0 ? <span>Sin combos activos de {ticker}.</span>
+      : combos.map(combo => <div key={combo.strategyId} className="font-mono-num">
+        {combo.openQty} × {combo.label ?? combo.strategyType} · {formatExecValue(combo.unrealizedPnlNatural)}
+      </div>)}
+    <button type="button" className="justify-self-start rounded border border-sky-400/50 px-2 py-1 font-semibold text-sky-300 disabled:opacity-45" onClick={() => {
+      openAlpacaTicket({ underlying: ticker, contextSnapshot: contextSnapshot() });
+    }}>Abrir Ticket Multi-Leg Flotante</button>
+  </section>;
+}
