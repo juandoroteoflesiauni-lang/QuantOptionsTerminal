@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import sys
 
 
@@ -49,6 +50,7 @@ fixture = {
     ],
     "asOfUtcSec": int(stamp.timestamp()),
     "utcTime": stamp.strftime("%H:%M:%S UTC"),
+    "marketTime": stamp.astimezone(ZoneInfo("America/New_York")).strftime("%H:%M:%S ET"),
     "daily": make_bars(datetime(2026, 1, 5, 13, tzinfo=timezone.utc), timedelta(days=1), 100),
     "intraday": make_bars(datetime(2026, 5, 26, 14, tzinfo=timezone.utc), timedelta(minutes=5), 65),
 }

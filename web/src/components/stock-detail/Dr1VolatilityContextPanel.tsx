@@ -1,3 +1,4 @@
+import { formatMarketDateTime } from '../../presentation/marketTime';
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
@@ -360,7 +361,7 @@ export function Dr1VolatilityContextPanel({
             <span>
               Sello: {vm.governanceLevel} · Sin ejecución automática habilitada
             </span>
-            <span>UTC evaluación: {vm.asOfUtcLabel}</span>
+            <span>Evaluación: {formatMarketDateTime(snapshot?.asOfUtcSec)}</span>
           </div>
         </div>
       )}

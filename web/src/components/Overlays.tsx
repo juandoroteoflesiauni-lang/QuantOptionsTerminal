@@ -353,7 +353,7 @@ export const CommandPaletteModal: React.FC<{
                   key={s.ticker}
                   type="button"
                   onClick={() => {
-                    onSelectStock(s.ticker);
+                    onSelectStock('AR:' + s.ticker);
                     onClose();
                   }}
                   className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] hover:bg-[var(--surface-2)] text-left cursor-pointer"

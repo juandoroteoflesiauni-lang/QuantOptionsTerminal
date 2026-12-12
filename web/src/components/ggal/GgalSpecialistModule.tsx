@@ -1,3 +1,6 @@
+import { getBuenosAiresParts } from '../../../../src/core/ggal/types.js';
+import { formatMarketDateTime, formatMarketTime } from '../../presentation/marketTime';
+import { bymaClockLabels } from './ggalMarketTime';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   normalizeOratsSignedRateToDecimal,
@@ -348,7 +351,7 @@ export const GgalSpecialistModule: React.FC<{
 
   // Modal Anexo B IAMC
   const [anexoModalOpen, setAnexoModalOpen] = useState(false);
-  const [anexoDateInput, setAnexoDateInput] = useState(() => new Date().toISOString().slice(0, 10));
+  const [anexoDateInput, setAnexoDateInput] = useState(() => getBuenosAiresParts(Math.floor(Date.now() / 1_000)).dateKey);
   const [anexoRawText, setAnexoRawText] = useState('');
   const [anexoExpiryCode, setAnexoExpiryCode] = useState('');
   const [allowProxyOi, setAllowProxyOi] = useState(false);
@@ -1702,6 +1705,7 @@ export const GgalSpecialistModule: React.FC<{
       {activeTab === 'structure-pinning' && structureData !== null && (() => {
         const usingProxy = allowProxyOi && structureData.gexStatus === 'ESTIMATED_PROXY_OPT_IN';
         const effStruct = usingProxy ? structureData.proxyResult ?? null : structureData.result;
+        const pinTime = bymaClockLabels(structureData.telemetry.asOfUtcSec).pin;
         const flowBadge =
           structureData.flowBasis === 'EOD_PREV_SESSION'
             ? 'EOD RUEDA PREVIA'
@@ -1770,10 +1774,10 @@ export const GgalSpecialistModule: React.FC<{
               subtitle={`Lag Anexo B: ${structureData.telemetry.anexoBLagTradingDays !== null ? `${structureData.telemetry.anexoBLagTradingDays}d` : usingProxy ? 'Proxy activo' : '—'}`}
             />
             <KPICard
-              title="Monitor Pinning 15:30 ART"
+              title={`Monitor Pinning ${pinTime}`}
               heroValue={fmtCurrency(effStruct?.peakPinStrikeArs, '$ ', 0)}
               badge={effStruct?.isExpiryDay ? 'OPEX HOY' : 'NO OPEX'}
-              subtitle={`Pin Score: ${fmtNum(effStruct?.maxPinScore, 3)} · Min a 15:30 ART: ${fmtNum(effStruct?.minutesTo1530Cutoff, 0)}`}
+              subtitle={`Pin Score: ${fmtNum(effStruct?.maxPinScore, 3)} · Min al corte: ${fmtNum(effStruct?.minutesTo1530Cutoff, 0)}`}
             />
             <KPICard
               title="Flujo Intradiario Firmado"
@@ -2220,7 +2224,7 @@ export const GgalSpecialistModule: React.FC<{
           {clearingRiskData !== null && (
             <div className="rounded-[10px] bg-[#11111A] border border-[#1E1E2B] p-4 space-y-2">
               <h4 className="text-[13px] font-bold text-[#F3F4F6]">
-                Riesgo de Clearing BYMA, Anexo B &amp; PinScore L2 (15:30 ART)
+                Riesgo de Clearing BYMA, Anexo B &amp; PinScore L2 ({bymaClockLabels(clearingRiskData.clearingRisk.asOfUtcSec).pin})
               </h4>
               {clearingRiskData.clearingRisk.status === 'UNAVAILABLE' ? (
                 <div className="text-xs text-[#FCA5A5]">
@@ -2256,16 +2260,16 @@ export const GgalSpecialistModule: React.FC<{
                     </div>
                   </div>
                   <div className="rounded border border-[#1E1E2B] bg-[#0B0D14] p-3">
-                    <div className="text-[#9CA3AF]">PinScore 15:30 ART Ponderado OBI/Depth</div>
+                    <div className="text-[#9CA3AF]">PinScore ponderado OBI/Depth</div>
                     <div className="font-mono font-bold text-[#E5E7EB] mt-0.5">
                       {clearingRiskData.clearingRisk.l2PinScore.status === 'OPERATIONAL'
                         ? fmtNum(clearingRiskData.clearingRisk.l2PinScore.weightedPinScore, 3)
                         : `UNAVAILABLE (${clearingRiskData.clearingRisk.l2PinScore.reason ?? 'NON_L2'})`}
                     </div>
                     <div className="text-[#787B86] mt-1">
-                      Hora ART: {clearingRiskData.clearingRisk.l2PinScore.asOfBuenosAiresTime}{' '}
+                      Hora: {formatMarketTime(clearingRiskData.clearingRisk.asOfUtcSec)}{' '}
                       {clearingRiskData.clearingRisk.l2PinScore.isClosingWindow1530Art
-                        ? '(Ventana Cierre 15:30 ART)'
+                        ? '(Ventana de cierre)'
                         : '(Fuera de ventana cierre)'}
                     </div>
                   </div>
@@ -3088,7 +3092,7 @@ export const GgalSpecialistModule: React.FC<{
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-mono-num uppercase text-[#9CA3AF] mb-1">
-                  Fecha Anexo B (YYYY-MM-DD)
+                  Fecha del informe BYMA (YYYY-MM-DD)
                 </label>
                 <input
                   type="text"
@@ -3157,7 +3161,7 @@ export const GgalSpecialistModule: React.FC<{
             <TrendingUp className="w-3.5 h-3.5 text-[#8B7CF6]" />
             Estrategias rankeadas resumen: {overview.topStrategies.length} · Anomalías Smile: {overview.volatility.anomaliesCount}
           </span>
-          <span>UTC evaluación: {overview.telemetry.timestampUtc}</span>
+          <span>Evaluación: {formatMarketDateTime(overview.telemetry.asOfUtcSec)}</span>
         </div>
       )}
     </div>

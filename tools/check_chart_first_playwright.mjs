@@ -105,7 +105,7 @@ async function openWorkspace(browser, viewport, empty) {
   await page.locator('.qot-chart-plot canvas').first().waitFor();
   if (empty) await page.locator('.qot-chart-empty').waitFor();
   else {
-    await page.waitForFunction((time) => document.querySelector('.qot-summary')?.textContent?.includes(time), reference.utcTime);
+    await page.waitForFunction((time) => document.querySelector('.qot-summary')?.textContent?.includes(time), reference.marketTime);
     await page.locator('.qot-chart-empty').waitFor({ state: 'hidden' });
   }
   assert.ok(requests.includes('/api/ar/stock'), 'stock request was served from the offline fixture');
@@ -258,6 +258,83 @@ async function checkDarkTheme(browser) {
   }
 }
 
+async function checkMarketNavigation(browser) {
+  const { context, page, errors } = await openWorkspace(browser, reference.viewports[1], false);
+  try {
+    const header = page.locator('.qot-market-header');
+    const nav = page.locator('.qot-main-nav');
+    const clock = header.getByRole('button', { name: 'Salud de feeds' });
+    const times = JSON.parse(await readFile(new URL('../fixtures/market_time_reference.json', import.meta.url), 'utf8'));
+    const tones = { PRE_MARKET: '--qot-alert', RTH: '--qot-price-up', AFTER_HOURS: '--qot-gamma-pos', CLOSED: '--qot-muted' };
+    for (const [phase, token] of Object.entries(tones)) {
+      const sample = times.find((row) => row.phase === phase);
+      await page.clock.setFixedTime(new Date(sample.utc * 1000));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      const label = 'NYSE · ' + sample.time.slice(0, 5) + ' ET';
+      await page.waitForFunction(({ phase, label }) => {
+        const chip = document.querySelector('.qot-market-header [data-session-tone]');
+        return chip?.dataset.sessionTone === phase && chip.textContent.trim() === label;
+      }, { phase, label }, { timeout: 5000 });
+      assert.equal(await clock.evaluate((el, token) => {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(' + token + ')';
+        el.appendChild(probe);
+        const matches = getComputedStyle(probe).color === getComputedStyle(el).color;
+        probe.remove();
+        return matches;
+      }, token), true, phase + ' color');
+      assert.ok((await page.locator('.qot-summary').innerText()).includes(reference.marketTime), 'Quote time independent of NYSE clock');
+    }
+    assert.doesNotMatch(await header.innerText(), /ticks\/s|Feeds:|Tiempo real|NYSE \/ BYMA|\bWS\b/);
+    await nav.getByRole('button', { name: 'Inicio', exact: true }).click();
+    await header.getByRole('button', { name: 'Expandir navegación' }).click();
+    assert.doesNotMatch(await nav.innerText(), /Posiciones|Espacios|Plan Quant Pro|Configuración/);
+    assert.equal(await page.getByText('Densidad:', { exact: true }).count(), 0);
+    await page.screenshot({ path: join(screenshotPath, 'navegacion.png'), animations: 'disabled' });
+
+    const checkDestination = async (control, market, symbol) => {
+      const requested = page.waitForRequest((req) => {
+        const url = new URL(req.url());
+        return url.pathname === '/api/bars' && url.searchParams.get('symbol') === symbol && url.searchParams.get('market') === market;
+      }, { timeout: 10000 });
+      await Promise.all([requested, control.click({ timeout: 8000 })]);
+      await page.locator('.qot-summary-symbol').filter({ hasText: symbol }).waitFor();
+      assert.equal((await page.locator('.qot-summary-symbol').innerText()).trim(), symbol);
+      assert.equal(await page.getByText('Ticket de Orden Simulada', { exact: true }).count(), 0);
+    };
+    await checkDestination(header.locator('[data-symbol-key="US:SPY"]').first(), 'US', 'SPY');
+    await nav.getByRole('button', { name: 'Mercado EE.UU.', exact: true }).click();
+    await checkDestination(page.locator('[data-qot-module-ready="eeuu"] [data-id="NVDA"]').first(), 'US', 'NVDA');
+    await header.getByRole('button', { name: 'Expandir navegación' }).click();
+    await nav.getByRole('button', { name: 'CEDEARs', exact: true }).click();
+    await checkDestination(page.locator('[data-detail="AR:NVDA"]').first(), 'AR', 'NVDA');
+    await header.getByRole('button', { name: 'Expandir navegación' }).click();
+    await nav.getByRole('button', { name: 'Acciones', exact: true }).click();
+    await checkDestination(page.locator('[data-qot-module-ready="monitoreo"] [data-id="YPFD"]').first(), 'AR', 'YPFD');
+    await nav.getByRole('button', { name: 'Opciones', exact: true }).click();
+    await page.getByRole('button', { name: 'Ver gráfico de AR:GGAL', exact: true }).click();
+    await page.locator('.qot-summary-symbol').filter({ hasText: 'GGAL' }).waitFor();
+    assert.equal(await page.getByText('Ticket de Orden Simulada', { exact: true }).count(), 0);
+    for (const market of ['US', 'AR']) {
+      await header.getByRole('button', { name: 'Centro de alertas' }).click();
+      const symbol = page.getByLabel('Ticker de la alerta');
+      const create = page.getByRole('button', { name: 'Crear Alerta' });
+      await symbol.fill(' ');
+      assert.ok(await create.isDisabled());
+      await page.getByLabel('Mercado de la alerta').selectOption(market);
+      await symbol.fill('aapl');
+      await create.click();
+      await checkDestination(page.getByRole('button', { name: market + ':AAPL', exact: true }), market, 'AAPL');
+    }
+    await page.keyboard.press('n');
+    await page.getByText('Ticket de Orden Simulada', { exact: true }).waitFor();
+    assert.deepEqual(errors, [], 'Navigation page errors');
+    console.log('NYSE clock and quote time | AR/US instrument routing, CEDEAR, explicit ticket | OK');
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
 try {
   console.log('Playwright offline, Chromium ' + browser.version());
@@ -370,6 +447,7 @@ try {
     await context.close();
   }
   await checkDarkTheme(browser);
+  await checkMarketNavigation(browser);
 } finally {
   await browser.close();
 }

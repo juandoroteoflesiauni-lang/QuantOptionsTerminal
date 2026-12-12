@@ -172,7 +172,9 @@ describe("S1-5 exact Decimal thresholds and explicit hysteresis states", () => {
     expect(slotType.match(/\| '/g)).toHaveLength(8);
     expect(src).toContain("currentAvwap: anchor.currentAvwap");
     expect(src).toContain("currencySymbol==='USD'?'US$':'$'");
-    expect(src).toContain("market==='US'?'America/New_York':'America/Argentina/Buenos_Aires'");
+    expect(src).toContain("formatAvwapAnchorLabel(level.anchorTimeSec, 'America/New_York', false)");
+    expect(src).toContain("formatAvwapAnchorLabel(line.anchorTimeSec, MARKET_TIME_ZONE, false)");
+    expect(src).toContain("market === 'US' ? 'America/New_York' : 'America/Argentina/Buenos_Aires'");
     expect(src).toContain("ATR n/d");
     expect(src).not.toContain("localStorage");
     expect(src.match(/computeAnchoredVwapWithAnchor\(/g)).toHaveLength(1);

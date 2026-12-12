@@ -288,7 +288,7 @@ const PanelVirtualRow: React.FC<{
       <div className="px-3 text-left min-w-0">
         <div className="flex items-center gap-2 min-w-0">
           <CompanyLogo ticker={resolvedRow.symbol} name={resolvedRow.name} size={denseRowClass.includes('h-8') ? 'xs' : 'sm'} />
-          <span className="font-bold text-[#F3F4F6] tracking-tight">{resolvedRow.symbol}</span>
+          <button type="button" className="cursor-pointer font-bold text-[#F3F4F6] tracking-tight hover:underline">{resolvedRow.symbol}</button>
           {extBadge !== null && (
             <span className="rounded px-1 py-0.2 font-mono-num text-[8.5px] font-bold tracking-wider bg-[#F5B544]/15 text-[#F5B544] border border-[#F5B544]/35">
               {extBadge}
@@ -573,7 +573,7 @@ const VirtualizedRiskTable: React.FC<{
               >
                 <div className="px-3 text-left flex items-center gap-2 min-w-0">
                   <CompanyLogo ticker={row.symbol} name={row.name} size="xs" />
-                  <span className="font-bold text-[#F3F4F6]">{row.symbol}</span>
+                  <button type="button" className="cursor-pointer font-bold text-[#F3F4F6] hover:underline">{row.symbol}</button>
                 </div>
                 <div
                   className={`px-2.5 ${
@@ -659,19 +659,9 @@ const CedearVirtualRow: React.FC<{
       ? 'text-[#F5B544] bg-[#F5B544]/12 border-[#F5B544]/30'
       : 'text-[#9CA3AF] bg-[#1A1A26] border-[#262636]';
 
-  const rowRef = useRef<HTMLDivElement | null>(null);
-  const handleLocalMutate = useCallback((nextVal: number) => {
-    const el = rowRef.current;
-    if (el !== null && Number.isFinite(nextVal)) {
-      el.dataset['price'] = String(nextVal);
-    }
-  }, []);
-
   return (
     <div
-      ref={rowRef}
-      data-id={row.key}
-      data-price={Number.isFinite(localArs) ? String(localArs) : '0'}
+      data-detail={`AR:${row.ticker}`}
       className={`${CEDEAR_GRID_CLASS} h-full items-center border-b border-[#181824] hover:bg-[#181C27] cursor-pointer text-right font-mono-num tabular-nums text-[12px]`}
     >
       <div className="px-3.5 text-left min-w-0">
@@ -679,18 +669,12 @@ const CedearVirtualRow: React.FC<{
           <CompanyLogo ticker={row.usTicker || row.ticker} name={row.name} size={compact ? 'xs' : 'sm'} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-[#F3F4F6] leading-tight">{row.ticker}</span>
+              <button type="button" className="cursor-pointer font-bold text-[#F3F4F6] leading-tight hover:underline">
+                {row.ticker}
+              </button>
               {row.usTicker && row.usTicker !== row.ticker && (
-                <span className="text-[10px] text-[#787B86] font-mono-num">({row.usTicker})</span>
-              )}
-              {row.kind === 'ADR' && (
-                <button
-                  type="button"
-                  data-action="detail"
-                  data-ticker={row.ticker}
-                  className="text-[9.5px] px-1.5 py-0.2 rounded bg-[#1F2637] text-[#60A5FA] hover:bg-[#2A334A] font-sans font-semibold cursor-pointer"
-                >
-                  Ficha
+                <button type="button" data-detail={`US:${row.usTicker}`} className="cursor-pointer text-[10px] text-[#9CA3AF] font-mono-num hover:underline">
+                  ({row.usTicker})
                 </button>
               )}
             </div>
@@ -743,7 +727,6 @@ const CedearVirtualRow: React.FC<{
           prefix="$ "
           className="w-full h-[18px] rounded-[4px]"
           textClassName="font-bold text-[#38BDF8]"
-          onMutate={handleLocalMutate}
         />
         {Number.isFinite(fairArsPrice) && (
           <div className="text-[10px] text-[#787B86]">Par: $ {fmtNum(fairArsPrice, 0)}</div>
@@ -837,21 +820,7 @@ const VirtualizedCedearsTable: React.FC<{
   readonly cclMedian: number | null;
   readonly density: 'densa' | 'normal' | 'comoda';
   readonly onSelectStock: (ticker: string) => void;
-  readonly onOpenOrderTicket: (preset: {
-    ticker: string;
-    side: 'Compra' | 'Venta';
-    price: number;
-    qty: number;
-    instrumentLabel: string;
-  }) => void;
-}> = memo(({ rows, cclMedian, density, onSelectStock, onOpenOrderTicket }) => {
-  const rowsByKeyRef = useRef<ReadonlyMap<string, CedearAdrDisplayRow>>(new Map());
-  rowsByKeyRef.current = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
-  const onSelectStockRef = useRef(onSelectStock);
-  onSelectStockRef.current = onSelectStock;
-  const onOpenTicketRef = useRef(onOpenOrderTicket);
-  onOpenTicketRef.current = onOpenOrderTicket;
-
+}> = memo(({ rows, cclMedian, density, onSelectStock }) => {
   const rowHeightPx = 48;
   const { totalHeightPx, startIndex, endIndex, onScroll } = useFixedRowWindow(
     rows.length,
@@ -861,35 +830,9 @@ const VirtualizedCedearsTable: React.FC<{
   );
 
   const handleContainerClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const detailBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-action="detail"]');
-    if (detailBtn) {
-      e.stopPropagation();
-      const sym = detailBtn.dataset['ticker'];
-      if (sym) onSelectStockRef.current(sym);
-      return;
-    }
-    const rowEl = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-id]');
-    const key = rowEl?.dataset['id'];
-    if (!key) return;
-    const item = rowsByKeyRef.current.get(key);
-    if (!item) return;
-    const livePrice = Number(rowEl?.dataset['price']);
-    const ticketPx = Number.isFinite(livePrice) && livePrice > 0
-      ? livePrice
-      : Number.isFinite(item.localArs)
-        ? item.localArs
-        : 0;
-    onOpenTicketRef.current({
-      ticker: item.ticker,
-      side: 'Compra',
-      price: ticketPx,
-      qty: 10,
-      instrumentLabel:
-        item.kind === 'ADR'
-          ? `${item.ticker} BYMA (ADR ${item.usTicker} · ${item.ratioStr})`
-          : `CEDEAR ${item.name} (Ratio ${item.ratioStr})`,
-    });
-  }, []);
+    const key = (e.target as Element).closest<HTMLElement>('[data-detail]')?.dataset['detail'];
+    if (key) onSelectStock(key);
+  }, [onSelectStock]);
 
   const cedearScopeId = useId();
 
@@ -1359,12 +1302,18 @@ const EquitySixPanelsGrid: React.FC<{
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono-num">
                   {volShares.map((s) => (
-                    <span key={s.symbol} className="inline-flex items-center gap-1.5 text-[#A5A6BA]">
+                    <button
+                      key={s.symbol}
+                      type="button"
+                      disabled={s.symbol === 'Resto'}
+                      onClick={() => onSelectRow(s.symbol)}
+                      className="inline-flex items-center gap-1.5 text-[#A5A6BA] enabled:cursor-pointer enabled:hover:underline"
+                    >
                       <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
                       {s.symbol !== 'Resto' && <CompanyLogo ticker={s.symbol} size="xs" />}
                       <span className="font-bold text-[#F3F4F6]">{s.symbol}</span>
                       <span>{fmtNum(s.sharePct, 1)}%</span>
-                    </span>
+                    </button>
                   ))}
                 </div>
               </>
@@ -1544,13 +1493,6 @@ type MonitoringProps = {
   density: 'densa' | 'normal' | 'comoda';
   tickFlashes: Readonly<Record<string, 'up' | 'down' | null>>;
   onSelectStock: (ticker: string) => void;
-  onOpenOrderTicket: (preset: {
-    ticker: string;
-    side: 'Compra' | 'Venta';
-    price: number;
-    qty: number;
-    instrumentLabel: string;
-  }) => void;
 };
 
 export const MonitoringModule: React.FC<MonitoringProps> = (props) => {
@@ -1715,7 +1657,7 @@ function MonitoringAccionesPane({ onSelectSubPanel, density, onSelectStock }: Mo
           analytics={liveMarket.monitoring?.arPanelAnalytics ?? AR_PANEL_ANALYTICS}
           currencyPrefix="$ "
           benchmarkLabel="Panel Líder"
-          onSelectRow={onSelectStock}
+          onSelectRow={(symbol) => onSelectStock('AR:' + symbol)}
           denseRowClass={rowH}
         />
     </MonitoringFrame>
@@ -1878,7 +1820,7 @@ function MonitoringBonosPane({ onSelectSubPanel, density }: MonitoringProps) {
 }
 
 function MonitoringCedearsPane({
-  onSelectSubPanel, density, onSelectStock, onOpenOrderTicket,
+  onSelectSubPanel, density, onSelectStock,
   cedearFilterMode, setCedearFilterMode, cedearSearch, setCedearSearch,
 }: MonitoringProps & {
   readonly cedearFilterMode: CedearFilterMode;
@@ -2240,9 +2182,9 @@ function MonitoringCedearsPane({
                 {cedearRadarSummary.discounts.length > 0 ? (
                   <div className="space-y-1.5">
                     {cedearRadarSummary.discounts.map((d) => (
-                      <div
+                      <button type="button" onClick={() => onSelectStock("AR:" + d.ticker)}
                         key={`disc-${d.key}`}
-                        className="flex items-center justify-between text-[11.5px] font-mono-num"
+                        className="w-full cursor-pointer hover:underline flex items-center justify-between text-[11.5px] font-mono-num"
                       >
                         <span className="inline-flex items-center gap-1.5 font-bold text-[#F3F4F6]">
                           <CompanyLogo ticker={d.usTicker || d.ticker} name={d.name} size="xs" />
@@ -2253,7 +2195,7 @@ function MonitoringCedearsPane({
                           {fmtPct(d.cclMismatchPct, 2)} (
                           {Number.isFinite(d.cclMismatchArs) ? `$ ${fmtNum(d.cclMismatchArs, 0)}` : '—'})
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -2270,9 +2212,9 @@ function MonitoringCedearsPane({
                 {cedearRadarSummary.premiums.length > 0 ? (
                   <div className="space-y-1.5">
                     {cedearRadarSummary.premiums.map((p) => (
-                      <div
+                      <button type="button" onClick={() => onSelectStock("AR:" + p.ticker)}
                         key={`prem-${p.key}`}
-                        className="flex items-center justify-between text-[11.5px] font-mono-num"
+                        className="w-full cursor-pointer hover:underline flex items-center justify-between text-[11.5px] font-mono-num"
                       >
                         <span className="inline-flex items-center gap-1.5 font-bold text-[#F3F4F6]">
                           <CompanyLogo ticker={p.usTicker || p.ticker} name={p.name} size="xs" />
@@ -2282,7 +2224,7 @@ function MonitoringCedearsPane({
                         <span className="text-[#F5B544] font-semibold">
                           +{fmtNum(p.cclMismatchPct, 2)}% (+$ {fmtNum(p.cclMismatchArs, 0)})
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -2325,9 +2267,9 @@ function MonitoringCedearsPane({
                 {cedearRadarSummary.highVolRows.length > 0 ? (
                   <div className="space-y-1.5">
                     {cedearRadarSummary.highVolRows.map((v) => (
-                      <div
+                      <button type="button" onClick={() => onSelectStock("AR:" + v.ticker)}
                         key={`vol-${v.key}`}
-                        className="flex items-center justify-between text-[11.5px] font-mono-num"
+                        className="w-full cursor-pointer hover:underline flex items-center justify-between text-[11.5px] font-mono-num"
                       >
                         <span className="inline-flex items-center gap-1.5 font-bold text-[#F3F4F6]">
                           <CompanyLogo ticker={v.usTicker || v.ticker} name={v.name} size="xs" />
@@ -2341,7 +2283,7 @@ function MonitoringCedearsPane({
                         >
                           {fmtNum(v.volMultiple, 1)}×
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -2394,7 +2336,6 @@ function MonitoringCedearsPane({
               cclMedian={cclMedian}
               density={density}
               onSelectStock={onSelectStock}
-              onOpenOrderTicket={onOpenOrderTicket}
             />
           </div>
         </div>
@@ -2854,14 +2795,8 @@ const UsLiveVixCard = memo(function UsLiveVixCard({ vixLevel }: { readonly vixLe
 });
 
 export const USMarketModule: React.FC<{
-  onOpenOrderTicket: (preset: {
-    ticker: string;
-    side: 'Compra' | 'Venta';
-    price: number;
-    qty: number;
-    instrumentLabel: string;
-  }) => void;
-}> = ({ onOpenOrderTicket }) => {
+  onSelectStock: (ticker: string) => void;
+}> = ({ onSelectStock }) => {
   const spySnap = useLiveUsSnapshot('SPY');
   const monitoringUsPanel = useLiveBridgeSelector(['monitoring'], (snapshot) => snapshot.monitoring?.usEquityPanel);
   const [directUsPanelAnalytics, setDirectUsPanelAnalytics] = useState<EquityPanelAnalyticsDto | null>(null);
@@ -2925,7 +2860,6 @@ export const USMarketModule: React.FC<{
     US_PANEL_ANALYTICS;
 
   const spyUnifiedQuotes = spySnap?.marketContext?.unifiedQuotes;
-  const staticMetaMap = useMemo(() => new Map(US_MARKET_DATA.map((u) => [u.ticker, u])), []);
 
   const usPanelRows: NormalizedPanelRow[] = useMemo(() => {
     const analyticsRows = usPanelAnalytics?.rows ?? [];
@@ -3027,24 +2961,7 @@ export const USMarketModule: React.FC<{
     });
   }, [usPanelAnalytics, spyUnifiedQuotes, spySnap, monitoringUsPanel]);
 
-  const handleSelectUsRow = (symbol: string) => {
-    const row = usPanelRows.find((r) => r.symbol === symbol);
-    if (!row) return;
-    const staticItem = staticMetaMap.get(symbol);
-    const live = getAtomicMarketQuote('US', symbol);
-    const staticArsPrice = staticItem?.cedearArsPrice ?? Number.NaN;
-    const price = Number.isFinite(staticArsPrice) ? staticArsPrice : live?.price ?? row.last;
-    onOpenOrderTicket({
-      ticker: row.symbol,
-      side: 'Compra',
-      price: Number.isFinite(price) ? price : 0,
-      qty: 10,
-      instrumentLabel:
-        staticItem !== undefined && Number.isFinite(staticItem.cedearRatioNum)
-          ? `CEDEAR ${staticItem.name} (Ratio ${staticItem.cedearRatio})`
-          : `${row.name} (NYSE / NASDAQ)`,
-    });
-  };
+  const handleSelectUsRow = (symbol: string) => onSelectStock('US:' + symbol);
 
   const spyCtx = spySnap?.marketContext;
   const ust10y = spyCtx?.treasury?.yield10Y ?? null;
@@ -3212,10 +3129,10 @@ export const USMarketModule: React.FC<{
         return (
           <div className="rounded-[10px] bg-[#131722] border border-[#232733] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[13px] font-bold text-[#FFFFFF]">
+              <button type="button" onClick={() => onSelectStock('US:SPY')} className="flex cursor-pointer items-center gap-2 text-[13px] font-bold text-[#FFFFFF] hover:underline">
                 <CompanyLogo ticker="SPY" name="SPDR S&P 500 ETF Trust" size="sm" />
                 <span>Curva Tasas EE.UU. &amp; Lectura Cuantitativa SPY (Piezas 15–18)</span>
-              </div>
+              </button>
               <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-num text-[#9CA3AF]">
                 <span>
                   UST 2Y: <strong className="text-[#FFFFFF]">{ust2Y != null && Number.isFinite(ust2Y) ? `${fmtNum(ust2Y, 2)}%` : '—'}</strong>
@@ -4061,7 +3978,7 @@ function formatRelationScalar(value: number, unit: string): string {
   return `${fmtNum(value, decimals)} ${unit}`;
 }
 
-export const RelationsModule: React.FC = () => {
+export const RelationsModule: React.FC<{ onSelectStock: (ticker: string) => void }> = ({ onSelectStock }) => {
   const liveMarket = useLiveMarketStatus();
   const relations = useLiveRelations();
   const [activeFilter, setActiveFilter] = useState<RelationsFilterTab>('Todos');
@@ -4206,15 +4123,28 @@ export const RelationsModule: React.FC = () => {
             const sparkData = pair.sparkline.length >= 2 ? pair.sparkline : pair.history;
             const flowFinite = Number.isFinite(pair.capitalFlowDeltaPct);
             const hlFinite = Number.isFinite(pair.halfLifeDays);
+            const pairMarket = pair.source === 'MASSIVE_1D' ? 'US' : 'AR';
+            const equityPair = pair.source !== 'MIXED_USD_CCL' &&
+              [pair.legA, pair.legB].every((leg) => /^[A-Z][A-Z0-9.]*$/.test(leg) && !/^(GD|AL)\d/.test(leg));
 
             return (
               <div key={pair.id} className="qc-card qc-card-interactive p-4 flex flex-col justify-between gap-3">
                 {/* Encabezado de tarjeta */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex items-center -space-x-2 shrink-0">
-                      <CompanyLogo ticker={pair.legA} size="md" className="ring-2 ring-[#11111A] relative z-10" />
-                      <CompanyLogo ticker={pair.legB} size="md" className="ring-2 ring-[#11111A]" />
+                    <div className="flex items-center gap-1 shrink-0">
+                      {[pair.legA, pair.legB].map((leg) => (
+                        <button
+                          key={leg}
+                          type="button"
+                          disabled={!equityPair}
+                          aria-label={equityPair ? `Ver gráfico de ${pairMarket}:${leg}` : leg}
+                          onClick={() => onSelectStock(pairMarket + ':' + leg)}
+                          className="rounded-full enabled:cursor-pointer enabled:hover:ring-1"
+                        >
+                          <CompanyLogo ticker={leg} size="md" />
+                        </button>
+                      ))}
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
@@ -4229,7 +4159,14 @@ export const RelationsModule: React.FC = () => {
                             : 'BYMA · DATA912'}
                         </span>
                       </div>
-                      <h3 className="text-[15px] font-bold text-[var(--text-primary)] truncate">{pair.pairTitle}</h3>
+                      <h3 className="text-[15px] font-bold text-[var(--text-primary)] truncate">
+                        {pair.pairTitle.split(/(\b[A-Z][A-Z0-9.]*\b)/).map((part, index) =>
+                          equityPair && (part === pair.legA || part === pair.legB) ? (
+                            <button key={index} type="button" className="cursor-pointer hover:underline"
+                              onClick={() => onSelectStock(pairMarket + ':' + part)}>{part}</button>
+                          ) : part
+                        )}
+                      </h3>
                     </div>
                   </div>
 
@@ -4772,9 +4709,13 @@ export const WorkspacesModule: React.FC<{ onNavigate: (p: string) => void }> = (
 
 export const AlertsModule: React.FC<{
   alerts: AlertItem[];
+  onSelectStock: (ticker: string) => void;
   onAddAlert: (a: AlertItem) => void;
-}> = ({ alerts, onAddAlert }) => {
+}> = ({ alerts, onAddAlert, onSelectStock }) => {
   const [ticker, setTicker] = useState('GGAL');
+  const [market, setMarket] = useState<'AR' | 'US'>('AR');
+  const symbol = ticker.trim();
+  const validSymbol = /^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(symbol);
   const [cond, setCond] = useState('Precio supera umbral de');
   const [target, setTarget] = useState('$ 6.600,00');
 
@@ -4790,7 +4731,18 @@ export const AlertsModule: React.FC<{
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <select
+            aria-label="Mercado de la alerta"
+            value={market}
+            onChange={(e) => setMarket(e.target.value === 'US' ? 'US' : 'AR')}
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-2 py-1.5"
+          >
+            <option value="AR">BYMA</option>
+            <option value="US">EE. UU.</option>
+          </select>
           <input
+            aria-label="Ticker de la alerta"
+            aria-invalid={!validSymbol}
             value={ticker}
             onChange={(e) => setTicker(e.target.value.toUpperCase())}
             className="w-24 px-2.5 py-1.5 rounded-[8px] bg-[var(--surface-2)] border border-[var(--border-strong)] font-mono-num text-[var(--text-primary)]"
@@ -4813,10 +4765,11 @@ export const AlertsModule: React.FC<{
           />
           <button
             type="button"
+            disabled={!validSymbol}
             onClick={() =>
               onAddAlert({
                 id: `al-${Date.now()}`,
-                ticker,
+                ticker: market + ':' + symbol,
                 condition: cond,
                 target,
                 currentValue: 'En monitoreo',
@@ -4857,7 +4810,11 @@ export const AlertsModule: React.FC<{
                     {a.status}
                   </span>
                 </td>
-                <td className="px-3 font-mono-num font-bold text-[var(--text-primary)]">{a.ticker}</td>
+                <td className="px-3 font-mono-num font-bold text-[var(--text-primary)]">
+                  <button type="button" onClick={() => onSelectStock(a.ticker)} className="cursor-pointer hover:underline">
+                    {a.ticker}
+                  </button>
+                </td>
                 <td className="px-3 text-[var(--text-secondary)]">{a.condition}</td>
                 <td className="px-3 font-mono-num font-semibold text-[var(--text-primary)]">{a.target}</td>
                 <td className="px-3 font-mono-num text-[#4BA3FF]">{a.currentValue}</td>

@@ -210,9 +210,6 @@
 .qot-workspace:fullscreen { width: 100%; height: 100%; }
 .qot-chart-hud { max-width: calc(100% - 90px); }
 .qot-app-chart [data-session-tone] { background: var(--qot-panel); border-color: var(--qot-control-border); }
-.qot-app-chart [data-session-tone="live"] { color: var(--qot-price-up); }
-.qot-app-chart [data-session-tone="delayed"] { color: var(--qot-alert); }
-.qot-app-chart [data-session-tone="unavailable"] { color: var(--qot-missing); }
 .qot-context {
   position: absolute;
   top: var(--qot-space-2);
@@ -448,17 +445,14 @@
 @media (max-width: 699px) {
   .qot-app-chart .qot-market-header { gap: var(--qot-space-1); padding-inline: var(--qot-space-1); }
   .qot-app-chart .qot-market-header > div { min-width: 0; gap: 2px; }
-  .qot-app-chart .qot-market-header button:not([data-session-tone]):not(.qot-market-feeds) {
+  .qot-app-chart .qot-market-header button:not([data-session-tone]) {
     width: 27px;
     padding-inline: 2px;
     justify-content: center;
   }
-  .qot-app-chart .qot-market-header button[data-session-tone],
-  .qot-app-chart .qot-market-feeds { width: auto; padding-inline: 6px; }
-  .qot-app-chart .qot-market-feeds { max-width: 105px; }
+  .qot-app-chart .qot-market-header button[data-session-tone] { width: auto; padding-inline: 6px; }
   .qot-app-chart .qot-market-header kbd,
   .qot-app-chart .qot-market-header .qot-avatar { display: none; }
-  .qot-app-chart .qot-session-label { max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .qot-app-chart .qot-main-nav[data-collapsed="true"] { width: 42px; }
   .qot-workspace { --qot-tools-width: 34px; }
   .qot-toolbar { max-height: 32dvh; }

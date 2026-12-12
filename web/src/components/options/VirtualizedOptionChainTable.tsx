@@ -138,10 +138,11 @@ const BidAskCell: React.FC<{
         el.dataset['optType'] = optType;
         el.dataset['side'] = actionSide;
         el.dataset['ticker'] = ticker;
-        el.title = `${ticker} · Click para ${actionSide.toLowerCase()} a ${formatted} (Shift+Click envía a Armado a mano)`;
+        el.title = `${ticker} · ${actionSide} a ${formatted} · Acción según selección · Mayús+clic agrega una pata`;
       } else {
         delete el.dataset['px'];
         delete el.dataset['quoteId'];
+        el.title = `${ticker} · Sin punta`;
       }
     },
     [actionSide, optType, strike, ticker],
@@ -157,7 +158,7 @@ const BidAskCell: React.FC<{
       data-ticker={hasPx ? ticker : undefined}
       title={
         hasPx
-          ? `${ticker} · Click para ${actionSide.toLowerCase()} a ${fmtNum(px, 2)} (Shift+Click envía a Armado a mano)`
+          ? `${ticker} · ${actionSide} a ${fmtNum(px, 2)} · Acción según selección · Mayús+clic agrega una pata`
           : `${ticker} · Sin punta`
       }
       className={`flex h-full items-center justify-end px-2 font-mono-num tabular-nums text-[12px] ${

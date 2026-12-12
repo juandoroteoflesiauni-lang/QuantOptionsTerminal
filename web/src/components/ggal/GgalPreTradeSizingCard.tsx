@@ -1,3 +1,4 @@
+import { formatMarketDateTime } from '../../presentation/marketTime';
 import React, { useMemo } from 'react';
 import { Layers, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { GgalPreTradeSizingOverlayDto } from '../../api/ggalSpecialistClient';
@@ -160,7 +161,7 @@ export const GgalPreTradeSizingCard: React.FC<GgalPreTradeSizingCardProps> = ({
               (recorte {vm.lotReductionPctLabel})
             </span>
           </span>
-          <span className="text-[10px] text-[#7E85A3]">{vm.asOfUtcLabel}</span>
+          <span className="text-[10px] text-[#7E85A3]">{formatMarketDateTime(overlay?.asOfUtcSec)}</span>
         </div>
       </div>
 

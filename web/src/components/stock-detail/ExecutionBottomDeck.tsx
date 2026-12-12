@@ -598,7 +598,7 @@ export const ExecutionBottomDeck: React.FC<{
                   : 'bg-[#1A1A26] text-[#5D637A] cursor-not-allowed'
               }`}
             >
-              Enviar Orden a /posiciones
+              Abrir ticket simulado
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button

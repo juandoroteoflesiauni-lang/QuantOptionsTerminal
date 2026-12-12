@@ -108,13 +108,6 @@ export const HomeDashboard: React.FC<{
   tickFlashes: Readonly<Record<string, 'up' | 'down' | null>>;
   onSelectStock: (ticker: string) => void;
   onNavigate: (page: string) => void;
-  onOpenOrderTicket: (preset: {
-    ticker: string;
-    side: 'Compra' | 'Venta';
-    price: number;
-    qty: number;
-    instrumentLabel: string;
-  }) => void;
 }> = ({ onSelectStock, onNavigate }) => {
   const overview = useLiveOverview();
   const macro = useLiveMacro();
@@ -268,7 +261,7 @@ export const HomeDashboard: React.FC<{
           title="Volumen Acumulado Merval"
           heroValue={totalVolM > 0 ? fmtMoneyCompact(totalVolM) : '—'}
           badge={`${advCount}▲ / ${decCount}▼`}
-          subtitle={`${AR_STOCKS.length} líderes monitoreadas en tiempo real`}
+          subtitle={`${AR_STOCKS.length} acciones del Panel Líder`}
           helpText="Monto efectivo acumulado reportado por Data912 / Open BYMA en acciones del Panel Líder."
           onClick={() => onNavigate('monitoreo')}
         />
@@ -279,7 +272,7 @@ export const HomeDashboard: React.FC<{
           subtitle={
             atmIvDays !== null && Number.isFinite(atmIvDays)
               ? `Vto ${atmIvDays}d (${atmIvLabel}) · Tasa Ref: ${Number.isFinite(atmIvRateTna) ? `${fmtNum(atmIvRateTna, 1)} % TNA` : '—'}`
-              : 'Cargando cadena desde /api/ar/options'
+              : 'Cadena sin datos'
           }
           helpText="Volatilidad implícita ATM calculada con modelo Americano Bjerksund-Stensland 2002."
           onClick={() => onNavigate('opciones')}
@@ -313,7 +306,7 @@ export const HomeDashboard: React.FC<{
               deltaPct={st.deltaPct}
               price={Number.isFinite(st.last) ? `$${fmtNum(st.last, st.last < 1000 ? 1 : 0)}` : '—'}
               priceValue={st.last}
-              onClick={() => onSelectStock(st.ticker)}
+              onClick={() => onSelectStock('AR:' + st.ticker)}
             />
           ))}
         </div>
@@ -338,7 +331,7 @@ export const HomeDashboard: React.FC<{
                 deltaPct={st.deltaPct}
                 price={Number.isFinite(st.last) ? `$${fmtNum(st.last, st.last < 1000 ? 1 : 0)}` : '—'}
                 priceValue={st.last}
-                onClick={() => onSelectStock(st.ticker)}
+                onClick={() => onSelectStock('AR:' + st.ticker)}
               />
             ))}
           </div>

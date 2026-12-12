@@ -1,3 +1,6 @@
+import { formatMarketDateTime, formatMarketTime } from '../../presentation/marketTime';
+import { bymaClockLabels } from './ggalMarketTime';
+import { chartTimeOptions } from '../stock-detail/chartTime';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CandlestickSeries,
@@ -97,8 +100,6 @@ function findBarIndexByTime(bars: readonly LiveChartBar[], timeSec: number): num
   }
   return -1;
 }
-
-const BMB_OUT_OF_SESSION_MESSAGE = 'BYMA fuera de rueda (11:00–17:00 ART) — BMB Bridge armado';
 
 const INDICATOR_COLORS = {
   ema9: '#F3F4F6',
@@ -488,10 +489,7 @@ function formatTimestamp(utcSec: number | null | undefined): string {
   if (utcSec === null || utcSec === undefined || !Number.isFinite(utcSec) || utcSec <= 0) {
     return '—';
   }
-  return new Date(utcSec * 1_000).toLocaleTimeString('es-AR', {
-    timeZone: BYMA_MARKET_TZ,
-    hour12: false,
-  });
+  return formatMarketTime(utcSec);
 }
 
 function resolveBarSeconds(timeframe: GgalDualChartTimeframe): number {
@@ -928,7 +926,7 @@ function L2LadderPanel({
             </div>
             <p className="mt-1 text-[10px] leading-relaxed text-[#9CA3AF]">
               {effectiveLadder.reason === 'OUT_OF_SESSION'
-                ? BMB_OUT_OF_SESSION_MESSAGE
+                ? `BYMA fuera de rueda (${bymaClockLabels(effectiveLadder.asOfUtcSec).session}) — BMB Bridge armado`
                 : `Motivo: ${effectiveLadder.reason}`}
             </p>
             <p className="mt-1 font-mono text-[9px] text-[#6B7280]">
@@ -1649,6 +1647,12 @@ export function GgalDualChartView({
     };
   }, []);
 
+  useEffect(() => {
+    const options = chartTimeOptions(timeframe);
+    mainChartRef.current?.applyOptions(options);
+    subChartRef.current?.applyOptions(options);
+  }, [timeframe]);
+
   // 1) Dataset histórico: setData() únicamente cuando cambia símbolo/coordMode/timeframe/avwap o las velas cerradas.
   useEffect(() => {
     const mainChart = mainChartRef.current;
@@ -2366,7 +2370,9 @@ export function GgalDualChartView({
     const lastBar = bars[bars.length - 1];
     const fmtDate = (sec: number | undefined): string =>
       sec !== undefined && Number.isFinite(sec)
-        ? new Date(sec * 1_000).toISOString().slice(0, 10)
+        ? payload?.timeframe === '1D'
+          ? new Date(sec * 1_000).toISOString().slice(0, 10)
+          : formatMarketDateTime(sec).slice(0, 10)
         : '—';
     return {
       barCount,

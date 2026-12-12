@@ -1,3 +1,4 @@
+import { chartTimeOptions } from './chartTime';
 import { connectChartTheme } from './terminalChartTheme';
 import React, { memo, useEffect, useMemo, useRef } from 'react';
 import {
@@ -287,9 +288,7 @@ export const SyncedLowerPaneChart: React.FC<{
   }, [externalLogicalRangeRef, externalCrosshairTimeRef]);
 
   useEffect(() => {
-    chartRef.current?.applyOptions({
-      timeScale: { timeVisible: timeframe !== '1D' && timeframe !== '1W', secondsVisible: false },
-    });
+    chartRef.current?.applyOptions(chartTimeOptions(timeframe));
   }, [timeframe]);
 
   useEffect(() => {

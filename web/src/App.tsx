@@ -1,12 +1,5 @@
-import React, { memo, useCallback, useState, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Bell,
-  RefreshCw,
-  HelpCircle,
-  Plus,
   Home,
   Landmark,
   Globe,
@@ -15,39 +8,28 @@ import {
   TrendingUp,
   BarChart2,
   GitCompare,
-  Briefcase,
-  LayoutGrid,
-  Settings,
   ChevronDown,
   ChevronRight,
-  Sun,
-  Moon,
   CheckCircle2,
   CandlestickChart,
   Scale,
 } from 'lucide-react';
 import {
-  GLOBAL_INDICATORS,
   AR_STOCKS,
   AR_GENERAL_PANEL_STOCKS,
-  INITIAL_POSITIONS,
   INITIAL_ALERTS,
-  PortfolioPosition,
   AlertItem,
   fmtNum,
-  fmtPctTable,
 } from './data/marketData';
-import { startLiveRuntimePolling, useLiveBridgeSelector, useLiveMarketStatus } from './data/liveRuntimeBridge';
+import { startLiveRuntimePolling } from './data/liveRuntimeBridge';
 import { useMarketViewScope } from './api/useMarketLiveStream';
 import { parseOptionsUnderlyingKey } from './data/optionsUnderlying';
 import { resolveStockDetailRoute } from './components/stock-detail/stockDetailRouting';
-import { HelpTooltip } from './components/DesignSystem';
 import { HomeDashboard } from './components/HomeDashboard';
 import type { OptionsSubView } from './components/OptionsModule';
 import type { MonitorSubPanel } from './components/MarketModules';
-import { MarketTickerBar, MarketSessionState } from './components/MarketTickerBar';
-import { useFeedsHealthConnection, useGlobalConnectivityProviders } from './data/feedsHealthStore';
-import { resolveGlobalConnectivityStatus } from '../../src/core/stockDetailStability';
+import { MarketTickerBar } from './components/MarketTickerBar';
+import { useFeedsHealthConnection } from './data/feedsHealthStore';
 import type { OrderTicketPreset } from './components/Overlays';
 import {
   createPrefetchHandlers,
@@ -74,10 +56,7 @@ function loadMarketModules(): Promise<typeof import('./components/MarketModules'
           void LazyBondsCurveModule.preload();
           void LazyFuturesModule.preload();
           void LazyRatiosModule.preload();
-          void LazyPositionsModule.preload();
-          void LazyWorkspacesModule.preload();
           void LazyAlertsModule.preload();
-          void LazySettingsAndDesignSystemModule.preload();
         });
         return mod;
       })
@@ -137,17 +116,8 @@ const LazyFuturesModule = createRegisteredLazyModule('futuros', () =>
 const LazyRatiosModule = createRegisteredLazyModule('relaciones', () =>
   loadMarketModules().then((m) => ({ default: m.RatiosModule })),
 );
-const LazyPositionsModule = createRegisteredLazyModule('posiciones', () =>
-  loadMarketModules().then((m) => ({ default: m.PositionsModule })),
-);
-const LazyWorkspacesModule = createRegisteredLazyModule('espacios', () =>
-  loadMarketModules().then((m) => ({ default: m.WorkspacesModule })),
-);
 const LazyAlertsModule = createRegisteredLazyModule('alertas', () =>
   loadMarketModules().then((m) => ({ default: m.AlertsModule })),
-);
-const LazySettingsAndDesignSystemModule = createRegisteredLazyModule('configuracion', () =>
-  loadMarketModules().then((m) => ({ default: m.SettingsAndDesignSystemModule })),
 );
 
 const LazyOrderTicketDrawer = createRegisteredLazyModule('overlay:order-ticket', () =>
@@ -172,10 +142,7 @@ const SIDEBAR_PREFETCH: Record<DeferredPageId, ReturnType<typeof createPrefetchH
   bonos: createPrefetchHandlers('bonos'),
   relaciones: createPrefetchHandlers('relaciones'),
   'ggal-specialist': createPrefetchHandlers('ggal-specialist'),
-  posiciones: createPrefetchHandlers('posiciones'),
-  espacios: createPrefetchHandlers('espacios'),
   alertas: createPrefetchHandlers('alertas'),
-  configuracion: createPrefetchHandlers('configuracion'),
 };
 
 function createOptionsSubViewPrefetchHandlers(subId: OptionsSubView) {
@@ -246,99 +213,9 @@ type PageId =
   | 'bonos'
   | 'relaciones'
   | 'ggal-specialist'
-  | 'posiciones'
-  | 'espacios'
-  | 'alertas'
-  | 'configuracion';
+  | 'alertas';
 
 const EMPTY_TICK_FLASHES: Readonly<Record<string, 'up' | 'down' | null>> = Object.freeze({});
-
-function cycleMarketStatus(current: MarketSessionState): MarketSessionState {
-  const order: readonly MarketSessionState[] = ['Abierto', 'Pre-Market', 'After-Hours', 'Cerrado', 'Feriado'];
-  return order[(order.indexOf(current) + 1) % order.length] ?? 'Abierto';
-}
-
-const MarketClosedBanner = memo(function MarketClosedBanner({
-  arMarketStatus, onDismiss,
-}: { readonly arMarketStatus: MarketSessionState; readonly onDismiss: () => void }) {
-  const liveMarket = useLiveMarketStatus();
-  return (
-    <div className="fixed left-0 right-0 top-[50px] z-30 bg-[#35280F] border-b border-[#F5B544]/40 px-4 py-1.5 flex items-center justify-between text-[12px] text-[#F5B544] shadow-[0_4px_16px_-6px_rgba(0,0,0,0.6)]">
-      <span>
-        Estado BYMA ({liveMarket.feedStatus}): <strong>{arMarketStatus}</strong> — {liveMarket.marketStateLabel}
-      </span>
-      <button type="button" onClick={onDismiss} className="underline font-semibold cursor-pointer">
-        Ocultar aviso
-      </button>
-    </div>
-  );
-});
-
-const AppMarketChrome = memo(function AppMarketChrome(props: React.ComponentProps<typeof MarketTickerBar>) {
-  const [arMarketStatus, setArMarketStatus] = useState<MarketSessionState>('Abierto');
-  const marketState = useLiveBridgeSelector(['status'], (snapshot) => snapshot.marketState);
-  useEffect(() => {
-    if (!marketState) return;
-    if (marketState === 'ABIERTO') setArMarketStatus('Abierto');
-    else if (marketState === 'SUBASTA' || marketState === 'PREMARKET') setArMarketStatus('Pre-Market');
-    else setArMarketStatus('Cerrado');
-  }, [marketState]);
-
-  const handleCycleMarketStatus = useCallback(() => setArMarketStatus(cycleMarketStatus), []);
-  const handleDismiss = useCallback(() => setArMarketStatus('Abierto'), []);
-  return (
-    <>
-      <MarketTickerBar {...props} marketStatus={arMarketStatus} onCycleMarketStatus={handleCycleMarketStatus} />
-      {arMarketStatus !== 'Abierto' && (
-        <MarketClosedBanner arMarketStatus={arMarketStatus} onDismiss={handleDismiss} />
-      )}
-    </>
-  );
-});
-
-const AppConnectivityBadges = memo(function AppConnectivityBadges() {
-  const liveMarket = useLiveMarketStatus();
-  const providers = useGlobalConnectivityProviders();
-  const globalConnectivity = resolveGlobalConnectivityStatus({
-    isBackendConnected: liveMarket.isBackendConnected,
-    feedStatus: liveMarket.feedStatus,
-    providers,
-  });
-  return (
-    <>
-    {/* Pieza 49.1: slot de altura/ancho reservado (invisible al conectar) → CLS 0 */}
-    <span
-      title={
-        !liveMarket.isBackendConnected
-          ? 'Reconectando con el servidor backend...'
-          : liveMarket.warmupStatus === 'WARMING_UP'
-            ? 'Precargando universo 24/7 EOD e indicadores...'
-            : 'Backend conectado y warmup completo'
-      }
-      className={`hidden sm:inline-flex items-center justify-center gap-1.5 min-w-[148px] px-2 py-1 rounded-[8px] border border-[#2A3347] bg-[#121722] text-[#9CA3AF] text-[10.5px] font-mono-num ${
-        !liveMarket.isBackendConnected || liveMarket.warmupStatus === 'WARMING_UP' ? '' : 'invisible'
-      }`}
-    >
-      <span className="w-1.5 h-1.5 rounded-full bg-[#EAB308]" />
-      {!liveMarket.isBackendConnected ? 'CONECTANDO...' : 'PRECARGANDO EOD...'}
-    </span>
-    <span
-      title={liveMarket.marketStateLabel}
-      className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] border text-[11px] font-mono-num font-semibold ${
-        globalConnectivity.tone === 'LIVE'
-          ? 'bg-[#0D221E] text-[#22C55E] border-[#164E3F]'
-          : globalConnectivity.tone === 'EOD'
-          ? 'bg-[#132033] text-[#38BDF8] border-[#1E3A5F]'
-          : globalConnectivity.tone === 'PARTIAL'
-          ? 'bg-[#281E0E] text-[#F5B544] border-[#59411A]'
-          : 'bg-[#1A1318] text-[#F23645] border-[#4A2229]'
-      }`}
-    >
-      {globalConnectivity.label}
-    </span>
-    </>
-  );
-});
 
 export default function App() {
   // Estado principal de navegación
@@ -346,7 +223,7 @@ export default function App() {
   const [immersiveStart, setImmersiveStart] = useState(true);
   const [monitorPanel, setMonitorPanel] = useState<MonitorSubPanel>('acciones');
   const [optionsSubView, setOptionsSubView] = useState<OptionsSubView>('estrategias');
-  const [selectedTicker, setSelectedTicker] = useState<string>('GGAL');
+  const [selectedTicker, setSelectedTicker] = useState<string>('AR:GGAL');
   const [selectedOptionsUnderlying, setSelectedOptionsUnderlying] = useState<string>('GGAL');
 
   // Estado de Shell y Diseño
@@ -354,8 +231,14 @@ export default function App() {
   const [monitorGroupOpen, setMonitorGroupOpen] = useState(true);
   const [optionsGroupOpen, setOptionsGroupOpen] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [density, setDensity] = useState<'densa' | 'normal' | 'comoda'>('normal');
-  const [liveTicksEnabled, setLiveTicksEnabled] = useState(true);
+  const [roomy, setRoomy] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-height: 960px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(min-height: 960px)');
+    const sync = () => setRoomy(media.matches);
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  const density = roomy ? 'normal' : 'densa';
 
   // Modales y Drawers
   const [commandOpen, setCommandOpen] = useState(false);
@@ -424,7 +307,6 @@ export default function App() {
 
   useMarketViewScope(viewScope.view, viewScope.focusSymbol, viewScope.focusMarket);
 
-  const [positions, setPositions] = useState<PortfolioPosition[]>(INITIAL_POSITIONS);
   const [alerts, setAlerts] = useState<AlertItem[]>(INITIAL_ALERTS);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -438,8 +320,8 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    return startLiveRuntimePolling(liveTicksEnabled);
-  }, [liveTicksEnabled]);
+    return startLiveRuntimePolling(true);
+  }, []);
 
   // Atajos de teclado globales (Ctrl+K, N, [, ?)
   useEffect(() => {
@@ -505,7 +387,11 @@ export default function App() {
   const handleOpenAlerts = useCallback(() => setActivePage('alertas'), []);
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleToggleTheme = useCallback(() => setTheme((t) => t === 'dark' ? 'light' : 'dark'), []);
-  const handleNavigate = useCallback((page: string) => setActivePage(page as PageId), []);
+  const handleNavigate = useCallback((page: string) => {
+    if (page === 'inicio' || Object.prototype.hasOwnProperty.call(SIDEBAR_PREFETCH, page)) {
+      setActivePage(page as PageId);
+    }
+  }, []);
   const handleGoToOptions = useCallback((ticker: string) => {
     setSelectedOptionsUnderlying(ticker);
     setActivePage('opciones');
@@ -526,17 +412,14 @@ export default function App() {
     bonos: '/bonos/curva-soberana',
     relaciones: '/relaciones',
     'ggal-specialist': '/ar/ggal-specialist',
-    posiciones: '/posiciones',
-    espacios: '/espacios',
     alertas: '/alertas',
-    configuracion: '/configuracion',
   };
 
   const pageTitleMap: Record<PageId, string> = {
-    inicio: 'Inicio · Panorama de Mercado en Vivo',
+    inicio: 'Inicio · Panorama de mercado',
     macro: 'Macro Argentina y Condiciones Globales',
     eeuu: 'Mercado EE.UU. · S&P 500, VIX y Paridad CEDEARs',
-    monitoreo: `Monitoreo en Vivo · ${
+    monitoreo: `Monitoreo · ${
       monitorPanel === 'acciones'
         ? 'Acciones Líderes'
         : monitorPanel === 'bonos'
@@ -551,10 +434,7 @@ export default function App() {
     bonos: 'Bonos Soberanos · Curva TIR vs. Duration',
     relaciones: 'Relaciones y Arbitraje Estadístico (Z-Score)',
     'ggal-specialist': 'GGAL Specialist · Dual BYMA / ADR / OPRA / IAMC',
-    posiciones: 'Posiciones y Riesgo Agregado de Cartera',
-    espacios: 'Espacios de Trabajo Multimonitor',
     alertas: 'Centro de Alertas Cuantitativas',
-    configuracion: 'Configuración y Sistema de Diseño (Figma v1.0)',
   };
 
   const isChartFirstStockDetail = activePage === 'acciones';
@@ -576,7 +456,7 @@ export default function App() {
     >
       <a href="#qot-main" className="qot-skip-link">Ir al contenido principal</a>
       {/* BARRA SUPERIOR DE MERCADO CON MARQUEE INFINITO (`MarketTickerBar`) */}
-      <AppMarketChrome
+      <MarketTickerBar
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={handleToggleSidebar}
         onSelectTicker={handleSelectStockDetail}
@@ -586,7 +466,6 @@ export default function App() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onOpenShortcuts={handleOpenShortcuts}
-        liveFeedEnabled={liveTicksEnabled}
       />
 
 
@@ -878,83 +757,7 @@ export default function App() {
                   </span>
                 )}
               </button>
-
-              {/* Posiciones */}
-              <button
-                type="button"
-                onClick={() => setActivePage('posiciones')}
-                aria-label="Posiciones"
-                aria-current={activePage === 'posiciones' ? 'page' : undefined}
-                {...SIDEBAR_PREFETCH.posiciones}
-                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
-                  activePage === 'posiciones'
-                    ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)] border border-[var(--accent-primary)]/50'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Briefcase className="w-4 h-4 shrink-0 text-[#8B7CF6]" />
-                  {!sidebarCollapsed && <span>Posiciones</span>}
-                </span>
-                {!sidebarCollapsed && (
-                  <span className="text-[10px] font-mono-num px-1.5 py-0.2 rounded bg-[#0E2F20] text-[#2EDC7E]">
-                    {positions.length}
-                  </span>
-                )}
-              </button>
-
-              {/* Espacios */}
-              <button
-                type="button"
-                onClick={() => setActivePage('espacios')}
-                aria-label="Espacios de trabajo"
-                aria-current={activePage === 'espacios' ? 'page' : undefined}
-                {...SIDEBAR_PREFETCH.espacios}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] font-semibold transition-colors cursor-pointer ${
-                  activePage === 'espacios'
-                    ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)] border border-[var(--accent-primary)]/50'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]'
-                }`}
-              >
-                <LayoutGrid className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" />
-                {!sidebarCollapsed && <span>Espacios</span>}
-              </button>
             </nav>
-          </div>
-
-          {/* Pie de Sidebar: Tarjeta de Plan + Configuración */}
-          <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
-            {!sidebarCollapsed && (
-              <div className="p-2.5 rounded-[10px] bg-[var(--surface-2)] border border-[var(--border-subtle)] space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-[var(--text-primary)]">
-                    Plan Quant Pro
-                  </span>
-                  <span className="text-[9px] font-mono-num uppercase px-1.5 py-0.2 rounded bg-[var(--accent-subtle)] text-[var(--accent-primary)]">
-                    DMA + OPEX
-                  </span>
-                </div>
-                <p className="text-[10px] text-[var(--text-tertiary)] leading-tight">
-                  Datos BYMA + Rofex + NYSE en tiempo real.
-                </p>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setActivePage('configuracion')}
-              aria-label="Configuración y tokens"
-              aria-current={activePage === 'configuracion' ? 'page' : undefined}
-              {...SIDEBAR_PREFETCH.configuracion}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[8px] text-[12px] font-semibold transition-colors cursor-pointer ${
-                activePage === 'configuracion'
-                  ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)]'
-              }`}
-            >
-              <Settings className="w-4 h-4 shrink-0" />
-              {!sidebarCollapsed && <span>Configuración & Tokens</span>}
-            </button>
           </div>
         </aside>
 
@@ -975,7 +778,7 @@ export default function App() {
                 : 'max-w-[1680px] mx-auto space-y-4'
             }
           >
-            {/* Cabecera contextual de ruta + selector rápido de densidad (oculta en modo Chart-First) */}
+            {/* Cabecera contextual de ruta (oculta en modo Chart-First) */}
             {!isChartFirstStockDetail && (
               <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
                 <div>
@@ -988,27 +791,6 @@ export default function App() {
                     {pageTitleMap[activePage]}
                   </h1>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <AppConnectivityBadges />
-                  <div className="hidden sm:flex items-center gap-1 p-1 rounded-[8px] bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-[11px]">
-                    <span className="px-2 text-[var(--text-tertiary)]">Densidad:</span>
-                    {(['densa', 'normal', 'comoda'] as const).map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => setDensity(d)}
-                        className={`px-2 py-0.5 rounded capitalize cursor-pointer ${
-                          density === d
-                            ? 'qot-selected bg-[var(--surface-3)] text-[var(--text-primary)] font-semibold'
-                            : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {d}
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
             )}
 
@@ -1018,7 +800,6 @@ export default function App() {
                 tickFlashes={EMPTY_TICK_FLASHES}
                 onSelectStock={handleSelectStockDetail}
                 onNavigate={handleNavigate}
-                onOpenOrderTicket={handleOpenOrderTicket}
               />
             ) : (
               <ModuleLoadErrorBoundary
@@ -1045,7 +826,6 @@ export default function App() {
                         density={density}
                         tickFlashes={EMPTY_TICK_FLASHES}
                         onSelectStock={handleSelectStockDetail}
-                        onOpenOrderTicket={handleOpenOrderTicket}
                       />
                     )}
 
@@ -1067,46 +847,29 @@ export default function App() {
                         selectedUnderlying={selectedOptionsUnderlying}
                         onSelectUnderlying={setSelectedOptionsUnderlying}
                         density={density}
+                        onSelectStock={handleSelectStockDetail}
                         onOpenOrderTicket={handleOpenOrderTicket}
                       />
                     )}
 
                     {activePage === 'macro' && <LazyMacroModule.Component />}
                     {activePage === 'eeuu' && (
-                      <LazyUSMarketModule.Component onOpenOrderTicket={handleOpenOrderTicket} />
+                      <LazyUSMarketModule.Component onSelectStock={handleSelectStockDetail} />
                     )}
                     {activePage === 'bonos' && <LazyBondsCurveModule.Component />}
                     {activePage === 'futuros' && <LazyFuturesModule.Component />}
-                    {activePage === 'relaciones' && <LazyRatiosModule.Component />}
+                    {activePage === 'relaciones' && <LazyRatiosModule.Component onSelectStock={handleSelectStockDetail} />}
                     {activePage === 'ggal-specialist' && (
                       <LazyGgalSpecialistModule.Component onOpenOrderTicket={handleOpenOrderTicket} />
                     )}
-                    {activePage === 'posiciones' && (
-                      <LazyPositionsModule.Component
-                        positions={positions}
-                        onOpenOrderTicket={handleOpenOrderTicket}
-                      />
-                    )}
-                    {activePage === 'espacios' && (
-                      <LazyWorkspacesModule.Component onNavigate={handleNavigate} />
-                    )}
                     {activePage === 'alertas' && (
                       <LazyAlertsModule.Component
+                        onSelectStock={handleSelectStockDetail}
                         alerts={alerts}
                         onAddAlert={(newAlert) => {
                           setAlerts((prev) => [newAlert, ...prev]);
                           showToast(`Alerta creada para ${newAlert.ticker} (${newAlert.target})`);
                         }}
-                      />
-                    )}
-                    {activePage === 'configuracion' && (
-                      <LazySettingsAndDesignSystemModule.Component
-                        theme={theme}
-                        onToggleTheme={handleToggleTheme}
-                        density={density}
-                        onChangeDensity={setDensity}
-                        liveTicksEnabled={liveTicksEnabled}
-                        onToggleLiveTicks={() => setLiveTicksEnabled((v) => !v)}
                       />
                     )}
                   </div>

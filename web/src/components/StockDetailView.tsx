@@ -1,3 +1,5 @@
+import { formatMarketTime, formatMarketDateTime, MARKET_TIME_ZONE } from '../presentation/marketTime';
+import { chartTimeOptions } from './stock-detail/chartTime';
 import { Maximize, Minimize } from 'lucide-react';
 import { connectChartTheme } from './stock-detail/terminalChartTheme';
 import { resolveMaPresetForTimeframe, overrideMaPreset, serializeMovingAverages, type MaPreset } from '../../../src/core/movingAverages';
@@ -1629,13 +1631,13 @@ export const StockDetailView: React.FC<{
       evaluationSec !== null && Number.isFinite(evaluationSec)
         ? formatAvwapAnchorLabel(
             evaluationSec,
-            isArMarket ? AR_MARKET_TIMEZONE : US_MARKET_TIMEZONE,
+            MARKET_TIME_ZONE,
             true,
           )
         : null;
-    const evaluationIso =
+    const evaluationTime =
       evaluationSec !== null && Number.isFinite(evaluationSec)
-        ? new Date(evaluationSec * 1_000).toISOString()
+        ? formatMarketDateTime(evaluationSec)
         : null;
     const scopeRangeText =
       strikeRange?.min !== null && strikeRange?.min !== undefined && strikeRange?.max !== null && strikeRange?.max !== undefined
@@ -1651,7 +1653,7 @@ export const StockDetailView: React.FC<{
       trace === undefined
         ? undefined
         : `Vencimientos evaluados: ${engineDates.join(', ') || '—'}${
-            evaluationIso !== null ? ` · evaluación ${evaluationIso}` : ''
+            evaluationTime !== null ? ` · evaluación ${evaluationTime}` : ''
           }${'payloadExpirationDates' in trace ? ` · payload ${trace.payloadExpirationDates.join(', ') || '—'}` : ''}`;
     const status = exposure?.gammaFlipStatus ?? null;
     const candidates = exposure?.gammaFlipCandidates ?? [];
@@ -1710,14 +1712,13 @@ export const StockDetailView: React.FC<{
     chartBundle.avwapAnchorAvailable && avwapAnchorLabelSec !== null
       ? formatAvwapAnchorLabel(
           avwapAnchorLabelSec,
-          isArMarket ? AR_MARKET_TIMEZONE : US_MARKET_TIMEZONE,
+          MARKET_TIME_ZONE,
           avwapAnchorIncludeTime,
         )
       : null;
   // Pieza 50.5: modo Auto-Institucional (bandas ±σ deshabilitadas; pills por rol).
   const isAutoAvwapMode = avwapMode === 'AUTO_INSTITUTIONAL';
   const isQuantAvwapMode = !isArMarket && avwapMode === 'QUANT_INSTITUTIONAL';
-  const autoAnchorTimeZone = isArMarket ? AR_MARKET_TIMEZONE : US_MARKET_TIMEZONE;
 
   const quantAvwapCurves = useMemo<readonly QuantAvwapCurveRenderItem[]>(() => {
     if (!isQuantAvwapMode || !chartBundle.barsAvailable || chartBundle.bars.length === 0) {
@@ -2280,8 +2281,8 @@ export const StockDetailView: React.FC<{
 
   const snapshotFeed = isArMarket ? stockDetail?.feedStatus : usSnap?.feedMode;
   const snapshotAsOf = isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec;
-  const snapshotTime = snapshotAsOf != null && Number.isSafeInteger(snapshotAsOf) && snapshotAsOf > 0 && snapshotAsOf <= 4_102_444_800
-    ? new Date(snapshotAsOf * 1_000).toISOString().slice(11, 19) + ' UTC' : '—';
+  const snapshotTime = snapshotAsOf != null && snapshotAsOf > 0 && snapshotAsOf <= 4_102_444_800
+    ? formatMarketTime(snapshotAsOf) : '—';
   const netGamma = isArMarket ? arOptions?.exposureSummary?.netGex : usSnap?.exposureSummary?.netGex;
   const gamma = netGamma != null && Number.isFinite(netGamma)
     ? netGamma > 0 ? 'Gamma+' : netGamma < 0 ? 'Gamma−' : 'Neutro' : '—';
@@ -2658,7 +2659,7 @@ export const StockDetailView: React.FC<{
                     <div className="flex flex-wrap items-center gap-1">
                       {chartBundle.autoAvwapLines.map((line) => {
                         const enabled = autoAnchorEnabled[line.role];
-                        const dateLabel = formatAvwapAnchorLabel(line.anchorTimeSec, autoAnchorTimeZone, false);
+                        const dateLabel = formatAvwapAnchorLabel(line.anchorTimeSec, MARKET_TIME_ZONE, false);
                         const roleLabel = autoAnchorShortLabel(line.role);
                         const detail = line.eventLabel !== null ? `${line.eventLabel} · ` : '';
                         const tooltip = line.inRange
@@ -3950,9 +3951,7 @@ const PanoramicPriceChart: React.FC<{
   }, [externalCrosshairTimeRef, externalLogicalRangeRef, getLogicalRangeRef]);
 
   useEffect(() => {
-    chartRef.current?.applyOptions({
-      timeScale: { timeVisible: timeframe !== '1D' && timeframe !== '1W', secondsVisible: false },
-    });
+    chartRef.current?.applyOptions(chartTimeOptions(timeframe));
   }, [timeframe]);
 
   // Al cambiar de símbolo, temporalidad o hidratar barras nuevas, reactiva el autoescalado Y.
@@ -4520,7 +4519,8 @@ const PanoramicPriceChart: React.FC<{
       }
       const intraday = timeframe==='1m'||timeframe==='5m'||timeframe==='15m'||timeframe==='1h';
       const markers: SeriesMarker<Time>[] = [];
-      const timezone=market==='US'?'America/New_York':'America/Argentina/Buenos_Aires';
+      // The ATR freshness check belongs to the trading calendar, independently of the display zone.
+      const timezone = market === 'US' ? 'America/New_York' : 'America/Argentina/Buenos_Aires';
       const filtered = filterAutoAvwapByProximity({levels:bundle.autoAvwapLines,symbol:ticker,context:`${timeframe}:${String(session?.sessionDate)}:${String(bundle.monthStartCanonicalAvwap?.adjSig)}`,
         mode:proximityMode,referencePrice:price,atr14D:dailyAtrAsOf!==undefined&&dailyAtrAsOf<=evalTime&&formatAvwapAnchorLabel(dailyAtrAsOf,timezone,false)===formatAvwapAnchorLabel(evalTime,timezone,false)?dailyAtr14:null,
         evalTimeSec:evalTime,previous:proximityMemoryRef.current});
@@ -4540,7 +4540,7 @@ const PanoramicPriceChart: React.FC<{
           markers.push({time:level.effectiveAnchorTimeSec as UTCTimestamp,position:role==='RESISTANCE'?'aboveBar':'belowBar',
             shape:role==='RESISTANCE'?'arrowDown':'arrowUp',color:AUTO_ANCHOR_COLORS[role],text:autoAnchorShortLabel(role),size:1});
         }
-        const date=level===undefined?null:formatAvwapAnchorLabel(level.anchorTimeSec,market==='US'?'America/New_York':'America/Argentina/Buenos_Aires',false);
+        const date=level===undefined?null:formatAvwapAnchorLabel(level.anchorTimeSec, 'America/New_York', false);
         apply(projectionSlots[role],intraday&&representation==='PROJECTION',level?.currentAvwap??null,
           `${autoAnchorShortLabel(role)} ${currencySymbol==='USD'?'US$':'$'}${fmtNum(level?.currentAvwap,2)} · ${date??'—'}`);
       }
