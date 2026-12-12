@@ -9,6 +9,7 @@ Genera fixtures/options_usd_scale_flow_reference.json.
 
 import json
 import math
+from gen_opt_fix2_ref import vertical_edge
 from pathlib import Path
 
 FIXTURE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "options_usd_scale_flow_reference.json"
@@ -81,7 +82,7 @@ def vertical_reference(case: dict) -> dict:
         "breakeven": breakeven,
         "breakeven_dist_pct": be_dist_pct,
         "prob_at_breakeven_pct": prob * 100.0,
-        "edge_pct": (prob - debit / width) * 100.0,
+        "edge_pct": vertical_edge(spot, rate, t, sigma, long_leg["strike"], short_leg["strike"], debit),
     }
 
 
@@ -240,7 +241,7 @@ fixture = {
 
 def write() -> None:
     FIXTURE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    FIXTURE_PATH.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    FIXTURE_PATH.write_text(json.dumps(fixture, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {FIXTURE_PATH}")
 
 

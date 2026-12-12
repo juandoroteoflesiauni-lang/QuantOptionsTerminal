@@ -208,9 +208,9 @@ function assessMtfPillar(
 
   let baseScore: number;
   if (mtf.effectiveMacroRegime === 'BULLISH_REGIME') {
-    baseScore = 1;
+    baseScore = 0.75;
   } else if (mtf.effectiveMacroRegime === 'BEARISH_REGIME') {
-    baseScore = -1;
+    baseScore = -0.75;
   } else {
     baseScore = 0;
   }

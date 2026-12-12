@@ -1,4 +1,9 @@
 {
+  "netCredits": {
+    "BULL_PUT_90_95": 1.2415,
+    "BEAR_CALL_110_120": 3.987,
+    "IRON_CONDOR_85_95_105_110": 2.969
+  },
   "rows": {
     "A": {
       "id": "CALL|95|105|2",

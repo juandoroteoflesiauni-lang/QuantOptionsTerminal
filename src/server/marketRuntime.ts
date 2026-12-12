@@ -5781,12 +5781,15 @@ export class MarketRuntime {
           putAsk: pq.ask,
           putMid: pq.mid,
           putIvPct: contractIvPct(p),
+          putExerciseStyle: p === undefined ? 'UNKNOWN' as const
+            : MarketRuntime.resolveContractIdentity(p, canonicalSymbol, isIndex).exerciseStyle,
           callVolume: c !== undefined && Number.isFinite(c.day.volume) ? c.day.volume : null,
           putVolume: p !== undefined && Number.isFinite(p.day.volume) ? p.day.volume : null,
         };
       });
 
       const parity = computeParityAndSyntheticRatesByStrike({
+        rate: rate,
         spotMid: spot,
         spotBid,
         spotAsk,
@@ -10798,7 +10801,10 @@ export class MarketRuntime {
                 c.lastTrade.size > 0
               ? c.lastTrade.size
               : 0;
-        const hasLiveBbo = quoteRes.quoteQuality === 'LIVE_VALID';
+        const hasLiveBbo = quoteRes.quoteQuality === 'LIVE_VALID' ||
+          (surfaceQuotePolicy === 'RTH_STRICT_BBO' && c.lastQuote.bid === 0
+            && Number.isFinite(c.lastQuote.ask) && c.lastQuote.ask > 0 && isValidOptionQuote(c)
+            && Number.isFinite(c.lastTrade.price) && c.lastTrade.price > 0);
         const hasEodRef =
           surfaceQuotePolicy === 'EOD_CLOSE_REF' &&
           quoteRes.quoteQuality === 'EOD_CLOSE_REF' &&
@@ -10901,13 +10907,8 @@ export class MarketRuntime {
           orderFlowUs?.byStrikeFlow ?? [],
         );
         gexCharmPinUs = computeGexCharmPin(terminalExposureInputs, expMarketUs, { maxPinDte: 14 });
-        const gammaFlipVal =
-          exposureResult !== undefined && Number.isFinite(exposureResult.gammaFlipSpot)
-            ? exposureResult.gammaFlipSpot
-            : spot;
-        const pinVal = Number.isFinite(gexCharmPinUs.gexCharmPinStrike)
-          ? gexCharmPinUs.gexCharmPinStrike
-          : spot;
+        const gammaFlipVal = exposureResult?.gammaFlipSpot ?? Number.NaN;
+        const pinVal = gexCharmPinUs.gexCharmPinStrike;
         const histList = this.wheelHistoryBySymbol.get(canonicalSymbol) ?? [];
         const prevSnap = histList[histList.length - 1];
         if (prevSnap === undefined || prevSnap.timestampUtcSec !== evalSecUs) {
@@ -10959,7 +10960,7 @@ export class MarketRuntime {
         ? frontDteEt
         : frontSlice !== undefined
           ? Math.max(0, Math.round((frontSlice.parity.expirySec - evalSecUs) / 86_400))
-          : 21;
+          : Number.NaN;
       const qNodesUs = [...qNodeMap.values()].sort((a, b) => a.strike - b.strike);
       if (frontSlice !== undefined && qNodesUs.length >= 5) {
         const liquidBidCount = qNodesUs.filter(
@@ -10981,16 +10982,17 @@ export class MarketRuntime {
         });
       }
 
-      const frontDteUs = Math.max(1, frontDteCalendar);
-      if (closedDailyUs.length >= frontDteUs + 5) {
+      const horizonTradingSessions = Math.max(1, Math.round(frontDteCalendar * 252 / 365));
+      if (closedDailyUs.length >= horizonTradingSessions + 5) {
         pDistributionUs = analyzeEmpiricalDistributionP(
           closedDailyUs.map((b) => ({ time: b.time, open: b.open, close: b.close })),
           {
             asOfUtcSec: evalSecUs,
             spot,
-            horizonDays: frontDteUs,
+            horizonTradingSessions,
+            dteCalendar: frontDteCalendar,
             dailyRiskFreeRate: evalRateUs / 252,
-            minHistoryBars: frontDteUs + 2,
+            minHistoryBars: Math.max(5, horizonTradingSessions + 2),
           },
         );
       }

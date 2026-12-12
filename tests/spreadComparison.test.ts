@@ -15,6 +15,7 @@ const file = readFileSync('fixtures/spread_comparison.json');
 const oracle = JSON.parse(file.toString('utf8')) as {
   asymmetry: { put: number; call: number; credit: number; roots: number[]; lognormal: number; uniform: number }[];
   rows: Record<string, Expected>;
+  netCredits: Record<string, number>;
   ranking: Record<SpreadSort, string>;
   pins: [string, string, string][];
   comparisons: [string, string, string][];
@@ -35,7 +36,7 @@ const bear: SpreadCellMetric = Object.freeze({
 
 // Build actual candidate shapes with the existing credit engine. Use controlled
 // POP, EV and spread readings to force ties and a genuine zero value.
-const ranking = rankCreditStructures({
+const bookInputs = {
   spot: 101.125, daysToExpiry: 22, rate: .05, atmIv: .25, lotSize: 100,
   contracts: [
     { strike: 85, contractType: 'put', bid: .70, ask: .75 },
@@ -45,6 +46,11 @@ const ranking = rankCreditStructures({
     { strike: 110, contractType: 'call', bid: 5.25, ask: 5.5 },
     { strike: 120, contractType: 'call', bid: 1.2, ask: 1.25 },
   ],
+} as const;
+// The decimal payoff oracle isolates gross leg payoffs. Supply the quoted flat
+// IV on each leg and specify zero commissions for this comparison only.
+const ranking = rankCreditStructures({
+  ...bookInputs, feeRate: 0, contracts: bookInputs.contracts.map(c => ({ ...c, iv: .25 })),
 });
 function candidate(id: string, pop: number, ev: number, spread: number) {
   const original = ranking.allCandidates.find(item => item.id === id);
@@ -66,6 +72,21 @@ const all = Object.freeze([...bySymbol.values()].map(row => Object.freeze(row)))
 const ids = (symbols: string) => Array.from(symbols, key => bySymbol.get(key)?.id ?? key);
 
 describe('Spreads · comparación y resultados al vencimiento', () => {
+  it('keeps the original no-IV book out of automatic ranking and charges US fees', () => {
+    const missing = rankCreditStructures(bookInputs);
+    expect(missing.allCandidates.length).toBeGreaterThan(0);
+    expect(missing.allCandidates.every(c => !c.eligibleForAutoRanking)).toBe(true);
+    expect(missing.bestIronCondor).toBeNull();
+    const net = rankCreditStructures({
+      ...bookInputs, contracts: bookInputs.contracts.map(c => ({ ...c, iv: .25 })),
+    });
+    for (const [id, expected] of Object.entries(oracle.netCredits)) {
+      const row = net.allCandidates.find(c => c.id === id);
+      expect(Math.abs((row?.netCreditPerShare ?? Number.NaN) - expected)).toBeLessThanOrEqual(1e-9);
+      expect(row?.eligibleForAutoRanking).toBe(true);
+    }
+  });
+
   it('reproduces the independent decimal oracle byte for byte', () => {
     expect(execFileSync('python', ['tools/gen_spread_comparison.py', '--stdout'])).toEqual(file);
   });
@@ -140,7 +161,7 @@ describe('Spreads · comparación y resultados al vencimiento', () => {
 
   it.each(oracle.asymmetry)('bounds actual profit for $put/610 and 620/$call at credit $credit', sample => {
     for (const source of ['LOGNORMAL', 'BL_DENSITY']) {
-      const result = rankCreditStructures({
+      const inputs = {
         spot: 615, daysToExpiry: 30, rate: .04, dividendYield: 0, atmIv: .25, lotSize: 100,
         ...(source === 'BL_DENSITY' ? {
           densityNodes: [550, 580, 610, 640, 680].map(strike => ({ strike, densityQ: 1 })),
@@ -151,6 +172,13 @@ describe('Spreads · comparación y resultados al vencimiento', () => {
           { strike: 620, contractType: 'call', bid: sample.credit + 2.33, ask: 12.55 },
           { strike: sample.call, contractType: 'call', bid: 5.1, ask: 5.19 },
         ],
+      } as const;
+      const withoutIv = rankCreditStructures(inputs);
+      if (source === 'LOGNORMAL') expect(withoutIv.bestIronCondor).toBeNull();
+      else expect(withoutIv.bestIronCondor?.popSource).toBe('BL_DENSITY');
+      // Keep the equality case at exactly ten net points, including both roots.
+      const result = rankCreditStructures({
+        ...inputs, feeRate: 0, contracts: inputs.contracts.map(c => ({ ...c, iv: .25 })),
       });
       const structure = result.bestIronCondor;
       if (!structure) throw new Error('Expected asymmetric condor');

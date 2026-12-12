@@ -85,7 +85,8 @@ def classify_opra_print(
         not math.isfinite(price)
         or price <= 0.0
         or not math.isfinite(bid)
-        or bid <= 0.0
+        or bid < 0.0
+        or ask <= 0.0
         or not math.isfinite(ask)
         or ask < bid
     ):
@@ -132,7 +133,7 @@ def compute_order_flow_ref(prints: list[dict[str, Any]], context: dict[str, Any]
     causal.sort(key=lambda pair: (pair[1]["timestampUtcSec"], pair[1].get("sipTimestampNs", 0), pair[0]))
 
     last_price: dict[str, float] = {}
-    strikes: dict[float, dict[str, float]] = {}
+    strikes: dict[tuple[float, int], dict[str, float]] = {}
     evaluated = 0
     skipped = 0
     call_buy_prem = 0.0
@@ -174,10 +175,11 @@ def compute_order_flow_ref(prints: list[dict[str, Any]], context: dict[str, Any]
         d_shares = p["size"] * spc * delta * sign
         v_usd = p["size"] * spc * vega_1pct * sign
 
-        k_strike = float(p["strike"])
+        k_strike = (float(p["strike"]), p["expiryUtcSec"])
         if k_strike not in strikes:
             strikes[k_strike] = {
-                "strike": k_strike,
+                "strike": k_strike[0],
+                "expiryUtcSec": k_strike[1],
                 "callBuyVolume": 0.0,
                 "callSellVolume": 0.0,
                 "putBuyVolume": 0.0,
@@ -336,6 +338,17 @@ def detect_vol_oi_anomalies_ref(
         if cnt >= min_bucket_size and mad is not None and med is not None and mad > 0.0:
             score = (item["logVolOiRatio"] - med) / (MAD_CONSISTENCY * mad)
             is_anom = score >= threshold
+        elif mad == 0 and med is not None and item["logVolOiRatio"] > med:
+            sample = [row["logVolOiRatio"] for row in groups[item["bucketKey"]]]
+            normal = statistics.NormalDist()
+            q1, _, q3 = statistics.quantiles(sample, method="inclusive")
+            scale = (q3 - q1) / (2 * normal.inv_cdf(.75))
+            if not scale:
+                upper = statistics.quantiles(sample, n=10, method="inclusive")[-1]
+                scale = (upper - med) / normal.inv_cdf(.9)
+            if scale > 0:
+                score = (item["logVolOiRatio"] - med) / scale
+            is_anom = score is None or score >= threshold
         out_contracts.append({
             "contractTicker": item["contractTicker"],
             "strike": item["strike"],
@@ -359,7 +372,7 @@ def detect_vol_oi_anomalies_ref(
 
     anomalies = sorted(
         [c for c in out_contracts if c["isAnomaly"]],
-        key=lambda c: (-c["madLogScore"], c["contractTicker"]),
+        key=lambda c: (math.inf if c["madLogScore"] is None else -c["madLogScore"], c["contractTicker"]),
     )
 
     return {
@@ -382,22 +395,8 @@ def compute_flow_adjusted_gex_ref(
     rate = market["rate"]
     div_yield = market["dividendYield"]
 
-    flow_map: dict[float, dict[str, float]] = {}
-    for b in by_strike_flow:
-        k = float(b["strike"])
-        if k not in flow_map:
-            flow_map[k] = {
-                "callBuyVolume": 0.0,
-                "callSellVolume": 0.0,
-                "putBuyVolume": 0.0,
-                "putSellVolume": 0.0,
-            }
-        flow_map[k]["callBuyVolume"] += b["callBuyVolume"]
-        flow_map[k]["callSellVolume"] += b["callSellVolume"]
-        flow_map[k]["putBuyVolume"] += b["putBuyVolume"]
-        flow_map[k]["putSellVolume"] += b["putSellVolume"]
-
-    acc_map: dict[float, dict[str, Any]] = {}
+    flow_map = {(b["strike"], b["expiryUtcSec"]): b for b in by_strike_flow}
+    acc_map: dict[tuple[float, int], dict[str, Any]] = {}
     evaluated = 0
     skipped = 0
 
@@ -409,17 +408,27 @@ def compute_flow_adjusted_gex_ref(
 
         g = bsm_greeks(spot, c["strike"], tau, rate, div_yield, c["iv"], c["contractType"])
         evaluated += 1
-        k = float(c["strike"])
+        k = (float(c["strike"]), c["expiryUtcSec"])
         if k not in acc_map:
             f = flow_map.get(k)
             c_tot = (f["callBuyVolume"] + f["callSellVolume"]) if f else 0.0
             p_tot = (f["putBuyVolume"] + f["putSellVolume"]) if f else 0.0
             c_flow_sign = -(f["callBuyVolume"] - f["callSellVolume"]) / c_tot if (f and c_tot > 0) else None
             p_flow_sign = -(f["putBuyVolume"] - f["putSellVolume"]) / p_tot if (f and p_tot > 0) else None
-            c_eff = (prior_weight * 1.0 + (1.0 - prior_weight) * c_flow_sign) if c_flow_sign is not None else 1.0
-            p_eff = (prior_weight * (-1.0) + (1.0 - prior_weight) * p_flow_sign) if p_flow_sign is not None else -1.0
+
+            def posterior(side, volume, observation, sign):
+                if not volume:
+                    return sign
+                lots = sum(row["openInterest"] for row in contracts
+                           if (row["strike"], row["expiryUtcSec"]) == k and row["contractType"] == side)
+                prior = max(prior_weight, lots / (lots + volume))
+                return prior * sign + (1 - prior) * observation
+
+            c_eff = posterior("call", c_tot, c_flow_sign, 1.)
+            p_eff = posterior("put", p_tot, p_flow_sign, -1.)
             acc_map[k] = {
-                "strike": k,
+                "strike": k[0],
+                "expiryUtcSec": k[1],
                 "callStructuralSign": 1.0,
                 "putStructuralSign": -1.0,
                 "callDealerFlowSign": c_flow_sign,
@@ -457,6 +466,11 @@ def compute_flow_adjusted_gex_ref(
         by_strike.append(r)
         total_gex += net_gex
         total_charm += r["netCharmExposure"]
+    for strike in sorted({row["strike"] for row in by_strike}):
+        r = {"strike": strike, **{
+            field: sum(row[field] for row in by_strike if row["strike"] == strike)
+            for field in ("callSignedDollarGex", "putSignedDollarGex")
+        }}
         if r["callSignedDollarGex"] > call_max:
             call_max = r["callSignedDollarGex"]
             call_wall = r["strike"]
@@ -505,17 +519,20 @@ def compute_gex_charm_pin_ref(
         d_charm = notional * (g["charm"] / DAYS_PER_YEAR) * spot
         k = float(c["strike"])
         if k not in strikes:
-            strikes[k] = {"netGex": 0.0, "netCharm": 0.0}
+            strikes[k] = {"netGex": 0.0, "netCharm": 0.0, "gross": 0., "local": 0.}
+        z = (k / spot - 1) / (c["iv"] * math.sqrt(tau))
+        strikes[k]["gross"] += abs(d_gex)
+        strikes[k]["local"] += abs(d_gex) * norm_pdf(z) / norm_pdf(0)
         strikes[k]["netGex"] += d_gex
         strikes[k]["netCharm"] += d_charm
 
-    sorted_k = sorted(strikes.keys())
+    grid = sorted(strikes)
+    sorted_k = [k for i, k in enumerate(grid) if strikes[k]["netGex"] > 0 and
+                strikes[k]["netGex"] == max(strikes[x]["netGex"] for x in grid[max(0, i-1):i+2])]
     tot_abs_gex = sum(abs(strikes[k]["netGex"]) for k in sorted_k)
     tot_abs_charm = sum(abs(strikes[k]["netCharm"]) for k in sorted_k)
 
     weights = []
-    w_sum = 0.0
-    wk_sum = 0.0
     peak_k = None
     max_w = -1.0
 
@@ -530,6 +547,7 @@ def compute_gex_charm_pin_ref(
             cw = ng
         else:
             cw = nc
+        cw *= strikes[k]["local"] / strikes[k]["gross"]
         weights.append({
             "strike": k,
             "absDollarGex": ag,
@@ -538,14 +556,12 @@ def compute_gex_charm_pin_ref(
             "normalizedCharmShare": nc,
             "combinedWeight": cw,
         })
-        wk_sum += cw * k
-        w_sum += cw
         if cw > max_w:
             max_w = cw
             peak_k = k
 
     return {
-        "gexCharmPinStrike": wk_sum / w_sum,
+        "gexCharmPinStrike": peak_k,
         "peakPinStrike": peak_k,
         "pinMagnetStrength": min(1.0, max(0.0, max_w)),
         "eligibleContractsCount": eligible,
@@ -652,7 +668,7 @@ def main() -> None:
         {"name": "mid_downtick", "price": 2.45, "bid": 2.40, "ask": 2.50, "prevPrice": 2.47},
         {"name": "mid_neutral", "price": 2.45, "bid": 2.40, "ask": 2.50, "prevPrice": None},
         {"name": "invalid_crossed", "price": 2.45, "bid": 2.60, "ask": 2.50, "prevPrice": None},
-        {"name": "invalid_zero_bid", "price": 2.45, "bid": 0.0, "ask": 2.50, "prevPrice": None},
+        {"name": "one_sided_zero_bid", "price": 2.45, "bid": 0.0, "ask": 2.50, "prevPrice": None},
     ]
     classification_results = {
         c["name"]: classify_opra_print(c["price"], c["bid"], c["ask"], c["prevPrice"])
@@ -736,7 +752,7 @@ def main() -> None:
             "ask": 4.30,
             "impliedVolatility": 0.21,
         },
-        # Invalid quote (bid = 0) -> skippedPrints = 1
+        # One-sided quote, print above the midpoint contributes to buy volume
         {
             "timestampUtcSec": t_base + 60,
             "sipTimestampNs": 600,
@@ -911,7 +927,7 @@ def main() -> None:
     gex_flow_buckets = order_flow_result["byStrikeFlow"]
 
     gex_structural = compute_flow_adjusted_gex_ref(gex_contracts, gex_market, gex_flow_buckets, prior_weight=1.0)
-    gex_flow_flipped = compute_flow_adjusted_gex_ref(gex_contracts, gex_market, gex_flow_buckets, prior_weight=0.2)
+    gex_flow_shrunk = compute_flow_adjusted_gex_ref(gex_contracts, gex_market, gex_flow_buckets, prior_weight=0.2)
     pin_result = compute_gex_charm_pin_ref(gex_contracts, gex_market, max_pin_dte=7.0, gex_weight=0.6, charm_weight=0.4)
 
     # Wheel-by-wheel timestamps on 2026-06-17 (Wednesday EDT = UTC-4)
@@ -993,15 +1009,16 @@ def main() -> None:
             "orderFlow": order_flow_result,
             "madAnomalies": mad_result,
             "flowAdjustedGexStructural": gex_structural,
-            "flowAdjustedGexFlipped": gex_flow_flipped,
+            "flowAdjustedGexShrunk": gex_flow_shrunk,
             "gexCharmPin": pin_result,
+            "pin0dte": compute_gex_charm_pin_ref(gex_contracts, gex_market, max_pin_dte=0),
             "wheelTrackerCases": wheel_cases,
         },
     }
 
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "options_flow_pin_reference.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8") as fh:
+    with out_path.open("w", encoding="utf-8", newline="\n") as fh:
         json.dump(sanitize_json(payload), fh, indent=2, allow_nan=False)
         fh.write("\n")
 

@@ -66,7 +66,7 @@
         "prevPrice": null
       },
       {
-        "name": "invalid_zero_bid",
+        "name": "one_sided_zero_bid",
         "price": 2.45,
         "bid": 0.0,
         "ask": 2.5,
@@ -390,28 +390,29 @@
         "aggressorSign": 0,
         "midpoint": null
       },
-      "invalid_zero_bid": {
-        "side": "INVALID_QUOTE",
-        "aggressorSign": 0,
-        "midpoint": null
+      "one_sided_zero_bid": {
+        "side": "ASK_SIDE_BUY",
+        "aggressorSign": 1,
+        "midpoint": 1.25
       }
     },
     "orderFlow": {
       "asOfUtcSec": 1781710320,
-      "evaluatedPrints": 5,
-      "skippedPrints": 1,
-      "callBuyPremiumUsd": 63150.0,
+      "evaluatedPrints": 6,
+      "skippedPrints": 0,
+      "callBuyPremiumUsd": 65900.0,
       "callSellPremiumUsd": 8200.0,
-      "callNetPremiumCvdUsd": 54950.0,
+      "callNetPremiumCvdUsd": 57700.0,
       "putBuyPremiumUsd": 9250.0,
       "putSellPremiumUsd": 10500.0,
       "putNetPremiumCvdUsd": -1250.0,
-      "netDirectionalPremiumUsd": 56200.0,
-      "netDeltaShares": 6676.172076536356,
-      "netVegaUsd": 1741.165724835611,
+      "netDirectionalPremiumUsd": 58950.0,
+      "netDeltaShares": 7020.331618150606,
+      "netVegaUsd": 1998.162983308451,
       "byStrikeFlow": [
         {
           "strike": 490.0,
+          "expiryUtcSec": 1781985600,
           "callBuyVolume": 0.0,
           "callSellVolume": 0.0,
           "putBuyVolume": 0.0,
@@ -427,6 +428,7 @@
         },
         {
           "strike": 495.0,
+          "expiryUtcSec": 1781985600,
           "callBuyVolume": 0.0,
           "callSellVolume": 0.0,
           "putBuyVolume": 50.0,
@@ -442,6 +444,7 @@
         },
         {
           "strike": 500.0,
+          "expiryUtcSec": 1781985600,
           "callBuyVolume": 150.0,
           "callSellVolume": 0.0,
           "putBuyVolume": 0.0,
@@ -457,6 +460,7 @@
         },
         {
           "strike": 505.0,
+          "expiryUtcSec": 1781985600,
           "callBuyVolume": 0.0,
           "callSellVolume": 40.0,
           "putBuyVolume": 0.0,
@@ -468,6 +472,22 @@
           "netDeltaShares": -1222.6108162335424,
           "netVegaUsd": -655.2259048870889,
           "netCallAggressiveContracts": -40.0,
+          "netPutAggressiveContracts": 0.0
+        },
+        {
+          "strike": 510.0,
+          "expiryUtcSec": 1781985600,
+          "callBuyVolume": 25.0,
+          "callSellVolume": 0.0,
+          "putBuyVolume": 0.0,
+          "putSellVolume": 0.0,
+          "callBuyPremiumUsd": 2750.0000000000005,
+          "callSellPremiumUsd": 0.0,
+          "putBuyPremiumUsd": 0.0,
+          "putSellPremiumUsd": 0.0,
+          "netDeltaShares": 344.15954161424963,
+          "netVegaUsd": 256.99725847284003,
+          "netCallAggressiveContracts": 25.0,
           "netPutAggressiveContracts": 0.0
         }
       ]
@@ -753,6 +773,7 @@
       "byStrike": [
         {
           "strike": 490.0,
+          "expiryUtcSec": 1781985600,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": null,
@@ -766,6 +787,7 @@
         },
         {
           "strike": 500.0,
+          "expiryUtcSec": 1781985600,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": -1.0,
@@ -779,9 +801,10 @@
         },
         {
           "strike": 505.0,
+          "expiryUtcSec": 1781726400,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
-          "callDealerFlowSign": 1.0,
+          "callDealerFlowSign": null,
           "putDealerFlowSign": null,
           "callEffectiveSign": 1.0,
           "putEffectiveSign": -1.0,
@@ -792,6 +815,7 @@
         },
         {
           "strike": 520.0,
+          "expiryUtcSec": 1781985600,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": null,
@@ -805,6 +829,7 @@
         },
         {
           "strike": 550.0,
+          "expiryUtcSec": 1785614400,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": null,
@@ -818,47 +843,50 @@
         }
       ]
     },
-    "flowAdjustedGexFlipped": {
+    "flowAdjustedGexShrunk": {
       "spot": 500.0,
       "priorWeight": 0.2,
       "evaluatedContractsCount": 6,
       "skippedContractsCount": 0,
-      "totalSignedDollarGex": -10177144.21729505,
-      "totalCharmExposure": -63108818.8602147,
-      "callWallStrike": 505.0,
-      "putWallStrike": 500.0,
+      "totalSignedDollarGex": 46285378.73177686,
+      "totalCharmExposure": -98628290.7289717,
+      "callWallStrike": 500.0,
+      "putWallStrike": 490.0,
       "byStrike": [
         {
           "strike": 490.0,
+          "expiryUtcSec": 1781985600,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": null,
           "putDealerFlowSign": 1.0,
           "callEffectiveSign": 1.0,
-          "putEffectiveSign": 0.6000000000000001,
+          "putEffectiveSign": -0.9834710743801653,
           "callSignedDollarGex": 0.0,
-          "putSignedDollarGex": 42088516.72881604,
-          "netCharmExposure": 13012032.62671953,
-          "netSignedDollarGex": 42088516.72881604
+          "putSignedDollarGex": -68988064.61059378,
+          "netCharmExposure": -21328262.845449366,
+          "netSignedDollarGex": -68988064.61059378
         },
         {
           "strike": 500.0,
+          "expiryUtcSec": 1781985600,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": -1.0,
           "putDealerFlowSign": null,
-          "callEffectiveSign": -0.6000000000000001,
+          "callEffectiveSign": 0.9704433497536946,
           "putEffectiveSign": -1.0,
-          "callSignedDollarGex": -64009607.598296985,
+          "callSignedDollarGex": 103529496.69018476,
           "putSignedDollarGex": -42673071.73219799,
-          "netCharmExposure": 757978.2146228831,
-          "netSignedDollarGex": -106682679.33049497
+          "netCharmExposure": -421198.18196522223,
+          "netSignedDollarGex": 60856424.957986765
         },
         {
           "strike": 505.0,
+          "expiryUtcSec": 1781726400,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
-          "callDealerFlowSign": 1.0,
+          "callDealerFlowSign": null,
           "putDealerFlowSign": null,
           "callEffectiveSign": 1.0,
           "putEffectiveSign": -1.0,
@@ -869,6 +897,7 @@
         },
         {
           "strike": 520.0,
+          "expiryUtcSec": 1781985600,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": null,
@@ -882,6 +911,7 @@
         },
         {
           "strike": 550.0,
+          "expiryUtcSec": 1785614400,
           "callStructuralSign": 1.0,
           "putStructuralSign": -1.0,
           "callDealerFlowSign": null,
@@ -896,42 +926,34 @@
       ]
     },
     "gexCharmPin": {
-      "gexCharmPinStrike": 499.5695594700528,
-      "peakPinStrike": 505.0,
-      "pinMagnetStrength": 0.3786741633195549,
+      "gexCharmPinStrike": 500.0,
+      "peakPinStrike": 500.0,
+      "pinMagnetStrength": 1.0,
       "eligibleContractsCount": 5,
       "strikeWeights": [
-        {
-          "strike": 490.0,
-          "absDollarGex": 70147527.88136005,
-          "absCharmExposure": 21686721.04453255,
-          "normalizedGexShare": 0.41536942957903467,
-          "normalizedCharmShare": 0.2240613295607541,
-          "combinedWeight": 0.3388461895717224
-        },
         {
           "strike": 500.0,
           "absDollarGex": 64009607.59829696,
           "absCharmExposure": 443390.96232760814,
-          "normalizedGexShare": 0.3790245358418033,
-          "normalizedCharmShare": 0.0045809953625696904,
-          "combinedWeight": 0.22924711965010983
-        },
+          "normalizedGexShare": 1.0,
+          "normalizedCharmShare": 1.0,
+          "combinedWeight": 1.0
+        }
+      ]
+    },
+    "pin0dte": {
+      "gexCharmPinStrike": 505.0,
+      "peakPinStrike": 505.0,
+      "pinMagnetStrength": 0.0674604202493628,
+      "eligibleContractsCount": 1,
+      "strikeWeights": [
         {
           "strike": 505.0,
           "absDollarGex": 26031252.270028237,
           "absCharmExposure": 69250209.66184486,
-          "normalizedGexShare": 0.15414066230412024,
-          "normalizedCharmShare": 0.7154744148427068,
-          "combinedWeight": 0.3786741633195549
-        },
-        {
-          "strike": 520.0,
-          "absDollarGex": 8691464.463927623,
-          "absCharmExposure": 5408897.100311535,
-          "normalizedGexShare": 0.05146537227504176,
-          "normalizedCharmShare": 0.05588326023396927,
-          "combinedWeight": 0.05323252745861277
+          "normalizedGexShare": 1.0,
+          "normalizedCharmShare": 1.0,
+          "combinedWeight": 0.0674604202493628
         }
       ]
     },

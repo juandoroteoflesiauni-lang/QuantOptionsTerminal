@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+from gen_opt_fix2_ref import complete_density
 from pathlib import Path
 from typing import Any
 
@@ -96,29 +97,7 @@ def extract_q_reference(
         )
 
     raw_area = trapz(ks, raw_densities)
-    densities = [d / raw_area for d in raw_densities]
-    for idx, dens in enumerate(densities):
-        out_nodes[idx]["densityQ"] = dens
-
-    mean_q = trapz(ks, [k * f for k, f in zip(ks, densities)])
-    var_q = trapz(ks, [((k - mean_q) ** 2) * f for k, f in zip(ks, densities)])
-    std_q = math.sqrt(max(0.0, var_q))
-    mu3 = trapz(ks, [((k - mean_q) ** 3) * f for k, f in zip(ks, densities)])
-    mu4 = trapz(ks, [((k - mean_q) ** 4) * f for k, f in zip(ks, densities)])
-    skew_q = mu3 / (std_q ** 3)
-    ex_kurt_q = mu4 / (std_q ** 4) - 3.0
-
-    return {
-        "status": "OK",
-        "rawArea": raw_area,
-        "normalizedArea": 1.0,
-        "meanQ": mean_q,
-        "varianceQ": var_q,
-        "stdDevQ": std_q,
-        "skewnessQ": skew_q,
-        "excessKurtosisQ": ex_kurt_q,
-        "nodes": out_nodes,
-    }
+    return complete_density(out_nodes, raw_area, spot, rate, div_y, tau)
 
 
 def sample_stats(vals: list[float]) -> tuple[float, float, float, float, float]:
@@ -235,7 +214,9 @@ def eval_pq_divergence_reference(
             k0, k1 = q_nodes[i]["strike"], q_nodes[i + 1]["strike"]
             if k0 <= p <= k1:
                 w = (p - k0) / (k1 - k0)
-                return (1.0 - w) * q_nodes[i]["probAboveQ"] + w * q_nodes[i + 1]["probAboveQ"]
+                left = q_nodes[i]
+                slope = q_nodes[i + 1]["densityQ"] - left["densityQ"]
+                return left["probAboveQ"] - (p - k0) * (left["densityQ"] + w * slope / 2)
         return None
 
     levels: list[dict[str, Any]] = []
@@ -806,7 +787,7 @@ def main() -> None:
     }
 
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "prob_divergence_synth_reference.json"
-    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+    out_path.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {out_path}")
     print("Q1 status:", q_res_1["status"], "meanQ:", round(q_res_1["meanQ"], 4), "rawArea:", round(q_res_1["rawArea"], 6))
     print("P H=1 tailEvents:", p_h1_res["tailEventsCount"], "onShare:", round(p_h1_res["overnightVarianceShare"], 4))

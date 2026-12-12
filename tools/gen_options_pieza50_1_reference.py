@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import math
+from gen_opt_fix2_ref import vertical_edge
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -449,7 +450,7 @@ def compute_vertical_spread_ref(inp: dict[str, Any]) -> dict[str, Any]:
         prob = norm_cdf(d2) if side == "CALL" else norm_cdf(-d2)
         if math.isfinite(prob):
             prob_pct = prob * 100.0
-            edge_pct = (prob - debit / width) * 100.0
+            edge_pct = vertical_edge(spot, rate, t_exp, atm_iv, long_leg["strike"], short_leg["strike"], debit)
 
     eligible = (
         debit >= min_debit - 1e-12
@@ -619,7 +620,7 @@ def main() -> None:
         "parityRescueCases": build_parity_rescue_cases(),
     }
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "options_pieza50_1_reference.json"
-    out_path.write_text(json.dumps(json_sanitize(fixture), indent=2), encoding="utf-8")
+    out_path.write_text(json.dumps(json_sanitize(fixture), indent=2, allow_nan=False), encoding="utf-8", newline="\n")
     print(f"Wrote {out_path}")
 
 

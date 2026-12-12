@@ -14,7 +14,7 @@
  */
 
 import { priceAmericanBjerksund2002 } from './american.js';
-import { greeksBsm } from './blackScholes.js';
+import { greeksBsm, priceBsm } from './blackScholes.js';
 import { normPdf } from './math.js';
 import { MIN_SYNTHETIC_RATE_DTE, type ImpliedRateStatus } from './syntheticRates.js';
 import type { OptionContractType } from './types.js';
@@ -237,6 +237,7 @@ export interface SeparatedSmileResult {
   readonly callVsPutSkewPp: number;
   readonly iv25DeltaCallPct: number;
   readonly iv25DeltaPutPct: number;
+  /** IV(25 delta put) minus IV(25 delta call), percentage points. */
   readonly riskReversal25DeltaPp: number;
 }
 
@@ -431,7 +432,7 @@ export function buildSeparatedOtmSmile(
   const iv25DeltaPutPct = interpolateLinearPoints(putByDelta, -0.25);
   const riskReversal25DeltaPp =
     Number.isFinite(iv25DeltaCallPct) && Number.isFinite(iv25DeltaPutPct)
-      ? iv25DeltaCallPct - iv25DeltaPutPct
+      ? iv25DeltaPutPct - iv25DeltaCallPct
       : Number.NaN;
 
   return {
@@ -1420,6 +1421,7 @@ export function buildExpectedConeAndLognormalSummary(
 // ============================================================================
 
 export interface ParityStrikeQuoteInput {
+  readonly putExerciseStyle?: 'EUROPEAN' | 'AMERICAN' | 'UNKNOWN';
   readonly strike: number;
   readonly callBid: number | null;
   readonly callAsk: number | null;
@@ -1475,6 +1477,8 @@ export interface ParityAndSyntheticSuiteResult {
 }
 
 export function computeParityAndSyntheticRatesByStrike(input: {
+  readonly putExerciseStyle?: 'american' | 'european';
+  readonly rate?: number;
   readonly spotMid: number;
   readonly spotBid?: number | null;
   readonly spotAsk?: number | null;
@@ -1547,7 +1551,7 @@ export function computeParityAndSyntheticRatesByStrike(input: {
       }
     }
   }
-  const impliedDf = dfCandidates.length > 0 ? medianValues(dfCandidates) : 1.0;
+  const impliedDf = dfCandidates.length > 0 ? medianValues(dfCandidates) : Number.NaN;
 
   const effectiveExtrinsic = (
     side: 'call' | 'put',
@@ -1567,8 +1571,13 @@ export function computeParityAndSyntheticRatesByStrike(input: {
   };
 
   const rows: ParitySyntheticStrikeRow[] = [];
+  const europeanPuts = new Set<number>();
 
   for (const p of sortedPairs) {
+    if (p.putExerciseStyle === 'EUROPEAN' ||
+      (p.putExerciseStyle === undefined && input.putExerciseStyle === 'european')) {
+      europeanPuts.add(p.strike);
+    }
     // Pieza 46.1: IV capada (>= 999 %) o extrínseco <= 0.01 -> no calculable (excluida de C-P).
     const rawCallMid = resolveOptionSidePrice({ bid: p.callBid, ask: p.callAsk, mid: p.callMid }, 'mid').price;
     const rawPutMid = resolveOptionSidePrice({ bid: p.putBid, ask: p.putAsk, mid: p.putMid }, 'mid').price;
@@ -1741,6 +1750,16 @@ export function computeParityAndSyntheticRatesByStrike(input: {
     ) {
       bestColocadoraStrike = r.strike;
       bestColocadoraTeaPct = r.teaColocadoraPct;
+    }
+    // Selling an ITM American put can introduce early assignment into the loan.
+    if (!europeanPuts.has(r.strike) && r.strike > spotMid) {
+      const pricing = {
+        spot: spotMid, strike: r.strike, contractType: 'put' as const,
+        timeToExpiry: t, rate: input.rate ?? -Math.log(impliedDf) / t,
+        dividendYield: input.dividendYield, volatility: r.putIvPct / 100,
+      };
+      const earlyPremium = priceAmericanBjerksund2002(pricing) - priceBsm(pricing);
+      if (!Number.isFinite(earlyPremium) || earlyPremium > 1e-9) continue;
     }
     if (
       Number.isFinite(r.teaTomadoraPct) &&
@@ -2355,6 +2374,9 @@ export interface DualBymaOpraSurfaceResult {
 }
 
 export function computeDualBymaVsOpraSurface(input: {
+  /** Forwards in each native currency. Grid offsets are 100 * ln(K/F). */
+  readonly bymaForward?: number;
+  readonly opraForward?: number;
   readonly arUnderlying: string;
   readonly adrTicker: string;
   readonly adrRatio: number;
@@ -2404,13 +2426,17 @@ export function computeDualBymaVsOpraSurface(input: {
     return nanOut;
   }
 
+  const { bymaForward, opraForward } = input;
+  if (!isPositiveFinite(bymaForward) || !isPositiveFinite(opraForward)) return nanOut;
   const bymaSorted = input.bymaCompositeOtmPoints
     .filter((p) => Number.isFinite(p.moneynessPct) && isPositiveFinite(p.ivPct))
-    .map((p) => ({ x: p.moneynessPct, y: p.ivPct }))
+    .filter(p => p.moneynessPct > -100)
+    .map(p => ({ x: 100 * Math.log((1 + p.moneynessPct / 100) * input.bymaSpotArs / bymaForward), y: p.ivPct }))
     .sort((a, b) => a.x - b.x);
   const opraSorted = input.opraCompositeOtmPoints
     .filter((p) => Number.isFinite(p.moneynessPct) && isPositiveFinite(p.ivPct))
-    .map((p) => ({ x: p.moneynessPct, y: p.ivPct }))
+    .filter(p => p.moneynessPct > -100)
+    .map(p => ({ x: 100 * Math.log((1 + p.moneynessPct / 100) * input.adrSpotUsd / opraForward), y: p.ivPct }))
     .sort((a, b) => a.x - b.x);
 
   const hasCclTriangle =

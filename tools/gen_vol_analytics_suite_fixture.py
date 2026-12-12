@@ -407,7 +407,7 @@ def py_build_separated_otm_smile(inp: dict[str, Any], only_otm: bool = True, sho
     put_by_d = sorted([(p["delta"], p["ivPct"]) for p in put_pts if -1.0 < p["delta"] < 0.0], key=lambda x: x[0])
     iv25_c = interpolate_linear(call_by_d, 0.25)
     iv25_p = interpolate_linear(put_by_d, -0.25)
-    rr25 = iv25_c - iv25_p if math.isfinite(iv25_c) and math.isfinite(iv25_p) else float("nan")
+    rr25 = iv25_p - iv25_c if math.isfinite(iv25_c) and math.isfinite(iv25_p) else float("nan")
 
     return {
         "status": "OK" if (call_pts or put_pts) else "NO_DATA",
@@ -931,8 +931,8 @@ def py_ratios_and_structures(inp: dict[str, Any]) -> dict[str, Any]:
 
 def py_dual_surface(inp: dict[str, Any]) -> dict[str, Any]:
     offsets = list(DEFAULT_OFFSETS_PCT)
-    byma_pts = sorted([(p["moneynessPct"], p["ivPct"]) for p in inp["bymaCompositeOtmPoints"]], key=lambda x: x[0])
-    opra_pts = sorted([(p["moneynessPct"], p["ivPct"]) for p in inp["opraCompositeOtmPoints"]], key=lambda x: x[0])
+    byma_pts = sorted([(100 * (math.log1p(p["moneynessPct"] / 100) + math.log(inp["bymaSpotArs"] / inp["bymaForward"])), p["ivPct"]) for p in inp["bymaCompositeOtmPoints"]], key=lambda x: x[0])
+    opra_pts = sorted([(100 * (math.log1p(p["moneynessPct"] / 100) + math.log(inp["adrSpotUsd"] / inp["opraForward"])), p["ivPct"]) for p in inp["opraCompositeOtmPoints"]], key=lambda x: x[0])
     s_ccl = inp["cclAnnualVolPct"] / 100.0
     rho = inp["corrAdrCcl"]
 
@@ -1121,6 +1121,8 @@ def main() -> None:
         {"moneynessPct": 15.0, "ivPct": 43.0},
     ]
     dual_input = {
+        "bymaForward": 7250.0,
+        "opraForward": 59.8,
         "arUnderlying": "GGAL",
         "adrTicker": "GGAL",
         "adrRatio": 10,
@@ -1165,7 +1167,7 @@ def main() -> None:
 
     out_path = Path("fixtures/vol_analytics_suite_reference.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(clean_json(payload), indent=2), encoding="utf-8")
+    out_path.write_text(json.dumps(clean_json(payload), indent=2, allow_nan=False), encoding="utf-8", newline="\n")
     print(f"Generated {out_path} ({out_path.stat().st_size} bytes)")
 
 

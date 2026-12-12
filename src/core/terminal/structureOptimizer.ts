@@ -1027,7 +1027,6 @@ function evaluateCandidateBlueprint(
   let totalVat = 0;
   let signedNetCash = 0;
   let netCallLots = 0;
-  let netPutLots = 0;
 
   for (const rawLeg of blueprint.legs) {
     const executionPrice = rawLeg.side === 'BUY' ? rawLeg.contract.ask : rawLeg.contract.bid;
@@ -1047,8 +1046,7 @@ function evaluateCandidateBlueprint(
 
     if (rawLeg.contract.contractType === 'call') {
       netCallLots += positionSign * rawLeg.quantity;
-    } else {
-      netPutLots += positionSign * rawLeg.quantity;
+
     }
 
     evaluatedLegs.push({
@@ -1094,7 +1092,9 @@ function evaluateCandidateBlueprint(
       ? netDebitOrCredit / blueprint.spreadWidth
       : Number.NaN;
 
-  const isDefinedRisk = netCallLots >= 0 && netPutLots >= 0;
+  // S_T >= 0: only the call slope at +infinity can create unbounded loss.
+  // At zero the 1x2 put loss is lotSize * (2*Kshort - Klong) + netDebitOrCredit.
+  const isDefinedRisk = netCallLots >= 0;
   const extremes = computePayoffExtremesAndBreakevens(
     evaluatedLegs,
     lotSize,
@@ -1752,6 +1752,10 @@ export interface CreditStructureCandidate {
 }
 
 export interface RankCreditStructuresInputs {
+  /** Premium-based option charges, matching the market loaders. US has no VAT. */
+  readonly market?: 'US' | 'AR';
+  readonly feeRate?: number;
+  readonly vatRate?: number;
   readonly spot: number;
   readonly daysToExpiry: number;
   readonly rate: number;
@@ -1957,17 +1961,16 @@ function computeLognormalCreditPopAndEv(params: {
   readonly daysToExpiry: number;
   readonly rate: number;
   readonly dividendYield: number;
-  readonly atmIv: number;
   readonly kind: CreditStructureKind;
   readonly legs: readonly CreditStructureLeg[];
   readonly netCreditPerShare: number;
   readonly breakevens: readonly number[];
 }): { readonly pop: number; readonly expectedValuePerShare: number } {
-  const { spot, daysToExpiry, rate, dividendYield, atmIv, kind, legs, netCreditPerShare, breakevens } = params;
+  const { spot, daysToExpiry, rate, dividendYield, kind, legs, netCreditPerShare, breakevens } = params;
   if (
     !isPositiveFinite(spot) ||
     !isPositiveFinite(daysToExpiry) ||
-    !isPositiveFinite(atmIv) ||
+    legs.some(leg => !isPositiveFinite(leg.iv)) ||
     !Number.isFinite(rate) ||
     !Number.isFinite(dividendYield)
   ) {
@@ -1976,16 +1979,20 @@ function computeLognormalCreditPopAndEv(params: {
 
   const t = daysToExpiry / DAYS_PER_YEAR_CREDIT;
   const sqrtT = Math.sqrt(t);
-  const sigSqrtT = atmIv * sqrtT;
-  if (!isPositiveFinite(sigSqrtT)) {
-    return { pop: Number.NaN, expectedValuePerShare: Number.NaN };
-  }
-
-  const drift = rate - dividendYield;
-  const forward = spot * Math.exp(drift * t);
-  const d2At = (k: number): number =>
-    (Math.log(spot / k) + (drift - 0.5 * atmIv * atmIv) * t) / sigSqrtT;
-  const d1At = (k: number): number => d2At(k) + sigSqrtT;
+  const forward = spot * Math.exp((rate - dividendYield) * t);
+  // Breakevens lie inside one wing. Interpolate that wing's IV for POP.
+  const d2At = (k: number): number => {
+    const sorted = [...legs].sort((a, b) => a.strike - b.strike);
+    for (let i = 1; i < sorted.length; i++) {
+      const lo = sorted[i - 1];
+      const hi = sorted[i];
+      if (!lo || !hi || k < lo.strike || k > hi.strike || lo.strike === hi.strike) continue;
+      const iv = lo.iv + (hi.iv - lo.iv) * (k - lo.strike) / (hi.strike - lo.strike);
+      const sigma = iv * sqrtT;
+      return Math.log(forward / k) / sigma - sigma / 2;
+    }
+    return Number.NaN;
+  };
 
   let pop = Number.NaN;
   if (kind === 'BULL_PUT_SPREAD') {
@@ -2018,8 +2025,10 @@ function computeLognormalCreditPopAndEv(params: {
   let expectedIntrinsic = 0;
   for (const leg of legs) {
     const sign = leg.side === 'BUY' ? 1 : -1;
-    const d1 = d1At(leg.strike);
-    const d2 = d2At(leg.strike);
+    if (!isPositiveFinite(leg.iv)) return { pop, expectedValuePerShare: Number.NaN };
+    const sigma = leg.iv * sqrtT;
+    const d2 = Math.log(forward / leg.strike) / sigma - sigma / 2;
+    const d1 = d2 + sigma;
     const eLeg =
       leg.contractType === 'call'
         ? forward * normCdf(d1) - leg.strike * normCdf(d2)
@@ -2029,7 +2038,7 @@ function computeLognormalCreditPopAndEv(params: {
 
   return {
     pop: Number.isFinite(pop) ? Math.max(0, Math.min(1, pop)) : Number.NaN,
-    expectedValuePerShare: netCreditPerShare + expectedIntrinsic,
+    expectedValuePerShare: netCreditPerShare + Math.exp(-rate * t) * expectedIntrinsic,
   };
 }
 
@@ -2039,7 +2048,6 @@ function resolveCreditLegGreeks(
   daysToExpiry: number,
   rate: number,
   dividendYield: number,
-  atmIv: number,
 ): {
   readonly iv: number;
   readonly delta: number;
@@ -2047,12 +2055,7 @@ function resolveCreditLegGreeks(
   readonly thetaDaily: number;
   readonly vegaPer1Pct: number;
 } {
-  const iv =
-    contract.iv !== undefined && isPositiveFinite(contract.iv)
-      ? contract.iv
-      : isPositiveFinite(atmIv)
-        ? atmIv
-        : Number.NaN;
+  const iv = contract.iv ?? Number.NaN;
 
   const hasAllProvided =
     contract.delta !== undefined &&
@@ -2114,7 +2117,7 @@ function evaluateCreditBlueprint(params: {
   readonly kind: CreditStructureKind;
   readonly label: string;
   readonly widthPerShare: number;
-  readonly breakevens: readonly number[];
+  readonly frictionRate: number;
   readonly rawLegs: readonly {
     readonly contract: CreditOptionQuoteInput;
     readonly side: StructureLegSide;
@@ -2124,7 +2127,6 @@ function evaluateCreditBlueprint(params: {
   readonly daysToExpiry: number;
   readonly rate: number;
   readonly dividendYield: number;
-  readonly atmIv: number;
   readonly lotSize: number;
   readonly minCreditPerShare: number;
   readonly maxBidAskPctOfMid: number;
@@ -2135,13 +2137,12 @@ function evaluateCreditBlueprint(params: {
     kind,
     label,
     widthPerShare,
-    breakevens,
+    frictionRate,
     rawLegs,
     spot,
     daysToExpiry,
     rate,
     dividendYield,
-    atmIv,
     lotSize,
     minCreditPerShare,
     maxBidAskPctOfMid,
@@ -2168,9 +2169,10 @@ function evaluateCreditBlueprint(params: {
     if (legBidAskPct > maxBidAskPctOfMid + 1e-9) {
       return null;
     }
-    netCreditPerShare += (raw.side === 'SELL' ? 1 : -1) * raw.quantity * executionPrice;
+    netCreditPerShare += ((raw.side === 'SELL' ? 1 : -1) - frictionRate)
+      * raw.quantity * executionPrice;
 
-    const g = resolveCreditLegGreeks(raw.contract, spot, daysToExpiry, rate, dividendYield, atmIv);
+    const g = resolveCreditLegGreeks(raw.contract, spot, daysToExpiry, rate, dividendYield);
     evaluatedLegs.push({
       strike: raw.contract.strike,
       contractType: raw.contract.contractType,
@@ -2206,6 +2208,14 @@ function evaluateCreditBlueprint(params: {
     return null;
   }
 
+  const breakevens: number[] = [];
+  for (const short of evaluatedLegs) {
+    if (short.side !== 'SELL') continue;
+    const long = evaluatedLegs.find(l => l.side === 'BUY' && l.contractType === short.contractType);
+    if (!long || netCreditPerShare > Math.abs(long.strike - short.strike) + CREDIT_EPS) continue;
+    breakevens.push(short.strike + (short.contractType === 'call' ? 1 : -1) * netCreditPerShare);
+  }
+  breakevens.sort((a, b) => a - b);
   const creditPctOfWidth = (netCreditPerShare / widthPerShare) * 100;
   const maxProfitPerShare = netCreditPerShare;
   const maxLossPerShare = widthPerShare - netCreditPerShare;
@@ -2259,7 +2269,8 @@ function evaluateCreditBlueprint(params: {
     );
     if (Number.isFinite(integrated.pop) && Number.isFinite(integrated.expectedValuePerShare)) {
       pop = integrated.pop;
-      expectedValuePerShare = integrated.expectedValuePerShare;
+      expectedValuePerShare = netCreditPerShare + (integrated.expectedValuePerShare - netCreditPerShare)
+        * Math.exp(-rate * daysToExpiry / DAYS_PER_YEAR_CREDIT);
       popSource = 'BL_DENSITY';
     }
   }
@@ -2270,7 +2281,6 @@ function evaluateCreditBlueprint(params: {
       daysToExpiry,
       rate,
       dividendYield,
-      atmIv,
       kind,
       legs: evaluatedLegs,
       netCreditPerShare,
@@ -2328,7 +2338,7 @@ function evaluateCreditBlueprint(params: {
     bidAskPctOfMid: liq.bidAskPctOfMid,
     maxLegBidAskPctOfMid: liq.maxLegBidAskPctOfMid,
     liquiditySemaphore: liq.liquiditySemaphore,
-    eligibleForAutoRanking: true,
+    eligibleForAutoRanking: Number.isFinite(compositeScore),
     compositeScore,
   };
 }
@@ -2390,10 +2400,7 @@ export function rankCreditStructures(
     inputs.lotSize !== undefined && isPositiveFinite(inputs.lotSize)
       ? inputs.lotSize
       : US_CONTRACT_MULTIPLIER;
-  const dividendYield =
-    inputs.dividendYield !== undefined && Number.isFinite(inputs.dividendYield)
-      ? inputs.dividendYield
-      : 0;
+  const dividendYield = inputs.dividendYield ?? 0;
   const minCreditPerShare =
     inputs.minCreditPerShare !== undefined
       ? assertNonNegativeFinite(inputs.minCreditPerShare, 'minCreditPerShare')
@@ -2411,12 +2418,15 @@ export function rankCreditStructures(
       ? assertIntegerInRange(inputs.maxIcLegsPerWing, 'maxIcLegsPerWing', 1)
       : DEFAULT_CREDIT_MAX_IC_LEGS_PER_WING;
   const otmShortOnly = inputs.otmShortOnly ?? true;
+  const fee = assertNonNegativeFinite(inputs.feeRate ?? 0.002, 'feeRate');
+  const vat = assertNonNegativeFinite(inputs.vatRate ?? (inputs.market === 'AR' ? 0.21 : 0), 'vatRate');
+  const frictionRate = fee * (1 + vat);
 
   if (
     !isPositiveFinite(inputs.spot) ||
     !isPositiveFinite(inputs.daysToExpiry) ||
     !Number.isFinite(inputs.rate) ||
-    !isPositiveFinite(inputs.atmIv)
+    !Number.isFinite(dividendYield)
   ) {
     return {
       status: 'NO_DATA',
@@ -2468,13 +2478,12 @@ export function rankCreditStructures(
       const width = shortPut.strike - longPut.strike;
       if (!isPositiveFinite(width)) continue;
 
-      const rawCredit = shortPut.bid - longPut.ask;
       const candidate = evaluateCreditBlueprint({
         id: `BULL_PUT_${String(longPut.strike)}_${String(shortPut.strike)}`,
         kind: 'BULL_PUT_SPREAD',
         label: `Bull Put ${String(longPut.strike)}/${String(shortPut.strike)}`,
         widthPerShare: width,
-        breakevens: [shortPut.strike - rawCredit],
+        frictionRate,
         rawLegs: [
           { contract: longPut, side: 'BUY', quantity: 1 },
           { contract: shortPut, side: 'SELL', quantity: 1 },
@@ -2483,7 +2492,6 @@ export function rankCreditStructures(
         daysToExpiry: inputs.daysToExpiry,
         rate: inputs.rate,
         dividendYield,
-        atmIv: inputs.atmIv,
         lotSize,
         minCreditPerShare,
         maxBidAskPctOfMid,
@@ -2507,13 +2515,12 @@ export function rankCreditStructures(
       const width = longCall.strike - shortCall.strike;
       if (!isPositiveFinite(width)) continue;
 
-      const rawCredit = shortCall.bid - longCall.ask;
       const candidate = evaluateCreditBlueprint({
         id: `BEAR_CALL_${String(shortCall.strike)}_${String(longCall.strike)}`,
         kind: 'BEAR_CALL_SPREAD',
         label: `Bear Call ${String(shortCall.strike)}/${String(longCall.strike)}`,
         widthPerShare: width,
-        breakevens: [shortCall.strike + rawCredit],
+        frictionRate,
         rawLegs: [
           { contract: shortCall, side: 'SELL', quantity: 1 },
           { contract: longCall, side: 'BUY', quantity: 1 },
@@ -2522,7 +2529,6 @@ export function rankCreditStructures(
         daysToExpiry: inputs.daysToExpiry,
         rate: inputs.rate,
         dividendYield,
-        atmIv: inputs.atmIv,
         lotSize,
         minCreditPerShare,
         maxBidAskPctOfMid,
@@ -2563,17 +2569,12 @@ export function rankCreditStructures(
       if (shortCall === undefined || longCall === undefined) continue;
 
       const icWidth = Math.max(shortPut.strike - longPut.strike, longCall.strike - shortCall.strike);
-      const rawCredit = shortPut.bid - longPut.ask + (shortCall.bid - longCall.ask);
       const candidate = evaluateCreditBlueprint({
         id: `IRON_CONDOR_${String(longPut.strike)}_${String(shortPut.strike)}_${String(shortCall.strike)}_${String(longCall.strike)}`,
         kind: 'IRON_CONDOR',
         label: `Iron Condor ${String(longPut.strike)}/${String(shortPut.strike)} · ${String(shortCall.strike)}/${String(longCall.strike)}`,
         widthPerShare: icWidth,
-        // The linear payoff ends at each long strike. At equality, the whole
-        // outer plateau breaks even and its endpoint bounds strict profit.
-        breakevens: [shortPut.strike - rawCredit, shortCall.strike + rawCredit].filter(
-          price => price >= longPut.strike - CREDIT_EPS && price <= longCall.strike + CREDIT_EPS,
-        ),
+        frictionRate,
         rawLegs: [
           { contract: longPut, side: 'BUY', quantity: 1 },
           { contract: shortPut, side: 'SELL', quantity: 1 },
@@ -2584,7 +2585,6 @@ export function rankCreditStructures(
         daysToExpiry: inputs.daysToExpiry,
         rate: inputs.rate,
         dividendYield,
-        atmIv: inputs.atmIv,
         lotSize,
         minCreditPerShare,
         maxBidAskPctOfMid,
@@ -2606,9 +2606,9 @@ export function rankCreditStructures(
     bearCallSpreads,
     ironCondors,
     allCandidates,
-    bestBullPut: bullPutSpreads[0] ?? null,
-    bestBearCall: bearCallSpreads[0] ?? null,
-    bestIronCondor: ironCondors[0] ?? null,
+    bestBullPut: bullPutSpreads.find(candidate => candidate.eligibleForAutoRanking) ?? null,
+    bestBearCall: bearCallSpreads.find(candidate => candidate.eligibleForAutoRanking) ?? null,
+    bestIronCondor: ironCondors.find(candidate => candidate.eligibleForAutoRanking) ?? null,
     liquidContractsCount,
     skippedContractsCount,
   };

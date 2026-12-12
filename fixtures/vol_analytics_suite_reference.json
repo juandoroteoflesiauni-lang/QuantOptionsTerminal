@@ -1873,6 +1873,8 @@
       ]
     },
     "dualSurface": {
+      "bymaForward": 7250.0,
+      "opraForward": 59.8,
       "arUnderlying": "GGAL",
       "adrTicker": "GGAL",
       "adrRatio": 10,
@@ -2069,7 +2071,7 @@
       "callVsPutSkewPp": -11.0,
       "iv25DeltaCallPct": 49.46737110439352,
       "iv25DeltaPutPct": 54.58538659566941,
-      "riskReversal25DeltaPp": -5.118015491275891
+      "riskReversal25DeltaPp": 5.118015491275891
     },
     "shortSmileAll": {
       "status": "OK",
@@ -2190,7 +2192,7 @@
       "callVsPutSkewPp": -11.0,
       "iv25DeltaCallPct": 49.46737110439352,
       "iv25DeltaPutPct": 54.58538659566941,
-      "riskReversal25DeltaPp": -5.118015491275891
+      "riskReversal25DeltaPp": 5.118015491275891
     },
     "midSmileOtmOnly": {
       "status": "OK",
@@ -2338,7 +2340,7 @@
       "callVsPutSkewPp": -10.541666666666664,
       "iv25DeltaCallPct": 44.49325251508355,
       "iv25DeltaPutPct": 51.96465631369657,
-      "riskReversal25DeltaPp": -7.471403798613025
+      "riskReversal25DeltaPp": 7.471403798613025
     },
     "moneynessMatrix": {
       "status": "OK",
@@ -3012,15 +3014,15 @@
     },
     "dualSurface": {
       "status": "OK",
-      "bymaAtmIvPct": 48.5,
-      "opraAtmIvPct": 44.0,
-      "theoreticalAtmIvPct": 57.01929497985747,
-      "atmSpreadBymaVsOpraPp": 4.5,
-      "atmSpreadBymaVsTheoreticalPp": -8.51929497985747,
+      "bymaAtmIvPct": 47.716609906148406,
+      "opraAtmIvPct": 43.84537820817112,
+      "theoreticalAtmIvPct": 56.877232212150076,
+      "atmSpreadBymaVsOpraPp": 3.8712316979772865,
+      "atmSpreadBymaVsTheoreticalPp": -9.16062230600167,
       "nodes": [
         {
           "offsetPct": -20,
-          "bymaIvPct": 61.0,
+          "bymaIvPct": 59.0422183747367,
           "opraAdrIvPct": null,
           "theoreticalBymaIvPct": null,
           "spreadBymaMinusOpraPp": null,
@@ -3028,63 +3030,63 @@
         },
         {
           "offsetPct": -15,
-          "bymaIvPct": 58.00000000000001,
-          "opraAdrIvPct": 52.0,
-          "theoreticalBymaIvPct": 64.44842899559305,
-          "spreadBymaMinusOpraPp": 6.000000000000007,
-          "spreadBymaMinusTheoreticalPp": -6.448428995593041
+          "bymaIvPct": 56.49516227002557,
+          "opraAdrIvPct": 51.07896615438379,
+          "theoreticalBymaIvPct": 63.58606305468465,
+          "spreadBymaMinusOpraPp": 5.416196115641775,
+          "spreadBymaMinusTheoreticalPp": -7.090900784659084
         },
         {
           "offsetPct": -10,
-          "bymaIvPct": 55.00000000000001,
-          "opraAdrIvPct": 49.0,
-          "theoreticalBymaIvPct": 61.64576222255671,
-          "spreadBymaMinusOpraPp": 6.000000000000007,
-          "spreadBymaMinusTheoreticalPp": -6.645762222556705
+          "bymaIvPct": 53.47233072550974,
+          "opraAdrIvPct": 48.51958581286753,
+          "theoreticalBymaIvPct": 61.19868666163018,
+          "spreadBymaMinusOpraPp": 4.95274491264221,
+          "spreadBymaMinusTheoreticalPp": -7.726355936120434
         },
         {
           "offsetPct": -5,
-          "bymaIvPct": 51.0,
-          "opraAdrIvPct": 46.5,
-          "theoreticalBymaIvPct": 59.32495259163719,
-          "spreadBymaMinusOpraPp": 4.5,
-          "spreadBymaMinusTheoreticalPp": -8.324952591637192
+          "bymaIvPct": 50.1918053275466,
+          "opraAdrIvPct": 46.19183872531264,
+          "theoreticalBymaIvPct": 59.03989206808008,
+          "spreadBymaMinusOpraPp": 3.999966602233954,
+          "spreadBymaMinusTheoreticalPp": -8.848086740533482
         },
         {
           "offsetPct": 0,
-          "bymaIvPct": 48.5,
-          "opraAdrIvPct": 44.0,
-          "theoreticalBymaIvPct": 57.01929497985747,
-          "spreadBymaMinusOpraPp": 4.5,
-          "spreadBymaMinusTheoreticalPp": -8.51929497985747
+          "bymaIvPct": 47.716609906148406,
+          "opraAdrIvPct": 43.84537820817112,
+          "theoreticalBymaIvPct": 56.877232212150076,
+          "spreadBymaMinusOpraPp": 3.8712316979772865,
+          "spreadBymaMinusTheoreticalPp": -9.16062230600167
         },
         {
           "offsetPct": 5,
-          "bymaIvPct": 46.0,
-          "opraAdrIvPct": 42.5,
-          "theoreticalBymaIvPct": 55.64395744373327,
-          "spreadBymaMinusOpraPp": 3.5,
-          "spreadBymaMinusTheoreticalPp": -9.643957443733271
+          "bymaIvPct": 45.64534559757793,
+          "opraAdrIvPct": 42.432940862654284,
+          "theoreticalBymaIvPct": 55.58262207512441,
+          "spreadBymaMinusOpraPp": 3.212404734923645,
+          "spreadBymaMinusTheoreticalPp": -9.937276477546483
         },
         {
           "offsetPct": 10,
-          "bymaIvPct": 45.0,
-          "opraAdrIvPct": 42.0,
-          "theoreticalBymaIvPct": 55.18695498032121,
-          "spreadBymaMinusOpraPp": 3.0,
-          "spreadBymaMinusTheoreticalPp": -10.186954980321211
+          "bymaIvPct": 44.77039194870866,
+          "opraAdrIvPct": 42.21864529185293,
+          "theoreticalBymaIvPct": 55.38670644823021,
+          "spreadBymaMinusOpraPp": 2.5517466568557268,
+          "spreadBymaMinusTheoreticalPp": -10.61631449952155
         },
         {
           "offsetPct": 15,
-          "bymaIvPct": 44.5,
-          "opraAdrIvPct": 43.0,
-          "theoreticalBymaIvPct": 56.101693379077254,
-          "spreadBymaMinusOpraPp": 1.5,
-          "spreadBymaMinusTheoreticalPp": -11.601693379077254
+          "bymaIvPct": 44.195754450373705,
+          "opraAdrIvPct": null,
+          "theoreticalBymaIvPct": null,
+          "spreadBymaMinusOpraPp": null,
+          "spreadBymaMinusTheoreticalPp": null
         },
         {
           "offsetPct": 20,
-          "bymaIvPct": 44.0,
+          "bymaIvPct": 45.21137401939455,
           "opraAdrIvPct": null,
           "theoreticalBymaIvPct": null,
           "spreadBymaMinusOpraPp": null,

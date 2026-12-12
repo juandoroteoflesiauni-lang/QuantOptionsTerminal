@@ -89,6 +89,9 @@ export interface ExposureMarketInputs {
 
 export interface ExposureOptions {
   readonly model?: ExposureModel;
+  /** INDEX_STANDARD (+call, -put) by default. SINGLE_STOCK_MOMENTUM (-call, -put).
+   * Explicit dealerPositionSign takes precedence. Both are inventory assumptions. */
+  readonly dealerPositionSignPreset?: 'INDEX_STANDARD' | 'SINGLE_STOCK_MOMENTUM';
   readonly dealerPositionSign?: DealerSignConfig;
   readonly wallCriterion?: WallCriterion;
   readonly wallScope?: WallScope;
@@ -362,7 +365,8 @@ function normalizeOptions(options?: ExposureOptions): NormalizedExposureOptions 
     return null;
   }
 
-  const callSign = options?.dealerPositionSign?.call ?? 1;
+  const callSign = options?.dealerPositionSign?.call ??
+    (options?.dealerPositionSignPreset === 'SINGLE_STOCK_MOMENTUM' ? -1 : 1);
   const putSign = options?.dealerPositionSign?.put ?? -1;
   if (!Number.isFinite(callSign) || !Number.isFinite(putSign)) {
     return null;
@@ -862,7 +866,9 @@ function computeScaledExposuresFromGreeks(
   const dollarGex = notionalCount * greeks.gamma * spotAtEval * spotAtEval * ONE_PERCENT;
   const spotShareGamma = notionalCount * greeks.gamma * spotAtEval;
   const dex = notionalCount * greeks.delta * spotAtEval;
-  const vannaExposure = notionalCount * greeks.vanna * spotAtEval * ONE_PERCENT;
+  const referenceYears = 30 / 365;
+  const maturityWeight = (referenceYears / Math.max(prepared.timeToExpiry, referenceYears)) ** 0.4;
+  const vannaExposure = notionalCount * greeks.vanna * spotAtEval * ONE_PERCENT * maturityWeight;
   const charmExposure = notionalCount * (greeks.charm / daysPerYear) * spotAtEval;
 
   return {
@@ -2047,6 +2053,7 @@ export type SpotVsZeroGammaPosition =
   | 'UNKNOWN';
 
 export interface DealerGammaRegimeOptions {
+  readonly gammaFlipMultiRootPolicy?: GammaFlipMultiRootPolicy;
   /** Umbral de banda neutral sobre |netGex| en USD por movimiento del 1 %. */
   readonly neutralEpsilon?: number;
   /** Contratos usables mínimos con OI > 0 para considerar válido el régimen / Zero Gamma. */
@@ -2167,7 +2174,9 @@ export function classifyDealerGammaRegimeFromSummary(
   const flipAllowedByStatus =
     input.gammaFlipStatus === undefined
     || input.gammaFlipStatus === null
-    || input.gammaFlipStatus === 'unique';
+    || input.gammaFlipStatus === 'unique'
+    || (input.gammaFlipStatus === 'multiple_crossings'
+      && options.gammaFlipMultiRootPolicy !== 'nan');
   const zeroGammaSpot =
     flipAllowedByStatus && isFinitePositiveStrike(input.gammaFlipSpot)
       ? input.gammaFlipSpot
@@ -2204,6 +2213,8 @@ export function classifyDealerGammaRegimeFromSummary(
 }
 
 export interface MaxPainContractInput {
+  /** Omitted for legacy chains with a uniform multiplier. */
+  readonly sharesPerContract?: number;
   readonly strike: number;
   readonly contractType: 'call' | 'put';
   readonly openInterest: number;
@@ -2211,12 +2222,13 @@ export interface MaxPainContractInput {
 
 /**
  * Calcula el Max Pain determinístico sobre una cadena de opciones con strikes y OI válidos.
- * Minimiza el valor intrínseco agregado al vencimiento asumiendo lote estándar uniforme;
+ * Minimiza el valor intrínseco agregado al vencimiento ponderado por acciones por contrato;
  * ante empate exacto, escoge el menor strike candidato. Devuelve `NaN` si faltan strikes u OI > 0.
  */
 export function computeMaxPainStrike(contracts: readonly MaxPainContractInput[]): number {
   const byStrike = new Map<number, { callOi: number; putOi: number }>();
   let totalOi = 0;
+  let explicitLots: boolean | undefined;
 
   for (const c of contracts) {
     if (
@@ -2227,14 +2239,19 @@ export function computeMaxPainStrike(contracts: readonly MaxPainContractInput[])
     ) {
       continue;
     }
+    const supplied = c.sharesPerContract !== undefined;
+    if (explicitLots !== undefined && explicitLots !== supplied) return Number.NaN;
+    explicitLots = supplied;
+    const multiplier = c.sharesPerContract ?? 1;
+    if (!isPositiveFinite(multiplier)) return Number.NaN;
     const existing = byStrike.get(c.strike) ?? { callOi: 0, putOi: 0 };
     if (c.contractType === 'call') {
-      existing.callOi += c.openInterest;
+      existing.callOi += c.openInterest * multiplier;
     } else {
-      existing.putOi += c.openInterest;
+      existing.putOi += c.openInterest * multiplier;
     }
     byStrike.set(c.strike, existing);
-    totalOi += c.openInterest;
+    totalOi += c.openInterest * multiplier;
   }
 
   if (byStrike.size === 0 || totalOi <= 0) {

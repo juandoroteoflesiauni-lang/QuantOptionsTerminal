@@ -3561,7 +3561,7 @@
         "activePillarsCount": 6,
         "totalPillarsCount": 6,
         "totalActiveWeight": 9.0,
-        "confluenceScore": -64.5888888888889,
+        "confluenceScore": -59.03333333333334,
         "directionalBias": "STRONG_BEARISH",
         "gammaRegime": "NEGATIVE_GAMMA",
         "pillars": [
@@ -3569,9 +3569,9 @@
             "id": "mtf",
             "label": "Estructura MTF en Cascada",
             "status": "OK",
-            "score": -1.0,
+            "score": -0.75,
             "weight": 2.0,
-            "weightedContribution": -2.0,
+            "weightedContribution": -1.5,
             "summaryCode": "BEARISH_REGIME"
           },
           {
@@ -3625,9 +3625,9 @@
             "id": "mtf",
             "label": "Estructura MTF en Cascada",
             "status": "OK",
-            "score": -1.0,
+            "score": -0.75,
             "weight": 2.0,
-            "weightedContribution": -2.0,
+            "weightedContribution": -1.5,
             "summaryCode": "BEARISH_REGIME"
           },
           "optionsPositioning": {
@@ -3811,7 +3811,7 @@
           "activePillarsCount": 6,
           "totalPillarsCount": 6,
           "totalActiveWeight": 9.0,
-          "confluenceScore": -64.5888888888889,
+          "confluenceScore": -59.03333333333334,
           "directionalBias": "STRONG_BEARISH",
           "gammaRegime": "NEGATIVE_GAMMA",
           "pillars": [
@@ -3819,9 +3819,9 @@
               "id": "mtf",
               "label": "Estructura MTF en Cascada",
               "status": "OK",
-              "score": -1.0,
+              "score": -0.75,
               "weight": 2.0,
-              "weightedContribution": -2.0,
+              "weightedContribution": -1.5,
               "summaryCode": "BEARISH_REGIME"
             },
             {
@@ -3875,9 +3875,9 @@
               "id": "mtf",
               "label": "Estructura MTF en Cascada",
               "status": "OK",
-              "score": -1.0,
+              "score": -0.75,
               "weight": 2.0,
-              "weightedContribution": -2.0,
+              "weightedContribution": -1.5,
               "summaryCode": "BEARISH_REGIME"
             },
             "optionsPositioning": {
@@ -5156,7 +5156,7 @@
         "activePillarsCount": 6,
         "totalPillarsCount": 6,
         "totalActiveWeight": 6.0,
-        "confluenceScore": 76.00000000000001,
+        "confluenceScore": 71.83333333333334,
         "directionalBias": "STRONG_BULLISH",
         "gammaRegime": "TRANSITION_ZONE",
         "pillars": [
@@ -5164,9 +5164,9 @@
             "id": "mtf",
             "label": "Estructura MTF en Cascada",
             "status": "OK",
-            "score": 1.0,
+            "score": 0.75,
             "weight": 1.0,
-            "weightedContribution": 1.0,
+            "weightedContribution": 0.75,
             "summaryCode": "BULLISH_REGIME"
           },
           {
@@ -5220,9 +5220,9 @@
             "id": "mtf",
             "label": "Estructura MTF en Cascada",
             "status": "OK",
-            "score": 1.0,
+            "score": 0.75,
             "weight": 1.0,
-            "weightedContribution": 1.0,
+            "weightedContribution": 0.75,
             "summaryCode": "BULLISH_REGIME"
           },
           "optionsPositioning": {
@@ -5386,7 +5386,7 @@
           "activePillarsCount": 6,
           "totalPillarsCount": 6,
           "totalActiveWeight": 6.0,
-          "confluenceScore": 76.00000000000001,
+          "confluenceScore": 71.83333333333334,
           "directionalBias": "STRONG_BULLISH",
           "gammaRegime": "TRANSITION_ZONE",
           "pillars": [
@@ -5394,9 +5394,9 @@
               "id": "mtf",
               "label": "Estructura MTF en Cascada",
               "status": "OK",
-              "score": 1.0,
+              "score": 0.75,
               "weight": 1.0,
-              "weightedContribution": 1.0,
+              "weightedContribution": 0.75,
               "summaryCode": "BULLISH_REGIME"
             },
             {
@@ -5450,9 +5450,9 @@
               "id": "mtf",
               "label": "Estructura MTF en Cascada",
               "status": "OK",
-              "score": 1.0,
+              "score": 0.75,
               "weight": 1.0,
-              "weightedContribution": 1.0,
+              "weightedContribution": 0.75,
               "summaryCode": "BULLISH_REGIME"
             },
             "optionsPositioning": {

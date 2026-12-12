@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+from gen_opt_fix2_ref import vertical_edge, complete_density
 from pathlib import Path
 from typing import Any
 
@@ -493,39 +494,7 @@ def compute_smoothed_bl_density_ref(inp: dict[str, Any]) -> dict[str, Any]:
         )
 
     raw_area = trapz(strikes, raw_densities)
-    norm_densities = [d / raw_area for d in raw_densities]
-    nodes_out = [
-        {**inter[idx], "densityQ": norm_densities[idx]} for idx in range(grid_steps)
-    ]
-
-    mean_q = trapz(strikes, [strikes[i] * norm_densities[i] for i in range(grid_steps)])
-    var_q = trapz(
-        strikes,
-        [((strikes[i] - mean_q) ** 2) * norm_densities[i] for i in range(grid_steps)],
-    )
-    std_q = math.sqrt(var_q)
-    mu3 = trapz(
-        strikes,
-        [((strikes[i] - mean_q) ** 3) * norm_densities[i] for i in range(grid_steps)],
-    )
-    mu4 = trapz(
-        strikes,
-        [((strikes[i] - mean_q) ** 4) * norm_densities[i] for i in range(grid_steps)],
-    )
-    skew_q = mu3 / (std_q**3)
-    kurt_q = mu4 / (std_q**4) - 3.0
-
-    return {
-        "status": "OK",
-        "rawArea": raw_area,
-        "normalizedArea": 1.0,
-        "meanQ": mean_q,
-        "varianceQ": var_q,
-        "stdDevQ": std_q,
-        "skewnessQ": skew_q,
-        "excessKurtosisQ": kurt_q,
-        "nodes": nodes_out,
-    }
+    return complete_density(inter, raw_area, spot, rate, q, t)
 
 
 def leg_bid_ask_pct_of_mid(bid: float, ask: float) -> float | None:
@@ -646,7 +615,7 @@ def compute_vertical_spread_ref(inp: dict[str, Any]) -> dict[str, Any]:
     ) / (atm_iv_dec * math.sqrt(t_exp))
     prob = norm_cdf(d2) if side == "CALL" else norm_cdf(-d2)
     prob_pct = prob * 100.0
-    edge_pct = (prob - debit / width) * 100.0
+    edge_pct = vertical_edge(spot, rate_dec, t_exp, atm_iv_dec, long_leg["strike"], short_leg["strike"], debit)
 
     return {
         "valid": True,
@@ -1017,7 +986,7 @@ def main() -> None:
     }
 
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "options_pieza45_reference.json"
-    out_path.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8", newline="\n")
+    out_path.write_text(json.dumps(fixture, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {out_path}")
 
 

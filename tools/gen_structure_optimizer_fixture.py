@@ -391,7 +391,6 @@ def _evaluate_blueprint(
     total_vat = 0.0
     signed_net_cash = 0.0
     net_call_lots = 0.0
-    net_put_lots = 0.0
 
     for leg_spec in bp["legs"]:
         c = leg_spec["contract"]
@@ -413,8 +412,6 @@ def _evaluate_blueprint(
 
         if c["contractType"] == "call":
             net_call_lots += pos_sign * qty
-        else:
-            net_put_lots += pos_sign * qty
 
         eval_legs.append(
             {
@@ -445,7 +442,7 @@ def _evaluate_blueprint(
         else math.nan
     )
 
-    is_defined_risk = net_call_lots >= 0.0 and net_put_lots >= 0.0
+    is_defined_risk = net_call_lots >= 0.0  # only calls have unbounded intrinsic value
 
     sorted_strikes = sorted({float(leg["strike"]) for leg in eval_legs})
     vertices = [0.0] + sorted_strikes
@@ -1168,7 +1165,7 @@ def main() -> None:
     }
 
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "structure_optimizer_reference.json"
-    out_path.write_text(json.dumps(sanitize_json(fixture), indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    out_path.write_text(json.dumps(sanitize_json(fixture), indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {out_path}")
 
 
