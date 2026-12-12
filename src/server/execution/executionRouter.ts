@@ -1,0 +1,232 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
+  StrategyType, SyntheticRuleDto } from '../../core/execution/index.js';
+import { parseDecimalToMicros } from '../../core/execution/index.js';
+import { AlpacaHttpError } from './alpacaBrokerClient.js';
+import { ExecutionError } from './executionService.js';
+import type { ExecutionService } from './executionService.js';
+
+export const EXECUTION_API_PREFIX = '/api/v1/exec/';
+const METHODS = 'GET, POST, PATCH, DELETE, OPTIONS';
+
+type Obj = Readonly<Record<string, unknown>>;
+const STRATEGIES = ['BULL_PUT_CREDIT', 'BEAR_CALL_CREDIT', 'BULL_CALL_DEBIT', 'BEAR_PUT_DEBIT', 'IRON_CONDOR', 'CUSTOM_DEFINED'] as const;
+
+function invalid(code = 'INVALID_EXECUTION_REQUEST'): never { throw new ExecutionError(400, code); }
+function obj(input: unknown): Obj {
+  return typeof input === 'object' && input !== null && !Array.isArray(input) ? input as Obj : invalid();
+}
+function choice<const T extends string>(input: unknown, allowed: readonly T[]): T {
+  const found = allowed.find(x => x === input);
+  return found ?? invalid();
+}
+function text(input: unknown, limit = 128): string {
+  return typeof input === 'string' && input.length > 0 && input.length <= limit ? input : invalid();
+}
+function key(input: unknown): string {
+  const value = text(input);
+  return /^[a-zA-Z0-9_-]+$/.test(value) ? value : invalid();
+}
+function int(input: unknown, min = 1, max = Number.MAX_SAFE_INTEGER): number {
+  return typeof input === 'number' && Number.isSafeInteger(input) && input >= min && input <= max ? input : invalid();
+}
+function bool(input: unknown): boolean { return typeof input === 'boolean' ? input : invalid(); }
+function price(input: unknown, positive = true): string {
+  const value = text(input, 80);
+  const micros = parseDecimalToMicros(value);
+  return micros === null || positive && micros <= 0n ? invalid('INVALID_DECIMAL') : value;
+}
+function opt<T>(input: unknown, fn: (value: unknown) => T): T | null {
+  return input === undefined || input === null ? null : fn(input);
+}
+function legs(input: unknown): readonly LegIntentInput[] {
+  if (!Array.isArray(input) || input.length < 2 || input.length > 4) return invalid('INVALID_LEG_COUNT');
+  return input.map(item => {
+    const row = obj(item);
+    return { symbol: text(row['symbol'], 21), side: choice(row['side'], ['buy','sell']), ratioQty: int(row['ratioQty']) };
+  });
+}
+function walker(input: unknown): LimitWalkerConfigDto {
+  const row = obj(input);
+  return { enabled: bool(row['enabled']), startAt: choice(row['startAt'], ['MID','CUSTOM']),
+    stepSize: price(row['stepSize']), intervalSeconds: int(row['intervalSeconds'], 5, 120),
+    maxConcessionFromStart: price(row['maxConcessionFromStart']), hardPriceCapAbs: price(row['hardPriceCapAbs']),
+    ...(row['cancelOnCap'] === undefined ? {} : { cancelOnCap: bool(row['cancelOnCap']) }),
+    splitFallbackQty: opt(row['splitFallbackQty'], int) };
+}
+function context(input: unknown): ExecutionContextSnapshot {
+  const row = obj(input);
+  return {
+    spot: opt(row['spot'], x => price(x, false)), gammaRegime: opt(row['gammaRegime'], text),
+    zeroGamma: opt(row['zeroGamma'], x => price(x, false)), callWall: opt(row['callWall'], x => price(x, false)),
+    putWall: opt(row['putWall'], x => price(x, false)), sma200_1h: opt(row['sma200_1h'], x => price(x, false)),
+    dr1VrpSpreadPts: opt(row['dr1VrpSpreadPts'], x => price(x, false)), v22VrpRegime: opt(row['v22VrpRegime'], text),
+    v22Sigma2dPct: opt(row['v22Sigma2dPct'], x => price(x, false)),
+  };
+}
+function intent(body: Obj): OrderIntentRequestDto {
+  const action = choice(body['action'], ['OPEN','CLOSE','REDUCE']);
+  const strategyId = opt(body['strategyId'], key);
+  if (action !== 'OPEN' && strategyId === null) invalid('CLOSE_REQUIRES_STRATEGY_ID');
+  return {
+    action, strategyId, env: choice(body['env'], ['PAPER','LIVE']),
+    strategyType: choice<StrategyType>(body['strategyType'], STRATEGIES), underlying: text(body['underlying'], 6),
+    qty: int(body['qty']), legs: legs(body['legs']), priceType: choice(body['priceType'], ['DEBIT','CREDIT']),
+    limitPriceAbs: price(body['limitPriceAbs']), walkerConfig: opt(body['walkerConfig'], walker),
+    contextSnapshot: opt(body['contextSnapshot'], context),
+  };
+}
+
+function structural(value: unknown): NonNullable<SyntheticRuleDto['structural']> {
+  const row = obj(value);
+  return { timeframe: choice(row['timeframe'], ['5m','15m','1h']),
+    anchor: choice(row['anchor'], ['ZERO_GAMMA','PUT_WALL','CALL_WALL','SMA_200']),
+    direction: choice(row['direction'], ['ABOVE','BELOW']) };
+}
+
+function rule(body: Obj, env: EnvMode, ruleId: string, prior?: Obj): SyntheticRuleDto {
+  const oldStructural = prior?.['structural_anchor'] == null ? null : {
+    anchor: prior['structural_anchor'], timeframe: prior['structural_timeframe'], direction: prior['structural_direction'],
+  };
+  const field = (json: string, sql: string): unknown => json in body ? body[json] : prior?.[sql];
+  const enabled = field('enabled', 'enabled');
+  const mode = choice(field('mode', 'mode'), ['ALERT_ONLY','SEMI_AUTO','AUTO_EXEC']);
+  const confirmed = opt(field('autoExecConfirmedAtUtcMs', 'auto_exec_confirmed_at_utc_ms'), int);
+  const active = enabled === 0 || enabled === 1 ? enabled === 1 : bool(enabled);
+  if (active && mode === 'AUTO_EXEC' && confirmed === null) invalid('AUTO_EXEC_REQUIRES_CONFIRMATION');
+  if (body['env'] !== undefined && body['env'] !== env || body['ruleId'] !== undefined && body['ruleId'] !== ruleId) invalid();
+  return { env, ruleId, strategyId: key(field('strategyId', 'strategy_id')), enabled: active, mode,
+    autoExecConfirmedAtUtcMs: confirmed, tpCloseDebitAbs: opt(field('tpCloseDebitAbs', 'tp_close_debit_abs'), price),
+    slCloseDebitAbs: opt(field('slCloseDebitAbs', 'sl_close_debit_abs'), price),
+    debounceSeconds: int(field('debounceSeconds', 'debounce_seconds'), 0),
+    structural: opt('structural' in body ? body['structural'] : oldStructural, structural) };
+}
+
+function parseJson(value: string): unknown {
+  try { return JSON.parse(value) as unknown; } catch { return invalid('INVALID_EXECUTION_JSON'); }
+}
+
+async function readBody(req: IncomingMessage): Promise<Obj> {
+  const contentType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
+  if (contentType !== 'application/json') throw new ExecutionError(415, 'EXECUTION_JSON_REQUIRED');
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    total += buf.length;
+    if (total > 64 * 1024) throw new ExecutionError(413, 'EXECUTION_BODY_TOO_LARGE');
+    chunks.push(buf);
+  }
+  return obj(parseJson(Buffer.concat(chunks).toString('utf8')));
+}
+
+function send(res: ServerResponse, status: number, value?: unknown): void {
+  res.statusCode = status;
+  res.setHeader('Cache-Control', 'no-store');
+  if (value === undefined) { res.end(); return; }
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(value));
+}
+
+function queryInt(value: string | null, defaultValue: number, min: number, max: number): number {
+  if (value === null) return defaultValue;
+  if (!/^\d+$/.test(value)) return invalid();
+  return int(Number(value), min, max);
+}
+
+function methodNotAllowed(res: ServerResponse, allow: string): void {
+  res.setHeader('Allow', allow);
+  send(res, 405, { code: 'EXECUTION_METHOD_NOT_ALLOWED' });
+}
+
+export async function routeExecution(req: IncomingMessage, res: ServerResponse, url: URL,
+  service: ExecutionService | undefined): Promise<void> {
+  res.setHeader('Access-Control-Allow-Methods', METHODS);
+  const method = req.method;
+  if (method === 'OPTIONS') { send(res, 204); return; }
+  if (method !== 'GET' && method !== 'POST' && method !== 'PATCH' && method !== 'DELETE') {
+    methodNotAllowed(res, METHODS); return;
+  }
+  if (service === undefined) { send(res, 503, { code: 'EXECUTION_UNAVAILABLE' }); return; }
+  const path = url.pathname.slice(EXECUTION_API_PREFIX.length);
+  const [resource, id, operation, ...rest] = path.split('/');
+  try {
+    if (method === 'GET') {
+      if (path === 'account') { send(res, 200, await service.getAccountSummary()); return; }
+      if (path === 'positions/grouped') { send(res, 200, await service.getGroupedPositions()); return; }
+      if (path === 'orders/active') { send(res, 200, await service.listActiveOrders()); return; }
+      if (path === 'rules') { send(res, 200, service.listRules()); return; }
+      if (path === 'journal') {
+        send(res, 200, service.getJournal(queryInt(url.searchParams.get('limit'), 50, 1, 500),
+          queryInt(url.searchParams.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER))); return;
+      }
+      if (path === 'quotes/combo') {
+        send(res, 200, await service.getComboQuotes(legs(parseJson(text(url.searchParams.get('legs'), 4096))))); return;
+      }
+    }
+    if (method === 'POST') {
+      if (path === 'kill-switch') { send(res, 200, await service.triggerKillSwitch()); return; }
+      if (path === 'session/mode') {
+        const body = await readBody(req);
+        send(res, 200, await service.setSessionEnv(choice(body['env'], ['PAPER','LIVE']), {
+          ...(body['confirmPhrase'] === undefined ? {} : { confirmPhrase: text(body['confirmPhrase']) }),
+        })); return;
+      }
+      if (path === 'preview') { send(res, 200, await service.createDryRunPreview(intent(await readBody(req)))); return; }
+      if (path === 'submit') {
+        const body = await readBody(req);
+        send(res, 200, await service.submitPreview({ previewToken: key(body['previewToken']),
+          confirmEnv: choice(body['confirmEnv'], ['PAPER','LIVE']),
+          ...(body['idempotencyKey'] === undefined ? {} : { idempotencyKey: key(body['idempotencyKey']) }),
+        })); return;
+      }
+      if (resource === 'combos' && id !== undefined && operation === 'close-preview' && rest.length === 0) {
+        const body = await readBody(req);
+        const percent = body['closePct'];
+        if (percent !== 50 && percent !== 100) invalid('INVALID_CLOSE_PERCENT');
+        send(res, 200, await service.createCloseComboPreview(key(id), { closePct: percent,
+          priceMode: choice(body['priceMode'], ['MID','NATURAL']),
+          ...(body['limitPriceOverrideAbs'] === undefined ? {} : { limitPriceOverrideAbs: price(body['limitPriceOverrideAbs']) }),
+          walkerConfig: opt(body['walkerConfig'], walker),
+        })); return;
+      }
+      if (path === 'rules') {
+        const body = await readBody(req);
+        const parsed = rule(body, service.sessionEnv, key(body['ruleId']));
+        send(res, 201, await service.upsertRule(parsed, 'create')); return;
+      }
+    }
+    if (method === 'PATCH' && id !== undefined) {
+      if (resource === 'combos' && operation === 'metadata' && rest.length === 0) {
+        const body = await readBody(req);
+        send(res, 200, await service.updateHeuristicComboMetadata(key(id), {
+          ...(!('label' in body) ? {} : { label: opt(body['label'], text) }),
+          ...(!('entryNetPriceSigned' in body) ? {} : { entryNetPriceSigned: opt(body['entryNetPriceSigned'], x => price(x, false)) }),
+        })); return;
+      }
+      if (resource === 'rules' && operation === undefined) {
+        const session = service.sessionEnv;
+        const body = await readBody(req);
+        if (session !== service.sessionEnv) throw new ExecutionError(409, 'EXECUTION_SESSION_CHANGED');
+        send(res, 200, await service.upsertRule(rule(body, session, key(id), service.getRule(key(id))), 'update')); return;
+      }
+    }
+    if (method === 'DELETE' && id !== undefined && operation === undefined) {
+      if (resource === 'orders' && id !== 'active') { await service.cancelActiveOrder(key(id)); send(res, 204); return; }
+      if (resource === 'rules') { service.deleteRule(key(id)); send(res, 204); return; }
+    }
+    const expected = path === 'rules' ? 'GET, POST'
+      : ['account','positions/grouped','quotes/combo','orders/active','journal'].includes(path) ? 'GET'
+        : ['session/mode','preview','submit','kill-switch'].includes(path) ? 'POST'
+          : resource === 'combos' && rest.length === 0 && operation === 'metadata' ? 'PATCH'
+            : resource === 'combos' && rest.length === 0 && operation === 'close-preview' ? 'POST'
+              : resource === 'orders' && id !== undefined && operation === undefined ? 'DELETE'
+                : resource === 'rules' && id !== undefined && operation === undefined ? 'PATCH, DELETE' : null;
+    if (expected !== null) methodNotAllowed(res, expected);
+    else send(res, 404, { code: 'EXECUTION_ROUTE_NOT_FOUND' });
+  } catch (error) {
+    if (error instanceof ExecutionError) send(res, error.status, { code: error.code });
+    else if (error instanceof AlpacaHttpError) send(res, 502, { code: 'ALPACA_UPSTREAM_ERROR', brokerStatus: error.statusCode });
+    else send(res, 500, { code: 'EXECUTION_INTERNAL_ERROR' });
+  }
+}

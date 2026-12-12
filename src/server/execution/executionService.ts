@@ -1,0 +1,883 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  computeCloseComboQty, computeComboCloseValuation, evaluateDefinedRisk, formatMicrosToDecimal,
+  groupOptionPositions, parseDecimalToMicros, parseOccSymbol, roundToTickMicros, serializeAlpacaMlegOrder,
+} from '../../core/execution/index.js';
+import type {
+  AlpacaMlegOrder, BrokerPositionInput, ComboPositionViewDto, DryRunPreviewResponseDto, EnvMode, ExecWsEventDto,
+  LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto, SyntheticRuleDto,
+} from '../../core/execution/index.js';
+import type { AlpacaStreamEvent, BrokerRecord } from './alpacaBrokerClient.js';
+import { AlpacaBrokerClient, AlpacaHttpError } from './alpacaBrokerClient.js';
+import type { AlpacaConfig } from './alpacaConfig.js';
+import { loadAlpacaConfig, requireAlpacaProfile } from './alpacaConfig.js';
+import { AlpacaPricingService, createMarketRuntimeOpraQuoteProvider } from './alpacaPricingService.js';
+import type { OpraQuoteProvider } from './alpacaPricingService.js';
+import { JournalStore } from './journalStore.js';
+import { TRADIER_LIVE_TOKEN_ENV_NAMES, TRADIER_PROD_REST_BASE, TRADIER_WS_BASE } from '../tradierAdapter.js';
+
+export class ExecutionError extends Error {
+  public constructor(public readonly status: number, public readonly code: string) { super(code); }
+}
+
+type Broker = Pick<AlpacaBrokerClient, 'getAccount' | 'listPositions' | 'listOpenOrders' | 'getOrderByClientOrderId'
+  | 'submitMlegOrder' | 'cancelOrder' | 'cancelAllOrders' | 'subscribeTradeUpdates'>;
+type Pricing = Pick<AlpacaPricingService, 'priceCombo'>;
+type PriceResult = Awaited<ReturnType<Pricing['priceCombo']>>;
+type Health = Extract<ExecWsEventDto, { type: 'system_health' }>;
+type Session = { readonly env: EnvMode; readonly epoch: number };
+type Preview = DryRunPreviewResponseDto & { readonly signedAlpacaLimit: string | null };
+type SubmitResult = {
+  readonly orderId: string; readonly alpacaOrderId: string; readonly clientOrderId: string;
+  readonly walkerId: string | null; readonly status: string;
+};
+type PreviewEntry = {
+  readonly session: Session; readonly intent: OrderIntentRequestDto; readonly expires: number;
+  readonly intentSha256: string; readonly orderId: string; readonly order: AlpacaMlegOrder;
+  readonly strategyId: string; readonly mid: string; readonly natural: string;
+  sent: boolean; rejected?: boolean; pending?: Promise<SubmitResult>; result?: SubmitResult; idempotencyKey?: string;
+  readonly earlyUpdates: { row: BrokerRecord; event: string; timestamp: number }[];
+};
+type CloseRequest = {
+  readonly closePct: 50 | 100; readonly priceMode: 'MID' | 'NATURAL';
+  readonly limitPriceOverrideAbs?: string; readonly walkerConfig?: LimitWalkerConfigDto | null;
+};
+
+export interface ExecutionServiceOptions {
+  readonly config: AlpacaConfig;
+  readonly broker: Broker;
+  readonly pricing: Pricing;
+  readonly journal: JournalStore;
+  readonly nowMs?: () => number;
+  readonly closeJournal?: boolean;
+}
+
+const PREVIEW_TTL_MS = 30_000;
+const SUBMIT_CACHE_MS = 10 * 60_000;
+const et = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const strategies = new Set(['BULL_PUT_CREDIT', 'BEAR_CALL_CREDIT', 'BULL_CALL_DEBIT', 'BEAR_PUT_DEBIT', 'IRON_CONDOR', 'CUSTOM_DEFINED']);
+const terminal = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'DONE_FOR_DAY']);
+const submitted = new Set(['new', 'accepted', 'pending_new', 'accepted_for_bidding', 'partially_filled',
+  'filled', 'canceled', 'expired', 'rejected', 'pending_cancel', 'pending_replace', 'done_for_day', 'replaced']);
+
+function asRecord(value: unknown): BrokerRecord | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as BrokerRecord : undefined;
+}
+
+function requiredText(value: unknown, error = 'INVALID_BROKER_RESPONSE'): string {
+  if (typeof value !== 'string' || value === '') throw new ExecutionError(502, error);
+  return value;
+}
+
+function toMoney(value: unknown, status = 502): bigint {
+  const result = typeof value === 'string' ? parseDecimalToMicros(value) : null;
+  if (result === null) throw new ExecutionError(status, status === 400 ? 'INVALID_DECIMAL' : 'INVALID_BROKER_DECIMAL');
+  return result;
+}
+
+function optionalPrice(value: unknown): string | null {
+  return value === null || value === undefined ? null : formatMicrosToDecimal(toMoney(value));
+}
+
+function brokerQty(value: unknown): number {
+  const n = typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n)) throw new ExecutionError(502, 'INVALID_BROKER_QTY');
+  return n;
+}
+
+function signedQuantity(raw: BrokerRecord): number {
+  const quantity = brokerQty(raw['qty']);
+  return raw['side'] === 'short' ? -Math.abs(quantity) : quantity;
+}
+
+function positionInput(raw: BrokerRecord): BrokerPositionInput | null {
+  const symbol = requiredText(raw['symbol']);
+  const cls = raw['asset_class'];
+  if (cls === 'us_equity') {
+    const value = requiredText(raw['qty']);
+    const qty = raw['side'] === 'short' && !value.startsWith('-') ? '-' + value : value;
+    return { assetClass: cls, symbol, signedQty: qty, averageEntryPrice: optionalPrice(raw['avg_entry_price']),
+      marketValue: optionalPrice(raw['market_value']) };
+  }
+  if (cls !== 'us_option' && cls !== 'option') return null;
+  const parsed = parseOccSymbol(symbol);
+  return { assetClass: 'us_option', symbol: parsed?.compactSymbol ?? symbol,
+    signedQty: signedQuantity(raw), averageEntryPrice: optionalPrice(raw['avg_entry_price']) };
+}
+
+function roundQuotient(top: bigint, bottom: bigint): bigint {
+  return roundToTickMicros(top, bottom, 'NEAREST_HALF_EVEN') / bottom;
+}
+
+function sha(intent: OrderIntentRequestDto): string {
+  return createHash('sha256').update(JSON.stringify(intent)).digest('hex');
+}
+
+function quoteLegs(legs: readonly LegIntentInput[], quote: PriceResult) {
+  return legs.map((leg, index) => ({
+    side: leg.side, ratioQty: leg.ratioQty,
+    bidMicros: quote.quotes[index]?.bidMicros ?? null, askMicros: quote.quotes[index]?.askMicros ?? null,
+  }));
+}
+
+function cloneIntent(intent: OrderIntentRequestDto): OrderIntentRequestDto {
+  return {
+    ...intent, legs: intent.legs.map(leg => ({ ...leg })),
+    ...(intent.contextSnapshot == null ? {} : { contextSnapshot: { ...intent.contextSnapshot } }),
+    ...(intent.walkerConfig == null ? {} : { walkerConfig: { ...intent.walkerConfig } }),
+  };
+}
+
+function parseLeg(raw: unknown): LegIntentInput | null {
+  const row = asRecord(raw);
+  if (row === undefined) return null;
+  const symbol = row['symbol']; const side = row['side']; const ratioQty = row['ratioQty'];
+  if (typeof symbol !== 'string' || (side !== 'buy' && side !== 'sell') || typeof ratioQty !== 'number') return null;
+  return { symbol, side, ratioQty };
+}
+
+function ledgerCombo(row: BrokerRecord): LedgerComboInput | null {
+  const { strategy_id: strategyId, open_qty: openQty, legs_template_json: raw, strategy_type: type } = row;
+  if (typeof strategyId !== 'string' || typeof raw !== 'string' || typeof type !== 'string' || !strategies.has(type)
+      || typeof openQty !== 'number' || openQty < 1 || !Number.isSafeInteger(openQty)) return null;
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return null;
+  const legs: LegIntentInput[] = [];
+  for (const item of parsed) {
+    const leg = parseLeg(item);
+    if (leg === null) return null;
+    legs.push(leg);
+  }
+  return { strategyId, openQty, legs, strategyType: type as LedgerComboInput['strategyType'],
+    entryNetPriceSigned: optionalPrice(row['entry_price_signed']), label: typeof row['label'] === 'string' ? row['label'] : null };
+}
+
+export class ExecutionService {
+  private env: EnvMode = 'PAPER';
+  private epoch = 0;
+  private armed = false;
+  private synchronized = false;
+  private kill = false;
+  private killVersion = 0;
+  private stopUpdates: (() => void) | undefined;
+  private readonly previews = new Map<string, PreviewEntry>();
+  private readonly keys = new Map<string, string>();
+  private readonly listeners = new Set<(event: ExecWsEventDto) => void>();
+  private readonly knownStrategies = new Map<EnvMode, Set<string>>([['PAPER', new Set()], ['LIVE', new Set()]]);
+  private readonly orderIndex = new Map<string, { orderId: string; strategyId: string; alpacaId: string }>();
+  private readonly inFlight = new Set<Promise<SubmitResult>>();
+  private readonly pendingByClientId = new Map<string, PreviewEntry>();
+  private submitTail: Promise<unknown> = Promise.resolve();
+  private readonly now: () => number;
+  private killTask: Promise<{ readonly env: EnvMode; readonly results: readonly BrokerRecord[] }> | undefined;
+  public readonly walkerRegistry = new Map<string, () => void>();
+  public readonly watcherRegistry = new Map<string, () => void>();
+
+  public constructor(private readonly opts: ExecutionServiceOptions) { this.now = opts.nowMs ?? Date.now; }
+
+  public get sessionEnv(): EnvMode { return this.env; }
+  public get liveSessionArmed(): boolean { return this.armed; }
+
+  public health(): Health {
+    return { type: 'system_health', env: this.env, occurredAtUtcMs: this.now(), isSynchronized: this.synchronized,
+      isLiveArmed: this.armed, isKillSwitchActive: this.kill };
+  }
+
+  public subscribe(listener: (event: ExecWsEventDto) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.health());
+    return () => { this.listeners.delete(listener); };
+  }
+
+  public publish(event: ExecWsEventDto): void {
+    if (event.env !== this.env) return;
+    for (const listener of this.listeners) {
+      try { listener(event); } catch { this.listeners.delete(listener); }
+    }
+  }
+
+  public start(): void {
+    if (this.stopUpdates !== undefined) return;
+    try {
+      requireAlpacaProfile(this.opts.config, this.env);
+      const session = this.session();
+      this.stopUpdates = this.opts.broker.subscribeTradeUpdates(this.env, async event => {
+        if (!this.sameSession(session)) return;
+        await this.handleBrokerEvent(event);
+      });
+    } catch {
+      this.synchronized = false;
+      this.publish(this.health());
+    }
+  }
+
+  public async close(): Promise<void> {
+    this.kill = true;
+    this.killVersion++;
+    this.epoch++;
+    this.stopUpdates?.();
+    this.stopUpdates = undefined;
+    this.listeners.clear();
+    this.stopAll(this.walkerRegistry);
+    this.stopAll(this.watcherRegistry);
+    await Promise.allSettled([...this.inFlight, ...(this.killTask === undefined ? [] : [this.killTask])]);
+    if (this.opts.closeJournal) this.opts.journal.close();
+  }
+
+  private hasPendingOperations(): boolean {
+    return this.inFlight.size > 0 || this.killTask !== undefined || this.pendingByClientId.size > 0;
+  }
+
+  public async setSessionEnv(env: EnvMode, options: { readonly confirmPhrase?: string } = {}): Promise<Health> {
+    if (this.hasPendingOperations()) throw new ExecutionError(409, 'EXECUTION_BUSY');
+    const session = this.session();
+    const version = this.killVersion;
+    if (env === 'LIVE') {
+      if (options.confirmPhrase !== 'ENABLE_LIVE_TRADING' || !this.opts.config.allowLiveEnv) {
+        throw new ExecutionError(409, 'ALPACA_LIVE_NOT_ARMED');
+      }
+      try {
+        requireAlpacaProfile(this.opts.config, 'LIVE');
+        await this.opts.broker.getAccount('LIVE');
+      } catch { throw new ExecutionError(409, 'ALPACA_LIVE_PROFILE_INVALID'); }
+      this.checkSession(session);
+      if (version !== this.killVersion || this.hasPendingOperations()) {
+        throw new ExecutionError(409, 'EXECUTION_BUSY');
+      }
+    }
+    this.stopAll(this.walkerRegistry);
+    this.stopAll(this.watcherRegistry);
+    this.epoch++;
+    this.stopUpdates?.();
+    this.stopUpdates = undefined;
+    this.env = env;
+    this.armed = env === 'LIVE';
+    this.kill = false;
+    this.synchronized = false;
+    this.orderIndex.clear();
+    this.start();
+    const result = this.health();
+    this.publish(result);
+    return result;
+  }
+
+  private session(): Session { return { env: this.env, epoch: this.epoch }; }
+  private sameSession(session: Session): boolean { return session.env === this.env && session.epoch === this.epoch; }
+  private checkSession(session: Session): void {
+    if (!this.sameSession(session)) throw new ExecutionError(409, 'EXECUTION_SESSION_CHANGED');
+  }
+
+  private ledgerRows(env: EnvMode): readonly BrokerRecord[] {
+    const path = this.opts.config.sqlitePath;
+    if (path !== ':memory:') {
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        return db.prepare("SELECT * FROM exec_strategies WHERE env=? AND open_qty>0 AND status IN ('OPEN','PARTIALLY_CLOSED')")
+          .all(env);
+      } finally { db.close(); }
+    }
+    const rows: BrokerRecord[] = [];
+    const ids = this.knownStrategies.get(env);
+    for (const id of ids ?? []) {
+      const row = this.opts.journal.getStrategy(env, id);
+      if (row !== undefined) rows.push(row);
+    }
+    return rows;
+  }
+
+  private group(env: EnvMode, raw: readonly BrokerRecord[]) {
+    const positions = raw.flatMap(value => {
+      const p = positionInput(value); return p === null ? [] : [p];
+    });
+    const ledger = this.ledgerRows(env).flatMap(row => {
+      const parsed = ledgerCombo(row); return parsed === null ? [] : [parsed];
+    });
+    return groupOptionPositions(positions, ledger);
+  }
+
+  private async getCombos(session: Session, raw: readonly BrokerRecord[], quotes: boolean) {
+    const grouped = this.group(session.env, raw);
+    const combos = quotes ? await Promise.all(grouped.combos.map(async combo => {
+      const price = await this.opts.pricing.priceCombo(combo.legs);
+      const entry = combo.entryNetPriceSigned === null ? null : toMoney(combo.entryNetPriceSigned);
+      const valuation = computeComboCloseValuation(quoteLegs(combo.legs, price), entry, combo.openQty);
+      const money = (v: bigint | null): string | null => v === null ? null : formatMicrosToDecimal(v);
+      return valuation.ok ? { ...combo, currentMidCloseDebit: money(valuation.currentMidCloseDebit),
+        currentNaturalCloseDebit: money(valuation.currentNaturalCloseDebit), unrealizedPnlMid: money(valuation.unrealizedPnlMid),
+        unrealizedPnlNatural: money(valuation.unrealizedPnlNatural), creditCapturedPct: valuation.creditCapturedPct }
+        : { ...combo, currentMidCloseDebit: null, currentNaturalCloseDebit: null, unrealizedPnlMid: null,
+          unrealizedPnlNatural: null, creditCapturedPct: null };
+    })) : grouped.combos;
+    this.checkSession(session);
+    return { env: session.env, ...grouped, combos };
+  }
+
+  public async getGroupedPositions() {
+    const session = this.session();
+    const grouped = await this.getCombos(session, await this.opts.broker.listPositions(session.env), true);
+    for (const combo of grouped.combos) this.publish({ type: 'combo_pnl_tick', env: session.env, occurredAtUtcMs: this.now(), combo });
+    return grouped;
+  }
+
+  public async getAccountSummary() {
+    const session = this.session();
+    const [account, positions] = await Promise.all([
+      this.opts.broker.getAccount(session.env), this.opts.broker.listPositions(session.env),
+    ]);
+    const grouped = await this.getCombos(session, positions, false);
+    const equity = toMoney(account['equity']);
+    const bp = toMoney(account['buying_power']);
+    let total: bigint | null = 0n;
+    for (const combo of grouped.combos) {
+      const entry = combo.entryNetPriceSigned === null ? null : toMoney(combo.entryNetPriceSigned);
+      if (entry === null || entry === 0n) { total = null; break; }
+      const ceiling = 10n ** 40n;
+      const risk = evaluateDefinedRisk({ action: 'OPEN', qty: combo.openQty, legs: combo.legs,
+        priceType: entry > 0n ? 'CREDIT' : 'DEBIT', limitPriceAbsMicros: entry < 0n ? -entry : entry,
+        todayEt: et.format(this.now()), openPositionsBySymbol: new Map(), equityMicros: ceiling,
+        buyingPowerMicros: ceiling, maxRiskPerTradePct: '100' });
+      if (!risk.ok || risk.payoff === null) { total = null; break; }
+      total += risk.payoff.maxLossMicros;
+    }
+    return { env: session.env, equity: formatMicrosToDecimal(equity), buyingPower: formatMicrosToDecimal(bp),
+      openDefinedRiskUsd: total === null ? null : formatMicrosToDecimal(total),
+      openDefinedRiskPct: total === null || equity <= 0n ? null : Number(roundQuotient(total * 100_000_000n, equity)) / 1e6,
+      wsConnected: this.synchronized };
+  }
+
+  private async getCombo(session: Session, strategyId: string): Promise<ComboPositionViewDto> {
+    const positions = await this.opts.broker.listPositions(session.env);
+    const { combos } = await this.getCombos(session, positions, false);
+    const combo = combos.find(item => item.strategyId === strategyId);
+    if (combo === undefined) throw new ExecutionError(404, 'COMBO_NOT_FOUND');
+    return combo;
+  }
+
+  private saveCombo(env: EnvMode, combo: ComboPositionViewDto, label: string | null, basis: string | null): void {
+    this.opts.journal.upsertStrategy({ env, strategyId: combo.strategyId, source: 'LEDGER', label,
+      strategyType: combo.strategyType, underlying: combo.underlying, expiration: combo.expiration,
+      initialQty: combo.openQty, openQty: combo.openQty, openedAtUtcMs: this.now(), status: 'OPEN',
+      entryPriceSigned: basis, legs: combo.legs });
+    this.knownStrategies.get(env)?.add(combo.strategyId);
+  }
+
+  public async updateHeuristicComboMetadata(strategyId: string, patch: { readonly label?: string | null;
+    readonly entryNetPriceSigned?: string | null }) {
+    const session = this.session();
+    const combo = await this.getCombo(session, strategyId);
+    const basis = patch.entryNetPriceSigned === undefined ? combo.entryNetPriceSigned
+      : patch.entryNetPriceSigned === null ? null : formatMicrosToDecimal(toMoney(patch.entryNetPriceSigned, 400));
+    if (combo.source === 'LEDGER' && patch.entryNetPriceSigned !== undefined && basis !== combo.entryNetPriceSigned) {
+      throw new ExecutionError(409, 'LEDGER_BASIS_IMMUTABLE');
+    }
+    const label = patch.label === undefined ? combo.label ?? null : patch.label;
+    this.saveCombo(session.env, combo, label, basis);
+    return { ...combo, label, entryNetPriceSigned: basis, source: 'LEDGER' as const };
+  }
+
+  public async getComboQuotes(legs: readonly LegIntentInput[]) {
+    const result = await this.opts.pricing.priceCombo(legs);
+    return { quotes: result.quotes.map(q => q === null ? null : { symbol: q.symbol,
+      quoteSource: q.quoteSource, quoteTimestampSec: q.quoteTimestampSec,
+      bid: formatMicrosToDecimal(q.bidMicros), ask: formatMicrosToDecimal(q.askMicros) }),
+      pricing: result.pricing.ok ? {
+        ...result.pricing,
+        naturalSigned: formatMicrosToDecimal(result.pricing.naturalSigned),
+        passiveSigned: formatMicrosToDecimal(result.pricing.passiveSigned),
+        midSigned: formatMicrosToDecimal(result.pricing.midSigned),
+        comboSpreadAbs: formatMicrosToDecimal(result.pricing.comboSpreadAbs),
+        comboBidAbs: result.pricing.comboBidAbs === null ? null : formatMicrosToDecimal(result.pricing.comboBidAbs),
+        comboMidAbs: result.pricing.comboMidAbs === null ? null : formatMicrosToDecimal(result.pricing.comboMidAbs),
+        comboAskAbs: result.pricing.comboAskAbs === null ? null : formatMicrosToDecimal(result.pricing.comboAskAbs),
+      } : result.pricing };
+  }
+
+  public async createDryRunPreview(raw: OrderIntentRequestDto): Promise<Preview> {
+    const session = this.session();
+    const intent = cloneIntent(raw);
+    this.checkIntentEnv(session, intent.env);
+    const [account, positions, quote] = await Promise.all([this.opts.broker.getAccount(session.env),
+      this.opts.broker.listPositions(session.env), this.opts.pricing.priceCombo(intent.legs)]);
+    this.checkSession(session);
+    return this.buildPreview(session, intent, account, positions, quote);
+  }
+
+  private checkIntentEnv(session: Session, env: EnvMode): void {
+    if (env === 'LIVE' && !this.armed) throw new ExecutionError(409, 'ALPACA_LIVE_NOT_ARMED');
+    if (env !== session.env) throw new ExecutionError(409, 'EXECUTION_ENV_MISMATCH');
+  }
+
+  private evaluate(intent: OrderIntentRequestDto, account: BrokerRecord, positions: readonly BrokerRecord[], quote: PriceResult) {
+    const openPositionsBySymbol = new Map<string, number>();
+    for (const row of positions) {
+      if (row['asset_class'] !== 'us_option' && row['asset_class'] !== 'option') continue;
+      const symbol = parseOccSymbol(requiredText(row['symbol']))?.compactSymbol;
+      if (symbol === undefined || openPositionsBySymbol.has(symbol)) throw new ExecutionError(502, 'INVALID_BROKER_OPTION');
+      openPositionsBySymbol.set(symbol, signedQuantity(row));
+    }
+    return evaluateDefinedRisk({ action: intent.action, strategyId: intent.strategyId ?? null, qty: intent.qty,
+      legs: intent.legs, priceType: intent.priceType, limitPriceAbsMicros: toMoney(intent.limitPriceAbs, 400),
+      todayEt: et.format(this.now()), openPositionsBySymbol, buyingPowerMicros: toMoney(account['buying_power']),
+      equityMicros: toMoney(account['equity']),
+      maxRiskPerTradePct: String(intent.env === 'PAPER' ? this.opts.config.maxRiskPctPaper : this.opts.config.maxRiskPctLive),
+      ...(quote.pricing.ok ? { comboPricing: quote.pricing } : {}) });
+  }
+
+  private prune(now: number): void {
+    for (const [token, preview] of this.previews) {
+      if (preview.pending !== undefined || now <= preview.expires + (preview.sent ? SUBMIT_CACHE_MS : 0)) continue;
+      if (preview.sent && preview.result === undefined && preview.rejected !== true) continue;
+      this.previews.delete(token);
+      if (preview.idempotencyKey !== undefined) this.keys.delete(preview.session.env + '/' + preview.idempotencyKey);
+    }
+  }
+
+  private buildPreview(session: Session, intent: OrderIntentRequestDto, account: BrokerRecord,
+    positions: readonly BrokerRecord[], quote: PriceResult): Preview {
+    const errors: string[] = [];
+    if (!quote.pricing.ok) errors.push(quote.pricing.reason);
+    if (intent.legs.some(leg => parseOccSymbol(leg.symbol)?.underlying !== intent.underlying)) errors.push('UNDERLYING_MISMATCH');
+    const risk = this.evaluate(intent, account, positions, quote);
+    if (!risk.ok) errors.push(risk.reason);
+    const orderId = randomBytes(8).toString('hex');
+    const strategyId = intent.strategyId ?? 's-' + orderId;
+    const resolvedLegs = risk.ok ? risk.resolvedLegs.map((leg, index) => {
+      const q = quote.quotes[index];
+      return q == null ? leg : { ...leg, quoteSource: q.quoteSource,
+        bid: formatMicrosToDecimal(q.bidMicros), ask: formatMicrosToDecimal(q.askMicros) };
+    }) : [];
+    let order: AlpacaMlegOrder | undefined;
+    if (errors.length === 0) {
+      try {
+        order = serializeAlpacaMlegOrder({ ...intent, strategyId, nonce: orderId.slice(0, 8), type: 'limit', legs: resolvedLegs });
+      } catch (error) { errors.push(error instanceof RangeError ? error.message : 'INVALID_MLEG_ORDER'); }
+    }
+    const payoff = risk.ok ? risk.payoff : null;
+    if (intent.action !== 'OPEN' && !this.matchesClosingCombo(session.env, intent, positions)) errors.push('COMBO_CHANGED');
+    const now = this.now();
+    let previewToken: string | null = null;
+    let expiresAtUtcMs: number | null = null;
+    if (errors.length === 0 && order !== undefined && quote.pricing.ok) {
+      this.prune(now);
+      if (this.previews.size >= 10_000) throw new ExecutionError(429, 'TOO_MANY_PREVIEWS');
+      previewToken = randomBytes(24).toString('base64url');
+      expiresAtUtcMs = now + PREVIEW_TTL_MS;
+      this.previews.set(previewToken, { session, intent, order, expires: expiresAtUtcMs, intentSha256: sha(intent),
+        orderId, strategyId, mid: formatMicrosToDecimal(-quote.pricing.midSigned),
+        natural: formatMicrosToDecimal(-quote.pricing.naturalSigned), sent: false, earlyUpdates: [] });
+    }
+    return { env: session.env, action: intent.action, strategyId, resolvedLegs, qty: intent.qty,
+      priceType: intent.priceType, limitPriceAbs: intent.limitPriceAbs, signedAlpacaLimit: order?.limit_price ?? null,
+      maxLoss: payoff === null ? null : formatMicrosToDecimal(payoff.maxLossMicros),
+      maxProfit: payoff?.maxProfitMicros == null ? null : formatMicrosToDecimal(payoff.maxProfitMicros),
+      unlimitedProfit: payoff !== null && payoff.maxProfitMicros === null,
+      breakevens: payoff?.breakevens.map(x => formatMicrosToDecimal(roundQuotient(x.numeratorMicros, x.denominator))) ?? [],
+      buyingPowerAfter: risk.ok ? formatMicrosToDecimal(risk.buyingPowerAfterMicros) : null,
+      riskPctOfEquity: risk.ok ? risk.riskPctOfEquity : null, warnings: risk.ok ? risk.warnings : [],
+      errors, isValid: previewToken !== null, previewToken, expiresAtUtcMs };
+  }
+
+  public async createCloseComboPreview(strategyId: string, req: CloseRequest): Promise<Preview> {
+    const session = this.session();
+    const [positions, account] = await Promise.all([this.opts.broker.listPositions(session.env), this.opts.broker.getAccount(session.env)]);
+    const { combos } = await this.getCombos(session, positions, false);
+    const combo = combos.find(item => item.strategyId === strategyId);
+    if (combo === undefined) throw new ExecutionError(404, 'COMBO_NOT_FOUND');
+    const qty = computeCloseComboQty(combo.openQty, req.closePct);
+    if (!qty.ok) throw new ExecutionError(400, qty.reason);
+    const legs = combo.legs.map<LegIntentInput>(leg => ({ ...leg, side: leg.side === 'buy' ? 'sell' : 'buy' }));
+    const quote = await this.opts.pricing.priceCombo(legs);
+    this.checkSession(session);
+    if (!quote.pricing.ok) throw new ExecutionError(400, quote.pricing.reason);
+    const selected = req.priceMode === 'MID' ? quote.pricing.midSigned : quote.pricing.naturalSigned;
+    // A price override supplies magnitude only and cannot invert the direction of the close.
+    if (selected === 0n) throw new ExecutionError(400, 'ZERO_CLOSE_PRICE');
+    const limitPriceAbs = req.limitPriceOverrideAbs ?? formatMicrosToDecimal(selected < 0n ? -selected : selected);
+    return this.buildPreview(session, {
+      env: session.env, strategyId, action: qty.qty === combo.openQty ? 'CLOSE' : 'REDUCE',
+      strategyType: combo.strategyType, underlying: combo.underlying, qty: qty.qty, legs, limitPriceAbs,
+      priceType: selected > 0n ? 'CREDIT' : 'DEBIT', ...(req.walkerConfig === undefined ? {} : { walkerConfig: req.walkerConfig }),
+    }, account, positions, quote);
+  }
+
+  private matchesClosingCombo(env: EnvMode, intent: OrderIntentRequestDto, positions: readonly BrokerRecord[]): boolean {
+    const combo = this.group(env, positions).combos.find(item => item.strategyId === intent.strategyId);
+    if (combo === undefined || intent.legs.length !== combo.legs.length) return false;
+    if (intent.action === 'CLOSE' ? intent.qty !== combo.openQty : intent.qty >= combo.openQty) return false;
+    return combo.legs.every(leg => intent.legs.some(candidate => candidate.side !== leg.side
+      && leg.ratioQty === candidate.ratioQty && leg.symbol === parseOccSymbol(candidate.symbol)?.compactSymbol));
+  }
+
+  public submitPreview(input: { readonly previewToken: string; readonly confirmEnv: EnvMode; readonly idempotencyKey?: string }) {
+    const preview = this.previews.get(input.previewToken);
+    if (preview === undefined) throw new ExecutionError(409, 'INVALID_PREVIEW_TOKEN');
+    this.checkIntentEnv(this.session(), input.confirmEnv);
+    this.checkSession(preview.session);
+    if (input.confirmEnv !== preview.session.env) throw new ExecutionError(409, 'EXECUTION_ENV_MISMATCH');
+    if (preview.result === undefined && preview.pending === undefined
+        && (this.now() > preview.expires && !preview.sent || preview.rejected === true || sha(preview.intent) !== preview.intentSha256)) {
+      throw new ExecutionError(409, 'INVALID_OR_EXPIRED_PREVIEW');
+    }
+    if (input.idempotencyKey !== undefined) {
+      const key = input.confirmEnv + '/' + input.idempotencyKey;
+      const bound = this.keys.get(key);
+      if (bound !== undefined && bound !== input.previewToken) {
+        throw new ExecutionError(409, 'IDEMPOTENCY_KEY_CONFLICT');
+      }
+      if (preview.idempotencyKey === undefined) {
+        this.keys.set(key, input.previewToken);
+        preview.idempotencyKey = input.idempotencyKey;
+      }
+    }
+    if (preview.result !== undefined) return Promise.resolve(preview.result);
+    if (preview.pending !== undefined) return preview.pending;
+    if (this.kill && !preview.sent) throw new ExecutionError(409, 'EXECUTION_KILL_SWITCH_ACTIVE');
+
+    const task = this.submitTail.then(() => this.executePreview(preview)).finally(() => {
+      this.inFlight.delete(task);
+      delete preview.pending;
+    });
+    this.submitTail = task.catch(() => undefined);
+    preview.pending = task;
+    this.inFlight.add(task);
+    return task;
+  }
+
+  private async executePreview(p: PreviewEntry): Promise<SubmitResult> {
+    const { intent, session, order, orderId, strategyId } = p;
+    const { env } = session;
+    const broker = this.opts.broker;
+    let response: BrokerRecord;
+    if (p.sent) {
+      response = await this.recoverOrder(env, order.client_order_id);
+    } else {
+      const [account, positions, quote, openOrders] = await Promise.all([
+        broker.getAccount(env), broker.listPositions(env), this.opts.pricing.priceCombo(intent.legs), broker.listOpenOrders(env),
+      ]);
+      this.checkSession(session);
+      if (this.kill || this.now() > p.expires) throw new ExecutionError(409, 'INVALID_OR_EXPIRED_PREVIEW');
+      this.checkIntentEnv(session, env);
+      const liveRisk = this.evaluate(intent, account, positions, quote);
+      if (!quote.pricing.ok || !liveRisk.ok || liveRisk.resolvedLegs.some((leg, i) => leg.positionIntent !== order.legs[i]?.position_intent)) {
+        throw new ExecutionError(409, 'PREVIEW_RISK_CHANGED');
+      }
+      const symbols = new Set(order.legs.map(leg => leg.symbol));
+      if (openOrders.some(item => {
+        const legs = item['legs'];
+        return symbols.has(typeof item['symbol'] === 'string' ? item['symbol'] : '')
+          || Array.isArray(legs) && legs.some(leg => {
+            const symbol = asRecord(leg)?.['symbol'];
+            return typeof symbol === 'string' && symbols.has(parseOccSymbol(symbol)?.compactSymbol ?? symbol);
+          });
+      })) throw new ExecutionError(409, 'EXECUTION_LEGS_HAVE_WORKING_ORDERS');
+      if (intent.action !== 'OPEN' && !this.matchesClosingCombo(env, intent, positions)) {
+        throw new ExecutionError(409, 'COMBO_CHANGED');
+      }
+      if (intent.action === 'OPEN') {
+        const existing = this.opts.journal.getStrategy(env, strategyId);
+        if (existing !== undefined && existing['status'] !== 'PENDING_OPEN') {
+          throw new ExecutionError(409, 'EXECUTION_STRATEGY_ALREADY_EXISTS');
+        }
+        const expiry = parseOccSymbol(intent.legs[0]?.symbol ?? '')?.expiration;
+        if (expiry === undefined) throw new ExecutionError(409, 'INVALID_PREVIEW');
+        this.opts.journal.upsertStrategy({ env, strategyId, source: 'LEDGER', strategyType: intent.strategyType,
+          underlying: intent.underlying, expiration: expiry, initialQty: intent.qty, openQty: 0,
+          openedAtUtcMs: this.now(), status: 'PENDING_OPEN', entryPriceSigned: null, legs: intent.legs,
+          contextSnapshot: intent.contextSnapshot ?? null });
+        this.knownStrategies.get(env)?.add(strategyId);
+      } else if (this.opts.journal.getStrategy(env, strategyId) === undefined) {
+        const combo = this.group(env, positions).combos.find(item => item.strategyId === strategyId);
+        if (combo === undefined) throw new ExecutionError(409, 'COMBO_CHANGED');
+        this.saveCombo(env, combo, combo.label ?? null, combo.entryNetPriceSigned);
+      }
+      // Once POST begins, retries may only look up this same broker ID.
+      p.sent = true;
+      this.pendingByClientId.set(order.client_order_id, p);
+      try { response = await broker.submitMlegOrder(env, order); }
+      catch (error) {
+        if (error instanceof AlpacaHttpError && error.statusCode >= 400 && error.statusCode < 500
+            && ![408, 409, 422, 429].includes(error.statusCode)) {
+          p.rejected = true;
+          this.pendingByClientId.delete(order.client_order_id);
+          throw error;
+        }
+        response = await this.recoverOrder(env, order.client_order_id);
+      }
+    }
+    const alpacaOrderId = requiredText(response['id']);
+    const status = typeof response['status'] === 'string' && submitted.has(response['status'])
+      ? response['status'] : 'submitted';
+    const initial = order.limit_price;
+    if (initial === undefined) throw new ExecutionError(500, 'INVALID_PREVIEW');
+    if (!this.orderIndex.has(order.client_order_id)) {
+      this.opts.journal.registerOrder({ env, orderId, strategyId, alpacaOrderId, clientOrderId: order.client_order_id,
+        action: intent.action, qty: intent.qty, submittedAtUtcMs: this.now(), midAtClickSigned: p.mid,
+        naturalAtClickSigned: p.natural, initialLimitSigned: initial, legs: intent.legs });
+      this.orderIndex.set(order.client_order_id, { orderId, strategyId, alpacaId: alpacaOrderId });
+    }
+    const result = { orderId, alpacaOrderId, clientOrderId: order.client_order_id, walkerId: null, status };
+    for (const update of p.earlyUpdates) this.applyBrokerOrder(env, update.row, update.event, update.timestamp);
+    p.earlyUpdates.length = 0;
+    const rawOccurred = response['filled_at'] ?? response['updated_at'];
+    const occurred = typeof rawOccurred === 'string' ? Date.parse(rawOccurred) : Number.NaN;
+    this.applyBrokerOrder(env, response, status, Number.isFinite(occurred) ? occurred : this.now(), order.client_order_id);
+    this.pendingByClientId.delete(order.client_order_id);
+    p.result = result;
+    return result;
+  }
+
+  private async recoverOrder(env: EnvMode, clientId: string): Promise<BrokerRecord> {
+    try { return await this.opts.broker.getOrderByClientOrderId(env, clientId); }
+    catch { throw new ExecutionError(409, 'ALPACA_SUBMIT_OUTCOME_UNKNOWN'); }
+  }
+
+  private findOrder(env: EnvMode, brokerId: string, clientId: string | undefined) {
+    if (clientId !== undefined) {
+      const found = this.orderIndex.get(clientId);
+      if (found !== undefined) return found;
+    }
+    for (const row of this.journalOrders(env)) {
+      if (row['active_alpaca_order_id'] !== brokerId && row['root_alpaca_order_id'] !== brokerId
+          && (clientId === undefined || row['client_order_id'] !== clientId)) continue;
+      const orderId = row['order_id']; const strategyId = row['strategy_id']; const active = row['active_alpaca_order_id'];
+      if (typeof orderId === 'string' && typeof strategyId === 'string' && typeof active === 'string') {
+        return { orderId, strategyId, alpacaId: active };
+      }
+    }
+    return undefined;
+  }
+
+  private applyBrokerOrder(env: EnvMode, row: BrokerRecord, event: string, timestamp: number, suppliedId?: string): void {
+    const alpacaId = row['id'];
+    if (typeof alpacaId !== 'string') return;
+    const clientId = suppliedId ?? (typeof row['client_order_id'] === 'string' ? row['client_order_id'] : undefined);
+    const local = this.findOrder(env, alpacaId, clientId);
+    if (local === undefined) {
+      const pending = clientId === undefined ? undefined : this.pendingByClientId.get(clientId);
+      if (pending !== undefined && pending.session.env === env) {
+        if (pending.earlyUpdates.length >= 1_000) throw new ExecutionError(502, 'BROKER_UPDATES_OVERFLOW');
+        pending.earlyUpdates.push({ row, event, timestamp });
+      }
+      return;
+    }
+    const priorOrder = [...this.journalOrders(env)].find(item => item['order_id'] === local.orderId);
+    const priorFilled = priorOrder?.['filled_qty'];
+    const priorStatus = priorOrder?.['status'];
+    const qty = row['filled_qty'] === undefined ? 0 : brokerQty(row['filled_qty']);
+    const avg = optionalPrice(row['filled_avg_price']);
+    const openQty = row['qty'] === undefined ? null : brokerQty(row['qty']);
+    if (qty > 0 && avg !== null) {
+      this.opts.journal.recordFill(local.orderId, { alpacaOrderId: alpacaId, filledQty: qty,
+        avgFillPriceSigned: avg, occurredAtUtcMs: timestamp });
+    }
+    const replacement = row['replaced_by'];
+    if (event === 'replaced' && typeof replacement === 'string' && replacement !== local.alpacaId
+        && alpacaId === local.alpacaId && (openQty === null || qty < openQty)) {
+      const steps = priorOrder?.['walker_steps'];
+      const limit = optionalPrice(row['limit_price']);
+      if (typeof steps === 'number' && limit !== null) {
+        this.opts.journal.replaceOrderChain(local.orderId, replacement, limit, steps + 1);
+        if (clientId !== undefined) this.orderIndex.set(clientId, { ...local, alpacaId: replacement });
+      }
+    }
+    if (terminal.has(event.toUpperCase()) && event.toUpperCase() !== 'FILLED') {
+      this.opts.journal.appendOrderEvent(local.orderId, { alpacaOrderId: alpacaId, eventType: event, occurredAtUtcMs: timestamp });
+    }
+    const updated = [...this.journalOrders(env)].find(item => item['order_id'] === local.orderId);
+    const state = updated?.['status'];
+    const done = typeof state === 'string' && terminal.has(state);
+    const alreadyDone = typeof priorStatus === 'string' && terminal.has(priorStatus);
+    if (alreadyDone && priorFilled === updated?.['filled_qty'] && priorStatus === state) return;
+    if (typeof priorFilled === 'number' && priorFilled > qty && alpacaId === local.alpacaId && !done
+        && event !== 'replaced') return;
+    this.publish({ type: 'order_update', env, occurredAtUtcMs: timestamp, orderId: local.orderId,
+      strategyId: local.strategyId, status: done ? state.toLowerCase() : event,
+      filledQty: typeof updated?.['filled_qty'] === 'number' ? updated['filled_qty'] : qty,
+      avgFillPriceSigned: optionalPrice(updated?.['avg_fill_price_signed']) });
+  }
+
+  private async handleBrokerEvent(event: AlpacaStreamEvent): Promise<void> {
+    const session = this.session();
+    if (event.type === 'health') {
+      this.synchronized = event.synchronized;
+      if (event.state === 'AUTH_FAILED' && event.env === 'LIVE') this.armed = false;
+      this.publish(this.health());
+    } else if (event.type === 'snapshot') {
+      const seen = new Set(event.openOrders.map(order => order['client_order_id']));
+      for (const order of event.openOrders) {
+        const status = typeof order['status'] === 'string' ? order['status'] : 'new';
+        this.applyBrokerOrder(event.env, order, status, this.now());
+        if (this.kill && !terminal.has(status.toUpperCase())) await this.cancelAfterKill(event.env, order);
+      }
+      for (const local of this.journalOrders(event.env)) {
+        const clientId = local['client_order_id'];
+        const status = local['status'];
+        if (typeof clientId !== 'string' || typeof status !== 'string' || seen.has(clientId) || terminal.has(status)) continue;
+        try {
+          const order = await this.opts.broker.getOrderByClientOrderId(event.env, clientId);
+          if (!this.sameSession(session)) return;
+          const state = typeof order['status'] === 'string' ? order['status'] : 'new';
+          const rawTime = order['filled_at'] ?? order['updated_at'];
+          const brokerTime = typeof rawTime === 'string' ? Date.parse(rawTime) : Number.NaN;
+          this.applyBrokerOrder(event.env, order, state, Number.isFinite(brokerTime) ? brokerTime : this.now(), clientId);
+          if (this.kill && !terminal.has(state.toUpperCase())) await this.cancelAfterKill(event.env, order);
+        } catch (error) {
+          if (!(error instanceof AlpacaHttpError) || error.statusCode !== 404) throw error;
+        }
+      }
+    } else {
+      const order = asRecord(event.data['order']);
+      const type = event.data['event'];
+      if (order === undefined || typeof type !== 'string') return;
+      const raw = event.data['timestamp'];
+      const parsed = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
+      this.applyBrokerOrder(event.env, order, type, Number.isFinite(parsed) ? parsed : this.now());
+      if (this.kill && !terminal.has(type.toUpperCase())) await this.cancelAfterKill(event.env, order);
+    }
+  }
+
+  private async cancelAfterKill(env: EnvMode, order: BrokerRecord): Promise<void> {
+    const id = order['id'];
+    if (typeof id !== 'string') return;
+    try { await this.opts.broker.cancelOrder(env, id); }
+    catch (error) {
+      if (!(error instanceof AlpacaHttpError) || error.statusCode !== 404 && error.statusCode !== 422) throw error;
+    }
+  }
+
+  private *journalOrders(env: EnvMode): Iterable<BrokerRecord> {
+    const path = this.opts.config.sqlitePath;
+    if (path !== ':memory:') {
+      const db = new DatabaseSync(path, { readOnly: true });
+      try { yield* db.prepare('SELECT * FROM exec_orders WHERE env=?').iterate(env); }
+      finally { db.close(); }
+      return;
+    }
+    for (let offset = 0; ; offset += 500) {
+      const { entries, total } = this.opts.journal.listJournal(env, { offset, limit: 500 });
+      for (const entry of entries) yield { ...entry };
+      if (offset + 500 >= total) break;
+    }
+  }
+
+  public async listActiveOrders() {
+    const session = this.session();
+    const orders = await this.opts.broker.listOpenOrders(session.env);
+    this.checkSession(session);
+    return { env: session.env, orders: orders.map(order => {
+      const id = requiredText(order['id']);
+      const client = typeof order['client_order_id'] === 'string' ? order['client_order_id'] : undefined;
+      return { ...order, orderId: this.findOrder(session.env, id, client)?.orderId ?? id };
+    }) };
+  }
+
+  public async cancelActiveOrder(orderId: string): Promise<void> {
+    const env = this.env;
+    const row = [...this.journalOrders(env)].find(item => item['order_id'] === orderId);
+    const alpacaId = row?.['active_alpaca_order_id'];
+    if (typeof alpacaId !== 'string') {
+      const session = this.session();
+      const orders = await this.opts.broker.listOpenOrders(env);
+      this.checkSession(session);
+      if (!orders.some(item => item['id'] === orderId)) throw new ExecutionError(404, 'ACTIVE_ORDER_NOT_FOUND');
+    }
+    const stop = this.walkerRegistry.get(orderId);
+    this.walkerRegistry.delete(orderId);
+    stop?.();
+    await this.opts.broker.cancelOrder(env, typeof alpacaId === 'string' ? alpacaId : orderId);
+  }
+
+  private stopAll(registry: Map<string, () => void>): void {
+    const stops = [...registry.values()];
+    registry.clear();
+    for (const stop of stops) {
+      try { stop(); } catch { /* Continue stopping the remaining workers. */ }
+    }
+  }
+
+  public triggerKillSwitch() {
+    if (this.killTask !== undefined) return this.killTask;
+    const env = this.env;
+    this.kill = true;
+    this.killVersion++;
+    this.armed = false;
+    this.stopAll(this.walkerRegistry);
+    this.stopAll(this.watcherRegistry);
+    this.publish(this.health());
+    const inFlight = [...this.inFlight];
+    const sweep = this.opts.broker.cancelAllOrders(env);
+    const task = (inFlight.length === 0 ? sweep : Promise.allSettled([sweep, ...inFlight])
+      .then(() => this.opts.broker.cancelAllOrders(env)))
+      .then(results => {
+        if (results.some(item => typeof item['status'] !== 'number' || item['status'] < 200 || item['status'] >= 300)) {
+          throw new ExecutionError(502, 'ALPACA_KILL_SWITCH_INCOMPLETE');
+        }
+        return { env, results };
+      }).finally(() => { this.killTask = undefined; });
+    this.killTask = task;
+    return task;
+  }
+
+  public reportWalkerTick(event: Omit<Extract<ExecWsEventDto, { type: 'walker_tick' }>, 'type' | 'occurredAtUtcMs'>): void {
+    if (this.kill || !this.walkerRegistry.has(event.orderId)) return;
+    this.publish({ ...event, type: 'walker_tick', occurredAtUtcMs: this.now() });
+  }
+
+  public reportRuleTrigger(ruleId: string, branch: 'TP' | 'SL' | 'STRUCTURAL', preview: DryRunPreviewResponseDto | null): boolean {
+    if (this.kill) return false;
+    const rule = this.getRule(ruleId);
+    const strategyId = requiredText(rule['strategy_id']);
+    if (preview !== null && (preview.env !== this.env || preview.strategyId !== strategyId)) {
+      throw new ExecutionError(409, 'RULE_PREVIEW_MISMATCH');
+    }
+    const timestamp = this.now();
+    if (!this.opts.journal.claimRuleTriggerAtomic(this.env, ruleId, branch, timestamp)) return false;
+    this.publish({ type: 'rule_triggered', env: this.env, occurredAtUtcMs: timestamp, ruleId, strategyId, branch, preview });
+    return true;
+  }
+
+  public listRules() { return { env: this.env, rules: this.opts.journal.listRules(this.env) }; }
+  public getRule(ruleId: string) {
+    const rule = this.opts.journal.getRule(this.env, ruleId);
+    if (rule === undefined) throw new ExecutionError(404, 'RULE_NOT_FOUND');
+    return rule;
+  }
+  public async upsertRule(rule: SyntheticRuleDto, mode: 'create' | 'update') {
+    const session = this.session();
+    this.checkIntentEnv(session, rule.env);
+    if (this.opts.journal.getStrategy(session.env, rule.strategyId) === undefined) {
+      const combo = await this.getCombo(session, rule.strategyId);
+      this.saveCombo(session.env, combo, combo.label ?? null, combo.entryNetPriceSigned);
+    }
+    this.checkSession(session);
+    const previous = this.opts.journal.getRule(session.env, rule.ruleId);
+    if (mode === 'create' && previous !== undefined) throw new ExecutionError(409, 'RULE_ALREADY_EXISTS');
+    if (mode === 'update' && previous === undefined) throw new ExecutionError(404, 'RULE_NOT_FOUND');
+    if (previous?.['triggered_branch'] != null) throw new ExecutionError(409, 'RULE_ALREADY_TRIGGERED');
+    this.opts.journal.upsertRule(rule, this.now());
+    return this.getRule(rule.ruleId);
+  }
+  public deleteRule(ruleId: string): void {
+    if (!this.opts.journal.deleteRule(this.env, ruleId)) throw new ExecutionError(404, 'RULE_NOT_FOUND');
+  }
+  public getJournal(limit: number, offset: number) {
+    return { env: this.env, ...this.opts.journal.listJournal(this.env, { limit, offset }) };
+  }
+}
+
+export function createDefaultExecutionService(env: NodeJS.ProcessEnv,
+  runtime: Pick<OpraQuoteProvider, 'getSnapshot'>): ExecutionService | undefined {
+  if (![env['ALPACA_PAPER_KEY_ID'], env['ALPACA_LIVE_KEY_ID']].some(value => value?.trim())) return undefined;
+  const config = loadAlpacaConfig(env);
+  const tokenEnvName = TRADIER_LIVE_TOKEN_ENV_NAMES.find(name => Boolean(env[name]?.trim())) ?? null;
+  const accessToken = tokenEnvName === null ? null : env[tokenEnvName]?.trim() ?? null;
+  const sandbox = env['TRADIER_ENV']?.trim().toLowerCase() === 'sandbox'
+    || env['TRADIER_USE_SANDBOX']?.trim().toLowerCase() === 'true';
+  const provider = createMarketRuntimeOpraQuoteProvider(runtime, { config: {
+    configured: accessToken !== null && !sandbox, accessToken, tokenEnvName, apiEnv: sandbox ? 'sandbox' : 'prod',
+    wsBaseUrl: TRADIER_WS_BASE, restBaseUrl: TRADIER_PROD_REST_BASE, tokenIsGeneric: false, sandboxFallbackAllowed: false,
+  } });
+  return new ExecutionService({ config, pricing: new AlpacaPricingService(provider),
+    broker: new AlpacaBrokerClient(config), journal: new JournalStore(config.sqlitePath), closeJournal: true });
+}

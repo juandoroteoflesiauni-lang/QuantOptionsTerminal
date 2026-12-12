@@ -164,6 +164,7 @@ export default defineConfig({
       port: 5173,
     },
     proxy: {
+      '/ws/exec': { target: 'ws://127.0.0.1:8787', ws: true },
       '/api': {
         target: 'http://127.0.0.1:8787',
         changeOrigin: true,

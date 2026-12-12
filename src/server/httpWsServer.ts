@@ -72,6 +72,9 @@ import { loadOratsClientConfigFromEnv } from './oratsHybridClient.js';
 import { probeFmpPlans } from './fmpPlanProbe.js';
 import { collectBrokerSecretsFromEnv } from './primaryRofexLoader.js';
 import { redactSecrets } from './runtimeCache.js';
+import { createDefaultExecutionService } from './execution/executionService.js';
+import type { ExecutionService } from './execution/executionService.js';
+import { EXECUTION_API_PREFIX, routeExecution } from './execution/executionRouter.js';
 import {
   WS_BACKPRESSURE_CLOSE_CODE,
   computeOrderBookSignature,
@@ -90,6 +93,7 @@ import {
 const LOCALHOST_ORIGIN_PATTERN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 
 export interface HttpWsServerOptions {
+  readonly executionService?: ExecutionService;
   readonly runtime?: MarketRuntime;
   readonly arRuntime?: ArgentinaMarketRuntime;
   readonly ggalRuntime?: GgalSpecialistRuntime;
@@ -470,6 +474,7 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
   });
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 8787;
+  const executionService = options.executionService ?? createDefaultExecutionService(effectiveEnv, runtime);
   const startRuntimeWs = options.startRuntimeWs ?? false;
   const enableBackgroundWarmup = options.enableBackgroundWarmup ?? false;
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 20_000;
@@ -839,6 +844,20 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     applyCorsHeaders(req, res);
+    const executionUrl = URL.parse(req.url ?? '/', 'http://localhost');
+    if (executionUrl?.pathname.startsWith(EXECUTION_API_PREFIX) === true) {
+      const origin = req.headers.origin;
+      if (origin !== undefined && !LOCALHOST_ORIGIN_PATTERN.test(origin) && !allowedOrigins.has(origin.toLowerCase())) {
+        sendJson(res, 403, { code: 'EXECUTION_ORIGIN_FORBIDDEN' });
+        return;
+      }
+      if (origin !== undefined && allowedOrigins.has(origin.toLowerCase())) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        appendVaryHeader(res, 'Origin');
+      }
+      await routeExecution(req, res, executionUrl, executionService);
+      return;
+    }
 
     if (req.method === 'OPTIONS') {
       res.statusCode = 204;
@@ -1528,6 +1547,19 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
     perMessageDeflate: false,
   });
 
+  const executionWss = new WebSocketServer({ noServer: true, path: '/ws/exec', perMessageDeflate: false, maxPayload: 4096 });
+  executionWss.on('error', () => { /* The upgrade handler sends a generic error. */ });
+  executionWss.on('connection', ws => {
+    ws.on('error', () => { ws.terminate(); });
+    if (executionService === undefined) { ws.close(1013, 'execution_unavailable'); return; }
+    const unsubscribe = executionService.subscribe(event => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (ws.bufferedAmount > 1_048_576) { ws.terminate(); return; }
+      ws.send(JSON.stringify(event));
+    });
+    ws.once('close', unsubscribe);
+  });
+
   wss.on('error', (err) => {
     if (isBenignSocketError(err)) return;
     console.warn(`[ws] server error: ${err.message}`);
@@ -1548,7 +1580,7 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
       upgradeSocket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
       return;
     }
-    if (pathname !== '/ws') {
+    if (pathname !== '/ws' && pathname !== '/ws/exec') {
       upgradeSocket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
     }
@@ -1568,8 +1600,9 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
       }
     }
     try {
-      wss.handleUpgrade(request, upgradeSocket, head, (ws) => {
-        wss.emit('connection', ws, request);
+      const target = pathname === '/ws/exec' ? executionWss : wss;
+      target.handleUpgrade(request, upgradeSocket, head, (ws) => {
+        target.emit('connection', ws, request);
       });
     } catch {
       if (upgradeSocket.writable) {
@@ -1897,6 +1930,7 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
       }, heartbeatIntervalMs);
       heartbeatTimer.unref();
 
+      executionService?.start();
       if (startRuntimeWs) {
         await runtime.startWs();
       }
@@ -1950,6 +1984,9 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
           resolveWss();
         });
       });
+      for (const client of executionWss.clients) client.terminate();
+      await new Promise<void>(resolveExecution => { executionWss.close(() => { resolveExecution(); }); });
+      await executionService?.close();
       await new Promise<void>((resolveHttp) => {
         httpServer.close(() => {
           resolveHttp();
