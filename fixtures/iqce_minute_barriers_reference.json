@@ -1,0 +1,386 @@
+[
+  {
+    "name": "upper_before_lower",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.02,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913580,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": 1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 102,
+        "low": 100,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913460,
+        "open": 100,
+        "high": 101,
+        "low": 98,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913520,
+        "open": 100,
+        "high": 105,
+        "low": 97,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": 1,
+      "status": "RESOLVED",
+      "resolutionTime": 1735913460,
+      "mfe": 5.0,
+      "mae": -3.0,
+      "timeToMfe": 180,
+      "timeToMae": 180,
+      "timeToTarget": 60,
+      "lower": 98.0,
+      "upper": 102.0
+    }
+  },
+  {
+    "name": "short_target",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.02,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913580,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": -1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 101,
+        "low": 98,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913460,
+        "open": 100,
+        "high": 103,
+        "low": 97,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913520,
+        "open": 100,
+        "high": 102,
+        "low": 98,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": -1,
+      "status": "RESOLVED",
+      "resolutionTime": 1735913460,
+      "mfe": 3.0,
+      "mae": -3.0,
+      "timeToMfe": 120,
+      "timeToMae": 120,
+      "timeToTarget": 60,
+      "lower": 98.0,
+      "upper": 102.0
+    }
+  },
+  {
+    "name": "same_minute",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.02,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913580,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": 1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 103,
+        "low": 97,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913460,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913520,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": null,
+      "status": "DOUBLE_TOUCH",
+      "resolutionTime": 1735913460,
+      "mfe": 3.0,
+      "mae": -3.0,
+      "timeToMfe": 60,
+      "timeToMae": 60,
+      "timeToTarget": null,
+      "lower": 98.0,
+      "upper": 102.0
+    }
+  },
+  {
+    "name": "timeout_exact_close",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.02,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913580,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": 1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913460,
+        "open": 100,
+        "high": 100,
+        "low": 100,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913520,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": 0,
+      "status": "RESOLVED",
+      "resolutionTime": 1735913580,
+      "mfe": 1.0,
+      "mae": -1.0,
+      "timeToMfe": 60,
+      "timeToMae": 60,
+      "timeToTarget": null,
+      "lower": 98.0,
+      "upper": 102.0
+    }
+  },
+  {
+    "name": "gap",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.02,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913580,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": 1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913520,
+        "open": 100,
+        "high": 104,
+        "low": 97,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": null,
+      "status": "INCOMPLETE",
+      "resolutionTime": null,
+      "mfe": null,
+      "mae": null,
+      "timeToMfe": null,
+      "timeToMae": null,
+      "timeToTarget": null,
+      "lower": 98.0,
+      "upper": 102.0
+    }
+  },
+  {
+    "name": "truncated",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.02,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913580,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": -1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": null,
+      "status": "INCOMPLETE",
+      "resolutionTime": null,
+      "mfe": null,
+      "mae": null,
+      "timeToMfe": null,
+      "timeToMae": null,
+      "timeToTarget": null,
+      "lower": 98.0,
+      "upper": 102.0
+    }
+  },
+  {
+    "name": "expires_after_session",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.02,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913520,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": 1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913460,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913520,
+        "open": 100,
+        "high": 103,
+        "low": 97,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": null,
+      "status": "INCOMPLETE",
+      "resolutionTime": null,
+      "mfe": null,
+      "mae": null,
+      "timeToMfe": null,
+      "timeToMae": null,
+      "timeToTarget": null,
+      "lower": 98.0,
+      "upper": 102.0
+    }
+  },
+  {
+    "name": "invalid_zero_sigma",
+    "request": {
+      "decisionTime": 1735913400,
+      "entry": 100,
+      "volatility": 0.0,
+      "horizonSeconds": 180,
+      "sessionClose": 1735913580,
+      "upperMultiplier": 1,
+      "lowerMultiplier": 1,
+      "side": 1
+    },
+    "bars": [
+      {
+        "time": 1735913400,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913460,
+        "open": 100,
+        "high": 101,
+        "low": 99,
+        "close": 100,
+        "volume": 10
+      },
+      {
+        "time": 1735913520,
+        "open": 100,
+        "high": 103,
+        "low": 97,
+        "close": 100,
+        "volume": 10
+      }
+    ],
+    "expected": {
+      "outcome": null,
+      "status": "INVALID",
+      "resolutionTime": null,
+      "mfe": null,
+      "mae": null,
+      "timeToMfe": null,
+      "timeToMae": null,
+      "timeToTarget": null,
+      "lower": 100.0,
+      "upper": 100.0
+    }
+  }
+]
