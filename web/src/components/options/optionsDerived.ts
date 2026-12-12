@@ -1158,22 +1158,18 @@ export function computeBuilderAnalytics(
    ============================================================================ */
 
 type ArContractWithExtras = ArOptionContractDto & {
-  readonly bidSize?: number | null;
-  readonly askSize?: number | null;
-  readonly changePct?: number | null;
   readonly theoreticalPrice?: number | null;
   readonly volumeArs?: number | null;
-};
-
-type ArExpiryWithExtras = ArOptionExpiryDto & {
-  readonly maxPainStrike?: number | null;
-  readonly maxPainDistPct?: number | null;
 };
 
 export interface ChainExpirySummary {
   readonly formattedDate: string;
   readonly isOperating: boolean;
-  readonly statusText: 'Operando' | 'Cierre EOD';
+  readonly statusText: 'Operando' | 'Cierre EOD' | 'Diferido 20 min' | 'Cobertura parcial' | 'Sin datos';
+  readonly volumePartial: boolean;
+  readonly oiPartial: boolean;
+  readonly turnoverEstimated: boolean;
+  readonly turnoverPartial: boolean;
   readonly callLots: number;
   readonly putLots: number;
   readonly totalLots: number;
@@ -1192,6 +1188,12 @@ export interface ChainExpirySummary {
 }
 
 export interface EnrichedChainRow {
+  readonly callPresent: boolean;
+  readonly putPresent: boolean;
+  readonly callTradeLast: number;
+  readonly putTradeLast: number;
+  readonly callMark: number;
+  readonly putMark: number;
   readonly row: OptionChainRow;
   readonly callBidSize: number;
   readonly callAskSize: number;
@@ -1323,6 +1325,20 @@ export function computeMaxPainFromRows(
   return { maxPainStrike: bestStrike, maxPainDistPct };
 }
 
+const nonNegative = (value: unknown): number => {
+  const number = toFiniteOrNaN(value);
+  return number >= 0 ? number : Number.NaN;
+};
+
+// Add only reported values. An observed zero is distinct from an empty ledger.
+function subtotal(values: readonly number[]): number {
+  let result = Number.NaN;
+  for (const value of values) {
+    if (Number.isFinite(value)) result = Number.isNaN(result) ? value : result + value;
+  }
+  return toFiniteOrNaN(result);
+}
+
 export function buildEnrichedChainForExpiry(params: {
   readonly exp: OptionExpiryGroup;
   readonly rawExpiry: ArOptionExpiryDto | undefined;
@@ -1336,210 +1352,172 @@ export function buildEnrichedChainForExpiry(params: {
   readonly rows: readonly EnrichedChainRow[];
 } {
   const { exp, rawExpiry, liveOptions, spot, rateDec, holdingsBySymbol, marketStateLabel } = params;
-  const rawCallsBySymbol = new Map<string, ArContractWithExtras>();
-  const rawCallsByStrike = new Map<number, ArContractWithExtras>();
-  const rawPutsBySymbol = new Map<string, ArContractWithExtras>();
-  const rawPutsByStrike = new Map<number, ArContractWithExtras>();
-
-  if (rawExpiry) {
-    for (const c of rawExpiry.calls) {
-      const ext = c as ArContractWithExtras;
-      rawCallsBySymbol.set(c.symbol.toUpperCase(), ext);
-      rawCallsByStrike.set(c.strike, ext);
-    }
-    for (const p of rawExpiry.puts) {
-      const ext = p as ArContractWithExtras;
-      rawPutsBySymbol.set(p.symbol.toUpperCase(), ext);
-      rawPutsByStrike.set(p.strike, ext);
-    }
-  }
-
+  const sameTerm = rawExpiry?.expiryCode === exp.id ? rawExpiry : undefined;
+  const calls = new Map(sameTerm?.calls.map(c => [c.strike, c]));
+  const puts = new Map(sameTerm?.puts.map(p => [p.strike, p]));
   const effSpot = Number.isFinite(spot) && spot > 0 ? spot : Number.NaN;
-  const atmIvPct =
-    Number.isFinite(exp.atmIV) && exp.atmIV > 0
-      ? exp.atmIV
-      : Number.isFinite(atmIv(exp.daysToExpiry))
-        ? atmIv(exp.daysToExpiry) * 100
-        : Number.NaN;
-  const atmIvDec = Number.isFinite(atmIvPct) && atmIvPct > 0 ? atmIvPct / 100 : Number.NaN;
-  const effRate = rateDec;
-  const effDivYield =
-    liveOptions !== undefined && Number.isFinite(liveOptions.dividendYield)
-      ? liveOptions.dividendYield
-      : 0;
-  const effExerciseStyle = resolveDefaultExerciseStyle(
-    liveOptions?.underlying ?? '',
-    liveOptions?.market,
-  );
-
-  let callLots = 0;
-  let putLots = 0;
-  let callTurnoverArs = 0;
-  let putTurnoverArs = 0;
-  let totalOi = 0;
-  let bestStrike = Number.NaN;
-  let bestStrikeTotalLots = 0;
-  let bestStrikeCallLots = 0;
-  let bestStrikePutLots = 0;
-
-  const pickRefPrice = (last: number, bid: number, ask: number): number => {
-    if (Number.isFinite(last) && last > 0) return last;
-    if (Number.isFinite(bid) && bid > 0 && Number.isFinite(ask) && ask >= bid) return 0.5 * (bid + ask);
-    if (Number.isFinite(ask) && ask > 0) return ask;
-    if (Number.isFinite(bid) && bid > 0) return bid;
-    return Number.NaN;
+  const atmIvPct = Number.isFinite(exp.atmIV) && exp.atmIV > 0 ? exp.atmIV : Number.NaN;
+  const effExerciseStyle = resolveDefaultExerciseStyle(liveOptions?.underlying ?? '', liveOptions?.market);
+  const theoretical = (contract: ArContractWithExtras | undefined, contractIv: number): number => {
+    if (!contract) return Number.NaN;
+    const provided = nonNegative(contract.theoreticalPrice);
+    if (Number.isFinite(provided)) return provided;
+    const sigma = (Number.isFinite(atmIvPct) ? atmIvPct : contractIv) / 100;
+    return priceOptionCanonical(contract.contractType === 'call' ? 'C' : 'P',
+      effSpot, contract.strike, exp.daysToExpiry, sigma, rateDec, {
+        dividendYield: toFiniteOrNaN(liveOptions?.dividendYield),
+        exerciseStyle: effExerciseStyle,
+      });
   };
 
-  const rows: EnrichedChainRow[] = exp.rows.map((row) => {
-    const rawCall =
-      rawCallsBySymbol.get(row.callTicker.toUpperCase()) ?? rawCallsByStrike.get(row.strike);
-    const rawPut =
-      rawPutsBySymbol.get(row.putTicker.toUpperCase()) ?? rawPutsByStrike.get(row.strike);
-
-    const cLots = Number.isFinite(row.callVolumeLots) && row.callVolumeLots > 0 ? row.callVolumeLots : 0;
-    const pLots = Number.isFinite(row.putVolumeLots) && row.putVolumeLots > 0 ? row.putVolumeLots : 0;
-    callLots += cLots;
-    putLots += pLots;
-
-    const cTurnoverDirect = toFiniteOrNaN(rawCall?.volumeArs);
-    if (Number.isFinite(cTurnoverDirect) && cTurnoverDirect > 0) {
-      callTurnoverArs += cTurnoverDirect;
-    } else if (cLots > 0) {
-      const refPx = pickRefPrice(row.callLast, row.callBid, row.callAsk);
-      if (Number.isFinite(refPx) && refPx > 0) callTurnoverArs += cLots * LOT * refPx;
+  let turnoverEstimated = false;
+  const turnover = (contract: ArContractWithExtras | undefined, lots: number): number => {
+    if (!contract) return Number.NaN;
+    // The BYMA loader constructs volumeArs from a quote except on the BMB bridge.
+    const reported = nonNegative(contract.volumeArs);
+    if (Number.isFinite(reported)) {
+      if (reported > 0 && contract.quoteSource !== 'BMB_HOMEBROKER_BRIDGE') turnoverEstimated = true;
+      return reported;
     }
+    if (lots === 0) return 0;
+    const multiplier = contract.contractMultiplier === undefined
+      ? toFiniteOrNaN(liveOptions?.lotSize) : toFiniteOrNaN(contract.contractMultiplier);
+    if (!Number.isFinite(lots) || !(multiplier > 0)) return Number.NaN;
+    const bid = nonNegative(contract.bid);
+    const ask = nonNegative(contract.ask);
+    const last = nonNegative(contract.last);
+    const mark = nonNegative(contract.mark);
+    let reference = Number.NaN;
+    if (last > 0) reference = last;
+    else if (mark > 0) reference = mark;
+    else if (bid > 0 && ask > 0) reference = bid <= ask ? (bid + ask) / 2 : Number.NaN;
+    else if (bid > 0 || ask > 0) reference = bid > 0 ? bid : ask;
+    const amount = toFiniteOrNaN(lots * multiplier * reference);
+    if (Number.isFinite(amount)) turnoverEstimated = true;
+    return amount;
+  };
 
-    const pTurnoverDirect = toFiniteOrNaN(rawPut?.volumeArs);
-    if (Number.isFinite(pTurnoverDirect) && pTurnoverDirect > 0) {
-      putTurnoverArs += pTurnoverDirect;
-    } else if (pLots > 0) {
-      const refPx = pickRefPrice(row.putLast, row.putBid, row.putAsk);
-      if (Number.isFinite(refPx) && refPx > 0) putTurnoverArs += pLots * LOT * refPx;
+  const cVolume: number[] = [];
+  const pVolume: number[] = [];
+  const cTurnover: number[] = [];
+  const pTurnover: number[] = [];
+  const oi: number[] = [];
+  let peakLots = 0;
+  let leaderIndex = -1;
+  const rows: EnrichedChainRow[] = exp.rows.map((row, index) => {
+    // The adapter assigns an identifier to an absent side. Require the actual
+    // contract from this expiry before using prices, holdings or derived values.
+    const c = calls.get(row.strike);
+    const p = puts.get(row.strike);
+    const call = c?.symbol && c.symbol === row.callTicker && c.expiryCode === exp.id ? c : undefined;
+    const put = p?.symbol && p.symbol === row.putTicker && p.expiryCode === exp.id ? p : undefined;
+    const cLots = call ? nonNegative(row.callVolumeLots) : Number.NaN;
+    const pLots = put ? nonNegative(row.putVolumeLots) : Number.NaN;
+    cVolume.push(cLots);
+    pVolume.push(pLots);
+    cTurnover.push(turnover(call, cLots));
+    pTurnover.push(turnover(put, pLots));
+    oi.push(call ? nonNegative(row.callOpenInterest) : Number.NaN,
+      put ? nonNegative(row.putOpenInterest) : Number.NaN);
+    const rowLots = cLots + pLots;
+    if (rowLots > peakLots) {
+      peakLots = rowLots;
+      leaderIndex = index;
+    } else if (rowLots === peakLots) {
+      leaderIndex = -1;
     }
-
-    if (Number.isFinite(row.callOpenInterest) && row.callOpenInterest > 0) totalOi += row.callOpenInterest;
-    if (Number.isFinite(row.putOpenInterest) && row.putOpenInterest > 0) totalOi += row.putOpenInterest;
-
-    const rowTotalLots = cLots + pLots;
-    if (rowTotalLots > bestStrikeTotalLots) {
-      bestStrikeTotalLots = rowTotalLots;
-      bestStrike = row.strike;
-      bestStrikeCallLots = cLots;
-      bestStrikePutLots = pLots;
-    }
-
-    const callBackendTheo = toFiniteOrNaN(rawCall?.theoreticalPrice);
-    const putBackendTheo = toFiniteOrNaN(rawPut?.theoreticalPrice);
-    const modelSigC = Number.isFinite(atmIvDec)
-      ? atmIvDec
-      : Number.isFinite(row.callIV) && row.callIV > 0
-        ? row.callIV / 100
-        : Number.NaN;
-    const modelSigP = Number.isFinite(atmIvDec)
-      ? atmIvDec
-      : Number.isFinite(row.putIV) && row.putIV > 0
-        ? row.putIV / 100
-        : Number.NaN;
-
-    const callTheoreticalPrice = Number.isFinite(callBackendTheo)
-      ? callBackendTheo
-      : Number.isFinite(effSpot) && Number.isFinite(modelSigC) && exp.daysToExpiry > 0
-        ? priceOptionCanonical('C', effSpot, row.strike, exp.daysToExpiry, modelSigC, effRate, {
-            dividendYield: effDivYield,
-            exerciseStyle: effExerciseStyle,
-          })
-        : Number.NaN;
-    const putTheoreticalPrice = Number.isFinite(putBackendTheo)
-      ? putBackendTheo
-      : Number.isFinite(effSpot) && Number.isFinite(modelSigP) && exp.daysToExpiry > 0
-        ? priceOptionCanonical('P', effSpot, row.strike, exp.daysToExpiry, modelSigP, effRate, {
-            dividendYield: effDivYield,
-            exerciseStyle: effExerciseStyle,
-          })
-        : Number.NaN;
-
-    const callChangeRaw = toFiniteOrNaN(rawCall?.changePct);
-    const callChangePct = Number.isFinite(callChangeRaw) ? callChangeRaw : row.callDeltaPct;
-    const putChangeRaw = toFiniteOrNaN(rawPut?.changePct);
-    const putChangePct = Number.isFinite(putChangeRaw) ? putChangeRaw : row.putDeltaPct;
 
     return {
       row,
-      callBidSize: toFiniteOrNaN(rawCall?.bidSize),
-      callAskSize: toFiniteOrNaN(rawCall?.askSize),
-      callChangePct,
-      callTheoreticalPrice,
-      callHoldings: holdingsBySymbol.get(row.callTicker.toUpperCase()) ?? 0,
-      putBidSize: toFiniteOrNaN(rawPut?.bidSize),
-      putAskSize: toFiniteOrNaN(rawPut?.askSize),
-      putChangePct,
-      putTheoreticalPrice,
-      putHoldings: holdingsBySymbol.get(row.putTicker.toUpperCase()) ?? 0,
+      callPresent: !!call,
+      putPresent: !!put,
+      callTradeLast: nonNegative(call?.last),
+      putTradeLast: nonNegative(put?.last),
+      callMark: nonNegative(call?.mark),
+      putMark: nonNegative(put?.mark),
+      callBidSize: nonNegative(call?.bidSize),
+      callAskSize: nonNegative(call?.askSize),
+      callChangePct: toFiniteOrNaN(call?.changePct),
+      callTheoreticalPrice: theoretical(call, row.callIV),
+      callHoldings: call ? holdingsBySymbol.get(call.symbol.toUpperCase()) ?? 0 : Number.NaN,
+      putBidSize: nonNegative(put?.bidSize),
+      putAskSize: nonNegative(put?.askSize),
+      putChangePct: toFiniteOrNaN(put?.changePct),
+      putTheoreticalPrice: theoretical(put, row.putIV),
+      putHoldings: put ? holdingsBySymbol.get(put.symbol.toUpperCase()) ?? 0 : Number.NaN,
     };
   });
 
-  const totalLots = callLots + putLots;
-  const totalTurnoverArs = callTurnoverArs + putTurnoverArs;
-  const callSharePct =
-    totalLots > 0
-      ? (callLots / totalLots) * 100
-      : totalTurnoverArs > 0
-        ? (callTurnoverArs / totalTurnoverArs) * 100
-        : Number.NaN;
-  const putSharePct = Number.isFinite(callSharePct) ? Math.max(0, 100 - callSharePct) : Number.NaN;
-
+  const callLots = subtotal(cVolume);
+  const putLots = subtotal(pVolume);
+  const totalLots = subtotal([...cVolume, ...pVolume]);
+  const totalOi = subtotal(oi);
+  const callTurnoverArsM = subtotal(cTurnover) / 1_000_000;
+  const putTurnoverArsM = subtotal(pTurnover) / 1_000_000;
+  const volumePartial = Number.isFinite(totalLots) && (cVolume.some(Number.isNaN) || pVolume.some(Number.isNaN));
+  const oiPartial = Number.isFinite(totalOi) && oi.some(Number.isNaN);
+  const turnoverPartial = (Number.isFinite(callTurnoverArsM) || Number.isFinite(putTurnoverArsM)) &&
+    (cTurnover.some(Number.isNaN) || pTurnover.some(Number.isNaN));
+  const callSharePct = !volumePartial && totalLots > 0 ? callLots / totalLots * 100 : Number.NaN;
+  const putSharePct = !volumePartial && totalLots > 0 ? putLots / totalLots * 100 : Number.NaN;
   const band1SigmaAbs =
-    Number.isFinite(effSpot) && Number.isFinite(atmIvDec) && exp.daysToExpiry > 0
-      ? effSpot * atmIvDec * Math.sqrt(exp.daysToExpiry / 365)
+    Number.isFinite(effSpot) && Number.isFinite(atmIvPct) && exp.daysToExpiry > 0
+      ? effSpot * (atmIvPct / 100) * Math.sqrt(exp.daysToExpiry / 365)
       : Number.isFinite(exp.oneSigmaLow) && Number.isFinite(exp.oneSigmaHigh)
         ? 0.5 * (exp.oneSigmaHigh - exp.oneSigmaLow)
         : Number.NaN;
-  const oneSigmaMovePct =
-    Number.isFinite(band1SigmaAbs) && Number.isFinite(effSpot) && effSpot > 0
-      ? (band1SigmaAbs / effSpot) * 100
-      : Number.NaN;
+  const oneSigmaMovePct = band1SigmaAbs / effSpot * 100;
 
-  const rawExpExt = rawExpiry as ArExpiryWithExtras | undefined;
-  const backendMaxPain = toFiniteOrNaN(rawExpExt?.maxPainStrike);
-  const backendMaxPainDist = toFiniteOrNaN(rawExpExt?.maxPainDistPct);
-  const computedMaxPain = computeMaxPainFromRows(exp.rows, effSpot);
-  const maxPainStrike = Number.isFinite(backendMaxPain) ? backendMaxPain : computedMaxPain.maxPainStrike;
-  const maxPainDistPct = Number.isFinite(backendMaxPainDist)
-    ? backendMaxPainDist
-    : computedMaxPain.maxPainDistPct;
+  // A server strike may have been computed using a different spot. Always
+  // express distance against the displayed spot and the selected strike.
+  const providerPain = nonNegative(sameTerm?.maxPainStrike);
+  const maxPainStrike = oiPartial || !(totalOi > 0) ? Number.NaN
+    : providerPain > 0 && rows.some(r => r.row.strike === providerPain)
+      ? providerPain : computeMaxPainFromRows(exp.rows, effSpot).maxPainStrike;
+  const maxPainDistPct = (maxPainStrike - effSpot) / effSpot * 100;
 
   const upperState = marketStateLabel.toUpperCase();
-  const isOperating =
-    liveOptions?.feedStatus === 'LIVE' &&
-    !upperState.includes('EOD') &&
-    !upperState.includes('FIN DE SEMANA') &&
-    !upperState.includes('CERRAD') &&
+  const feed = liveOptions?.feedStatus;
+  const isOperating = feed === 'LIVE' && !upperState.includes('EOD') &&
+    !upperState.includes('FIN DE SEMANA') && !upperState.includes('CERRAD') &&
     !upperState.includes('POST-CIERRE');
+  const statusText = feed === 'PARTIAL' ? 'Cobertura parcial' : feed === 'DIFERIDO_20M' ? 'Diferido 20 min'
+    : !feed || feed === 'NO_DATA' ? 'Sin datos' : isOperating ? 'Operando' : 'Cierre EOD';
 
-  let flowLeaderLabel = 'Sin actividad operada en la ventana';
-  if (bestStrikeTotalLots > 0 && Number.isFinite(bestStrike)) {
-    const callShareLeader = (bestStrikeCallLots / bestStrikeTotalLots) * 100;
-    const putShareLeader = 100 - callShareLeader;
-    flowLeaderLabel = `Base más operada: ${fmtNum(bestStrike, 0)} (${fmtNum(bestStrikeTotalLots, 0)} lotes · ${fmtNum(callShareLeader, 0)}% C / ${fmtNum(putShareLeader, 0)}% P)`;
+  let flowLeaderLabel = 'Base más operada · —';
+  if (!volumePartial && totalLots === 0) flowLeaderLabel = 'Sin actividad operada en la ventana';
+  if (!volumePartial && peakLots > 0) {
+    const leader = rows[leaderIndex]?.row;
+    if (leader) {
+      const callsPct = leader.callVolumeLots / peakLots * 100;
+      const strike = fmtNum(leader.strike, Number.isInteger(leader.strike) ? 0 : 2);
+      flowLeaderLabel = `Base más operada · ${strike} (${fmtNum(peakLots, 0)} lotes · ${fmtNum(callsPct, 0)}% C / ${fmtNum(100 - callsPct, 0)}% P)`;
+    } else {
+      flowLeaderLabel = `Empate en volumen máximo · ${fmtNum(peakLots, 0)} lotes`;
+    }
   }
 
   return {
     summary: {
       formattedDate: formatSpanishExpiryDate(exp.expiryDate, exp.label),
       isOperating,
-      statusText: isOperating ? 'Operando' : 'Cierre EOD',
+      statusText,
       callLots,
       putLots,
       totalLots,
-      callTurnoverArsM: callTurnoverArs > 0 ? callTurnoverArs / 1_000_000 : Number.NaN,
-      putTurnoverArsM: putTurnoverArs > 0 ? putTurnoverArs / 1_000_000 : Number.NaN,
+      callTurnoverArsM,
+      putTurnoverArsM,
+      volumePartial,
+      oiPartial,
+      turnoverPartial,
+      turnoverEstimated,
       callSharePct,
       putSharePct,
       flowLeaderLabel,
       atmIvPct,
       oneSigmaMoveAbs: band1SigmaAbs,
       oneSigmaMovePct,
-      totalOi: totalOi > 0 ? totalOi : Number.NaN,
+      totalOi,
       maxPainStrike,
       maxPainDistPct,
       band1SigmaAbs,

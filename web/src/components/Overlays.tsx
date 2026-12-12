@@ -8,6 +8,7 @@ export interface OrderTicketPreset {
   price: number;
   qty: number;
   instrumentLabel: string;
+  chainContract?: { multiplier: number; currency: 'ARS' | 'USD' };
 }
 
 export const OrderTicketDrawer: React.FC<{
@@ -45,10 +46,13 @@ export const OrderTicketDrawer: React.FC<{
 
   // A planning combo is already the aggregate of all shares and option lots.
   const isCombo = ticker.startsWith('COMBO-');
-  const isOption = !isCombo && ticker.length >= 8 && (ticker.includes('C') || ticker.includes('V'));
-  const multiplier = isOption ? 100 : 1;
-  const grossAmount = price * qty * multiplier;
-  const fees = grossAmount * 0.0058; // 0.58% comisión + derechos BYMA
+  const contract = preset?.chainContract;
+  const usd = contract?.currency === 'USD';
+  const isOption = !!contract || (!isCombo && ticker.length >= 8 && (ticker.includes('C') || ticker.includes('V')));
+  const multiplier = contract ? contract.multiplier : isOption ? 100 : 1;
+  const validSize = Number.isFinite(multiplier) && multiplier > 0;
+  const grossAmount = validSize ? price * qty * multiplier : NaN;
+  const fees = usd ? NaN : grossAmount * 0.0058; // 0.58% comisión + derechos BYMA
   const totalAmount = side === 'Compra' ? grossAmount + fees : grossAmount - fees;
 
   return (
@@ -66,7 +70,7 @@ export const OrderTicketDrawer: React.FC<{
                   Ticket de Orden Simulada
                 </span>
                 <span className="text-[10px] font-mono-num uppercase px-1.5 py-0.5 rounded bg-[#35280F] text-[#F5B544]">
-                  DMA BYMA
+                  {usd ? 'Opciones EE. UU.' : 'DMA BYMA'}
                 </span>
               </div>
               <div className="text-[11px] text-[var(--text-tertiary)] mt-0.5">{label}</div>
@@ -116,6 +120,7 @@ export const OrderTicketDrawer: React.FC<{
               </label>
               <input
                 value={ticker}
+                readOnly={!!contract}
                 onChange={(e) => setTicker(e.target.value.toUpperCase())}
                 className="w-full px-3 py-2 rounded-[8px] bg-[var(--surface-2)] border border-[var(--border-strong)] font-mono-num font-bold text-[var(--text-primary)]"
               />
@@ -168,10 +173,10 @@ export const OrderTicketDrawer: React.FC<{
           <div>
             <div className="flex justify-between text-[11px] mb-1">
               <span className="font-semibold text-[var(--text-secondary)]">
-                Cantidad ({isCombo ? 'Estructuras' : isOption ? 'Lotes × 100 acc.' : 'Nominales'})
+                Cantidad ({isCombo ? 'Estructuras' : isOption ? 'Lotes × ' + fmtNum(multiplier, 0) + ' acc.' : 'Nominales'})
               </span>
               <span className="font-mono-num text-[var(--text-tertiary)]">
-                Poder de compra: $ 45.200.000
+                {contract ? contract.currency : 'Poder de compra: $ 45.200.000'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -201,8 +206,8 @@ export const OrderTicketDrawer: React.FC<{
           {/* Precio Límite con Stepper */}
           <div>
             <div className="flex justify-between text-[11px] mb-1">
-              <span className="font-semibold text-[var(--text-secondary)]">Precio Límite ($ ARS)</span>
-              <span className="font-mono-num text-[#4BA3FF]">Punta actual: $ {fmtNum(price, 2)}</span>
+              <span className="font-semibold text-[var(--text-secondary)]">Precio Límite ({usd ? 'USD' : '$ ARS'})</span>
+              <span className="font-mono-num text-[#4BA3FF]">Punta actual: {usd ? 'USD' : '$'} {fmtNum(contract ? preset?.price : price, 2)}</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -232,9 +237,10 @@ export const OrderTicketDrawer: React.FC<{
           {/* Desglose de Costos e Impacto */}
           <div className="p-3.5 rounded-[10px] bg-[var(--surface-1)] border border-[var(--border-subtle)] space-y-2 font-mono-num text-[12px]">
             <div className="flex justify-between text-[var(--text-secondary)]">
-              <span>Monto Bruto ({isCombo ? `${qty} × estructura` : isOption ? `${qty} lotes × 100` : `${qty} vn`})</span>
-              <span>$ {fmtNum(grossAmount, 2)}</span>
+              <span>Monto Bruto ({isCombo ? `${qty} × estructura` : isOption ? `${qty} lotes × ${fmtNum(multiplier, 0)}` : `${qty} vn`})</span>
+              <span>{usd ? 'USD' : '$'} {fmtNum(grossAmount, 2)}</span>
             </div>
+            {usd ? <p className="text-[var(--text-tertiary)] text-[11px]">Importe bruto en USD. Sin aranceles informados.</p> : <>
             <div className="flex justify-between text-[var(--text-tertiary)] text-[11px]">
               <span>Arancel + Derechos BYMA (0,58 %)</span>
               <span>$ {fmtNum(fees, 2)}</span>
@@ -245,6 +251,7 @@ export const OrderTicketDrawer: React.FC<{
                 $ {fmtNum(totalAmount, 2)}
               </span>
             </div>
+            </>}
           </div>
         </div>
 
@@ -252,6 +259,7 @@ export const OrderTicketDrawer: React.FC<{
         <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2">
           <button
             type="button"
+            disabled={!validSize}
             onClick={() => {
               onSubmitOrder({ ticker, side, qty, price, settlement, orderType });
               onClose();

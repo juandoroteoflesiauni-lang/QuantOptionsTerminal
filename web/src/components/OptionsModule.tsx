@@ -3,7 +3,6 @@ import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   ChevronDown,
   ChevronRight,
-  SlidersHorizontal,
   Plus,
   Trash2,
   Send,
@@ -126,15 +125,12 @@ import {
 } from '../../../src/core/options/verticalSpreads';
 import {
   type BuilderLeg,
-  type EnrichedChainRow,
   type StrategyFamilyId,
   type VisualPayoffCardData,
-  buildEnrichedChainForExpiry,
   buildLiveStrategyCardsAndRows,
   computeBuilderAnalytics,
   builderDaysLeft,
   legBsValue,
-  computeInlineMarkersForRows,
   readOptionHoldingsFromStorage,
   resolveActiveVolAnalyticsSuite,
   resolveExpiryVolSuite,
@@ -164,6 +160,8 @@ import {
 import { validateChainIntegrity } from '../../../src/core/options/chainIntegrity';
 import type { WhatIfOptionLeg } from '../../../src/core/options/whatIfPayoff';
 import { WhatIfPayoffSimulator } from './options/WhatIfPayoffSimulator';
+import { ChainWorkspace } from './options/ChainWorkspace';
+import type { OrderTicketPreset } from './Overlays';
 import { SpreadWorkspace } from './options/SpreadWorkspace';
 import type { SpreadCellMetric } from './options/spreadComparison';
 
@@ -832,13 +830,7 @@ export const OptionsModule: React.FC<{
   favoriteKeys: readonly string[];
   onSelectStock: (ticker: string) => void;
   density: 'densa' | 'normal' | 'comoda';
-  onOpenOrderTicket: (preset: {
-    ticker: string;
-    side: 'Compra' | 'Venta';
-    price: number;
-    qty: number;
-    instrumentLabel: string;
-  }) => void;
+  onOpenOrderTicket: (preset: OrderTicketPreset) => void;
 }> = ({
   planningSession,
   activeSubView,
@@ -944,14 +936,6 @@ export const OptionsModule: React.FC<{
   } | null>(null);
 
   // Estado de Cadena Completa y Armado a Mano
-  const [expandedExpiries, setExpandedExpiries] = useState<Record<string, boolean>>({});
-  const [colMode, setColMode] = useState<'completa' | 'griegas' | 'valortiempo' | 'liquidez'>('completa');
-  const [onlySigmaRange, setOnlySigmaRange] = useState(false);
-  const [sigmaMultiplier, setSigmaMultiplier] = useState<1 | 1.5 | 2>(1);
-  const [quoteClickTarget, setQuoteClickTarget] = useState<'ticket' | 'armado'>('armado');
-  useEffect(() => {
-    setQuoteClickTarget('armado');
-  }, [activeSubView, canonicalUnderlyingKey, selectedExpiryId]);
   const [holdingsRefreshTick, setHoldingsRefreshTick] = useState(0);
   const [book, setBook] = useState<PlanningBook>(() => planningSession.current);
   useEffect(() => { planningSession.current = book; }, [book, planningSession]);
@@ -1858,96 +1842,6 @@ export const OptionsModule: React.FC<{
   const lastSyncUtcSec = liveOptions?.asOfUtcSec ?? usSnapshot?.asOfUtcSec ?? overview?.asOfUtcSec;
   const syncTimeLabel = formatMarketTime(lastSyncUtcSec);
 
-  const chainViews = useMemo(() => {
-    if (activeSubView !== 'cadena') return [];
-    return activeExpiries.map((exp) => {
-      // Pieza 50.3: cada vencimiento se valida contra el spot activo antes de renderizar.
-      const expIntegrity = validateChainIntegrity(exp.rows, displaySpot);
-      const isExpiryChainCorrupt = expIntegrity.reason === 'SCALE_MISMATCH';
-      const rawExpiry = liveOptions?.expiries.find((e) => e.expiryCode === exp.id);
-      const { summary, rows: enrichedRows } = buildEnrichedChainForExpiry({
-        exp,
-        rawExpiry,
-        liveOptions,
-        spot: displaySpot,
-        rateDec: effectiveRateDec,
-        holdingsBySymbol: optionHoldingsMap,
-        marketStateLabel: liveMarket.marketStateLabel,
-      });
-
-      const spotValidForBand = Number.isFinite(displaySpot) && displaySpot > 0;
-      const bandLow =
-        spotValidForBand && Number.isFinite(summary.band1SigmaAbs) && summary.band1SigmaAbs > 0
-          ? displaySpot - sigmaMultiplier * summary.band1SigmaAbs
-          : Number.NaN;
-      const bandHigh =
-        spotValidForBand && Number.isFinite(summary.band1SigmaAbs) && summary.band1SigmaAbs > 0
-          ? displaySpot + sigmaMultiplier * summary.band1SigmaAbs
-          : Number.NaN;
-
-      const isRowInBand = (r: EnrichedChainRow): boolean =>
-        Number.isFinite(bandLow) && Number.isFinite(bandHigh)
-          ? r.row.strike >= bandLow - 1e-9 && r.row.strike <= bandHigh + 1e-9
-          : r.row.inOneSigma;
-
-      const filteredRows = onlySigmaRange ? enrichedRows.filter(isRowInBand) : enrichedRows;
-
-      const { beforeFirst, afterIndex } = computeInlineMarkersForRows({
-        rows: filteredRows,
-        spot: displaySpot,
-        band1SigmaAbs: summary.band1SigmaAbs,
-        sigmaMultiplier,
-        onlySigmaRange,
-      });
-
-      const handleQuoteClick = (
-        e: React.MouseEvent,
-        item: EnrichedChainRow,
-        optType: 'Call' | 'Put',
-        side: 'Compra' | 'Venta',
-        price: number,
-        ticker: string
-      ) => {
-        if (!Number.isFinite(price) || price <= 0) return;
-        setQuoteClickTarget('armado');
-        if (quoteClickTarget === 'armado' || e.shiftKey) {
-          const destination = draftKey(canonicalUnderlyingKey, exp.id);
-          const leg = { ...legFromRow(item.row, optType, side, 10), premium: price };
-          setBook(previous => {
-            const current = previous[destination] ?? initialDraft;
-            return { ...previous, [destination]: reviseStructure(current, {
-              type: 'edit', legs: [...current.legs, leg],
-            }) };
-          });
-          handleSelectExpiry(exp.id);
-          setPanelOpen(true);
-          setRevealPlan(true);
-          onSelectSubView('planificacion');
-          return;
-        }
-        onOpenOrderTicket({
-          ticker,
-          side,
-          price,
-          qty: 10,
-          instrumentLabel: `${optType} ${upperUnderlying} Base ${fmtNum(item.row.strike, 0)} (${exp.id})`,
-        });
-      };
-
-      const callBarPct = Number.isFinite(summary.callSharePct)
-        ? Math.min(100, Math.max(0, summary.callSharePct))
-        : 0;
-      const putBarPct = Number.isFinite(summary.putSharePct)
-        ? Math.min(100, Math.max(0, summary.putSharePct))
-        : 0;
-      return { exp, expIntegrity, isExpiryChainCorrupt, summary, filteredRows, beforeFirst, afterIndex, handleQuoteClick, callBarPct, putBarPct };
-    });
-  }, [
-    activeSubView, activeExpiries, displaySpot, liveOptions, effectiveRateDec, optionHoldingsMap,
-    liveMarket.marketStateLabel, onlySigmaRange, sigmaMultiplier, quoteClickTarget, upperUnderlying,
-    onSelectSubView, onOpenOrderTicket, canonicalUnderlyingKey, initialDraft, handleSelectExpiry,
-  ]);
-
   const builderRows = safeActiveRows;
   const atmBuilderIdx = findAtmIdx(builderRows, displaySpot);
   const addLegFromAtmOffset = (type: 'Call' | 'Put', offset: number) => {
@@ -2274,8 +2168,8 @@ export const OptionsModule: React.FC<{
     </section>
   );
   return (
-    <div className={activeSubView === 'planificacion' ? 'plan-page animate-module'
-      : activeSubView === 'spreads' || activeSubView === 'flujo'
+    <div data-chain={activeSubView === 'cadena' || undefined} className={activeSubView === 'planificacion' ? 'plan-page animate-module'
+      : activeSubView === 'spreads' || activeSubView === 'flujo' || activeSubView === 'cadena'
         ? 'options-compact animate-module' : 'space-y-5 animate-module'}>
       {/* =====================================================================
           1. HEADER DEL ACTIVO SUBYACENTE Y DATOS CLAVE
@@ -2311,7 +2205,7 @@ export const OptionsModule: React.FC<{
               </div>
             </div>
 
-            <div className="flex flex-col">
+            <div className="options-prices flex flex-col">
               <span className="text-[10px] font-mono-num uppercase tracking-wider text-[#787B86]">
                 ÚLTIMO
               </span>
@@ -2339,7 +2233,7 @@ export const OptionsModule: React.FC<{
                     }`}
                   />
                   <span className="underline decoration-dotted underline-offset-4 text-[#D1D4DC]">
-                    {activeSubView === 'flujo' && liveOptions
+                    {(activeSubView === 'flujo' || activeSubView === 'cadena') && liveOptions
                       ? FLOW_FEED_LABELS[liveOptions.feedStatus]
                       : activeSubView === 'spreads' && liveOptions?.feedStatus === 'EOD_CIERRE'
                       ? 'Datos de cierre'
@@ -2347,7 +2241,7 @@ export const OptionsModule: React.FC<{
                   </span>
                   <span className="font-mono-num text-[#6D7282]">{syncTimeLabel}</span>
                   <OptionsHeaderClock market={underlyingMeta.market} symbol={upperUnderlying} />
-                  {(isUsMarket || (activeSubView !== 'spreads' && activeSubView !== 'flujo')) && (
+                  {(isUsMarket || (activeSubView !== 'spreads' && activeSubView !== 'flujo' && activeSubView !== 'cadena')) && (
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
                         usOptionsFeedBadge === 'TRADIER LIVE + ORATS'
@@ -2648,7 +2542,7 @@ export const OptionsModule: React.FC<{
         </div>
 
         {/* Navegación de Opciones */}
-        <div className="pt-2.5 border-t border-[#1E222D] flex items-center justify-between gap-2 overflow-x-auto">
+        <div className="options-tabs pt-2.5 border-t border-[#1E222D] flex items-center justify-between gap-2 overflow-x-auto">
           <div className="flex items-center gap-1.5">
             {subViews.map((sv) => {
               const active = activeSubView === sv.id;
@@ -3083,268 +2977,41 @@ export const OptionsModule: React.FC<{
           5. MÓDULO 4: CADENA COMPLETA DE OPCIONES ("EL TEÓRICO")
           ===================================================================== */}
       {activeSubView === 'cadena' && (
-        <div className="space-y-3">
-          <div className="rounded-[12px] bg-[#111116] border border-[#1C1C24] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 flex-wrap">
-              <button type="button" onClick={() => onSelectStock(canonicalUnderlyingKey)} className="cursor-pointer hover:underline inline-flex items-center gap-1.5 pr-2.5 mr-0.5 border-r border-[#1E222D]">
-                <CompanyLogo ticker={canonicalUnderlyingKey} name={stockName} size="sm" />
-                <span className="font-mono-num text-[12px] font-bold text-[#F3F4F6]">
-                  {upperUnderlying}
-                </span>
-              </button>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] flex items-center gap-1">
-                <SlidersHorizontal className="w-3.5 h-3.5" /> Columnas:
-              </span>
-              {(
-                [
-                  { id: 'completa', label: 'Completa' },
-                  { id: 'griegas', label: 'Griegas (Δ · Γ · Θ · Vega)' },
-                  { id: 'valortiempo', label: 'Valor Tiempo y Paridad' },
-                  { id: 'liquidez', label: 'Volumen e Interés Abierto' },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setColMode(m.id)}
-                  className={`px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors cursor-pointer border ${
-                    colMode === m.id
-                      ? 'bg-[#1A1A23] text-[#F3F4F6] border-[#38BDF8]/60'
-                      : 'text-[#9CA3AF] hover:text-[#F3F4F6] bg-[#0A0A0D] border-[#1C1C24]'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-1 text-[11px] text-[#9CA3AF]">
-                <span className="text-[#9CA3AF] mr-1">Al pulsar una punta</span>
-                <button
-                  type="button"
-                  aria-pressed={quoteClickTarget === 'ticket'}
-                  onClick={() => setQuoteClickTarget('ticket')}
-                  className={`px-2 py-0.5 rounded-[6px] border text-[11px] cursor-pointer transition-colors ${
-                    quoteClickTarget === 'ticket'
-                      ? 'bg-[#1E1E2B] text-[#E5E7EB] border-[#38BDF8]/50 font-semibold'
-                      : 'bg-[#0A0A0D] text-[#6B7280] border-[#1C1C24] hover:text-[#9CA3AF]'
-                  }`}
-                >
-                  Operar próxima punta
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={quoteClickTarget === 'armado'}
-                  onClick={() => setQuoteClickTarget('armado')}
-                  className={`px-2 py-0.5 rounded-[6px] border text-[11px] cursor-pointer transition-colors ${
-                    quoteClickTarget === 'armado'
-                      ? 'bg-[#1E1E2B] text-[#E5E7EB] border-[#38BDF8]/50 font-semibold'
-                      : 'bg-[#0A0A0D] text-[#6B7280] border-[#1C1C24] hover:text-[#9CA3AF]'
-                  }`}
-                >
-                  Agregar pata
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-[12px] text-[#9CA3AF]">
-                <span className="text-[#6B7280]">Banda σ:</span>
-                {([1, 1.5, 2] as const).map((sig) => (
-                  <button
-                    key={sig}
-                    type="button"
-                    onClick={() => {
-                      setSigmaMultiplier(sig);
-                      setOnlySigmaRange(true);
-                    }}
-                    className={`px-2 py-0.5 rounded-[6px] font-mono-num text-[11px] border cursor-pointer transition-colors ${
-                      sigmaMultiplier === sig && onlySigmaRange
-                        ? 'bg-[#1E1E2B] text-[#F3F4F6] border-[#38BDF8]/60 font-semibold'
-                        : 'bg-[#0A0A0D] text-[#9CA3AF] border-[#1C1C24] hover:text-[#F3F4F6]'
-                    }`}
-                  >
-                    ±{sig}σ
-                  </button>
-                ))}
-              </div>
-              <label className="inline-flex items-center gap-2 text-[12px] text-[#9CA3AF] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={onlySigmaRange}
-                  onChange={(e) => setOnlySigmaRange(e.target.checked)}
-                  className="rounded accent-[#38BDF8]"
-                />
-                <span>Solo bases dentro de ±1σ{sigmaMultiplier !== 1 ? ` (activa: ±${sigmaMultiplier}σ)` : ''}</span>
-              </label>
-            </div>
-          </div>
-
-          {activeExpiries.length === 0 ? (
-            <div className="rounded-[12px] bg-[#0A0A0D] border border-[#1C1C24] p-6 text-[13px] text-[#9CA3AF]">
-              Sin vencimientos de opciones cargados para {upperUnderlying}. Esperando cadena del subyacente activo...
-            </div>
-          ) : (
-            chainViews.map(({ exp, expIntegrity, isExpiryChainCorrupt, summary, filteredRows, beforeFirst, afterIndex, handleQuoteClick, callBarPct, putBarPct }) => {
-              const isOpen = expandedExpiries[exp.id] ?? exp.rows.length > 0;
-              return (
-                <div key={exp.id} className="rounded-[12px] bg-[#0A0A0D] border border-[#1C1C24] overflow-hidden">
-                  {/* Encabezado de Vencimiento — 3 Líneas Compactas */}
-                  <div
-                    onClick={() => {
-                      // Pieza 50.2: los stubs pendientes disparan la carga on-demand en
-                      // lugar de expandir una tabla vacía.
-                      if (exp.rows.length === 0) {
-                        handleSelectExpiry(exp.id);
-                        return;
-                      }
-                      setExpandedExpiries((prev) => ({ ...prev, [exp.id]: !isOpen }));
-                    }}
-                    className="px-4 py-3 bg-[#111116] border-b border-[#1C1C24] cursor-pointer hover:bg-[#15151D] space-y-2"
-                  >
-                    {/* Línea 1: Fecha + días + estado */}
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        {isOpen ? (
-                          <ChevronDown className="w-4 h-4 text-[#9CA3AF]" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4 text-[#9CA3AF]" />
-                        )}
-                        <span className="font-bold text-[14px] text-[#F3F4F6] tracking-tight">
-                          {summary.formattedDate} ·{' '}
-                          <span className="font-mono-num text-[#9CA3AF]">{formatDteLabel(exp.daysToExpiry)}</span>
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-medium">
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            summary.isOperating ? 'bg-[#22C55E]' : 'bg-[#6B7280]'
-                          }`}
-                        />
-                        <span className={summary.isOperating ? 'text-[#22C55E]' : 'text-[#9CA3AF]'}>
-                          {summary.statusText}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Línea 2: Dos barras horizontales apiladas CALL / PUT */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-3 text-[11.5px] font-mono-num">
-                        <span className="w-10 text-[10.5px] font-bold tracking-wider text-[#E5C76B] shrink-0">
-                          CALL
-                        </span>
-                        <div className="flex-1 h-1.5 rounded-full bg-[#181822] overflow-hidden">
-                          <div
-                            style={{ width: `${callBarPct}%` }}
-                            className="h-full rounded-full bg-[#E5C76B]"
-                          />
-                        </div>
-                        <span className="text-[#E5E7EB] min-w-[210px] text-right">
-                          {Number.isFinite(summary.callSharePct) ? `${fmtNum(summary.callSharePct, 1)}%` : '—'}
-                          <span className="text-[#6B7280]"> · </span>
-                          {fmtNum(summary.callLots, 0)} lotes
-                          <span className="text-[#6B7280]"> · </span>
-                          {Number.isFinite(summary.callTurnoverArsM)
-                            ? `$${fmtNum(summary.callTurnoverArsM, 1)}M`
-                            : '—'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-3 text-[11.5px] font-mono-num">
-                        <span className="w-10 text-[10.5px] font-bold tracking-wider text-[#B794F4] shrink-0">
-                          PUT
-                        </span>
-                        <div className="flex-1 h-1.5 rounded-full bg-[#181822] overflow-hidden">
-                          <div
-                            style={{ width: `${putBarPct}%` }}
-                            className="h-full rounded-full bg-[#B794F4]"
-                          />
-                        </div>
-                        <span className="text-[#E5E7EB] min-w-[210px] text-right">
-                          {Number.isFinite(summary.putSharePct) ? `${fmtNum(summary.putSharePct, 1)}%` : '—'}
-                          <span className="text-[#6B7280]"> · </span>
-                          {fmtNum(summary.putLots, 0)} lotes
-                          <span className="text-[#6B7280]"> · </span>
-                          {Number.isFinite(summary.putTurnoverArsM)
-                            ? `$${fmtNum(summary.putTurnoverArsM, 1)}M`
-                            : '—'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Línea 3: Resumen de flujo reciente + línea cuantitativa */}
-                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-mono-num text-[#9CA3AF] pt-0.5">
-                      <span className="font-sans text-[#9CA3AF]">{summary.flowLeaderLabel}</span>
-                      <span>
-                        VI <span className="text-[#E5E7EB]">{fmtNum(summary.atmIvPct, 1)}%</span>
-                        {' · '}descuenta{' '}
-                        <span className="text-[#E5E7EB]">
-                          {Number.isFinite(summary.oneSigmaMoveAbs)
-                            ? `±$${fmtNum(summary.oneSigmaMoveAbs, 0)}`
-                            : '—'}
-                        </span>{' '}
-                        ({Number.isFinite(summary.oneSigmaMovePct) ? `${fmtNum(summary.oneSigmaMovePct, 1)}%` : '—'})
-                        {' · '}OI{' '}
-                        <span className="text-[#E5E7EB]">
-                          {Number.isFinite(summary.totalOi) ? fmtNum(summary.totalOi, 0) : '—'}
-                        </span>
-                        {' · '}max pain{' '}
-                        <span className="text-[#E5E7EB]">
-                          {Number.isFinite(summary.maxPainStrike) ? fmtNum(summary.maxPainStrike, 0) : '—'}
-                        </span>{' '}
-                        (
-                        {Number.isFinite(summary.maxPainDistPct)
-                          ? `${summary.maxPainDistPct >= 0 ? '+' : ''}${fmtNum(summary.maxPainDistPct, 1)}%`
-                          : '—'}{' '}
-                        vs spot)
-                      </span>
-                    </div>
-                  </div>
-
-                  {isOpen &&
-                    (isExpiryChainCorrupt ? (
-                      <div className="p-3">
-                        <ChainIntegrityBanner
-                          context={`Cadena ${canonicalUnderlyingKey} ${exp.id}`}
-                          medianStrike={expIntegrity.medianStrike}
-                          spot={displaySpot}
-                          ratio={expIntegrity.ratio}
-                        />
-                      </div>
-                    ) : (
-                      <ModuleLoadErrorBoundary
-                        moduleId="opciones:cadena"
-                        resetKey={`${activeSubView}:${exp.id}`}
-                        variant="options-subview"
-                      >
-                        <React.Suspense
-                          fallback={
-                            <ModuleViewFallback
-                              moduleId="opciones:cadena"
-                              variant="options-subview"
-                            />
-                          }
-                        >
-                          <LazyVirtualizedOptionChainTable.Component
-                            filteredRows={filteredRows}
-                            beforeFirst={beforeFirst}
-                            afterIndex={afterIndex}
-                            colMode={colMode}
-                            density={density}
-                            sigmaMultiplier={sigmaMultiplier}
-                            displaySpot={displaySpot}
-                            daysToExpiry={exp.daysToExpiry}
-                            effectiveRateDec={effectiveRateDec}
-                            onQuoteClick={handleQuoteClick}
-                          />
-                        </React.Suspense>
-                      </ModuleLoadErrorBoundary>
-                    ))}
-                </div>
-              );
-            })
-          )}
-        </div>
+        <ChainWorkspace
+          key={canonicalUnderlyingKey + ':' + selectedExpiryCode + (liveOptions?.feedStatus === 'NO_DATA' ? ':offline' : '')}
+          instrument={canonicalUnderlyingKey} currency={isUsMarket ? 'USD' : 'ARS'}
+          options={liveOptions} active={activeExpiry} expiries={activeExpiries}
+          spot={displaySpot} rate={effectiveRateDec} holdings={optionHoldingsMap}
+          marketState={liveMarket.marketStateLabel} density={density} loading={loadingOptionExpiries}
+          Table={LazyVirtualizedOptionChainTable.Component} IntegrityBanner={ChainIntegrityBanner}
+          onSelectExpiry={handleSelectExpiry}
+          onQuote={(expiry, item, type, side, price, ticker, trade) => {
+            if (trade) {
+              const raw = liveOptions?.expiries.find(e => e.expiryCode === expiry);
+              const contracts = type === 'Call' ? raw?.calls : raw?.puts;
+              const contract = contracts?.find(c => c.symbol === ticker && c.strike === item.row.strike);
+              if (!contract) return;
+              onOpenOrderTicket({
+                ticker, side, price, qty: 10,
+                instrumentLabel: type + ' ' + upperUnderlying + ' Base ' + fmtNum(item.row.strike) + ' (' + expiry + ')',
+                chainContract: { multiplier: contract.contractMultiplier ?? contractMultiplier, currency: isUsMarket ? 'USD' : 'ARS' },
+              });
+              return;
+            }
+            const destination = draftKey(canonicalUnderlyingKey, expiry);
+            const leg = { ...legFromRow(item.row, type, side, 10), premium: price };
+            setBook(previous => {
+              const current = previous[destination] ?? initialDraft;
+              return { ...previous, [destination]: reviseStructure(current, {
+                type: 'edit', legs: [...current.legs, leg],
+              }) };
+            });
+            handleSelectExpiry(expiry);
+            setPanelOpen(true);
+            setRevealPlan(true);
+            onSelectSubView('planificacion');
+          }}
+        />
       )}
 
       {/* Volatilidad */}
