@@ -31,22 +31,21 @@ def make_bars(start, step, count):
     return bars
 
 
-def viewport(width, height, rail, pixel_ratio=1):
+def viewport(width, height, pixel_ratio=1):
     return {
         "width": width, "height": height, "deviceScaleFactor": pixel_ratio,
-        "marketHeader": 44, "rail": rail,
-        "chartWidth": width - rail, "chartHeight": height - 44,
+        "chartWidth": width, "chartHeight": height,
     }
 
 
 stamp = datetime(2026, 5, 26, 19, 45, tzinfo=timezone.utc)
 fixture = {
     "viewports": [
-        viewport(1280, 800, 56),
-        viewport(1440, 900, 56),
-        viewport(1920, 1080, 56),
-        viewport(720, 450, 56, 2),
-        viewport(390, 844, 42),
+        viewport(1280, 800),
+        viewport(1440, 900),
+        viewport(1920, 1080),
+        viewport(720, 450, 2),
+        viewport(390, 844),
     ],
     "asOfUtcSec": int(stamp.timestamp()),
     "utcTime": stamp.strftime("%H:%M:%S UTC"),

@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Home,
+  X,
   Landmark,
   Globe,
   Activity,
@@ -221,14 +222,17 @@ const EMPTY_TICK_FLASHES: Readonly<Record<string, 'up' | 'down' | null>> = Objec
 export default function App() {
   // Estado principal de navegación
   const [activePage, setActivePage] = useState<PageId>('acciones');
-  const [immersiveStart, setImmersiveStart] = useState(true);
+  const [chartNavOpen, setChartNavOpen] = useState(false);
+  const chartNavRef = useRef<HTMLDialogElement>(null);
+  const isChartFirstStockDetail = activePage === 'acciones';
   const [monitorPanel, setMonitorPanel] = useState<MonitorSubPanel>('acciones');
   const [optionsSubView, setOptionsSubView] = useState<OptionsSubView>('estrategias');
   const [selectedTicker, setSelectedTicker] = useState<string>('AR:GGAL');
   const [selectedOptionsUnderlying, setSelectedOptionsUnderlying] = useState<string>('GGAL');
 
   // Estado de Shell y Diseño
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [moduleRailCollapsed, setSidebarCollapsed] = useState(true);
+  const sidebarCollapsed = !isChartFirstStockDetail && moduleRailCollapsed;
   const [monitorGroupOpen, setMonitorGroupOpen] = useState(true);
   const [optionsGroupOpen, setOptionsGroupOpen] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -342,6 +346,7 @@ export default function App() {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setChartNavOpen(false);
         setCommandOpen((v) => !v);
         return;
       }
@@ -349,22 +354,25 @@ export default function App() {
 
       if (e.key === '/') {
         e.preventDefault();
+        setChartNavOpen(false);
         setCommandOpen(true);
       } else if (e.key.toLowerCase() === 'n') {
         e.preventDefault();
+        setChartNavOpen(false);
         setOrderDrawerOpen(true);
       } else if (e.key === '[') {
         e.preventDefault();
-        setImmersiveStart(false);
-        setSidebarCollapsed((v) => !v);
+        if (isChartFirstStockDetail) setChartNavOpen(v => !v);
+        else setSidebarCollapsed(v => !v);
       } else if (e.key === '?') {
         e.preventDefault();
+        setChartNavOpen(false);
         setShortcutsOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [commandOpen]);
+  }, [commandOpen, isChartFirstStockDetail]);
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -398,7 +406,7 @@ export default function App() {
   }, []);
 
   const handleToggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
-  const handleOpenCommandPalette = useCallback(() => setCommandOpen(true), []);
+  const handleOpenCommandPalette = useCallback(() => { setChartNavOpen(false); setCommandOpen(true); }, []);
   const handleOpenAlerts = useCallback(() => setActivePage('alertas'), []);
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleToggleTheme = useCallback(() => setTheme((t) => t === 'dark' ? 'light' : 'dark'), []);
@@ -452,50 +460,22 @@ export default function App() {
     alertas: 'Centro de Alertas Cuantitativas',
   };
 
-  const isChartFirstStockDetail = activePage === 'acciones';
-  const prevPageRef = useRef<PageId>(activePage);
   useEffect(() => {
-    if (activePage === 'acciones' && prevPageRef.current !== 'acciones') {
-      setSidebarCollapsed(true);
+    if (!isChartFirstStockDetail) {
+      setChartNavOpen(false);
+      return;
     }
-    if (activePage !== 'acciones') setImmersiveStart(false);
-    prevPageRef.current = activePage;
-  }, [activePage]);
+    const dialog = chartNavRef.current;
+    if (!chartNavOpen || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [chartNavOpen, isChartFirstStockDetail]);
 
-  return (
-    <div
-      className={`${
-        isChartFirstStockDetail ? 'qot-terminal qot-app-chart' : 'min-h-screen'
-      } flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]`}
-      data-immersive={isChartFirstStockDetail && immersiveStart}
-    >
-      <a href="#qot-main" className="qot-skip-link">Ir al contenido principal</a>
-      {/* BARRA SUPERIOR DE MERCADO CON MARQUEE INFINITO (`MarketTickerBar`) */}
-      <MarketTickerBar
-        sidebarCollapsed={sidebarCollapsed}
-        onToggleSidebar={handleToggleSidebar}
-        onSelectTicker={handleSelectStockDetail}
-        onOpenCommandPalette={handleOpenCommandPalette}
-        onOpenAlerts={handleOpenAlerts}
-        hasUnreadAlerts={alerts.some((a) => a.status === 'Disparada')}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        onOpenShortcuts={handleOpenShortcuts}
-      />
-
-
-      {/* CUERPO PRINCIPAL: SIDEBAR (232 px / 64 px / 48 px rail en Detalle de Acción) + CONTENIDO */}
-      <div className={`flex-1 flex min-h-0 ${isChartFirstStockDetail ? 'overflow-hidden' : ''}`}>
+  const navigation = (
         <aside
           data-collapsed={sidebarCollapsed}
           className={`qot-main-nav ${
-            isChartFirstStockDetail
-              ? sidebarCollapsed
-                ? 'w-[54px]'
-                : 'w-[210px]'
-              : sidebarCollapsed
-                ? 'w-[64px]'
-                : 'w-[232px]'
+            sidebarCollapsed ? 'w-[64px]' : 'w-[232px]'
           } shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col justify-between ${
             isChartFirstStockDetail ? 'p-1.5 overflow-y-auto' : 'p-2.5'
           } transition-all duration-200 select-none`}
@@ -615,7 +595,7 @@ export default function App() {
               {/* Detalle de Acción */}
               <button
                 type="button"
-                onClick={() => setActivePage('acciones')}
+                onClick={() => { setChartNavOpen(false); setActivePage('acciones'); }}
                 aria-label="Detalle de acción"
                 aria-current={activePage === 'acciones' ? 'page' : undefined}
                 {...SIDEBAR_PREFETCH.acciones}
@@ -775,6 +755,45 @@ export default function App() {
             </nav>
           </div>
         </aside>
+  );
+
+  return (
+    <div
+      className={`${
+        isChartFirstStockDetail ? 'qot-terminal qot-app-chart' : 'min-h-screen'
+      } flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]`}
+      data-immersive={isChartFirstStockDetail}
+    >
+      <a href="#qot-main" className="qot-skip-link">Ir al contenido principal</a>
+      {/* BARRA SUPERIOR DE MERCADO CON MARQUEE INFINITO (`MarketTickerBar`) */}
+      <MarketTickerBar
+        chartActive={isChartFirstStockDetail}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={handleToggleSidebar}
+        onSelectTicker={handleSelectStockDetail}
+        onOpenCommandPalette={handleOpenCommandPalette}
+        onOpenAlerts={handleOpenAlerts}
+        hasUnreadAlerts={alerts.some((a) => a.status === 'Disparada')}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onOpenShortcuts={handleOpenShortcuts}
+      />
+
+
+      {/* CUERPO PRINCIPAL: NAVEGACIÓN (flotante en Detalle de acción) + CONTENIDO */}
+      <div className={`flex-1 flex min-h-0 ${isChartFirstStockDetail ? 'overflow-hidden' : ''}`}>
+        {isChartFirstStockDetail ? (
+          <dialog ref={chartNavRef} id="qot-navigation" className="qot-chart-navigation" aria-label="Navegación"
+            onCancel={() => setChartNavOpen(false)}
+            onClick={event => { if (event.target === event.currentTarget) setChartNavOpen(false); }}>
+            <div className="qot-nav-heading">
+              <span>Terminal</span>
+              <button type="button" className="qot-control" aria-label="Cerrar navegación"
+                onClick={() => setChartNavOpen(false)}><X size={16} /></button>
+            </div>
+            {navigation}
+          </dialog>
+        ) : navigation}
 
         {/* CONTENIDO CENTRAL (Chart-First 100% viewport en Detalle de Acción; max-width 1680 px en el resto) */}
         <main
@@ -846,7 +865,9 @@ export default function App() {
 
                     {activePage === 'acciones' && (
                       <LazyStockDetailView.Component
-                        onShowNavigation={immersiveStart ? () => setImmersiveStart(false) : undefined}
+                        onShowNavigation={() => setChartNavOpen(true)}
+                        navigationOpen={chartNavOpen}
+                        onToggleTheme={handleToggleTheme}
                         ticker={selectedTicker}
                         onSelectTicker={handleSelectStockDetail}
                         selectorOpen={commandOpen}

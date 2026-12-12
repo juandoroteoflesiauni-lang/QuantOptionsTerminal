@@ -1,0 +1,80 @@
+{
+  "timeline": [
+    {
+      "age": 0,
+      "start": 1779811200000,
+      "before": 1779811799999,
+      "boundary": 1779811800000
+    },
+    {
+      "age": 425000,
+      "start": 1779811200000,
+      "before": 1779811374999,
+      "boundary": 1779811375000
+    }
+  ],
+  "base": {
+    "asOfUtcSec": 1779811200,
+    "status": "OK",
+    "feedMode": "EOD_CIERRE",
+    "marketContext": {
+      "unifiedQuotes": []
+    },
+    "envelope": {
+      "snapshot": {
+        "metrics": {
+          "spot": 592.25
+        }
+      }
+    }
+  },
+  "surface": {
+    "status": "OK",
+    "asOfUtcSec": 1779811200,
+    "cacheState": "MISS",
+    "stale": false,
+    "surface": {
+      "status": "OPERATIONAL",
+      "source": "ORATS_DELAYED_CORE",
+      "iv30d": 0.212
+    }
+  },
+  "routes": [
+    [
+      "/api/us/vol-surface?symbol=SPY",
+      "/api/snapshot?symbol=SPY&timeframe=5m&prefetch=0"
+    ],
+    [
+      "/api/us/vol-surface?symbol=GGAL",
+      "/api/snapshot?symbol=GGAL&timeframe=5m&prefetch=0"
+    ]
+  ],
+  "excluded": [
+    "AR:GGAL",
+    "AR:NVDA",
+    "GGAL",
+    ""
+  ],
+  "failedSnapshots": [
+    {
+      "status": 200,
+      "symbol": "QQQ"
+    },
+    {
+      "status": 503,
+      "symbol": "SPY"
+    }
+  ],
+  "failures": [
+    [
+      "NO_DATA",
+      "UNAVAILABLE",
+      false
+    ],
+    [
+      "PARTIAL",
+      "STALE",
+      true
+    ]
+  ]
+}

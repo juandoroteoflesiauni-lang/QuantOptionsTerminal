@@ -1067,6 +1067,11 @@ export async function requestOptionsUniverse(force = false, signal?: AbortSignal
   }, ['optionsUnderlyings']);
 }
 
+// Share the same ten-minute freshness window with the US Volatility page.
+// A backend cache hit has already consumed part of the window.
+const surfaceFreshUntil = new Map<string, number>();
+const US_SURFACE_TTL_MS = 10 * 60_000;
+
 export async function requestUsVolSurface(
   underlying: string,
   force = false,
@@ -1078,20 +1083,23 @@ export async function requestUsVolSurface(
   const channel = keyed('volSurface', selection.canonicalKey);
   const requestKey = 'us:vol-surface:' + selection.key;
   const status = state.usVolSurfaceStatusBySymbol[selection.key] ?? 'IDLE';
-  if (status === 'OK' && !force) return;
+  if (!force && status === 'OK' && (surfaceFreshUntil.get(selection.key) ?? 0) > Date.now()) return;
   if (status !== 'LOADING') {
     commitBridgeState({
       ...state,
       usVolSurfaceStatusBySymbol: { ...state.usVolSurfaceStatusBySymbol, [selection.key]: 'LOADING' },
     }, [channel]);
   }
-  const res = await fetchJsonGuarded<UsVolSurfaceResponseDto>(
+  const response = await fetchJsonGuarded<UsVolSurfaceResponseDto>(
     requestKey,
     `/api/us/vol-surface?symbol=${encodeURIComponent(selection.symbol)}${force ? '&refresh=1' : ''}`,
     { force, signal },
   );
+  const pending = inFlightByKey.get(requestKey);
+  // An aborted last waiter can settle before the transport's finally block.
+  if (pending && !pending.controller.signal.aborted) return;
   if (signal?.aborted) {
-    if (inFlightByKey.has(requestKey) || state.usVolSurfaceStatusBySymbol[selection.key] !== 'LOADING') return;
+    if (state.usVolSurfaceStatusBySymbol[selection.key] !== 'LOADING') return;
     const cached = state.usVolSurfaceBySymbol[selection.key];
     commitBridgeState({
       ...state,
@@ -1099,13 +1107,88 @@ export async function requestUsVolSurface(
     }, [channel]);
     return;
   }
-  const nextStatus = res === null ? 'NO_DATA' : res.status === 'NO_DATA' ? 'NO_DATA' : 'OK';
+  const res = response?.symbol === selection.symbol &&
+    (!response.surface || response.surface.ticker === selection.symbol) &&
+    (response.status === 'OK' || response.status === 'PARTIAL' || response.status === 'NO_DATA')
+    ? response : null;
+  const nextStatus = res === null || res.status === 'NO_DATA' ? 'NO_DATA' : 'OK';
+  const age = res?.cacheAgeMs ?? 0;
+  if (res?.status === 'OK' && res.surface?.status === 'OPERATIONAL' && !res.stale &&
+      res.cacheState !== 'STALE' && Number.isFinite(age) && age >= 0 && age < US_SURFACE_TTL_MS) {
+    surfaceFreshUntil.set(selection.key, Date.now() + US_SURFACE_TTL_MS - age);
+  } else {
+    surfaceFreshUntil.delete(selection.key);
+  }
   if (state.usVolSurfaceBySymbol[selection.key] === res && state.usVolSurfaceStatusBySymbol[selection.key] === nextStatus) return;
   commitBridgeState({
     ...state,
     usVolSurfaceBySymbol: { ...state.usVolSurfaceBySymbol, [selection.key]: res },
     usVolSurfaceStatusBySymbol: { ...state.usVolSurfaceStatusBySymbol, [selection.key]: nextStatus },
   }, [channel]);
+}
+
+export type DetailVolatilityStatus = 'available' | 'unsupported' | 'unavailable';
+interface DetailSurfaceJob {
+  readonly key: string;
+  readonly controller: AbortController;
+  readonly task: Promise<DetailVolatilityStatus>;
+  users: number;
+}
+let detailSurfaceJob: DetailSurfaceJob | undefined;
+// A successful ORATS read alone cannot prove that its snapshot was published.
+const hydratedDetailSurfaces = new WeakSet<UsVolSurfaceResponseDto>();
+
+async function fetchDetailVolatility(
+  key: string, symbol: string, signal: AbortSignal,
+): Promise<DetailVolatilityStatus> {
+  await requestUsVolSurface(key, false, signal);
+  const result = state.usVolSurfaceBySymbol[key];
+  if (signal.aborted || !result || result.status === 'NO_DATA' || result.symbol !== symbol) return 'unavailable';
+  // A failed re-read must be retried even while the surface itself is still cached.
+  if (hydratedDetailSurfaces.has(result)) return 'available';
+
+  // Do not coalesce a post-surface refresh with a snapshot started before ORATS was cached.
+  // The ordinary snapshot endpoint can now read the warm cache without initiating ORATS.
+  const earlier = inFlightByKey.get('us:' + symbol);
+  if (earlier && !earlier.controller.signal.aborted) await earlier.promise;
+  if (signal.aborted) return 'unavailable';
+  const snapshot = await requestUsSnapshot(symbol, { signal, prefetch: false });
+  if (signal.aborted || !snapshot || snapshot.symbol !== symbol || snapshot.feedMode === 'NO_DATA' ||
+      result.stale || result.cacheState === 'STALE' || result.surface?.status !== 'OPERATIONAL' ||
+      state.usVolSurfaceBySymbol[key] !== result) return 'unavailable';
+  hydratedDetailSurfaces.add(result);
+  return 'available';
+}
+
+/** Only automatic detail requests compete for this slot. Explicit Volatility users retain their waiter. */
+export async function requestDetailVolatility(rawKey: string, signal: AbortSignal): Promise<DetailVolatilityStatus> {
+  const { market, key, symbol } = parseOptionsUnderlyingKey(rawKey);
+  if (market !== 'US' || !symbol) return 'unsupported';
+  if (signal.aborted) return 'unavailable';
+  let job = detailSurfaceJob;
+  if (!job || job.key !== key || job.controller.signal.aborted) {
+    job?.controller.abort();
+    const controller = new AbortController();
+    job = { key, controller, users: 0, task: fetchDetailVolatility(key, symbol, controller.signal) };
+    detailSurfaceJob = job;
+  }
+  const current = job;
+  current.users++;
+  const release = () => {
+    if (--current.users !== 0) return;
+    if (detailSurfaceJob === current) detailSurfaceJob = undefined;
+    current.controller.abort();
+  };
+  signal.addEventListener('abort', release, { once: true });
+  try {
+    const result = await current.task;
+    return signal.aborted || current.controller.signal.aborted ? 'unavailable' : result;
+  } finally {
+    if (!signal.aborted) {
+      signal.removeEventListener('abort', release);
+      release();
+    }
+  }
 }
 
 export async function requestOptionsCatalysts(
@@ -1169,7 +1252,7 @@ export async function requestUsSnapshot(
     `/api/snapshot?symbol=${encodeURIComponent(clean)}&timeframe=5m${options?.force ? '&refresh=1' : ''}${options?.prefetch === false ? '&prefetch=0' : ''}`,
     { force: options?.force === true, signal: options?.signal },
   );
-  if (!res || !res.marketContext || options?.signal?.aborted) return null;
+  if (!res || res.symbol !== clean || !res.marketContext || options?.signal?.aborted) return null;
   const alreadyPublished = publishedSnapshotResponses.get(res);
   if (alreadyPublished !== undefined) return alreadyPublished;
   // Comprobación antes de mutar estado o hidratar consumidores.

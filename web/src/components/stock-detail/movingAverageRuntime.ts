@@ -1,8 +1,10 @@
 /** Chart-owned controller. Statistical transitions remain in pure core functions. */
+import { formatAveragePrice } from '../../presentation/averagePrice.js';
 import type { ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 import type { Bar } from '../../../../src/core/types.js';
 import { advanceVwma,createVwmaState,vwmaValue,projectSeededEma,projectLiveVwma,createMtfLiveState,confirmMtfMinute,projectMtfProvisional,
   type FastMaType,type MaPreset,type MovingAveragesDto,type MtfEmaDto } from '../../../../src/core/movingAverages.js';
+type LegendTarget = { textContent: string | null; children?: ArrayLike<{ textContent: string | null }> };
 export interface MaChartRuntime {
   configure(preset:MaPreset):void;
   fastHistory(type:FastMaType):readonly (readonly ({time:UTCTimestamp;value:number}|{time:UTCTimestamp})[])[];
@@ -12,7 +14,7 @@ export interface MaChartRuntime {
   project(bar:{timeSec:number;close:number;volume:number},fastOnly?:boolean):readonly number[];
   paintMtf(series:ISeriesApi<'Line'>|undefined,time:number,close:number):void;
   bindLegend(element:{textContent:string|null}|null):void;
-  bindMaLegend(element:{textContent:string|null}|null):void;
+  bindMaLegend(element:LegendTarget|null):void;
   paintLegend(values:readonly number[]):void;
   readonly confirmedCount:number;
 }
@@ -47,9 +49,23 @@ export function createMaChartRuntime(dto:MovingAveragesDto,preset:MaPreset,mtfDt
   let latestMtfTime=mtfDto?.times[mtfDto.times.length-1]??Number.NEGATIVE_INFINITY;
   let latestMtfValue=mtfDto?.values[mtfDto.values.length-1]??Number.NaN;
   let legend:{textContent:string|null}|null=null;
-  let maLegend:{textContent:string|null}|null=null;
+  let maLegend: LegendTarget | null = null;
   let legendValues:readonly number[]=[];
-  const writeLegend=():void=>{if(maLegend!==null)maLegend.textContent=periods.map((period,i)=>configuration.visible[i]===true?`${i<2?configuration.fastType:configuration.slowType} ${period} ${Number.isFinite(legendValues[i])?(legendValues[i] as number).toFixed(6):'—'}`:'').filter(Boolean).join(' · ');};
+  const writeLegend = (): void => {
+    if (!maLegend) return;
+    const labels = periods.map((period, i) => configuration.visible[i]
+      ? `${i < 2 ? configuration.fastType : configuration.slowType} ${period}  ${formatAveragePrice(legendValues[i])}`
+      : '');
+    // One stable element per series. Only touch a node if its displayed value changed.
+    if (maLegend.children?.length === periods.length) {
+      for (const [i, label] of labels.entries()) {
+        const cell = maLegend.children[i];
+        if (cell && cell.textContent !== label) cell.textContent = label;
+      }
+    } else {
+      maLegend.textContent = labels.filter(Boolean).join(' · ');
+    }
+  };
   const runtime:MaChartRuntime = {
     configure(next){configuration=next;writeLegend();},
     get confirmedCount(){return vw9.confirmedCount;},
@@ -133,7 +149,7 @@ export function createMaChartRuntime(dto:MovingAveragesDto,preset:MaPreset,mtfDt
       }
       pendingMtfTime=null;
       const provisional=projectMtfProvisional(mtf,close);
-      if(legend!==null)legend.textContent=`5m EMA20 (prov) ${Number.isFinite(provisional)?provisional.toFixed(6):'—'}`;
+      if(legend!==null)legend.textContent=`EMA 20 · 5m provisional  ${formatAveragePrice(provisional)}`;
     },
   };
   return runtime;

@@ -56,6 +56,30 @@ async function near(locator, axis, expected, label) {
   assert.ok(Math.abs(metrics[axis] - expected) <= 1, label + ': expected ' + expected + ', got ' + metrics[axis]);
 }
 
+async function assertImmersive(page, label) {
+  const { width, height } = page.viewportSize();
+  assert.equal(await page.locator('.qot-market-header').count(), 0, label + ' has no market header');
+  assert.deepEqual(await page.locator('.qot-chart-plot').boundingBox(), { x: 0, y: 0, width, height }, label);
+}
+
+async function openNavigation(page) {
+  await page.getByRole('button', { name: 'Mostrar navegación', exact: true }).click();
+  await page.locator('#qot-navigation[open] .qot-main-nav').waitFor();
+  await assertImmersive(page, 'Navigation overlays plot');
+}
+
+async function goHome(page) {
+  await openNavigation(page);
+  await page.locator('.qot-main-nav').getByRole('button', { name: 'Inicio', exact: true }).click();
+  await page.locator('.qot-market-header').waitFor();
+}
+
+async function openTools(page) {
+  await page.getByRole('button', { name: 'Herramientas del gráfico' }).click();
+  await page.locator('.qot-toolbar').waitFor();
+  await assertImmersive(page, 'Tools overlay plot');
+}
+
 async function openWorkspace(browser, viewport, empty) {
   const { width, height, deviceScaleFactor } = viewport;
   const context = await browser.newContext({
@@ -98,11 +122,12 @@ async function openWorkspace(browser, viewport, empty) {
     await page.keyboard.press('[');
     await page.locator('.qot-main-nav[data-collapsed="false"]').waitFor();
     await page.keyboard.press('[');
-  } else {
-    await page.getByRole('button', { name: 'Mostrar navegación', exact: true }).click();
+    await page.locator('#qot-navigation').waitFor({ state: 'hidden' });
   }
+  await openNavigation(page);
   await page.getByRole('button', { name: 'Detalle de acción', exact: true }).click();
   await page.getByRole('region', { name: 'Gráfico de precios' }).waitFor();
+  await assertImmersive(page, 'Detail from navigation');
   await page.locator('.qot-chart-plot canvas').first().waitFor();
   if (empty) await page.locator('.qot-chart-empty').waitFor();
   else {
@@ -117,7 +142,9 @@ async function checkTheme(page) {
   const toggle = page.getByRole('button', { name: 'Alternar tema claro u oscuro' });
   const canvas = page.locator('.qot-chart-plot canvas').first();
   await canvas.evaluate((element) => element.setAttribute('data-preserved-canvas', 'true'));
+  await openTools(page);
   await toggle.click();
+  await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await page.waitForFunction(() => {
     const canvases = [...document.querySelectorAll('.qot-chart-plot canvas')];
@@ -186,8 +213,11 @@ async function checkDarkTheme(browser) {
       locator.evaluate((element, key) => getComputedStyle(element)[key], property);
     const snapshot = (name) => page.screenshot({ path: join(screenshotPath, name + '.png'), animations: 'disabled' });
     const nav = page.locator('.qot-main-nav');
+    await openNavigation(page);
     assert.equal(await color(nav), css.panel);
     assert.equal(await color(nav.locator('[aria-current="page"]')), css.navSelection);
+    await page.keyboard.press('Escape');
+    await openTools(page);
     assert.equal(await color(page.locator('.qot-toolbar')), css.base);
     const active = page.locator('.qot-timeframes [aria-pressed="true"]');
     await active.hover();
@@ -239,7 +269,7 @@ async function checkDarkTheme(browser) {
     await page.getByRole('button', { name: 'Salir de pantalla completa' }).click();
     await page.waitForFunction(() => document.fullscreenElement === null);
 
-    await nav.getByRole('button', { name: 'Inicio', exact: true }).click();
+    await goHome(page);
     await page.getByRole('button', { name: 'Expandir navegación', exact: true }).click();
     assert.equal(await color(page.locator('.qot-module-panel').first()), css.panel);
     await snapshot('home');
@@ -264,6 +294,7 @@ async function checkMarketNavigation(browser) {
   try {
     const header = page.locator('.qot-market-header');
     const nav = page.locator('.qot-main-nav');
+    await goHome(page);
     const clock = header.getByRole('button', { name: 'Salud de feeds' });
     const times = JSON.parse(await readFile(new URL('../fixtures/market_time_reference.json', import.meta.url), 'utf8'));
     const tones = { PRE_MARKET: '--qot-alert', RTH: '--qot-price-up', AFTER_HOURS: '--qot-gamma-pos', CLOSED: '--qot-muted' };
@@ -284,10 +315,13 @@ async function checkMarketNavigation(browser) {
         probe.remove();
         return matches;
       }, token), true, phase + ' color');
+      await nav.getByRole('button', { name: 'Detalle de acción', exact: true }).click();
+      await page.waitForFunction(time => document.querySelector('.qot-summary')?.textContent.includes(time), reference.marketTime);
+      await assertImmersive(page, 'Quote time independent of NYSE clock');
       assert.ok((await page.locator('.qot-summary').innerText()).includes(reference.marketTime), 'Quote time independent of NYSE clock');
+      await goHome(page);
     }
     assert.doesNotMatch(await header.innerText(), /ticks\/s|Feeds:|Tiempo real|NYSE \/ BYMA|\bWS\b/);
-    await nav.getByRole('button', { name: 'Inicio', exact: true }).click();
     await header.getByRole('button', { name: 'Expandir navegación' }).click();
     assert.doesNotMatch(await nav.innerText(), /Posiciones|Espacios|Plan Quant Pro|Configuración/);
     assert.equal(await page.getByText('Densidad:', { exact: true }).count(), 0);
@@ -300,23 +334,27 @@ async function checkMarketNavigation(browser) {
       }, { timeout: 10000 });
       await Promise.all([requested, control.click({ timeout: 8000 })]);
       await page.locator('.qot-summary-symbol').filter({ hasText: symbol }).waitFor();
+      await assertImmersive(page, market + ':' + symbol);
       assert.equal((await page.locator('.qot-summary-symbol').innerText()).trim(), symbol);
       assert.equal(await page.getByText('Ticket de Orden Simulada', { exact: true }).count(), 0);
     };
     await checkDestination(header.locator('[data-symbol-key="US:SPY"]').first(), 'US', 'SPY');
+    await openNavigation(page);
     await nav.getByRole('button', { name: 'Mercado EE.UU.', exact: true }).click();
     await checkDestination(page.locator('[data-qot-module-ready="eeuu"] [data-id="NVDA"]').first(), 'US', 'NVDA');
-    await header.getByRole('button', { name: 'Expandir navegación' }).click();
+    await openNavigation(page);
     await nav.getByRole('button', { name: 'CEDEARs', exact: true }).click();
     await checkDestination(page.locator('[data-detail="AR:NVDA"]').first(), 'AR', 'NVDA');
-    await header.getByRole('button', { name: 'Expandir navegación' }).click();
+    await openNavigation(page);
     await nav.getByRole('button', { name: 'Acciones', exact: true }).click();
     await checkDestination(page.locator('[data-qot-module-ready="monitoreo"] [data-id="YPFD"]').first(), 'AR', 'YPFD');
+    await openNavigation(page);
     await nav.getByRole('button', { name: 'Opciones', exact: true }).click();
     await page.getByRole('button', { name: 'Ver gráfico de AR:GGAL', exact: true }).click();
     await page.locator('.qot-summary-symbol').filter({ hasText: 'GGAL' }).waitFor();
     assert.equal(await page.getByText('Ticket de Orden Simulada', { exact: true }).count(), 0);
     for (const market of ['US', 'AR']) {
+      await goHome(page);
       await header.getByRole('button', { name: 'Centro de alertas' }).click();
       const symbol = page.getByLabel('Ticker de la alerta');
       const create = page.getByRole('button', { name: 'Crear Alerta' });
@@ -343,8 +381,8 @@ try {
     const { context, page, errors } = await openWorkspace(browser, viewport, false);
     const id = viewport.width + 'x' + viewport.height + (viewport.deviceScaleFactor === 2 ? '-dpr2' : '');
     try {
-      await near(page.locator('.qot-market-header'), 'height', viewport.marketHeader, id + ' market header');
-      await near(page.locator('.qot-main-nav'), 'width', viewport.rail, id + ' rail');
+      await assertImmersive(page, id);
+      assert.equal(await page.locator('.qot-main-nav').isVisible(), false, id + ' no permanent rail');
       await near(page.locator('.qot-chart-plot'), 'width', viewport.chartWidth, id + ' chart');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, id + ' viewport overflow');
       const body = await page.locator('.qot-chart-plot').boundingBox();
@@ -382,6 +420,7 @@ try {
       await assertUnchanged('indicator overlay');
       await page.keyboard.press('Escape');
       assert.equal(await indicators.getAttribute('aria-expanded'), 'false');
+      await openTools(page);
       const themeButton = page.getByRole('button', { name: 'Alternar tema claro u oscuro' });
       const themeBox = await themeButton.boundingBox();
       assert.ok(themeBox && themeBox.x + themeBox.width <= viewport.width, 'The theme control is reachable at ' + id);
@@ -392,7 +431,15 @@ try {
         await page.keyboard.press('Escape');
         assert.equal(await layers.getAttribute('aria-expanded'), 'false');
       }
-      if (viewport.width === 1440 || viewport.deviceScaleFactor === 2) await checkDrawer(page);
+      await page.keyboard.press('Escape');
+      if (viewport.width === 1440 || viewport.deviceScaleFactor === 2) {
+        await goHome(page);
+        await checkDrawer(page);
+        await page.getByRole('button', { name: 'Detalle de acción', exact: true }).click();
+        await plot.locator('canvas').first().waitFor();
+        await page.locator('.qot-chart-empty').waitFor({ state: 'hidden' });
+        await assertImmersive(page, 'Return from feeds');
+      }
       if (viewport.width === 1440) {
         await page.getByRole('button', { name: 'Pantalla completa', exact: true }).click();
         await page.waitForFunction(() => document.fullscreenElement?.classList.contains('qot-workspace'));
@@ -432,6 +479,7 @@ try {
   const { context, page, errors } = await openWorkspace(browser, reference.viewports[1], true);
   try {
     assert.match(await page.locator('.qot-summary-price').innerText(), /^\s*—\s*$/);
+    await goHome(page);
     await page.getByRole('button', { name: 'Salud de feeds', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Salud de feeds' });
     await dialog.getByRole('status').filter({ hasText: 'Telemetría no disponible' }).waitFor();
@@ -439,6 +487,9 @@ try {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, [], 'No-data page errors');
+    await page.getByRole('button', { name: 'Detalle de acción', exact: true }).click();
+    await page.locator('.qot-chart-empty').waitFor();
+    await assertImmersive(page, 'Missing quotes');
     const missing = page.locator('.qot-summary-price');
     assert.equal(await missing.getAttribute('data-available'), 'false');
     assert.equal(await missing.evaluate((element) =>

@@ -76,6 +76,7 @@ export interface MarketTickerBarProps {
   onOpenShortcuts?: () => void;
   marqueeDurationSeconds?: number;
   liveFeedEnabled?: boolean;
+  chartActive?: boolean;
 }
 
 /* ============================================================================
@@ -398,7 +399,13 @@ const NyseClock = memo(function NyseClock({
   );
 });
 
-export const MarketTickerBar = memo(function MarketTickerBar({
+// Keep the shared stream connected while removing the global UI and its ticker subscriptions.
+export const MarketTickerBar = memo(function MarketTickerBar(props: MarketTickerBarProps) {
+  useMarketStreamConnection(props.liveFeedEnabled ?? true);
+  return props.chartActive ? null : <MarketHeader {...props} />;
+});
+
+const MarketHeader = memo(function MarketHeader({
   sidebarCollapsed = false,
   onToggleSidebar,
   onSelectTicker,
@@ -411,7 +418,6 @@ export const MarketTickerBar = memo(function MarketTickerBar({
   marqueeDurationSeconds = 48,
   liveFeedEnabled = true,
 }: MarketTickerBarProps) {
-  useMarketStreamConnection(liveFeedEnabled);
   const [feedsDrawerOpen, setFeedsDrawerOpen] = useState(false);
   const [feedsDrawerEverOpened, setFeedsDrawerEverOpened] = useState(false);
   const openFeedsDrawer = useCallback(() => {

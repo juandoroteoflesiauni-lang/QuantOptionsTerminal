@@ -1,0 +1,203 @@
+[
+  {
+    "stream": {
+      "price": 630.25,
+      "asOf": 1779824650,
+      "change": -0.03
+    },
+    "snapshot": {
+      "price": 631.5,
+      "asOf": 1779824700,
+      "change": 0.12,
+      "extended": true
+    },
+    "bars": {
+      "price": 628.25,
+      "asOf": 1779824701
+    },
+    "source": "snapshot",
+    "expected": {
+      "change": 0.12,
+      "extended": true,
+      "price": 631.5,
+      "asOf": 1779824700
+    }
+  },
+  {
+    "stream": {
+      "price": 631.5,
+      "asOf": 1779824700,
+      "change": 0.12,
+      "extended": true
+    },
+    "snapshot": {
+      "price": 630.25,
+      "asOf": 1779824650,
+      "change": -0.03
+    },
+    "bars": {
+      "price": 628.25,
+      "asOf": 1779824701
+    },
+    "source": "stream",
+    "expected": {
+      "change": 0.12,
+      "extended": true,
+      "price": 631.5,
+      "asOf": 1779824700
+    }
+  },
+  {
+    "stream": {
+      "price": 630.25,
+      "asOf": 1779824650,
+      "change": -0.03
+    },
+    "snapshot": {
+      "price": null,
+      "asOf": 1779824702
+    },
+    "bars": {
+      "price": 628.25,
+      "asOf": 1779824701
+    },
+    "source": "stream",
+    "expected": {
+      "change": -0.03,
+      "extended": false,
+      "price": 630.25,
+      "asOf": 1779824650
+    }
+  },
+  {
+    "stream": {
+      "price": null,
+      "asOf": 1779824702
+    },
+    "snapshot": {
+      "price": 630.25,
+      "asOf": 1779824650,
+      "change": -0.03
+    },
+    "bars": {
+      "price": 628.25,
+      "asOf": 1779824701
+    },
+    "source": "snapshot",
+    "expected": {
+      "change": -0.03,
+      "extended": false,
+      "price": 630.25,
+      "asOf": 1779824650
+    }
+  },
+  {
+    "stream": {
+      "price": 0,
+      "asOf": 1779824712
+    },
+    "snapshot": {
+      "price": null,
+      "asOf": 1779824702
+    },
+    "bars": {
+      "price": 628.25,
+      "asOf": 1779824701
+    },
+    "source": "bars",
+    "expected": {
+      "change": null,
+      "extended": false,
+      "price": 628.25,
+      "asOf": 1779824701
+    }
+  },
+  {
+    "stream": {
+      "price": 600.45,
+      "asOf": 1779824700000
+    },
+    "snapshot": {
+      "price": 630.25,
+      "asOf": 1779824650,
+      "change": -0.03
+    },
+    "bars": {
+      "price": 628.25,
+      "asOf": 1779824701
+    },
+    "source": "snapshot",
+    "expected": {
+      "change": -0.03,
+      "extended": false,
+      "price": 630.25,
+      "asOf": 1779824650
+    }
+  },
+  {
+    "stream": {
+      "price": null,
+      "asOf": 1779824702
+    },
+    "snapshot": {
+      "price": null,
+      "asOf": 1779824702
+    },
+    "bars": {
+      "price": 600.45,
+      "asOf": 1779824700000
+    },
+    "source": "bars",
+    "expected": {
+      "change": null,
+      "extended": false,
+      "price": 600.45,
+      "asOf": null
+    }
+  },
+  {
+    "stream": {
+      "price": 631.5,
+      "asOf": 1779824700,
+      "change": 0.12,
+      "extended": true
+    },
+    "snapshot": {
+      "price": 630.25,
+      "asOf": 1779824700,
+      "change": -0.03
+    },
+    "bars": {
+      "price": 628.25,
+      "asOf": 1779824701
+    },
+    "source": "snapshot",
+    "expected": {
+      "change": -0.03,
+      "extended": false,
+      "price": 630.25,
+      "asOf": 1779824700
+    }
+  },
+  {
+    "stream": {
+      "price": 0,
+      "asOf": 1779824712
+    },
+    "snapshot": {
+      "price": null,
+      "asOf": 1779824702
+    },
+    "bars": {
+      "price": null,
+      "asOf": 1779824702
+    },
+    "source": null,
+    "expected": {
+      "change": null,
+      "extended": false,
+      "price": null,
+      "asOf": null
+    }
+  }
+]

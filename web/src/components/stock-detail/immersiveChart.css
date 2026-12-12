@@ -1,0 +1,282 @@
+/* The canvas owns the entire viewport. All controls live in independent layers. */
+.qot-chart-navigation {
+  position: fixed;
+  inset: 8px auto 8px 8px;
+  width: min(246px, calc(100vw - 16px));
+  height: calc(100dvh - 16px);
+  max-height: none;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: var(--qot-panel);
+  color: var(--qot-fg);
+  border: 1px solid var(--qot-line);
+  border-radius: 14px;
+  box-shadow: var(--qot-shadow);
+  overscroll-behavior: contain;
+}
+.qot-chart-navigation::backdrop { background: #0006; }
+.qot-app-chart .qot-chart-navigation .qot-main-nav[data-collapsed="false"] {
+  width: 100%;
+  max-width: none;
+  border: none;
+}
+.qot-nav-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--qot-line);
+  font: 750 14px var(--qot-font-ui);
+}
+
+.qot-workspace { --inset: 12px; --readings-top: 59px; --plate-top: 100px; }
+.qot-workspace .qot-summary {
+  position: absolute;
+  inset: var(--inset) 76px auto var(--inset);
+  z-index: 36;
+  justify-content: space-between;
+  background: transparent;
+  border: 0;
+  min-height: 0;
+  padding: 0;
+  pointer-events: none;
+  flex-wrap: nowrap;
+}
+.qot-instrument-row, .qot-chart-actions, .qot-instrument-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qot-instrument-row, .qot-chart-actions {
+  pointer-events: auto;
+  background: var(--qot-panel);
+  border: 1px solid var(--qot-line);
+  border-radius: 11px;
+  padding: 4px;
+  box-shadow: 0 2px 5px #0002;
+}
+.qot-workspace .qot-summary .qot-control { border: none; border-radius: 7px; min-height: 29px; }
+.qot-workspace .qot-summary .qot-control:hover { background: var(--qot-raised); }
+.qot-workspace .qot-nav-button { color: var(--qot-muted); }
+.qot-instrument-row .qot-summary-price { font: 700 16px var(--qot-font-data); white-space: nowrap; }
+.qot-updated {
+  border-left: 1px solid var(--qot-edge);
+  padding: 0 6px 0 12px;
+  margin-left: 4px;
+  color: var(--qot-muted);
+  font-size: var(--qot-font-meta);
+  white-space: nowrap;
+}
+.qot-updated strong { color: var(--qot-fg); font-weight: 550; }
+.qot-chart-actions > span { position: absolute; top: 44px; right: 0; background: var(--qot-panel); padding: 6px; }
+.qot-market-readings {
+  position: absolute;
+  z-index: 31;
+  inset: var(--readings-top) 76px auto var(--inset);
+  pointer-events: none;
+}
+.qot-day-stats:not([hidden]), .qot-data-message {
+  position: absolute;
+  left: var(--inset);
+  top: var(--plate-top);
+  max-width: calc(100% - 90px);
+  font: 500 var(--qot-font-meta)/1.5 var(--qot-font-data);
+  display: flex;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  gap: 10px;
+  border: 1px solid var(--qot-line);
+  border-radius: 8px;
+  background: var(--qot-panel);
+  z-index: 29;
+}
+.qot-day-stats > span { display: inline; }
+.qot-data-message { color: var(--qot-alert); z-index: 21; }
+.qot-workspace .qot-toolbar {
+  z-index: 35;
+  position: absolute;
+  top: var(--readings-top);
+  right: 76px;
+  width: min(840px, calc(100% - 88px));
+  padding: 10px;
+  gap: 8px;
+  border: 1px solid var(--qot-edge);
+  border-radius: 12px;
+  box-shadow: var(--qot-shadow);
+  max-height: none;
+  background: var(--qot-bg);
+}
+.qot-workspace .qot-toolbar[hidden], .qot-day-stats[hidden] { display: none; }
+.qot-workspace .qot-toolbar-group[aria-label="Capas del gráfico"] > div { position: static; }
+.qot-workspace .qot-toolbar-group[aria-label="Capas del gráfico"] > div > div {
+  inset: 100% 0 auto auto;
+  max-width: 100%;
+  width: min(460px, 100%);
+  max-height: min(60dvh, calc(100dvh - 194px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--qot-panel);
+  color: var(--qot-fg);
+}
+.qot-workspace .qot-context-tools { top: var(--plate-top); right: 70px; }
+.qot-workspace .qot-context {
+  top: var(--plate-top);
+  right: calc(var(--qot-tools-width) + 78px);
+  bottom: 76px;
+  border-radius: 12px;
+}
+.qot-workspace .qot-chart-options {
+  pointer-events: auto;
+  z-index: 22;
+}
+.qot-workspace .qot-chart-options button:enabled { background: var(--qot-selected); color: var(--qot-on-selected); }
+.qot-workspace .qot-chart-options button:disabled { background: var(--qot-panel); border-color: var(--qot-line); color: var(--qot-muted); }
+.qot-chart-options button span { display: inline; }
+.qot-workspace .qot-execution-deck[data-open="true"] { bottom: 76px; left: 8px; }
+.qot-price-legends {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  position: absolute;
+  left: var(--inset);
+  bottom: 78px;
+  max-width: calc(100% - 96px);
+  pointer-events: none;
+  z-index: 19;
+  font: 500 11px/1.45 var(--qot-font-data);
+  color: var(--qot-fg);
+}
+.qot-price-legends > :not([hidden]) {
+  background: color-mix(in srgb, var(--qot-panel) 91%, transparent);
+  border: 1px solid var(--qot-line);
+  padding: 5px 8px;
+  border-radius: 7px;
+}
+.qot-ma-legend:not([hidden]) { display: flex; gap: 6px 14px; flex-wrap: wrap; }
+.qot-ma-legend > span { border-left: 3px solid; padding-left: 6px; white-space: pre; }
+.qot-ma-legend > span:empty, .qot-ma-legend:not(:has(span:not(:empty))) { display: none; }
+.qot-mtf-legend { color: var(--qot-vrp-elevated); }
+.qot-workspace:has(.qot-floating-indicators[data-open=true], .qot-execution-deck[data-open=true]) .qot-price-legends { visibility: hidden; }
+
+@media (max-width: 999px) {
+  .qot-updated > span, .qot-chart-actions .qot-control span, .qot-instrument-identity .qot-status { display: none; }
+  .qot-workspace .qot-toolbar { left: var(--inset); width: auto; }
+  .qot-workspace .qot-toolbar-group[aria-label="Capas del gráfico"] > div > div {
+    max-height: calc(100dvh - 260px);
+  }
+}
+@media (max-width: 720px) {
+  .qot-workspace { --inset: 7px; --readings-top: 51px; --plate-top: 96px; }
+  .qot-instrument-row, .qot-chart-actions, .qot-instrument-identity { gap: 2px; }
+  .qot-workspace .qot-summary { right: 56px; gap: 3px; }
+  .qot-workspace .qot-summary .qot-control { padding-inline: 5px; }
+  .qot-instrument-identity .qot-control > svg, .qot-chart-actions .qot-control > svg + span + svg { display: none; }
+  .qot-instrument-row .qot-summary-price { font-size: 13px; }
+  .qot-market-readings { right: 56px; }
+  .qot-workspace .qot-context-tools { right: 54px; }
+  .qot-workspace .qot-context { right: 94px; width: calc(100% - 102px); }
+  .qot-price-legends { font-size: 10px; max-width: calc(100% - 68px); }
+  .qot-workspace .qot-toolbar { right: 8px; }
+  .qot-chart-options button span { display: none; }
+}
+@media (max-width: 640px) {
+  .qot-workspace { --readings-top: 83px; --plate-top: 126px; }
+  .qot-workspace .qot-summary { align-items: flex-start; right: 7px; }
+  .qot-instrument-row { flex-wrap: wrap; min-width: 0; max-width: calc(100% - 68px); padding: 3px; }
+  .qot-instrument-identity { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
+  .qot-instrument-identity .qot-summary-symbol { font-size: 13px; }
+  .qot-updated { order: 2; margin: 0; padding: 0 4px; border: none; }
+  .qot-updated > span { display: inline; }
+  .qot-market-readings { right: 62px; }
+  .qot-workspace .qot-summary .qot-day-trigger { order: 1; min-height: 23px; margin-left: 2px; }
+  .qot-workspace .qot-summary .qot-day-trigger::before { content: 'Período'; color: inherit; font-weight: 400; }
+  .qot-workspace .qot-toolbar-group[aria-label="Capas del gráfico"] > div > div {
+    max-height: calc(100dvh - 320px);
+  }
+  .qot-workspace .qot-price-legends { max-width: calc(100% - 67px); }
+  .qot-ma-legend:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+}
+@media (max-width: 370px) {
+  .qot-workspace { --readings-top: 108px; --plate-top: 150px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .qot-chart-navigation[open], .qot-workspace .qot-toolbar:not([hidden]), .qot-day-stats:not([hidden]) {
+    animation: qot-reveal var(--qot-motion-state) var(--qot-ease-out);
+  }
+}
+.qot-workspace .qot-chart-column {
+  position: absolute;
+  inset: auto 0 34px 8px;
+  /* Keep the chart attribution visible and clickable to the left of the controls. */
+  padding-left: 42px;
+  display: grid;
+  grid-template-columns: 114px 156px max-content;
+  height: 38px;
+  align-items: center;
+  gap: 4px;
+}
+
+.qot-workspace .qot-chart-column > .qot-chart-options,
+.qot-chart-column > .qot-execution-deck[data-open=false],
+.qot-chart-column > .qot-floating-indicators[data-open=false] {
+  position: static;
+  align-self: center;
+  grid-row: 1;
+  max-width: none;
+}
+.qot-chart-column > .qot-chart-options { grid-column: 3; }
+.qot-chart-column > .qot-execution-deck { grid-column: 2; }
+.qot-chart-column > .qot-floating-indicators { grid-column: 1; }
+.qot-workspace .qot-chart-column > [data-open=true] {
+  grid-area: auto;
+  bottom: 42px;
+  left: 0;
+  max-width: none;
+}
+@media (min-width: 850px) {
+  .qot-workspace .qot-context-tools {
+    flex-direction: row;
+    width: max-content;
+    right: auto;
+    left: 432px;
+    top: auto;
+    bottom: 38px;
+  }
+  .qot-context-tools .qot-control { flex-direction: row; padding-inline: 9px; gap: 6px; }
+  .qot-context-tools .qot-control span { font-size: 10px; }
+  .qot-workspace .qot-context { right: 76px; }
+}
+@media (max-width: 430px) {
+  .qot-workspace .qot-chart-column { gap: 2px; grid-template-columns: 92px 133px max-content; }
+  .qot-chart-column [data-open=false] :is(.qot-deck-header, .qot-shell-panel) { padding-inline: 2px; }
+  .qot-chart-column > div, .qot-chart-column > section { min-width: 0; }
+  .qot-chart-column .qot-control { font-size: 10px; padding-inline: 4px; }
+}
+
+@media (max-width: 370px) {
+  .qot-workspace .qot-chart-column { gap: 1px; grid-template-columns: 84px 116px max-content; }
+  .qot-chart-column [data-open=false] .qot-control { gap: 2px; padding-inline: 2px; }
+  .qot-chart-column [data-open=false] .qot-control > svg { display: none; }
+}
+
+@media (max-width: 849px) {
+  .qot-workspace .qot-context-tools {
+    width: max-content;
+    top: auto;
+    right: auto;
+    bottom: 76px;
+    left: 12px;
+    flex-direction: row;
+  }
+  .qot-workspace .qot-context-tools .qot-control { min-width: 47px; padding: 3px 7px; }
+  .qot-workspace .qot-context-tools span { font-size: 9px; }
+  .qot-workspace .qot-context { right: 62px; bottom: 118px; width: min(350px, calc(100% - 70px)); }
+  .qot-workspace .qot-price-legends { bottom: 119px; }
+  .qot-workspace .qot-chart-column > [data-open=true] { bottom: 84px; }
+}
+@media (max-height: 540px) {
+  .qot-workspace .qot-chart-column > [data-open=true] { max-height: calc(100dvh - 220px); overflow-y: auto; }
+  .qot-workspace:has(.qot-context) .qot-price-legends { visibility: hidden; }
+}

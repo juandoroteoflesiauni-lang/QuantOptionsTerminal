@@ -1,6 +1,11 @@
 import { formatMarketTime, formatMarketDateTime, MARKET_TIME_ZONE } from '../presentation/marketTime';
 import { chartTimeOptions } from './stock-detail/chartTime';
-import { Maximize, Minimize } from 'lucide-react';
+import { Maximize, Minimize, Menu, SlidersHorizontal, SunMoon } from 'lucide-react';
+import { useDetailVolatility } from '../data/useDetailVolatility';
+import { selectDetailQuote } from '../presentation/detailQuote';
+import { StockDetailIndicators } from './stock-detail/StockDetailIndicators';
+import { averageColors, formatAveragePrice } from '../presentation/averagePrice';
+import './stock-detail/immersiveChart.css';
 import { connectChartTheme } from './stock-detail/terminalChartTheme';
 import { resolveMaPresetForTimeframe, overrideMaPreset, serializeMovingAverages, type MaPreset } from '../../../src/core/movingAverages';
 import { createMaChartRuntime, type MaChartRuntime } from './stock-detail/movingAverageRuntime';
@@ -81,9 +86,6 @@ import { SyncedLowerPaneChart } from './stock-detail/SyncedLowerPaneChart';
 import { StockDetailPitDebugModal } from './stock-detail/StockDetailPitDebugModal';
 import {
   applyChartFirstPreset,
-  buildDr1HudPill,
-  buildDr7HudPill,
-  buildInstitutionalHudPill,
   buildPitDebugPayload,
   closeChartFirstTransientOverlays,
   countActiveDropdownOverlays,
@@ -94,7 +96,6 @@ import {
   type ChartFirstDockTab,
   type ChartFirstDropdownId,
   type ChartFirstWorkspaceState,
-  type HudPillSummary,
 } from './stock-detail/stockDetailChartFirstLayout';
 import {
   buildInstitutionalAvwapContextViewModel,
@@ -501,6 +502,18 @@ function mergeArLiveOrderBookDto(
   };
 }
 
+// Book ticks update only these readings, independently of the canvas.
+const LiveDetailIndicators = memo(function LiveDetailIndicators(
+  props: React.ComponentProps<typeof StockDetailIndicators> & { readonly symbol: string },
+) {
+  const { symbol, book, ...readings } = props;
+  const live = useAtomicOrderBook(props.market === 'AR' ? symbol : null, 250);
+  const depth = props.market === 'AR'
+    ? mergeArLiveOrderBookDto(book ?? null, live, symbol, null, null, null, null)
+    : null;
+  return <StockDetailIndicators {...readings} book={depth} />;
+});
+
 function rangePositionPct(
   spot: number | null,
   low: number | null,
@@ -519,7 +532,9 @@ export const StockDetailView: React.FC<{
   instrument?: RemoteInstrument;
   onGoToOptions: (t: string) => void;
   onBackToMonitor: () => void;
-  onShowNavigation?: () => void;
+  onShowNavigation: () => void;
+  navigationOpen: boolean;
+  onToggleTheme: () => void;
   onOpenOrderTicket: (preset: {
     ticker: string;
     side: 'Compra' | 'Venta';
@@ -537,6 +552,8 @@ export const StockDetailView: React.FC<{
   onGoToOptions,
   onBackToMonitor,
   onShowNavigation,
+  navigationOpen,
+  onToggleTheme,
   onOpenOrderTicket,
 }) => {
   const tickerRaw = ticker.trim().toUpperCase() || 'GGAL';
@@ -629,7 +646,8 @@ export const StockDetailView: React.FC<{
     readonly reason: string | null;
   } | null>(null);
   const loadingRequestIdRef = useRef(0);
-  const [loading, setLoading] = useState(false);
+  const [pendingSources, setLoading] = useState({ bars: false, snapshot: true, chain: false });
+  const { bars: loading, snapshot: snapshotLoading, chain: chainLoading } = pendingSources;
   const [loadError, setLoadError] = useState<string | null>(null);
   const mainLogicalRef = useRef<((range: LogicalRangeAlias) => void) | null>(null);
   const lowerLogicalRef = useRef<((range: LogicalRangeAlias) => void) | null>(null);
@@ -652,7 +670,7 @@ export const StockDetailView: React.FC<{
     const controller = new AbortController();
     const requestId = loadingRequestIdRef.current + 1;
     loadingRequestIdRef.current = requestId;
-    setLoading(true);
+    setLoading({ bars: true, snapshot: true, chain: isArMarket });
     setLoadError(null);
     setHighlightedLevel(null);
     if (clickedAnchorStockKeyRef.current !== currentStockKey) {
@@ -675,13 +693,13 @@ export const StockDetailView: React.FC<{
           (stockDetail?.historicalBars.length ?? 0) > 0
         : (usBarsByKey[`${currentStockKey}:1D`]?.bars.length ?? 0) > 0);
     if (oneDayAlreadyLoaded) {
-      setLoading(false);
+      setLoading({ bars: false, snapshot: false, chain: false });
       return undefined;
     }
 
     const isCurrent = (): boolean => requestId === loadingRequestIdRef.current && !controller.signal.aborted;
     const requestOptionsChain = (symbol: string) =>
-      requestLiveOptionsChain(symbol, false, undefined, controller.signal);
+      requestLiveOptionsChain('AR:' + symbol, false, undefined, controller.signal);
 
     const load = async (): Promise<void> => {
       try {
@@ -689,8 +707,8 @@ export const StockDetailView: React.FC<{
           // Pieza 41 + 43: BYMA usa /api/bars?market=AR con fallback no destructivo a 1D
           // para todos los timeframes intradiarios (`1m`, `5m`, `15m`, `1h`, `4h`).
           const detailPromise = requestStockDetail(cleanTicker, false, apiTimeframe, controller.signal);
-          void detailPromise.catch(() => undefined);
-          void requestOptionsChain(cleanTicker).catch(() => undefined);
+          void detailPromise.catch(() => undefined).finally(() => { if (isCurrent()) setLoading(prev => ({ ...prev, snapshot: false })); });
+          void requestOptionsChain(cleanTicker).catch(() => undefined).finally(() => { if (isCurrent()) setLoading(prev => ({ ...prev, chain: false })); });
           let arBarsRes = await requestTerminalBars(cleanTicker, apiTimeframe, {
             visibleBars: 1_250,
             market: 'AR',
@@ -750,7 +768,6 @@ export const StockDetailView: React.FC<{
               setLoadError(`No se pudieron cargar velas para ${cleanTicker} (${timeframe}).`);
             }
           }
-          setLoading(false);
         } else {
           const barsPromise = requestTerminalBars(cleanTicker, apiTimeframe, {
             // Omit visibleBars: the backend owns adaptive defaults and ET sessions.
@@ -758,7 +775,8 @@ export const StockDetailView: React.FC<{
             includeOverlays: false,
             signal: controller.signal,
           });
-          void requestUsSnapshot(cleanTicker, { prefetch: false, signal: controller.signal }).catch(() => undefined);
+          void requestUsSnapshot(cleanTicker, { prefetch: false, signal: controller.signal })
+            .catch(() => undefined).finally(() => { if (isCurrent()) setLoading(prev => ({ ...prev, snapshot: false })); });
           const barsRes = await barsPromise;
           if (!isCurrent()) return;
           if (barsRes) {
@@ -769,15 +787,13 @@ export const StockDetailView: React.FC<{
           } else {
             setLoadError(`No se pudieron cargar velas para ${cleanTicker} (${timeframe}).`);
           }
-          setLoading(false);
         }
       } catch {
         if (isCurrent()) {
           setLoadError(`Sincronización interrumpida para ${cleanTicker} (${timeframe}).`);
-          setLoading(false);
         }
       } finally {
-        if (isCurrent()) setLoading(false);
+        if (isCurrent()) setLoading(prev => ({ ...prev, bars: false }));
       }
     };
 
@@ -812,6 +828,31 @@ export const StockDetailView: React.FC<{
     return () => onSearchClosePrice(null);
   }, [currentStockKey, onSearchClosePrice, searchClose, selectorOpen]);
 
+  const snapshotAsOf = isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec;
+  const arQuote = stockDetail?.stock ?? runtime.overviewArStock ?? runtime.overviewCedear;
+  const snapQuote = usSnap?.marketContext?.unifiedQuotes?.find(q => q.ticker.toUpperCase() === cleanTicker);
+  const sessionBadge = isArMarket ? null : formatExtendedSessionBadge(liveQuote?.sessionPhase ?? snapQuote?.sessionPhase ?? null);
+  const liveExtended = sessionBadge !== null && Number.isFinite(liveQuote?.extendedPrice);
+  const snapExtended = sessionBadge !== null && Number.isFinite(snapQuote?.extendedPrice);
+  const displayedBars = isArMarket ? (arBarsResp ?? arBars1dResp) : usBarsContextResp;
+  const overviewOnly = isArMarket && !stockDetail?.stock && !!arQuote;
+  const snapshotFeed = isArMarket ? (overviewOnly ? runtime.overview?.feedStatus : stockDetail?.feedStatus) : usSnap?.feedMode;
+  const displayedQuote = selectDetailQuote({
+    price: liveExtended ? liveQuote?.extendedPrice : liveQuote?.price,
+    asOf: liveQuote?.asOfUtcSec, extended: liveExtended,
+    change: liveExtended ? liveQuote?.extendedChangePct : liveQuote?.changePct,
+  }, {
+    price: isArMarket ? arQuote?.last : snapExtended ? snapQuote?.extendedPrice
+      : snapQuote?.price ?? usSnap?.envelope?.snapshot?.metrics?.spot ?? usSnap?.envelope?.metrics?.spot?.value,
+    asOf: overviewOnly ? runtime.overview?.asOfUtcSec : snapshotAsOf, extended: snapExtended,
+    change: isArMarket ? arQuote?.deltaPct : snapExtended ? snapQuote?.extendedChangePct : snapQuote?.changePct,
+  }, {
+    price: displayedBars?.bars.at(-1)?.close ?? stockDetail?.historicalBars.at(-1)?.close,
+    asOf: displayedBars?.bars.length ? displayedBars.asOfUtcSec : stockDetail?.asOfUtcSec,
+  });
+  const { price: spot, source: quoteSource, asOf: displayAsOf, change: quoteChange } = displayedQuote;
+  const usExtendedBadge = displayedQuote.extended ? sessionBadge : null;
+
   const contextInfo: StockContextBannerInfo = useMemo(() => {
     const cclMed = normalizeFiniteOrNull(runtime.overviewCclMedian);
     if (isArMarket) {
@@ -820,10 +861,6 @@ export const StockDetailView: React.FC<{
       const arMeta =
         AR_STOCKS.find((stock) => stock.ticker === cleanTicker) ??
         AR_GENERAL_PANEL_STOCKS.find((stock) => stock.ticker === cleanTicker);
-      const lastDailyClose = stockDetail?.historicalBars.at(-1)?.close ?? null;
-      const spot =
-        normalizeFiniteOrNull(liveQuote?.price) ??
-        normalizeFiniteOrNull(ovStock?.last ?? cedearStock?.last ?? lastDailyClose);
       const adrTickerRaw = ovStock?.adrTicker?.replace(/ US$/i, '').trim().toUpperCase() ?? null;
       const adrUsd = normalizeFiniteOrNull(ovStock?.adrPrice);
       const adrRatio = normalizeFiniteOrNull(ovStock?.adrRatio);
@@ -848,7 +885,7 @@ export const StockDetailView: React.FC<{
         currencySymbol: 'ARS',
         spot,
         prevClose: normalizeFiniteOrNull(ovStock?.prevClose),
-        changePct: normalizeFiniteOrNull(ovStock?.deltaPct ?? cedearStock?.deltaPct),
+        changePct: quoteChange,
         dayLow: normalizeFiniteOrNull(ovStock?.low ?? cedearStock?.low),
         dayHigh: normalizeFiniteOrNull(ovStock?.high ?? cedearStock?.high),
         volumeCompact: normalizeFiniteOrNull(ovStock?.volumeM ?? cedearStock?.volumeM) !== null
@@ -882,22 +919,6 @@ export const StockDetailView: React.FC<{
 
     const usMeta = US_MARKET_DATA.find((stock) => stock.ticker === cleanTicker);
     const selectorMeta = runtime.optionsUnderlyings.find((meta) => meta.symbol === cleanTicker && meta.market === 'US');
-    const snapQuote = usSnap?.marketContext?.unifiedQuotes?.find((q) => q.ticker.toUpperCase() === cleanTicker);
-    const snapExtBadge = formatExtendedSessionBadge(liveQuote?.sessionPhase ?? snapQuote?.sessionPhase ?? null);
-    const snapSpot =
-      (snapExtBadge !== null ? (liveQuote?.extendedPrice ?? snapQuote?.extendedPrice) : null) ??
-      snapQuote?.price ??
-      usSnap?.envelope?.snapshot?.metrics?.spot ??
-      usSnap?.envelope?.metrics?.spot?.value ??
-      usBarsContextResp?.bars.at(-1)?.close ??
-      null;
-    const liveUsPrice =
-      snapExtBadge !== null
-        ? (liveQuote?.extendedPrice ?? liveQuote?.price)
-        : liveQuote?.price;
-    const spot =
-      normalizeFiniteOrNull(liveUsPrice) ??
-      normalizeFiniteOrNull(snapSpot);
     const matchedCedear = runtime.overviewCedear;
     const cedPrice = normalizeFiniteOrNull(matchedCedear?.last);
     const cedRatio = normalizeFiniteOrNull(matchedCedear?.adrRatio);
@@ -914,10 +935,6 @@ export const StockDetailView: React.FC<{
         : normalizeFiniteOrNull(snapQuote?.volume) !== null
           ? `${fmtNum((snapQuote?.volume ?? Number.NaN) / 1_000_000, 2)} M acc.`
           : '—';
-    const rawChangePct =
-      snapExtBadge !== null
-        ? (liveQuote?.extendedChangePct ?? snapQuote?.extendedChangePct ?? liveQuote?.changePct ?? snapQuote?.changePct)
-        : (liveQuote?.changePct ?? snapQuote?.changePct);
     return {
       market: 'US',
       ticker: cleanTicker,
@@ -926,12 +943,12 @@ export const StockDetailView: React.FC<{
       currencySymbol: 'USD',
       spot,
       prevClose: normalizeFiniteOrNull(liveQuote?.previousClose ?? snapQuote?.previousClose),
-      changePct: normalizeFiniteOrNull(rawChangePct),
+      changePct: quoteChange,
       dayLow: normalizeFiniteOrNull(liveQuote?.dayLow ?? snapQuote?.dayLow),
       dayHigh: normalizeFiniteOrNull(liveQuote?.dayHigh ?? snapQuote?.dayHigh),
       volumeCompact,
       volRelative: normalizeFiniteOrNull(usMeta?.volMultiple),
-      feedStatus: usSnap?.feedMode ?? (usBarsContextResp ? 'LIVE' : 'NO_DATA'),
+      feedStatus: usSnap?.feedMode ?? (usBarsContextResp ? 'PARTIAL' : 'NO_DATA'),
       intradayProvenanceNote: null,
       arHasAdr: false,
       adrUsTicker: cleanTicker,
@@ -954,7 +971,7 @@ export const StockDetailView: React.FC<{
       cedearArsPrice: cedPrice,
       cedearCclMismatchPct: cclMismatchPct,
     };
-  }, [cleanTicker, instrument, isArMarket, liveQuote, stockExchange, stockMode, stockRoute?.isAdr, runtime.feedStatus, runtime.optionsUnderlyings, runtime.overviewArStock, runtime.overviewCclMedian, runtime.overviewCedear, stockDetail, usBarsContextResp, usSnap]);
+  }, [cleanTicker, instrument, isArMarket, liveQuote, stockExchange, stockMode, stockRoute?.isAdr, runtime.feedStatus, runtime.optionsUnderlyings, runtime.overviewArStock, runtime.overviewCclMedian, runtime.overviewCedear, stockDetail, usBarsContextResp, usSnap, snapQuote, spot, quoteChange]);
 
   const isArIntradayFallbackActive =
     isArMarket &&
@@ -1851,26 +1868,26 @@ export const StockDetailView: React.FC<{
       : localLeader ? 'LÍDER · BYMA' : localGeneral ? 'GENERAL · BYMA' : 'BYMA'
     : instrument?.exchange || (stockExchange === 'ADR' && !stockRoute?.isAdr ? 'US' : stockExchange);
 
-  const usExtendedBadge = !isArMarket
-    ? formatExtendedSessionBadge(
-        liveQuote?.sessionPhase ??
-          usSnap?.marketContext?.unifiedQuotes?.find((q) => q.ticker.toUpperCase() === cleanTicker)?.sessionPhase ??
-          null,
-      )
-    : null;
   const rangePct = rangePositionPct(contextInfo.spot, contextInfo.dayLow, contextInfo.dayHigh);
   const optionKey = runtime.optionsUnderlyings.find(
     meta => meta.symbol === cleanTicker && meta.market === (isArMarket ? 'AR' : 'US'),
   )?.key;
+  const volState = useDetailVolatility(isArMarket ? undefined : optionKey);
   const optionsEnabled = optionKey !== undefined;
   const openSelectedOptions = optionKey === undefined ? undefined : () => onGoToOptions(optionKey);
   const rawLocalSymbol = tickerRaw.replace(/^(?:AR|US):/, '');
   const dualAdr = dualAdrSymbol(rawLocalSymbol);
   const canToggleAdrMode = dualAdr !== null;
-  const [chartFirst, setChartFirst] = useState<ChartFirstWorkspaceState>(() => {
-    const initial = createDefaultChartFirstState();
-    return { ...initial, hudCollapsed: typeof window !== 'undefined' && window.matchMedia('(max-width: 699px)').matches };
-  });
+  const [chartFirst, setChartFirst] = useState<ChartFirstWorkspaceState>(() => ({
+    ...createDefaultChartFirstState(), hudCollapsed: true,
+  }));
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsToggleRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setToolsOpen(false);
+    setChartFirst(prev => ({ ...prev, openDropdown: null, hudCollapsed: true }));
+  }, [currentStockKey, navigationOpen, selectorOpen]);
   const [deckOpen, setDeckOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
@@ -1961,13 +1978,6 @@ export const StockDetailView: React.FC<{
     ],
   );
 
-  const dr7HudPill = useMemo(() => buildDr7HudPill(activeDr7Snapshot), [activeDr7Snapshot]);
-  const institHudPill = useMemo(
-    () => buildInstitutionalHudPill(institutionalAvwapVm, isArMarket),
-    [institutionalAvwapVm, isArMarket],
-  );
-  const dr1HudPill = useMemo(() => buildDr1HudPill(activeDr1Snapshot), [activeDr1Snapshot]);
-
   const pitDebugPayload = useMemo(
     () =>
       buildPitDebugPayload({
@@ -2007,7 +2017,7 @@ export const StockDetailView: React.FC<{
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onChartFirstKeyDown = (event: KeyboardEvent): void => {
-      if (selectorOpen) return;
+      if (selectorOpen || navigationOpen || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('.qot-feeds-dialog')) return;
       const tag = target?.tagName;
@@ -2026,6 +2036,11 @@ export const StockDetailView: React.FC<{
       if (action === null) return;
       event.preventDefault();
       if (action.kind === 'ESCAPE') {
+        if (toolsOpen && !chartFirst.openDropdown) {
+          setToolsOpen(false);
+          toolsToggleRef.current?.focus();
+        }
+        if (!chartFirst.hudCollapsed) setChartFirst(prev => ({ ...prev, hudCollapsed: true }));
         setChartFirst((prev) => ({
           ...closeChartFirstTransientOverlays(prev), dockOpen: false, subPaneOpen: false,
         }));
@@ -2044,22 +2059,26 @@ export const StockDetailView: React.FC<{
     };
     window.addEventListener('keydown', onChartFirstKeyDown);
     return () => window.removeEventListener('keydown', onChartFirstKeyDown);
-  }, [selectorOpen]);
+  }, [selectorOpen, navigationOpen, toolsOpen, chartFirst.openDropdown, chartFirst.hudCollapsed]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onPointerDown = (event: MouseEvent): void => {
       const target = event.target as Node | null;
       if (target === null) return;
+      if (!toolbarRef.current?.contains(target) && !toolsToggleRef.current?.contains(target)) setToolsOpen(false);
       const insideDropdowns = topbarDropdownsRef.current?.contains(target) ?? false;
       const insideDock = rightDockShellRef.current?.contains(target) ?? false;
       const insideHudPills = hudPillsRef.current?.contains(target) ?? false;
+      const insideSummary = target instanceof Element && target.closest('.qot-day-stats, [aria-controls="qot-day-stats"]');
       setChartFirst((prev) => {
         const closeDropdown = prev.openDropdown !== null && !insideDropdowns;
         const closeOverlayDock = prev.dockOpen && !prev.dockPinned && !insideDock && !insideHudPills;
-        if (!closeDropdown && !closeOverlayDock) return prev;
+        const closeSummary = !prev.hudCollapsed && !insideSummary;
+        if (!closeDropdown && !closeOverlayDock && !closeSummary) return prev;
         return {
           ...prev,
+          hudCollapsed: closeSummary || prev.hudCollapsed,
           openDropdown: closeDropdown ? null : prev.openDropdown,
           dockOpen: closeOverlayDock ? false : prev.dockOpen,
         };
@@ -2077,7 +2096,12 @@ export const StockDetailView: React.FC<{
   }, []);
 
   const openDockTab = useCallback((tab: ChartFirstDockTab) => {
+    setToolsOpen(false);
     setChartFirst((prev) => toggleChartFirstDockTab(prev, tab));
+  }, []);
+
+  const showIndicatorPanel = useCallback((tab: ChartFirstDockTab) => {
+    setChartFirst(prev => toggleChartFirstDockTab(prev, tab, prev.dockPinned));
   }, []);
 
   const keyLevelEntries = useMemo(
@@ -2096,30 +2120,18 @@ export const StockDetailView: React.FC<{
 
   const dockTabTitleMap: Readonly<Record<ChartFirstDockTab, string>> = {
     ticket: 'Puntas y control previo',
-    dr7: 'Confluencia DR-7',
-    instit: 'Institucional & GEX',
-    dr1: 'Volatilidad DR-1',
+    dr7: 'Sesgo de mercado',
+    instit: 'Contexto institucional',
+    dr1: 'Prima de volatilidad',
   };
 
-  const snapshotFeed = isArMarket ? stockDetail?.feedStatus : usSnap?.feedMode;
-  const snapshotAsOf = isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec;
-  const snapshotTime = snapshotAsOf != null && snapshotAsOf > 0 && snapshotAsOf <= 4_102_444_800
-    ? formatMarketTime(snapshotAsOf) : '—';
+  const snapshotTime = displayAsOf != null && displayAsOf > 0 && displayAsOf <= 4_102_444_800
+    ? formatMarketTime(displayAsOf) : '—';
   const netGamma = isArMarket ? arOptions?.exposureSummary?.netGex : usSnap?.exposureSummary?.netGex;
-  const gamma = netGamma != null && Number.isFinite(netGamma)
-    ? netGamma > 0 ? 'Gamma+' : netGamma < 0 ? 'Gamma−' : 'Neutro' : '—';
-  const vrpRegime = activeDr1Snapshot?.vrpDual.spreadRegime;
-  const ivRvRegime = vrpRegime === 'RICH_IV' ? 'Elevado' : vrpRegime === 'FAIR_IV' ? 'Neutro'
-    : vrpRegime === 'CHEAP_IV' ? 'Comprimido' : '—';
   const guardrail = isArMarket ? stockDetail?.preTradeGuardrail : null;
-  const riskStatus = guardrail?.overallStatus;
-  const riskLabel = riskStatus === 'BLOCKED' ? 'Límite' : riskStatus === 'CAUTION' ? 'Cautela'
-    : riskStatus === 'CLEAR' ? 'Dentro de límites' : '—';
-  const feedLabel = snapshotFeed === 'EOD_CIERRE' ? 'Cierre EOD' : snapshotFeed === 'DIFERIDO_20M' ? 'Diferido'
-    : snapshotFeed === 'PARTIAL' ? 'Parcial' : snapshotFeed === 'LIVE' ? 'En vivo' : '—';
 
   return (
-    <div ref={workspaceRef} className="qot-workspace qot-terminal relative flex h-full min-h-0 w-full flex-col overflow-hidden">
+    <div ref={workspaceRef} data-tools-open={toolsOpen} className="qot-workspace qot-terminal relative flex h-full min-h-0 w-full flex-col overflow-hidden">
       <section aria-label="Gráfico de precios" className="qot-chart-plot">
         <PanoramicPriceChart
           ticker={currentStockKey}
@@ -2158,9 +2170,13 @@ export const StockDetailView: React.FC<{
           getLogicalRangeRef={getMainLogicalRangeRef}
         />
       </section>
-      <header aria-label="Estado del instrumento" className="qot-summary relative z-30">
+      <header aria-label="Estado del instrumento" className="qot-summary">
+        <div className="qot-instrument-row">
+          <button type="button" className="qot-control qot-nav-button" onClick={onShowNavigation}
+            aria-label="Mostrar navegación" title="Mostrar navegación ( [ )" aria-controls="qot-navigation"
+            aria-haspopup="dialog" aria-expanded={navigationOpen}><Menu size={17} /></button>
           {/* Asset Badge + Precio en vivo */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="qot-instrument-identity">
             <button
               type="button"
               onClick={onOpenSearch}
@@ -2225,13 +2241,56 @@ export const StockDetailView: React.FC<{
           </div>
 
 
-        <span className="qot-status">Régimen <strong className={gamma === '—' ? 'qot-value-missing' : gamma === 'Gamma+' ? 'qot-value-gamma-pos' : gamma === 'Gamma−' ? 'qot-value-gamma-neg' : undefined}>{gamma}</strong></span>
-        <span className="qot-status">IV–RV <strong className={ivRvRegime === '—' ? 'qot-value-missing' : vrpRegime === 'RICH_IV' ? 'qot-value-vrp-elevated' : vrpRegime === 'CHEAP_IV' ? 'qot-value-vrp-compressed' : undefined}>{ivRvRegime}</strong></span>
-        <span className="qot-status" title={guardrail?.reasonCodes.join(', ')}>Riesgo <strong className={riskLabel === '—' ? 'qot-value-missing' : riskStatus === 'BLOCKED' ? 'qot-value-risk' : riskStatus === 'CAUTION' ? 'qot-value-alert' : undefined}>{riskLabel}</strong></span>
-        <span className="qot-status">Datos <strong className={feedLabel === '—' ? 'qot-value-missing' : snapshotFeed !== 'LIVE' ? 'qot-value-alert' : undefined}>{feedLabel}</strong></span>
-        <span className="qot-status">Snapshot <strong data-numeric>{snapshotTime}</strong></span>
+          <span className="qot-updated" title={quoteSource === 'bars' ? 'Hora de las barras disponibles' : 'Hora de la cotización · Nueva York'}>
+            <span>{quoteSource === 'bars' ? 'Barras' : 'Actualizado'}</span> <strong data-numeric>{snapshotTime}</strong>
+          </span>
+          <button type="button" className="qot-control qot-day-trigger" aria-label="Resumen del gráfico"
+            aria-expanded={!chartFirst.hudCollapsed} aria-controls="qot-day-stats"
+            title="Mínimo, máximo, volumen y puntas"
+            onClick={() => setChartFirst(prev => ({ ...prev, hudCollapsed: !prev.hudCollapsed }))}>
+            {effectiveChartTimeframe} <ChevronDown size={13} />
+          </button>
+        </div>
+        <div className="qot-chart-actions">
+          <button type="button" className="qot-control" ref={toolsToggleRef}
+            onClick={() => {
+              setToolsOpen(open => !open);
+              setChartFirst(prev => ({ ...prev, openDropdown: null, hudCollapsed: true }));
+            }} aria-expanded={toolsOpen}
+            aria-controls="qot-chart-tools" aria-label="Herramientas del gráfico" title="Temporalidades, medias y herramientas">
+            <SlidersHorizontal size={15} /><span>Herramientas</span><ChevronDown size={13} />
+          </button>
+          <button
+            type="button"
+            className="qot-control"
+            aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            onClick={() => {
+              const workspace = workspaceRef.current;
+              if (!workspace) return;
+              setFullscreenError(false);
+              if (!workspace.requestFullscreen) { setFullscreenError(true); return; }
+              const transition = document.fullscreenElement === workspace
+                ? document.exitFullscreen() : workspace.requestFullscreen();
+              void transition.catch(() => setFullscreenError(true));
+            }}
+          >
+            {isFullscreen ? <Minimize aria-hidden="true" className="h-3.5 w-3.5" /> : <Maximize aria-hidden="true" className="h-3.5 w-3.5" />}
+          </button>
+          {fullscreenError && <span role="status" className="qot-status">Pantalla completa no disponible</span>}
+        </div>
       </header>
-      <div role="group" aria-label="Controles del gráfico" className="qot-toolbar relative z-30">
+      <div ref={hudPillsRef} className="qot-market-readings" hidden={toolsOpen}>
+        <LiveDetailIndicators symbol={cleanTicker} instrumentKey={currentStockKey} market={isArMarket ? 'AR' : 'US'} loading={snapshotLoading}
+          quoteSource={quoteSource} quoteAsOf={displayAsOf} gammaLoading={isArMarket ? chainLoading : snapshotLoading}
+          dr7={activeDr7Snapshot} dr1={activeDr1Snapshot} institutional={institutionalAvwapVm}
+          guardrail={guardrail} netGamma={netGamma} gammaAsOf={isArMarket ? arOptions?.asOfUtcSec : snapshotAsOf}
+          feed={quoteSource ? snapshotFeed : undefined} asOf={snapshotAsOf} book={isArMarket ? stockDetail?.orderBook5Levels : undefined}
+          volState={isArMarket ? undefined : runtime.optionsUnderlyingsStatus === 'LOADING' || runtime.optionsUnderlyingsStatus === 'IDLE'
+            ? 'loading' : runtime.optionsUnderlyingsStatus === 'NO_DATA' ? 'unavailable' : volState}
+          onOpenPanel={showIndicatorPanel} />
+      </div>
+      <div id="qot-chart-tools" ref={toolbarRef} hidden={!toolsOpen} role="group" aria-label="Controles del gráfico" className="qot-toolbar">
         <div className="qot-toolbar-group">
           <button
             type="button"
@@ -2665,7 +2724,7 @@ export const StockDetailView: React.FC<{
                     onClick={() => openDockTab('dr7')}
                     className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[var(--qot-fg)] hover:bg-[var(--qot-raised)] cursor-pointer"
                   >
-                    <span>Confluencia DR-7 (8 Familias)</span>
+                    <span>Sesgo de mercado · 8 familias</span>
                     <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">S</span>
                   </button>
                   <button
@@ -2681,7 +2740,7 @@ export const StockDetailView: React.FC<{
                     onClick={() => openDockTab('dr1')}
                     className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[var(--qot-fg)] hover:bg-[var(--qot-raised)] cursor-pointer"
                   >
-                    <span>Conos Causales &amp; VRP DR-1</span>
+                    <span>Prima de volatilidad y conos</span>
                     <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">C</span>
                   </button>
                   <button
@@ -2725,41 +2784,10 @@ export const StockDetailView: React.FC<{
             ))}
           </div>
           <div className="hidden 2xl:block">
-            <LiveClockBadge enabled={liveQuote !== null} extended={usExtendedBadge} showClosed />
+            <LiveClockBadge enabled={liveQuote !== null} extended={usExtendedBadge} />
           </div>
-          <button
-            type="button"
-            disabled={!optionsEnabled}
-            onClick={openSelectedOptions}
-            aria-label="Ir a Opciones"
-            title={optionsEnabled ? 'Ir a Opciones' : 'Sin cobertura de opciones confirmada para este mercado'}
-            className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-bold transition-colors ${
-              optionsEnabled
-                ? 'qot-primary bg-[#8B7CF6] text-[var(--qot-fg)] hover:bg-[#7A6AE8] cursor-pointer'
-                : 'cursor-not-allowed bg-[#16161D] text-[#525870]'
-            }`}
-          >
-            <Zap className="h-3 w-3" />
-            <span className="hidden sm:inline">Opciones</span>
-          </button>
-          <button
-            type="button"
-            className="qot-control"
-            aria-label={onShowNavigation ? 'Mostrar navegación' : isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-            title={onShowNavigation ? 'Mostrar navegación' : isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-            onClick={() => {
-              if (onShowNavigation) return onShowNavigation();
-              const workspace = workspaceRef.current;
-              if (!workspace) return;
-              setFullscreenError(false);
-              const transition = document.fullscreenElement === workspace
-                ? document.exitFullscreen() : workspace.requestFullscreen();
-              void transition.catch(() => setFullscreenError(true));
-            }}
-          >
-            {onShowNavigation || isFullscreen ? <Minimize aria-hidden="true" className="h-3.5 w-3.5" /> : <Maximize aria-hidden="true" className="h-3.5 w-3.5" />}
-          </button>
-          {fullscreenError && <span role="status" className="qot-status">Pantalla completa no disponible</span>}
+          <button type="button" className="qot-control" title="Alternar tema claro u oscuro"
+            aria-label="Alternar tema claro u oscuro" onClick={onToggleTheme}><SunMoon size={16} /></button>
           <button
             type="button"
             title="Payload Técnico PIT JSON (Shift+D)"
@@ -2782,33 +2810,7 @@ export const StockDetailView: React.FC<{
         </div>
       </div>
       <div className="qot-chart-body">
-        <div className="qot-chart-column">
-            {/* HUD FLOTANTE PLEGABLE (SUPERIOR IZQUIERDA · DATOS REALES, CERO BLUR/PULSE) */}
-            <div
-              ref={hudPillsRef}
-              className="qot-chart-hud qot-shell-panel absolute left-2.5 top-2 z-20 rounded border"
-            >
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1 font-mono-num tabular-nums text-[10.5px]">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setChartFirst((prev) => ({ ...prev, hudCollapsed: !prev.hudCollapsed }))
-                  }
-                  aria-expanded={!chartFirst.hudCollapsed}
-                  aria-label="Resumen del gráfico"
-                  title={chartFirst.hudCollapsed ? 'Expandir HUD' : 'Colapsar HUD'}
-                  className="text-[var(--qot-muted)] hover:text-[var(--qot-fg)] cursor-pointer"
-                >
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform ${
-                      chartFirst.hudCollapsed ? '-rotate-90' : ''
-                    }`}
-                  />
-                </button>
-                <span className="font-semibold text-[var(--qot-fg)]">
-                  {cleanTicker}{' '}
-                  <span className="text-[var(--qot-accent)]">{effectiveChartTimeframe}</span>
-                </span>
+          <div id="qot-day-stats" hidden={chartFirst.hudCollapsed} className="qot-day-stats qot-chart-hud qot-shell-panel">
                 <span className="text-[var(--qot-muted)]">
                   Mín{' '}
                   <span className="text-[var(--qot-fg)]">
@@ -2841,25 +2843,28 @@ export const StockDetailView: React.FC<{
                       : ''}
                   </span>
                 ) : null}
-                {loading && <span className="text-[var(--qot-accent)]">Sincronizando…</span>}
-                {arFallbackInfoText !== null && (
-                  <span className="rounded-full border border-[#F5B544]/35 bg-[#F5B544]/10 px-1.5 py-0.2 text-[9.5px] font-semibold text-[#F5B544]">
-                    {arFallbackInfoText}
-                  </span>
-                )}
-                {!chartBundle.barsAvailable && loadError !== null && (
-                  <span className="text-[var(--qot-price-down)]">{loadError}</span>
-                )}
-              </div>
-
-              {!chartFirst.hudCollapsed && (
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--qot-line)]/70 px-2.5 py-1 text-[10.5px]">
-                  <HudPillButton pill={dr7HudPill} onClick={() => openDockTab('dr7')} />
-                  <HudPillButton pill={institHudPill} onClick={() => openDockTab('instit')} />
-                  <HudPillButton pill={dr1HudPill} onClick={() => openDockTab('dr1')} />
-                </div>
-              )}
-            </div>
+          </div>
+          {(loading || arFallbackInfoText !== null || (!chartBundle.barsAvailable && loadError)) && (
+            <div role="status" className="qot-data-message">{loading ? 'Sincronizando…' : arFallbackInfoText ?? loadError}</div>
+          )}
+        <div className="qot-chart-column">
+          <div className="qot-chart-options">
+          <button
+            type="button"
+            disabled={!optionsEnabled}
+            onClick={openSelectedOptions}
+            aria-label="Ir a Opciones"
+            title={optionsEnabled ? 'Ir a Opciones' : 'Sin cobertura de opciones confirmada para este mercado'}
+            className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-bold transition-colors ${
+              optionsEnabled
+                ? 'qot-primary bg-[#8B7CF6] text-[var(--qot-fg)] hover:bg-[#7A6AE8] cursor-pointer'
+                : 'cursor-not-allowed bg-[#16161D] text-[#525870]'
+            }`}
+          >
+            <Zap className="h-3 w-3" />
+            <span className="hidden sm:inline">Opciones</span>
+          </button>
+          </div>
 
           {/* SUB-PANE INFERIOR PLEGABLE Y SINCRONIZADO (30px cerrado / 172px abierto · atajo V) */}
           <div className="qot-floating-indicators" data-open={chartFirst.subPaneOpen}>
@@ -3163,7 +3168,7 @@ export const StockDetailView: React.FC<{
                     </Suspense>
                   ) : (
                     <div className="rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-raised)] p-4 text-center text-[11.5px] text-[var(--qot-muted)]">
-                      Sin contexto de volatilidad DR-1 disponible para {cleanTicker}.
+                      Sin contexto de volatilidad disponible para {cleanTicker}.
                     </div>
                   )
                 )}
@@ -3171,14 +3176,14 @@ export const StockDetailView: React.FC<{
             </aside>
           )}
 
-          {/* Strip de iconos fijo (44px siempre visible) */}
+          {/* Accesos a los paneles de análisis. */}
           <div className="qot-context-tools" role="group" aria-label="Paneles de contexto">
             {(
               [
                 { id: 'dr1', label: 'IV/RV', title: 'Volatilidad DR-1 (C)', Icon: Activity },
-                { id: 'dr7', label: 'DR-7', title: 'Confluencia DR-7 (S)', Icon: Target },
-                { id: 'instit', label: 'GEX', title: 'Institucional y GEX (I)', Icon: Shield },
-                { id: 'ticket', label: 'L1', title: 'Puntas y control previo (T)', Icon: Zap },
+                { id: 'dr7', label: 'Sesgo', title: 'Sesgo de mercado (S)', Icon: Target },
+                { id: 'instit', label: 'Niveles', title: 'Institucional y GEX (I)', Icon: Shield },
+                { id: 'ticket', label: 'Puntas', title: 'Puntas y control previo (T)', Icon: Zap },
               ] as const
             ).map(({ id, label, title, Icon }) => {
               const active = chartFirst.dockOpen && chartFirst.dockTab === id;
@@ -3211,42 +3216,6 @@ export const StockDetailView: React.FC<{
     </div>
   );
 };
-
-const HUD_TONE_DOT: Readonly<Record<HudPillSummary['tone'], string>> = {
-  bull: 'bg-[#00D285]',
-  bear: 'bg-[#FF4D6A]',
-  warn: 'bg-[#F5B544]',
-  cyan: 'bg-[#38BDF8]',
-  muted: 'bg-[#64748B]',
-};
-
-const HUD_TONE_TEXT: Readonly<Record<HudPillSummary['tone'], string>> = {
-  bull: 'text-[#00D285]',
-  bear: 'text-[#FF4D6A]',
-  warn: 'text-[#F5B544]',
-  cyan: 'text-[#38BDF8]',
-  muted: 'text-[#94A3B8]',
-};
-
-const HudPillButton: React.FC<{
-  readonly pill: HudPillSummary;
-  readonly onClick: () => void;
-}> = ({ pill, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="inline-flex items-center gap-1.5 rounded-full border border-[#222940] bg-[#151928] px-2 py-0.5 text-[#E2E8F0] transition-colors hover:border-[#8B7CF6] cursor-pointer"
-  >
-    <span className={`h-1.5 w-1.5 rounded-full ${HUD_TONE_DOT[pill.tone]}`} />
-    <span>
-      {pill.prefix}:{' '}
-      <strong className={`font-mono-num ${HUD_TONE_TEXT[pill.tone]}`}>{pill.primary}</strong>
-      {pill.secondary !== null && (
-        <span className="ml-1 font-mono-num text-[#94A3B8]">{pill.secondary}</span>
-      )}
-    </span>
-  </button>
-);
 
 const ContextCard: React.FC<{
   readonly label: string;
@@ -4742,16 +4711,20 @@ const PanoramicPriceChart: React.FC<{
   return (
     <div className="relative h-full min-h-0 w-full">
       <div ref={containerRef} className="h-full w-full" />
-      <span ref={maLegendRef} hidden={!overlays.emas} className="pointer-events-none absolute bottom-2.5 left-3 z-20 rounded bg-[#08080D]/80 px-1.5 py-0.5 text-[11px] tabular-nums text-[#CBD5E1] empty:hidden" />
-      {maPreset.mtfEma20&&timeframe==='1m'&&<span ref={mtfLegendRef} className="pointer-events-none absolute bottom-14 left-3 z-20 rounded bg-[#08080D]/80 px-1.5 py-0.5 text-[11px] tabular-nums text-[#E879F9]">5m EMA20 (prov) {bundle.ema20_5m?.provisional===null||bundle.ema20_5m?.provisional===undefined?'—':fmtNum(bundle.ema20_5m.provisional,6)} · {bundle.ema20_5m?.status??'UNAVAILABLE'}</span>}
+      <div className="qot-price-legends">
+        <div ref={crosshairLegendRef} hidden className="qot-candle-legend empty:hidden" />
+        {maPreset.mtfEma20 && timeframe === '1m' && (
+          <span ref={mtfLegendRef} className="qot-mtf-legend" title={bundle.ema20_5m?.status}>
+            EMA 20 · 5m provisional  {formatAveragePrice(bundle.ema20_5m?.provisional)}
+          </span>
+        )}
+        <span ref={maLegendRef} hidden={!overlays.emas || !bundle.barsAvailable} className="qot-ma-legend" aria-label="Medias móviles">
+          {averageColors.map(color => <span key={color} style={{ borderColor: color }} />)}
+        </span>
+      </div>
 
       <span ref={proximityBadgeRef} hidden className="absolute right-3 top-7 z-20 text-[11px] text-[#E5B567]">ATR n/d</span>
       <span ref={canonicalCoverageRef} hidden className="pointer-events-none absolute right-3 top-2 z-20 text-[11px] text-[#E5B567]">AVWAP parcial</span>
-      <div
-        ref={crosshairLegendRef}
-        hidden
-        className="pointer-events-none absolute bottom-8 left-3 z-20 rounded bg-[#08080D]/85 px-2 py-0.5 font-mono-num tabular-nums text-[11px] text-[#CBD5E1] empty:hidden"
-      />
       {!bundle.barsAvailable && (
         <div role="status" className="qot-chart-empty absolute inset-0 z-10 grid place-items-center px-6 text-center">
           <p className="max-w-sm text-[13px] font-semibold">{bundle.intradayUnavailableReason ?? 'Sin velas disponibles.'}</p>
