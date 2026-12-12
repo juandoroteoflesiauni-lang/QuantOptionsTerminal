@@ -1,7 +1,7 @@
+import { connectChartTheme } from './terminalChartTheme';
 import React, { memo, useEffect, useMemo, useRef } from 'react';
 import {
   BaselineSeries,
-  ColorType,
   CrosshairMode,
   HistogramSeries,
   LineSeries,
@@ -127,14 +127,7 @@ export const SyncedLowerPaneChart: React.FC<{
 
     const chart = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: '#08080D' },
-        textColor: '#8B92AD',
-        fontFamily: '"Geist Mono", ui-monospace, monospace',
         fontSize: 11,
-      },
-      grid: {
-        vertLines: { color: '#14141F' },
-        horzLines: { color: '#14141F' },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
@@ -158,6 +151,7 @@ export const SyncedLowerPaneChart: React.FC<{
       height: chartHeightRef.current,
     });
 
+    const disconnectTheme = connectChartTheme(chart, el);
     const hist = chart.addSeries(HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceScaleId: '',
@@ -277,6 +271,7 @@ export const SyncedLowerPaneChart: React.FC<{
       resizeObserver.disconnect();
       chart.unsubscribeCrosshairMove(handleCrosshairMove);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleVisibleRangeChange);
+      disconnectTheme();
       chart.remove();
       chartRef.current = null;
       histSeriesRef.current = null;
@@ -488,14 +483,14 @@ export const SyncedLowerPaneChart: React.FC<{
     <section
       className={
         compactShell
-          ? 'shrink-0 bg-[#10131E] border-t border-[#222940] flex flex-col overflow-hidden'
+          ? 'qot-shell-panel shrink-0 border-t flex flex-col overflow-hidden'
           : 'rounded-[12px] bg-[#11111A] border border-[#1E1E2B] overflow-hidden'
       }
     >
       <div
         className={
           compactShell
-            ? 'h-[30px] shrink-0 flex items-center justify-between gap-2 px-3 bg-[#10131E]'
+            ? 'qot-shell-panel min-h-[30px] shrink-0 flex flex-wrap items-center justify-between gap-2 px-3'
             : 'flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#1E1E2B] bg-[#0D0D14]'
         }
       >
@@ -506,10 +501,10 @@ export const SyncedLowerPaneChart: React.FC<{
               onClick={onToggleCollapsed}
               aria-expanded={!collapsed}
               title="Desplegar/Plegar panel inferior (V)"
-              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
+              className="qot-control qot-indicators-toggle"
             >
               <span className="font-mono-num text-[#8B7CF6]">{collapsed ? '▴' : '▾'}</span>
-              <span className="hidden sm:inline">Sub-pane</span>
+              <span>Indicadores</span>
             </button>
           )}
           {(!compactShell || !collapsed) && (
@@ -533,7 +528,7 @@ export const SyncedLowerPaneChart: React.FC<{
         </div>
 
         {/* KPIs en vivo del modo activo */}
-        <div className="flex items-center gap-3 overflow-x-auto font-mono-num tabular-nums text-[10.5px] whitespace-nowrap">
+        <div className="qot-indicator-values flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-num text-[10.5px]">
           {mode === 'CVD' && (
             <>
               <span

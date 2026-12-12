@@ -1,6 +1,8 @@
 import React, { memo, useMemo, useState } from 'react';
 import { type OptionExpiryGroup, fmtNum } from '../../data/marketData';
 import type { ArOptionsQuantEnginesDto, ArOptionsResponse, UsSnapshotResponseDto, UsVolSurfaceResponseDto } from '../../data/liveTypes';
+import { buildActiveExpiryVolatilityViewModel, buildBymaVolatilityViewModel, buildOratsVolatilityViewModel } from '../../presentation/optionsViewModels';
+import { presentMetric } from '../../presentation/metricViewModel';
 import type { StratLeg } from './engine';
 import { computeActiveExpiryVrpAndRegime } from '../../../../src/core/options/volAnalyticsSuite';
 import { computeActiveExpirySkewAndIvRegime } from '../../../../src/core/options/volMetrics';
@@ -8,7 +10,6 @@ import { computeForwardIvTermStructure } from '../../../../src/core/options/volS
 import {
   BLOCKED_SHORT_DTE_TOOLTIP,
   formatDteLabel,
-  oratsVolToPct,
 } from '../../../../src/core/options/zeroDteFixes';
 import {
   type UnifiedQuantEnginesDto,
@@ -239,10 +240,13 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
   }, [expirySuite, activeSmile, activeExpiry, hist, displaySpot, usSnapshot, liveOptions]);
   const marketTag = suite?.market ?? (usSnapshot ? 'US' : 'BYMA');
   const currencyPrefix = marketTag === 'US' ? 'US$' : '$';
-  const oratsSurface =
-    usVolSurface?.surface && usVolSurface.surface.status !== 'UNAVAILABLE' ? usVolSurface.surface : null;
-  const oratsIvRank =
-    usVolSurface?.ivRank && usVolSurface.ivRank.status !== 'UNAVAILABLE' ? usVolSurface.ivRank.row : null;
+  const activeVolView = buildActiveExpiryVolatilityViewModel(activeVrp, {});
+  const oratsView = buildOratsVolatilityViewModel(usVolSurface);
+  const bymaVolView = marketTag !== 'US' && liveOptions ? buildBymaVolatilityViewModel(liveOptions) : null;
+  const bymaVolDetail = bymaVolView && [
+    bymaVolView.spread, bymaVolView.rv20, bymaVolView.rv60,
+  ].map((metric) => metric.definition.shortLabel + ': ' + metric.text).join(' · ');
+  const sampleSize = presentMetric('VolSuiteHistoricalCondDto.barsUsed', hist?.barsUsed);
 
   // Pieza 50: régimen de skew 25Δ (RR/BF) e IVR/IVP 1Y del vencimiento activo.
   // `row.callIV` / `row.putIV` ya vienen en puntos porcentuales (28.5) -> decimal exacto /100.
@@ -301,21 +305,14 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
     });
   }, [activeExpiry, displaySpot, hist, liveOptions]);
 
-  // Prioridad de IVR/IVP: ORATS 1Y (US y OPERATIONAL) o Proxy RV 1Y del vencimiento activo.
-  const ivRankOneYearDisplay = oratsIvRank?.ivRank1y ?? skewRegime.ivr;
-  const ivRankOneYearSource =
-    oratsIvRank?.ivRank1y !== null && oratsIvRank?.ivRank1y !== undefined
-      ? 'ORATS 1Y'
-      : skewRegime.ivr !== null
-        ? 'Proxy RV 1Y'
-        : '—';
-  const ivPctOneYearDisplay = oratsIvRank?.ivPct1y ?? skewRegime.ivp;
-  const ivPctOneYearSource =
-    oratsIvRank?.ivPct1y !== null && oratsIvRank?.ivPct1y !== undefined
-      ? 'ORATS 1Y'
-      : skewRegime.ivp !== null
-        ? 'Proxy RV 1Y'
-        : '—';
+  const rankSource = usVolSurface?.ivRank;
+  const useRankProxy = rankSource == null || rankSource.status === 'UNAVAILABLE';
+  const ivRankOneYear = useRankProxy
+    ? presentMetric('ActiveExpirySkewAndIvRegimeResult.ivr', skewRegime.ivr, { source: 'Proxy RV 1Y' })
+    : oratsView.rank;
+  const ivPctOneYear = useRankProxy
+    ? presentMetric('ActiveExpirySkewAndIvRegimeResult.ivp', skewRegime.ivp, { source: 'Proxy RV 1Y' })
+    : oratsView.percentile;
 
   const benchmarkText = suite
     ? `${suite.benchmarkLabel}: ${fmtNullableNumber(suite.rateTeaPct, 2, '%')}`
@@ -362,7 +359,7 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
               </h2>
               {hist && (
                 <span
-                  title={`Régimen alineado al vencimiento activo (${formatDteLabel(activeVrp.daysToExpiry)}) · VRP: ${fmtSignedNullable(activeVrp.vrpActiveExpiryPts, 1, ' pts')} vs ${activeVrp.rvReferenceLabel} (${fmtNullableNumber(activeVrp.rvReferencePct, 1, '%')})`}
+                  title={`Régimen alineado al vencimiento activo (${formatDteLabel(activeVrp.daysToExpiry)}) · VRP: ${activeVolView.spread.text} vs ${activeVrp.rvReferenceLabel} (${activeVolView.rv.text})`}
                   className={`px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold ${regimePillStyle(
                     activeVrp.operativeRegime.code,
                   )}`}
@@ -436,16 +433,12 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
         {/* Cinta de 5 KPIs descriptivos sin calificativos subjetivos */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">VI ATM OTM</div>
+            <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">{activeVolView.ivAtm.definition.label}</div>
             <div className="text-[16px] font-extrabold font-mono-num text-[#E5C76B]">
-              {fmtNullableNumber(activeVrp.ivAtmActiveExpiryPct, 1, '%')}
+              <span title={activeVolView.ivAtm.tooltip}>{activeVolView.ivAtm.text}</span>
             </div>
             <div className="text-[10px] text-[#9CA3AF] font-mono-num">
-              {Number.isFinite(activeVrp.daysToExpiry)
-                ? activeVrp.daysToExpiry === 0
-                  ? '0DTE (vence hoy)'
-                  : `${String(activeVrp.daysToExpiry)}d al vto`
-                : '—'}
+              {activeVolView.dte.value === 0 ? '0DTE (vence hoy)' : activeVolView.dte.text}
             </div>
           </div>
           <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
@@ -454,7 +447,9 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
               {fmtNullableNumber(hist?.latestRv23Pct, 1, '%')}
             </div>
             <div className="text-[10px] text-[#9CA3AF] font-mono-num">
-              20d: {fmtNullableNumber(hist?.latestRv20Pct, 1, '%')} · 60d: {fmtNullableNumber(hist?.latestRv60Pct, 1, '%')}
+              <span title={bymaVolDetail ?? undefined}>
+                20d: {fmtNullableNumber(hist?.latestRv20Pct, 1, '%')} · 60d: {fmtNullableNumber(hist?.latestRv60Pct, 1, '%')}
+              </span>
             </div>
           </div>
           <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
@@ -462,20 +457,20 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
               VRP ({Number.isFinite(activeVrp.daysToExpiry) ? `VI ${formatDteLabel(activeVrp.daysToExpiry)}` : 'VI'} − {activeVrp.rvReferenceLabel})
             </div>
             <div className="text-[16px] font-extrabold font-mono-num text-[#F3F4F6]">
-              {fmtSignedNullable(activeVrp.vrpActiveExpiryPts, 1, ' pts')}
+              <span title={activeVolView.spread.tooltip}>{activeVolView.spread.text}</span>
             </div>
             <div className="text-[10px] text-[#9CA3AF] font-mono-num">
-              {activeVrp.rvReferenceLabel}: {fmtNullableNumber(activeVrp.rvReferencePct, 1, '%')} · RR 25Δ: {fmtSignedNullable(activeSmile?.riskReversal25DeltaPp, 1, ' pp')}
+              {activeVrp.rvReferenceLabel}: <span title={activeVolView.rv.tooltip}>{activeVolView.rv.text}</span> · RR 25Δ: {fmtSignedNullable(activeSmile?.riskReversal25DeltaPp, 1, ' pp')}
             </div>
           </div>
           <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
             <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">IV Rank / Percentil</div>
             <div className="text-[16px] font-extrabold font-mono-num text-[#B794F4]">
-              {fmtNullableNumber(activeVrp.ivRankActiveExpiry, 0, '%')} <span className="text-[#6B7280]">/</span>{' '}
-              {fmtNullableNumber(activeVrp.ivPercentileActiveExpiry, 0, '%')}
+              {activeVolView.rank.text} <span className="text-[#6B7280]">/</span>{' '}
+              {activeVolView.percentile.text}
             </div>
             <div className="text-[10px] text-[#9CA3AF] font-mono-num">
-              Muestra: {hist?.barsUsed ?? 0} ruedas
+              Muestra: {sampleSize.text}
             </div>
           </div>
           <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
@@ -515,16 +510,16 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
           <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
             <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">IVR (1Y)</div>
             <div className="text-[16px] font-extrabold font-mono-num tabular-nums text-[#B794F4]">
-              {fmtNullableNumber(ivRankOneYearDisplay, 1, '%')}
+              <span title={ivRankOneYear.tooltip}>{ivRankOneYear.status === 'stale' ? 'STALE' : ivRankOneYear.text}</span>
             </div>
-            <div className="text-[10px] text-[#9CA3AF] font-mono-num">{ivRankOneYearSource}</div>
+            <div className="text-[10px] text-[#9CA3AF] font-mono-num">{ivRankOneYear.status === 'missing' ? '—' : ivRankOneYear.evidence.source}</div>
           </div>
           <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
             <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">IVP (1Y)</div>
             <div className="text-[16px] font-extrabold font-mono-num tabular-nums text-[#38BDF8]">
-              {fmtNullableNumber(ivPctOneYearDisplay, 1, '%')}
+              <span title={ivPctOneYear.tooltip}>{ivPctOneYear.status === 'stale' ? 'STALE' : ivPctOneYear.text}</span>
             </div>
-            <div className="text-[10px] text-[#9CA3AF] font-mono-num">{ivPctOneYearSource}</div>
+            <div className="text-[10px] text-[#9CA3AF] font-mono-num">{ivPctOneYear.status === 'missing' ? '—' : ivPctOneYear.evidence.source}</div>
           </div>
         </div>
 
@@ -534,38 +529,30 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView({
             <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
               <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">ORATS IV Rank 1Y</div>
               <div className="text-[15px] font-extrabold font-mono-num tabular-nums text-[#E5C76B]">
-                {fmtNullableNumber(oratsIvRank?.ivRank1y ?? null, 1, '%')}
+                <span title={oratsView.rank.tooltip}>{oratsView.rank.status === 'stale' ? 'STALE' : oratsView.rank.text}</span>
               </div>
             </div>
             <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
               <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">ORATS IV Percentile 1Y</div>
               <div className="text-[15px] font-extrabold font-mono-num tabular-nums text-[#B794F4]">
-                {fmtNullableNumber(oratsIvRank?.ivPct1y ?? null, 1, '%')}
+                <span title={oratsView.percentile.tooltip}>{oratsView.percentile.status === 'stale' ? 'STALE' : oratsView.percentile.text}</span>
               </div>
             </div>
             <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
               <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">ORATS Ex-Earnings IV 30D</div>
               <div className="text-[15px] font-extrabold font-mono-num tabular-nums text-[#38BDF8]">
-                {fmtNullableNumber(
-                  Number.isFinite(oratsVolToPct(oratsSurface?.exErnIv30d))
-                    ? oratsVolToPct(oratsSurface?.exErnIv30d)
-                    : null,
-                  2,
-                  '%',
-                )}
+                <span title={oratsView.exEarningsIv30.tooltip}>
+                  {oratsView.exEarningsIv30.status === 'stale' ? 'STALE' : oratsView.exEarningsIv30.text}
+                </span>
               </div>
-              {oratsSurface?.iv20d != null && Number.isFinite(oratsVolToPct(oratsSurface.iv20d)) && (
-                <div className="text-[10px] font-mono-num tabular-nums text-[#9CA3AF]">
-                  IV 20D: {fmtNullableNumber(oratsVolToPct(oratsSurface.iv20d), 2, '%')}
-                </div>
-              )}
+              <div className="text-[10px] font-mono-num tabular-nums text-[#9CA3AF]" title={oratsView.iv20.tooltip}>
+                {oratsView.iv20.definition.shortLabel}: {oratsView.iv20.status === 'stale' ? 'STALE' : oratsView.iv20.text}
+              </div>
             </div>
             <div className="rounded-[10px] bg-[#0A0A0D] border border-[#1C1C24] px-3 py-2">
               <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">ORATS Superficie smvVol</div>
               <div className="text-[15px] font-extrabold font-mono-num tabular-nums text-[#F3F4F6]">
-                {oratsSurface?.strikes?.length != null && oratsSurface.strikes.length > 0
-                  ? `${String(oratsSurface.strikes.length)} nodos`
-                  : '—'}
+                <span title={oratsView.nodes.tooltip}>{oratsView.nodes.status === 'stale' ? 'STALE' : oratsView.nodes.text}</span>
               </div>
               <div className="text-[10px] font-mono-num tabular-nums text-[#9CA3AF]">
                 {usVolSurface?.healthStatus === 'STALE_CACHE' ? 'STALE CACHE' : usVolSurface?.healthStatus === 'PARTIAL_FAILURE' ? 'DEGRADADO' : usVolSurface?.healthStatus ?? '—'}

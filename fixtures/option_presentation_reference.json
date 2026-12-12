@@ -1,0 +1,333 @@
+{
+  "cases": [
+    [
+      "ArOptionsResponse.vrpSpread",
+      0.035,
+      {},
+      "available",
+      3.5,
+      "+3,5 pp",
+      "positive",
+      null
+    ],
+    [
+      "ActiveExpiryVrpResult.vrpActiveExpiryPts",
+      -3.5,
+      {},
+      "available",
+      -3.5,
+      "−3,5 pp",
+      "negative",
+      null
+    ],
+    [
+      "BuilderAnalytics.pop",
+      0.615,
+      {},
+      "available",
+      61.5,
+      "61,5%",
+      "positive",
+      null
+    ],
+    [
+      "BuilderAnalytics.netCash",
+      -425.0,
+      {
+        "currency": "ARS"
+      },
+      "available",
+      -425.0,
+      "Débito ARS 425",
+      "negative",
+      "ARS"
+    ],
+    [
+      "BuilderAnalytics.netCash",
+      750.0,
+      {
+        "currency": "USD"
+      },
+      "available",
+      750.0,
+      "Crédito USD 750",
+      "positive",
+      "USD"
+    ],
+    [
+      "EvaluatedOptionStructureDto.netDebitOrCredit",
+      -750.0,
+      {
+        "currency": "USD"
+      },
+      "available",
+      -750.0,
+      "Crédito USD 750",
+      "negative",
+      "USD"
+    ],
+    [
+      "BuilderAnalytics.maxLoss",
+      850.0,
+      {
+        "currency": "ARS"
+      },
+      "available",
+      850.0,
+      "−ARS 850",
+      "positive",
+      "ARS"
+    ],
+    [
+      "BuilderAnalytics.maxGain",
+      -25,
+      {
+        "currency": "USD"
+      },
+      "available",
+      -25,
+      "−USD 25",
+      "negative",
+      "USD"
+    ],
+    [
+      "ActiveExpiryVrpResult.daysToExpiry",
+      0,
+      {
+        "expiryCode": "MAY",
+        "expiryUtcSec": 1779912000
+      },
+      "available",
+      0,
+      "0,0 días",
+      "zero",
+      null
+    ],
+    [
+      "VolOiAnomalyDetectionDto.anomalies.length",
+      null,
+      {},
+      "missing",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "VolOiAnomalyDetectionDto.anomalies.length",
+      0,
+      {},
+      "available",
+      0,
+      "0 contratos",
+      "zero",
+      null
+    ],
+    [
+      "BuilderAnalytics.pop",
+      "nan",
+      {},
+      "invalid",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "BuilderAnalytics.pop",
+      "infinity",
+      {},
+      "invalid",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "BuilderAnalytics.pop",
+      "overflow",
+      {},
+      "invalid",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "BuilderAnalytics.pop",
+      "negative-zero",
+      {},
+      "available",
+      0,
+      "0,0%",
+      "zero",
+      null
+    ],
+    [
+      "BuilderAnalytics.pop",
+      "undefined",
+      {},
+      "missing",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "BuilderAnalytics.netCash",
+      310,
+      {},
+      "invalid",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "BuilderAnalytics.maxLoss",
+      0,
+      {
+        "currency": "ARS",
+        "unavailable": true
+      },
+      "missing",
+      null,
+      "—",
+      null,
+      "ARS"
+    ],
+    [
+      "FeedsHealthPulseProvider.latencyMs",
+      -1,
+      {
+        "invalid": true
+      },
+      "invalid",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "FeedsHealthPulseProvider.latencyMs",
+      17,
+      {
+        "asOfUtcSec": 1779805800
+      },
+      "available",
+      17,
+      "17 ms",
+      "positive",
+      null
+    ],
+    [
+      "FeedsHealthPulseProvider.latencyMs",
+      19,
+      {
+        "asOfUtcSec": 1779805800000
+      },
+      "available",
+      19,
+      "19 ms",
+      "positive",
+      null
+    ],
+    [
+      "UsVolSurfaceResponseDto.surface.iv20d",
+      5.25,
+      {},
+      "available",
+      525,
+      "525,00%",
+      "positive",
+      null
+    ],
+    [
+      "UsVolSurfaceResponseDto.surface.iv20d",
+      0.31,
+      {
+        "stale": true,
+        "source": "ORATS_DELAYED_CORE",
+        "asOfUtcSec": 1779805800,
+        "reason": "timeout"
+      },
+      "stale",
+      null,
+      "—",
+      null,
+      null
+    ],
+    [
+      "ArOptionsResponse.exposureSummary.netGex",
+      -1250000,
+      {},
+      "available",
+      -1250000,
+      "−ARS 1,25 M / 1% spot",
+      "negative",
+      "ARS"
+    ],
+    [
+      "UsSnapshotResponseDto.exposureSummary.netGex",
+      0,
+      {},
+      "available",
+      0,
+      "USD 0 / 1% spot",
+      "zero",
+      "USD"
+    ]
+  ],
+  "utc": {
+    "sec": 1779805800,
+    "iso": "2026-05-26T14:30:00.000Z",
+    "expirySec": 1779912000
+  },
+  "flows": {
+    "ar": {
+      "input": 18500.0,
+      "equivalent": 14.8,
+      "display": "+ARS 18.500"
+    },
+    "us": {
+      "input": -250,
+      "display": "−USD 250"
+    }
+  },
+  "active": {
+    "iv": 24.6,
+    "rv": 21.1,
+    "spread": 3.5
+  },
+  "byma": {
+    "vrp": 0.035,
+    "rv20": 0.211,
+    "rv60": 0.297,
+    "expected": [
+      3.5,
+      21.1,
+      29.7
+    ]
+  },
+  "orats": {
+    "rawIv": 0.31,
+    "iv": 31,
+    "rank": 17.49,
+    "percentile": 12.75
+  },
+  "quotes": {
+    "bid": 2.75,
+    "ask": 3.25,
+    "multiplier": 100,
+    "openInterest": 0
+  },
+  "risk": {
+    "debit": 425.0,
+    "commission": 12,
+    "loss": 850.0,
+    "pop": 0.615,
+    "equilibrium": 105.125,
+    "moveAbs": 5.5,
+    "movePct": 5.25
+  }
+}

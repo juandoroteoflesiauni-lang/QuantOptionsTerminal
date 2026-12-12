@@ -332,7 +332,7 @@ export const KPICard: React.FC<{
   return (
     <div
       onClick={onClick}
-      className={`px-5 py-4 rounded-[10px] bg-[#131722] border border-[#232733] hover:border-[#343B4F] transition-all flex flex-col justify-between gap-2 ${
+      className={`qot-module-panel px-5 py-4 rounded-[10px] bg-[#131722] border border-[#232733] hover:border-[#343B4F] transition-all flex flex-col justify-between gap-2 ${
         onClick ? 'cursor-pointer hover:bg-[#161B28]' : ''
       }`}
     >

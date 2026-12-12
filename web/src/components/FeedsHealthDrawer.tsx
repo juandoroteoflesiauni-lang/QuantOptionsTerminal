@@ -8,16 +8,13 @@ import {
   type FeedProviderState,
 } from '../data/feedsHealthStore';
 
+import { presentMetric } from '../presentation/metricViewModel';
+
 export * from '../data/feedsHealthStore';
 
 /* ============================================================================
    4. FORMATEADORES (NULL => "—", NUNCA 0 FALSO)
    ============================================================================ */
-function formatMs(value: number | null): string {
-  if (value === null || !Number.isFinite(value) || value < 0) return '—';
-  return `${String(Math.round(value))} ms`;
-}
-
 function formatAgeMs(value: number | null): string {
   if (value === null || !Number.isFinite(value) || value < 0) return '—';
   if (value >= 60_000) return `${(value / 60_000).toFixed(1)} min`;
@@ -68,10 +65,10 @@ function stateStyles(state: FeedProviderState): { readonly bg: string; readonly 
 /* ============================================================================
    5. TARJETA POR PROVEEDOR
    ============================================================================ */
-const DetailRow: React.FC<{ readonly label: string; readonly value: string }> = ({ label, value }) => (
+const DetailRow: React.FC<{ readonly label: string; readonly value: string; readonly title?: string }> = ({ label, value, title }) => (
   <div className="flex items-baseline justify-between gap-3">
     <span className="text-[10.5px] uppercase tracking-wide text-[#787B86]">{label}</span>
-    <span className="font-mono-num text-[11.5px] font-semibold text-[#D1D4DC]">{value}</span>
+    <span title={title} className="font-mono-num text-[11.5px] font-semibold text-[#D1D4DC]">{value}</span>
   </div>
 );
 
@@ -81,10 +78,11 @@ const ProviderCard: React.FC<{
   readonly onReconnect: (provider: FeedProviderId) => void;
 }> = ({ provider, reconnecting, onReconnect }) => {
   const styles = stateStyles(provider.state);
-  const latencyLabel =
-    provider.latencyMs === null
-      ? '—'
-      : `${formatMs(provider.latencyMs)}${provider.latencyKind === null ? '' : provider.latencyKind === 'PROVIDER_EVENT_AGE' ? ' · evento' : ' · HTTP'}`;
+  const latency = presentMetric('FeedsHealthPulseProvider.latencyMs', provider.latencyMs, {
+    source: provider.id, sourceStatus: provider.state, invalid: provider.latencyMs !== null && provider.latencyMs < 0,
+  });
+  const latencyKind = provider.latencyKind === null ? '' : provider.latencyKind === 'PROVIDER_EVENT_AGE' ? ' · evento' : ' · HTTP';
+  const latencyLabel = latency.status === 'available' ? latency.text + latencyKind : latency.text;
   const symbolsLabel =
     provider.activeSymbolCount === null
       ? `${String(provider.subscribedSymbols.length)} suscriptos`
@@ -107,7 +105,7 @@ const ProviderCard: React.FC<{
       <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
         <DetailRow label="Región / Sesión" value={`${provider.region} · ${provider.sessionMode}`} />
         <DetailRow label="Conectado" value={provider.connected === null ? '—' : provider.connected ? 'SÍ' : 'NO'} />
-        <DetailRow label="Latencia" value={latencyLabel} />
+        <DetailRow label={latency.definition.shortLabel} value={latencyLabel} title={latency.tooltip} />
         <DetailRow label="Último tick" value={formatAgeMs(provider.lastTickAgeMs)} />
         <DetailRow label="Mensajes/min" value={formatCount(provider.messagesPerMinute)} />
         <DetailRow label="Símbolos" value={symbolsLabel} />
@@ -216,21 +214,18 @@ export const FeedsHealthDrawer: React.FC<FeedsHealthDrawerProps> = ({
   onClose,
 }) => {
   const health = useFeedsHealthDrawerState(open);
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    const previousActive = document.activeElement;
-    closeButtonRef.current?.focus();
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      if (previousActive instanceof HTMLElement) previousActive.focus();
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -238,24 +233,19 @@ export const FeedsHealthDrawer: React.FC<FeedsHealthDrawerProps> = ({
   const providers = health.snapshot?.providers ?? [];
 
   return (
-    <div className="fixed inset-0 z-[60]">
-      <button
-        type="button"
-        aria-label="Cerrar telemetría de feeds"
-        onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default bg-black/70"
-      />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="Monitor unificado de salud, latencia y ticks de proveedores"
-        className="absolute right-0 top-0 flex h-full w-[480px] max-w-full flex-col border-l border-[#1C1C24] bg-[#0A0A0D] shadow-2xl"
-      >
-        <header className="flex h-[54px] shrink-0 items-center justify-between border-b border-[#1C1C24] bg-[#111116] px-4">
+    <dialog
+      ref={dialogRef}
+      className="qot-feeds-dialog"
+      aria-labelledby="qot-feeds-title"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <section className="qot-feeds-panel absolute right-0 top-0 flex h-full w-[480px] max-w-full flex-col border-l">
+        <header className="qot-shell-panel flex h-[54px] shrink-0 items-center justify-between border-b px-4">
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-[#8B7CF6]" />
             <div>
-              <h2 className="text-[13px] font-bold text-[#ECEDF2]">Feeds en vivo</h2>
+              <h2 id="qot-feeds-title" className="text-[13px] font-bold">Salud de feeds</h2>
               <p className="text-[10.5px] tabular-nums text-[#787B86]">
                 {summary === null
                   ? 'Sin snapshot válido'
@@ -264,7 +254,7 @@ export const FeedsHealthDrawer: React.FC<FeedsHealthDrawerProps> = ({
             </div>
           </div>
           <button
-            ref={closeButtonRef}
+            autoFocus aria-label="Cerrar salud de feeds"
             type="button"
             onClick={onClose}
             title="Cerrar (Escape)"
@@ -274,15 +264,16 @@ export const FeedsHealthDrawer: React.FC<FeedsHealthDrawerProps> = ({
           </button>
         </header>
 
-        <div className="flex items-center justify-between border-b border-[#1C1C24] bg-[#0A0A0D] px-4 py-2 text-[10.5px] text-[#787B86]">
+        <div className="qot-shell-panel qot-detail-muted flex items-center justify-between border-b px-4 py-2 text-[10.5px]">
           <span>Canal WS dedicado: {health.socketStatus}</span>
           <span>Pulso: {health.lastPulseAtMs === null ? '—' : formatAgeMs(Date.now() - health.lastPulseAtMs)}</span>
         </div>
 
         <div className="flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
           {health.snapshot === null ? (
-            <div className="rounded-[10px] border border-[#1C1C24] bg-[#111116] p-4 text-center text-[12px] text-[#8A8F9E]">
-              Consultando telemetría real…
+            <div role="status" className="qot-shell-panel qot-detail-muted rounded border p-4 text-center text-xs">
+              {health.socketStatus === "ERROR" || health.socketStatus === "RECONNECTING"
+                ? "Telemetría no disponible" : "Consultando telemetría…"}
             </div>
           ) : (
             providers.map((provider) => (
@@ -307,8 +298,8 @@ export const FeedsHealthDrawer: React.FC<FeedsHealthDrawerProps> = ({
             {health.lastReconnectDetail}
           </footer>
         )}
-      </aside>
-    </div>
+      </section>
+    </dialog>
   );
 };
 
