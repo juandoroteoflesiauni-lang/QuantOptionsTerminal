@@ -7,6 +7,7 @@ import {
   setFloatingPosition, useAlpacaExec,
 } from '../../data/alpacaExecStore';
 import { AlpacaMlegTicketBuilder, ExecPreviewPanel, action, critical, panel } from './AlpacaMlegTicketBuilder';
+import { SyntheticRulesPanel } from './SyntheticRulesPanel';
 import { clampFloatingWindowPosition, formatExecValue, totalNaturalPnl } from './alpacaExecViewModel';
 
 export function ExecFeedback() {
@@ -67,7 +68,8 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
   const busy = useAlpacaExec(s => s.busy);
   const preview = useAlpacaExec(s => s.preview);
   const ticketRequest = useAlpacaExec(s => s.ticketRequest);
-  const [tab, setTab] = useState<'ticket' | 'positions'>('ticket');
+  const [tab, setTab] = useState<'ticket' | 'positions' | 'rules'>('ticket');
+  const [ruleCombo, setRuleCombo] = useState<string | null>(null);
   const element = useRef<HTMLElement | null>(null);
   const drag = useRef<{ id: number; offsetX: number; offsetY: number } | null>(null);
   const positionRef = useRef(position);
@@ -149,11 +151,13 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
       <div className="flex flex-wrap items-center gap-2 px-3 py-2" role="group" aria-label="Vistas del Quick Desk">
         <button type="button" className={action} aria-pressed={tab === 'ticket'} onClick={() => { setTab('ticket'); }}>1. Armar & Enviar</button>
         <button type="button" className={action} aria-pressed={tab === 'positions'} onClick={() => { setTab('positions'); }}>2. Combos & Órdenes</button>
+        {tab === 'rules' && <button type="button" className={action} onClick={() => { setTab('positions'); }}>Volver a combos</button>}
         <span className="ml-auto">{kill}</span>
       </div>
       <div className="min-h-0 space-y-3 overflow-auto px-3 pb-3">
         <ExecFeedback />
         {tab === 'ticket' && (preview !== null && preview.action !== 'OPEN' ? <ExecPreviewPanel /> : <AlpacaMlegTicketBuilder />)}
+        {tab === 'rules' && ruleCombo !== null && <SyntheticRulesPanel strategyId={ruleCombo} />}
         {tab === 'positions' && <>
           <section className="grid gap-2" aria-label="Combos abiertos">
             <h3 className="font-semibold">Combos abiertos</h3>
@@ -161,7 +165,12 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
               : positions.combos.map(combo => <div key={combo.strategyId} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
                 <span className="font-mono-num text-[12px]">{combo.underlying} · {combo.openQty} × {combo.label ?? combo.strategyType}
                   {' · '}{formatExecValue(combo.unrealizedPnlNatural)}</span>
-                <ComboCloseControls combo={combo} />
+                <div className="flex flex-wrap items-center gap-1">
+                  <ComboCloseControls combo={combo} />
+                  <button type="button" className={action} onClick={() => { setRuleCombo(combo.strategyId); setTab('rules'); }}>
+                    Reglas
+                  </button>
+                </div>
               </div>)}
           </section>
           <AlpacaActiveOrders />

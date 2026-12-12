@@ -1,7 +1,9 @@
 /// <reference lib="es2021.string" />
-import { formatMicrosToDecimal, gcdPositiveInts, parseDecimalToMicros } from '../../../../src/core/execution/decimalMicros.js';
+import { formatMicrosToDecimal, gcdPositiveInts, parseDecimalToMicros, roundToTickMicros } from '../../../../src/core/execution/decimalMicros.js';
 import { formatOccSymbol, parseOccSymbol } from '../../../../src/core/execution/occ.js';
-import type { ComboPositionViewDto, LegIntentInput, LegSide, StrategyType } from '../../../../src/core/execution/types.js';
+import type { ComboPositionViewDto, LegIntentInput, LegSide, LimitWalkerConfigDto, RuleMode, StrategyType } from '../../../../src/core/execution/types.js';
+
+import type { ExecPreview, ExecRule, ExecRuleFields, RuleBranch, RuleStructure } from '../../api/alpacaExecClient.js';
 
 export const EMPTY_VALUE = '—';
 export interface FloatingPosition { readonly x: number; readonly y: number }
@@ -116,4 +118,132 @@ export function shortStrikeDistance(combo: ComboPositionViewDto, spot: number | 
     strikes.push(Math.abs(Number(parsed.strikeMicros) / 1_000_000 - spot) / spot * 100);
   }
   return strikes.length === 0 ? null : Math.min(...strikes);
+}
+
+export interface RuleDraft {
+  readonly strategyId: string;
+  readonly enabled: boolean;
+  readonly mode: RuleMode;
+  readonly tp: string;
+  readonly sl: string;
+  readonly debounce: string;
+  readonly structuralEnabled: boolean;
+  readonly anchor: RuleStructure['anchor'];
+  readonly timeframe: RuleStructure['timeframe'];
+  readonly direction: RuleStructure['direction'];
+  readonly level: string;
+  readonly confirmAutoExec: boolean;
+  readonly walkerStep: string;
+  readonly walkerInterval: string;
+  readonly maxConcession: string;
+  readonly hardCap: string;
+  readonly cancelOnCap: boolean;
+}
+
+export function storedRuleWalker(rule: ExecRule): LimitWalkerConfigDto | null {
+  if (rule.walker_config_json === null) return null;
+  return JSON.parse(rule.walker_config_json) as LimitWalkerConfigDto;
+}
+
+export function ruleDraft(strategyId: string, rule?: ExecRule): RuleDraft {
+  const walker = rule === undefined ? null : storedRuleWalker(rule);
+  return {
+    strategyId, enabled: rule === undefined || rule.enabled === 1, mode: rule?.mode ?? 'SEMI_AUTO',
+    tp: rule?.tp_close_debit_abs ?? '', sl: rule?.sl_close_debit_abs ?? '', debounce: String(rule?.debounce_seconds ?? 10),
+    structuralEnabled: rule?.structural_anchor != null, anchor: rule?.structural_anchor ?? 'ZERO_GAMMA',
+    timeframe: rule?.structural_timeframe ?? '1h', direction: rule?.structural_direction ?? 'ABOVE',
+    level: rule?.structural_level ?? '', confirmAutoExec: false, walkerStep: walker?.stepSize ?? '0.01',
+    walkerInterval: String(walker?.intervalSeconds ?? 20), maxConcession: walker?.maxConcessionFromStart ?? '',
+    hardCap: walker?.hardPriceCapAbs ?? '', cancelOnCap: walker?.cancelOnCap === true,
+  };
+}
+
+function positiveMicros(text: string): bigint | null {
+  const micros = parseDecimalToMicros(text.trim());
+  return micros === null || micros <= 0n ? null : micros;
+}
+
+function wholeSeconds(text: string): number | null {
+  const value = Number(text);
+  return /^\d+$/.test(text.trim()) && Number.isSafeInteger(value * 1000) ? value : null;
+}
+
+export function validateRuleDraft(draft: RuleDraft, now: number, existingWalker: LimitWalkerConfigDto | null = null):
+  { readonly ok: true; readonly fields: ExecRuleFields } | { readonly ok: false; readonly error: string } {
+  const tp = positiveMicros(draft.tp);
+  const sl = positiveMicros(draft.sl);
+  const debounce = wholeSeconds(draft.debounce);
+  const level = draft.structuralEnabled ? positiveMicros(draft.level) : null;
+  if (draft.strategyId === '') return { ok: false, error: 'Seleccioná un combo abierto.' };
+  if (draft.tp.trim() !== '' && tp === null || draft.sl.trim() !== '' && sl === null) {
+    return { ok: false, error: 'Ingresá débitos positivos con hasta seis decimales.' };
+  }
+  if (tp !== null && sl !== null && tp >= sl) return { ok: false, error: 'El TP debe ser menor que el SL.' };
+  if (debounce === null) return { ok: false, error: 'Ingresá el debounce en segundos enteros.' };
+  if (draft.structuralEnabled && level === null) return { ok: false, error: 'Ingresá un nivel estructural positivo.' };
+  if (tp === null && sl === null && level === null) return { ok: false, error: 'Configurá al menos un TP, SL o nivel estructural.' };
+  const auto = draft.mode === 'AUTO_EXEC';
+  let walkerConfig = existingWalker;
+  if (auto) {
+    if (!draft.confirmAutoExec || !Number.isSafeInteger(now) || now <= 0) {
+      return { ok: false, error: 'Confirmá explícitamente el envío automático.' };
+    }
+    const step = positiveMicros(draft.walkerStep);
+    const interval = wholeSeconds(draft.walkerInterval);
+    const concession = positiveMicros(draft.maxConcession);
+    const cap = positiveMicros(draft.hardCap);
+    if (step === null || step % 10_000n !== 0n || interval === null || interval < 5 || interval > 120
+        || concession === null || cap === null) {
+      return { ok: false, error: 'Ingresá los dos topes, un paso múltiplo de $0.01 y un intervalo de 5 a 120 s.' };
+    }
+    walkerConfig = { enabled: true, startAt: 'MID', stepSize: formatMicrosToDecimal(step), intervalSeconds: interval,
+      maxConcessionFromStart: formatMicrosToDecimal(concession), hardPriceCapAbs: formatMicrosToDecimal(cap),
+      cancelOnCap: draft.cancelOnCap };
+  }
+  return { ok: true, fields: {
+    strategyId: draft.strategyId, enabled: draft.enabled, mode: draft.mode,
+    tpCloseDebitAbs: tp === null ? null : formatMicrosToDecimal(tp),
+    slCloseDebitAbs: sl === null ? null : formatMicrosToDecimal(sl), debounceSeconds: debounce,
+    structural: level === null ? null : { anchor: draft.anchor, timeframe: draft.timeframe, direction: draft.direction,
+      level: formatMicrosToDecimal(level) },
+    walkerConfig, autoExecConfirmedAtUtcMs: auto ? now : null, ...(auto ? { confirmAutoExec: true } : {}),
+  } };
+}
+
+export function creditPreset(credit: string | null | undefined, percent: 50 | 200): string | null {
+  const micros = credit == null ? null : positiveMicros(credit);
+  if (micros === null) return null;
+  const value = percent === 200 ? 2n * micros : roundToTickMicros(micros, 2n, 'NEAREST_HALF_EVEN') / 2n;
+  return value > 0n ? formatMicrosToDecimal(value) : null;
+}
+
+const ruleAnchors = [
+  ['ZERO_GAMMA', 'Zero-Gamma'], ['CALL_WALL', 'Call Wall'], ['PUT_WALL', 'Put Wall'], ['SMA_200', 'SMA 200'],
+] as const;
+
+export function structuralChips(levels: Partial<Record<RuleStructure['anchor'], number | string | null>>) {
+  return ruleAnchors.map(([anchor, label]) => {
+    const decimal = contextDecimal(levels[anchor]);
+    const amount = decimal === null ? null : positiveMicros(decimal);
+    const value = amount === null ? null : formatMicrosToDecimal(amount);
+    return { anchor, label, value, display: value ?? EMPTY_VALUE, disabled: value === null };
+  });
+}
+
+export function triggerBranchLabel(branch: RuleBranch, timeframe?: RuleStructure['timeframe'] | null): string {
+  return branch === 'STRUCTURAL' ? ('ESTRUCTURAL' + (timeframe == null ? '' : ' ' + displayRuleTimeframe(timeframe))) : branch;
+}
+
+export function displayRuleTimeframe(timeframe: RuleStructure['timeframe']): string {
+  return timeframe === '1h' ? '1H' : timeframe;
+}
+
+export function semiAutoPreviewAction(preview: ExecPreview | null, now: number, uncertain = false) {
+  if (preview === null || !preview.isValid || preview.previewToken === null) return null;
+  if (uncertain) return { kind: 'retry', label: 'Reintentar mismo envío', seconds: null } as const;
+  const seconds = previewSeconds(preview.expiresAtUtcMs, now);
+  if (seconds === null) return null;
+  return seconds > 0
+    ? { kind: 'submit', label: 'Ejecutar Cierre Precargado', seconds } as const
+    : { kind: 'renew', label: 'Renovar Preview & Ejecutar', seconds: 0 } as const;
 }

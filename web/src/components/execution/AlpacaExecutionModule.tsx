@@ -11,6 +11,7 @@ import {
   AlpacaMlegTicketBuilder, action, control, critical, panel, useAlpacaComboQuote,
 } from './AlpacaMlegTicketBuilder';
 import { AlpacaActiveOrders, AlpacaEnvironmentBadge, ComboCloseControls, ExecFeedback } from './AlpacaFloatingExecWindow';
+import { SyntheticRulesPanel } from './SyntheticRulesPanel';
 import { comboDte, formatExecValue, shortStrikeDistance } from './alpacaExecViewModel';
 
 function LiveConfirmation({ onClose }: { readonly onClose: () => void }) {
@@ -207,6 +208,7 @@ export function AlpacaExecutionModule() {
             </table>
           </div>}
       </section>
+      <SyntheticRulesPanel />
       <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
         <section className={panel + ' min-w-0 space-y-3 p-3'} aria-label="Constructor de órdenes">
           <h2 className="font-semibold">Constructor Multi-Leg</h2>

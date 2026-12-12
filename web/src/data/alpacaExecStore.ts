@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import { requestTerminalBars } from './liveRuntimeBridge';
-import { contextDecimal } from '../components/execution/alpacaExecViewModel';
+import { contextDecimal, semiAutoPreviewAction, storedRuleWalker } from '../components/execution/alpacaExecViewModel';
 import { parseOccSymbol } from '../../../src/core/execution/occ';
 import type {
   EnvMode, ExecWsEventDto, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto,
   OrderIntentRequestDto, PriceType, StrategyType,
 } from '../../../src/core/execution/index';
 import { AlpacaExecRequestError, alpacaExecClient, alpacaExecSocketUrl } from '../api/alpacaExecClient';
-import type { ExecAccount, ExecOrder, ExecPositions, ExecPreview } from '../api/alpacaExecClient';
+import type { ExecAccount, ExecOrder, ExecPositions, ExecPreview, ExecRule, ExecRuleFields } from '../api/alpacaExecClient';
 import type { FloatingPosition } from '../components/execution/alpacaExecViewModel';
 
 export type FloatingMode = 'CLOSED' | 'MINIMIZED' | 'EXPANDED';
@@ -25,6 +25,22 @@ export interface ExecDraft {
 
 type Health = Extract<ExecWsEventDto, { type: 'system_health' }>;
 type Walker = Extract<ExecWsEventDto, { type: 'walker_tick' }>;
+type RuleEvent = Extract<ExecWsEventDto, { type: 'rule_triggered' }>;
+type EventWithNotice = ExecWsEventDto & {
+  readonly ruleNotice?: { readonly ruleId: string; readonly strategyId: string; readonly code: string };
+};
+
+export interface RuleTrigger {
+  readonly id: string;
+  readonly event: RuleEvent;
+  readonly combo: ExecPositions['combos'][number] | null;
+  readonly preview: ExecPreview | null;
+  readonly sentOrderId: string | null;
+  readonly actionFailed: boolean;
+  readonly uncertain: boolean;
+  readonly blocked: boolean;
+  readonly error: string | null;
+}
 
 export interface ExecState {
   readonly env: EnvMode | null;
@@ -32,6 +48,8 @@ export interface ExecState {
   readonly positions: ExecPositions | null;
   readonly orders: readonly ExecOrder[] | null;
   readonly walkers: Readonly<Record<string, Walker>>;
+  readonly rules: readonly ExecRule[] | null;
+  readonly ruleTriggers: readonly RuleTrigger[];
   readonly rest: 'idle' | 'loading' | 'online' | 'offline';
   readonly ws: 'connecting' | 'connected' | 'offline';
   readonly health: Health | null;
@@ -51,13 +69,19 @@ function freshDraft(underlying = '', contextSnapshot: ExecutionContextSnapshot |
 }
 const INITIAL: ExecState = {
   env: null, account: null, positions: null, orders: null, walkers: {}, rest: 'idle', ws: 'offline', health: null,
-  windowMode: 'CLOSED', ticketRequest: 0, position: { x: 24, y: 72 }, draftTicket: freshDraft(), preview: null,
+  rules: null, ruleTriggers: [], windowMode: 'CLOSED', ticketRequest: 0, position: { x: 24, y: 72 }, draftTicket: freshDraft(), preview: null,
   busy: null, error: null, notice: null,
 };
 
 const ERRORS: Readonly<Record<string, string>> = {
   ALPACA_LIVE_NOT_ARMED: 'Habilitá la sesión LIVE para continuar.',
   ALPACA_LIVE_PROFILE_INVALID: 'Alpaca rechazó el perfil LIVE.',
+  AUTO_EXEC_REQUIRES_CONFIRMATION: 'El servidor exige una confirmación válida de envío automático. Verificá la hora del equipo.',
+  AUTO_EXEC_REQUIRES_WALKER: 'Configurá un LimitWalker activo para el envío automático.',
+  RULE_ALREADY_TRIGGERED: 'Esta regla ya se disparó.',
+  RULE_NOT_FOUND: 'La regla ya no está disponible.',
+  RULE_TRIGGER_SESSION_CHANGED: 'La acción precargada perdió su sesión de ejecución.',
+  RULE_CLOSE_PREVIEW_INVALID: 'El servidor no pudo preparar un cierre válido.',
   CLOSE_50_PCT_REQUIRES_MIN_QTY_2: 'Se necesitan al menos dos combos para cerrar el 50 %.',
   COMBO_CHANGED: 'El combo cambió. Volvé a solicitar la vista previa.',
   EXECUTION_UNAVAILABLE: 'La conexión con ejecución no está disponible.',
@@ -65,6 +89,7 @@ const ERRORS: Readonly<Record<string, string>> = {
   EXECUTION_KILL_SWITCH_ACTIVE: 'El interruptor de emergencia está activo.',
   INVALID_OR_EXPIRED_PREVIEW: 'La vista previa venció. Generá una nueva.',
   INVALID_PREVIEW_TOKEN: 'La sesión ya no reconoce esta vista previa.',
+  IDEMPOTENCY_KEY_CONFLICT: 'Este disparo ya está asociado a otro intento de cierre. Revisá las órdenes activas.',
   INSUFFICIENT_BUYING_POWER: 'Buying power insuficiente.',
   MISSING_OR_CROSSED_OPRA_QUOTE: 'Falta NBBO OPRA válido en una o más patas.',
   NAKED_SHORT_OR_UNPROTECTED_WING: 'La orden dejaría una posición corta sin cobertura.',
@@ -90,6 +115,9 @@ let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let consumers = 0;
 let attempts = 0;
 let eventRevision = 0;
+let rulesRevision = 0;
+let ruleRequest = 0;
+const seenRuleEvents = new Set<string>();
 let killInFlight = false;
 
 function update(next: Partial<ExecState>): void {
@@ -109,7 +137,9 @@ export function useAlpacaExec<T>(select: (view: ExecState) => T): T {
 function adoptEnv(env: EnvMode): void {
   if (state.env === env) return;
   operation++;
-  update({ env, account: null, positions: null, orders: null, walkers: {}, preview: null, health: null, busy: null });
+  rulesRevision++;
+  seenRuleEvents.clear();
+  update({ rules: null, ruleTriggers: [], env, account: null, positions: null, orders: null, walkers: {}, preview: null, health: null, busy: null });
 }
 
 export async function refreshAlpacaExec(): Promise<void> {
@@ -143,14 +173,23 @@ function queueRefresh(delay = 120): void {
 
 function receive(raw: unknown): void {
   if (typeof raw !== 'string') return;
-  let event: ExecWsEventDto;
-  try { event = JSON.parse(raw) as ExecWsEventDto; } catch { return; }
+  let event: EventWithNotice;
+  try { event = JSON.parse(raw) as EventWithNotice; } catch { return; }
   if (event == null || (event.env !== 'PAPER' && event.env !== 'LIVE')) return;
   if (event.type === 'system_health') {
     const changed = state.env !== event.env || state.health?.isSynchronized !== event.isSynchronized;
     adoptEnv(event.env);
     if (event.isKillSwitchActive) operation++;
-    update({ health: event, ...(event.isKillSwitchActive ? { preview: null, busy: null } : {}) });
+    update({ health: event, ...(event.isKillSwitchActive
+      ? { preview: null, busy: null, ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia activo.') } : {}) });
+    if (event.ruleNotice !== undefined) {
+      if (event.ruleNotice.code === 'RULE_ACTION_FAILED') {
+        const notice = event.ruleNotice;
+        update({ ruleTriggers: state.ruleTriggers.map(trigger => trigger.event.ruleId === notice.ruleId
+          && trigger.event.strategyId === notice.strategyId ? { ...trigger, actionFailed: true } : trigger) });
+      }
+      void refreshSyntheticRules().catch(() => undefined);
+    }
     if (changed) queueRefresh();
     return;
   }
@@ -176,7 +215,21 @@ function receive(raw: unknown): void {
   } else if (event.type === 'walker_tick') {
     update({ walkers: { ...state.walkers, [event.orderId]: event } });
   } else if (event.type === 'rule_triggered') {
-    update({ notice: 'Regla activada · ' + event.ruleId });
+    const id = event.env + '/' + event.ruleId + '/' + String(event.occurredAtUtcMs);
+    if (seenRuleEvents.has(id)) return;
+    seenRuleEvents.add(id);
+    if (seenRuleEvents.size > 128) {
+      const oldest = seenRuleEvents.values().next().value;
+      if (oldest !== undefined) seenRuleEvents.delete(oldest);
+    }
+    const combo = state.positions?.combos.find(item => item.strategyId === event.strategyId) ?? null;
+    const preview = event.preview as ExecPreview | null;
+    const blocked = preview !== null && (state.health?.isKillSwitchActive === true || killInFlight);
+    const trigger: RuleTrigger = { id, event, combo, preview, sentOrderId: null,
+      actionFailed: false, uncertain: false, blocked, error: blocked ? 'Interruptor de emergencia activo.' : null };
+    update({ ruleTriggers: [...state.ruleTriggers, trigger] });
+    void refreshSyntheticRules().catch(() => undefined);
+    queueRefresh();
   }
 }
 
@@ -207,7 +260,8 @@ function connect(): void {
   next.onclose = () => {
     if (socket !== next) return;
     socket = null;
-    update({ ws: 'offline', health: null });
+    update({ ws: 'offline', health: null, ruleTriggers: invalidatedRuleTriggers('Se perdió la sesión de eventos de ejecución.'),
+      ...(isRulePreviewOpen() ? { preview: null } : {}) });
     queueRefresh();
     scheduleReconnect();
   };
@@ -307,6 +361,10 @@ export function previewComboClose(strategyId: string, percent: 50 | 100): Promis
 
 export function submitAlpacaPreview(): Promise<void> {
   const { preview, env, health } = state;
+  if (preview?.previewToken != null) {
+    const trigger = state.ruleTriggers.find(item => item.preview?.previewToken === preview.previewToken);
+    if (trigger !== undefined) return runRuleClose(trigger.id, false);
+  }
   if (preview === null || !preview.isValid || preview.previewToken === null || preview.expiresAtUtcMs === null
       || Date.now() >= preview.expiresAtUtcMs || env === null || env !== preview.env || health?.isKillSwitchActive
       || (env === 'LIVE' && (state.ws !== 'connected' || health?.isLiveArmed !== true))) return Promise.resolve();
@@ -321,7 +379,8 @@ export function changeAlpacaMode(env: EnvMode, confirmPhrase?: string): Promise<
   return perform('session', () => alpacaExecClient.setMode(env, confirmPhrase), result => {
     adoptEnv(result.env);
     update({ health: { type: 'system_health', env: result.env, occurredAtUtcMs: Date.now(), isSynchronized: false,
-      isLiveArmed: result.isLiveArmed, isKillSwitchActive: result.isKillSwitchActive }, preview: null });
+      isLiveArmed: result.isLiveArmed, isKillSwitchActive: result.isKillSwitchActive }, preview: null,
+      ruleTriggers: invalidatedRuleTriggers('La sesión de ejecución cambió.') });
     queueRefresh();
   });
 }
@@ -352,7 +411,8 @@ export async function killAlpacaOrders(): Promise<void> {
   if (killInFlight || env === null) return;
   killInFlight = true;
   operation++;
-  update({ preview: null, notice: null, busy: 'kill', error: null });
+  update({ preview: null, notice: null, busy: 'kill', error: null,
+    ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia solicitado.') });
   try {
     await verifyAlpacaEnvironment(env);
     await alpacaExecClient.kill();
@@ -364,4 +424,153 @@ export async function killAlpacaOrders(): Promise<void> {
     update({ busy: null });
     queueRefresh();
   }
+}
+
+
+export async function refreshSyntheticRules(expected = state.env): Promise<readonly ExecRule[]> {
+  if (expected === null) return [];
+  if (state.env !== expected) throw new AlpacaExecRequestError(409, 'EXECUTION_ENV_MISMATCH');
+  const revision = rulesRevision;
+  const id = ++ruleRequest;
+  const response = await alpacaExecClient.rules();
+  if (state.env !== expected || response.env !== expected || rulesRevision !== revision) {
+    throw new AlpacaExecRequestError(409, 'EXECUTION_ENV_MISMATCH');
+  }
+  if (id === ruleRequest) update({ rules: response.rules });
+  return response.rules;
+}
+
+type RuleMutation =
+  | { readonly kind: 'create'; readonly fields: ExecRuleFields }
+  | { readonly kind: 'update'; readonly id: string; readonly fields: Partial<ExecRuleFields> }
+  | { readonly kind: 'delete'; readonly id: string };
+
+export async function mutateSyntheticRule(env: EnvMode, mutation: RuleMutation): Promise<void> {
+  await verifyAlpacaEnvironment(env);
+  const revision = rulesRevision;
+  if (mutation.kind === 'create') {
+    await alpacaExecClient.createRule(env, 'rule-' + env + '-' + crypto.randomUUID(), mutation.fields);
+  } else if (mutation.kind === 'update') {
+    await alpacaExecClient.updateRule(env, mutation.id, mutation.fields);
+  } else await alpacaExecClient.deleteRule(mutation.id);
+  if (state.env !== env || revision !== rulesRevision) return;
+  // A failed refresh does not turn a committed write into a retryable mutation.
+  ++ruleRequest;
+  try { await refreshSyntheticRules(env); }
+  catch { if (state.env === env && revision === rulesRevision) update({ rules: null }); }
+}
+
+export function ruleForTrigger(rules: readonly ExecRule[] | null, event: RuleEvent): ExecRule | undefined {
+  return rules?.find(rule => rule.env === event.env && rule.rule_id === event.ruleId && rule.strategy_id === event.strategyId
+    && rule.triggered_branch === event.branch && rule.triggered_at_utc_ms !== null
+    && rule.triggered_at_utc_ms <= event.occurredAtUtcMs);
+}
+
+export function dismissRuleTrigger(id: string): void {
+  update({ ruleTriggers: state.ruleTriggers.filter(trigger => trigger.id !== id),
+    ...(isRulePreviewOpen(id) ? { preview: null } : {}) });
+}
+
+function isRulePreviewOpen(id?: string): boolean {
+  return state.preview?.previewToken != null && state.ruleTriggers.some(trigger =>
+    (id === undefined || trigger.id === id) && trigger.preview?.previewToken === state.preview?.previewToken);
+}
+
+function invalidatedRuleTriggers(reason: string): readonly RuleTrigger[] {
+  return state.ruleTriggers.map(trigger => trigger.preview === null || trigger.sentOrderId !== null || trigger.blocked ? trigger
+    : { ...trigger, blocked: true, error: reason });
+}
+
+function patchRuleTrigger(id: string, patch: Partial<RuleTrigger>): void {
+  update({ ruleTriggers: state.ruleTriggers.map(trigger => trigger.id === id ? { ...trigger, ...patch } : trigger) });
+}
+
+function checkRuleCloseAccess(env: EnvMode): void {
+  if (state.env !== env) throw new AlpacaExecRequestError(409, 'EXECUTION_ENV_MISMATCH');
+  if (state.health?.isKillSwitchActive || killInFlight) {
+    throw new AlpacaExecRequestError(409, 'EXECUTION_KILL_SWITCH_ACTIVE');
+  }
+  if (env === 'LIVE' && (state.ws !== 'connected' || state.health?.isLiveArmed !== true || !state.health.isSynchronized)) {
+    throw new AlpacaExecRequestError(409, 'ALPACA_LIVE_NOT_ARMED');
+  }
+}
+
+function checkRulePreview(preview: ExecPreview, event: RuleEvent): void {
+  if (preview.env !== event.env || preview.strategyId !== event.strategyId || preview.action !== 'CLOSE'
+      || !preview.isValid || preview.previewToken === null) {
+    throw new AlpacaExecRequestError(409, 'RULE_CLOSE_PREVIEW_INVALID');
+  }
+}
+
+async function ruleCloseKey(event: RuleEvent): Promise<string> {
+  const identity = JSON.stringify([event.env, event.ruleId, event.occurredAtUtcMs]);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
+  return 'ruleclose-' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function runRuleClose(id: string, openFloating: boolean): Promise<void> {
+  const trigger = state.ruleTriggers.find(item => item.id === id);
+  if (trigger?.preview == null || trigger.sentOrderId !== null || trigger.blocked || (openFloating && trigger.uncertain)) {
+    return Promise.resolve();
+  }
+  const { env } = trigger.event;
+  const original = trigger.preview;
+  return perform('rule-close', async () => {
+    const generation = operation;
+    const guard = () => {
+      checkRuleCloseAccess(env);
+      if (operation !== generation || state.ruleTriggers.find(item => item.id === id)?.blocked !== false) {
+        throw new AlpacaExecRequestError(409, 'RULE_TRIGGER_SESSION_CHANGED');
+      }
+    };
+    let attempted: ExecPreview | null = null;
+    patchRuleTrigger(id, { error: null });
+    try {
+      guard();
+      await verifyAlpacaEnvironment(env);
+      guard();
+      checkRulePreview(original, trigger.event);
+      const action = semiAutoPreviewAction(original, Date.now(), trigger.uncertain);
+      if (action === null) throw new AlpacaExecRequestError(409, 'RULE_CLOSE_PREVIEW_INVALID');
+      let preview = original;
+      if (action.kind === 'renew') {
+        const known = ruleForTrigger(await refreshSyntheticRules(env), trigger.event);
+        guard();
+        if (known?.mode !== 'SEMI_AUTO') throw new AlpacaExecRequestError(409, 'RULE_NOT_FOUND');
+        preview = await alpacaExecClient.closePreview(trigger.event.strategyId, 100, 'MID', storedRuleWalker(known));
+        guard();
+        checkRulePreview(preview, trigger.event);
+        if (!openFloating && preview.qty !== original.qty) throw new AlpacaExecRequestError(409, 'COMBO_CHANGED');
+      }
+      if (openFloating) return { preview, orderId: null };
+      const key = await ruleCloseKey(trigger.event);
+      guard();
+      const token = preview.previewToken;
+      if (token === null || (action.kind !== 'retry' && semiAutoPreviewAction(preview, Date.now())?.kind !== 'submit')) {
+        throw new AlpacaExecRequestError(409, 'INVALID_OR_EXPIRED_PREVIEW');
+      }
+      attempted = preview;
+      const result = await alpacaExecClient.submit(token, env, key);
+      return { preview, orderId: result.orderId };
+    } catch (error) {
+      if (operation === generation) {
+        const ambiguous = attempted !== null && (!(error instanceof AlpacaExecRequestError)
+          || error.status >= 500 || error.code === 'ALPACA_SUBMIT_OUTCOME_UNKNOWN');
+        const blocked = state.ruleTriggers.find(item => item.id === id)?.blocked !== false
+          || error instanceof AlpacaExecRequestError && error.code === 'IDEMPOTENCY_KEY_CONFLICT';
+        patchRuleTrigger(id, { error: execErrorMessage(error), blocked,
+          ...(attempted !== null ? { uncertain: ambiguous || trigger.uncertain, preview: attempted } : {}) });
+      }
+      throw error;
+    }
+  }, ({ preview, orderId }) => {
+    patchRuleTrigger(id, { preview, sentOrderId: orderId, error: null, uncertain: false });
+    if (orderId === null) {
+      update({ preview, windowMode: 'EXPANDED', ticketRequest: state.ticketRequest + 1 });
+    } else {
+      if (state.preview?.previewToken === original.previewToken) update({ preview: null });
+      update({ notice: 'Orden enviada · ' + orderId });
+      queueRefresh();
+    }
+  });
 }

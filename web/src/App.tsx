@@ -315,6 +315,8 @@ const AppMarketChrome = memo(function AppMarketChrome(props: React.ComponentProp
   );
 });
 
+const LazyAlpacaTriggerToast = React.lazy(() => import('./components/execution/SemiAutoTriggerToast'));
+
 const AlpacaGlobalMount = memo(function AlpacaGlobalMount({ openStation, stationVisible }: {
   readonly openStation: () => void;
   readonly stationVisible: boolean;
@@ -330,6 +332,7 @@ const AlpacaGlobalMount = memo(function AlpacaGlobalMount({ openStation, station
   if (!mounted && !stationVisible) return null;
   return <React.Suspense fallback={null}>
     <LazyAlpacaWindow.Component openStation={openStation} stationVisible={stationVisible} openRequest={openRequest} />
+    <LazyAlpacaTriggerToast />
   </React.Suspense>;
 });
 const AppConnectivityBadges = memo(function AppConnectivityBadges() {
