@@ -21,6 +21,8 @@ import {
   AlertItem,
   fmtNum,
 } from './data/marketData';
+import { LIBRARY_KEY, readLibrary, updateLibrary } from './presentation/instrumentLibrary';
+import type { RemoteInstrument } from './presentation/instrumentCatalog';
 import { startLiveRuntimePolling } from './data/liveRuntimeBridge';
 import { useMarketViewScope } from './api/useMarketLiveStream';
 import { parseOptionsUnderlyingKey } from './data/optionsUnderlying';
@@ -75,7 +77,6 @@ function loadOverlays(): Promise<typeof import('./components/Overlays')> {
       .then((mod) => {
         queueMicrotask(() => {
           void LazyOrderTicketDrawer.preload();
-          void LazyCommandPaletteModal.preload();
           void LazyShortcutsModal.preload();
         });
         return mod;
@@ -124,7 +125,7 @@ const LazyOrderTicketDrawer = createRegisteredLazyModule('overlay:order-ticket',
   loadOverlays().then((m) => ({ default: m.OrderTicketDrawer })),
 );
 const LazyCommandPaletteModal = createRegisteredLazyModule('overlay:command-palette', () =>
-  loadOverlays().then((m) => ({ default: m.CommandPaletteModal })),
+  import('./components/InstrumentSearch'),
 );
 const LazyShortcutsModal = createRegisteredLazyModule('overlay:shortcuts', () =>
   loadOverlays().then((m) => ({ default: m.ShortcutsModal })),
@@ -242,16 +243,26 @@ export default function App() {
 
   // Modales y Drawers
   const [commandOpen, setCommandOpen] = useState(false);
-  const [commandEverOpened, setCommandEverOpened] = useState(false);
+  const [chartClose, setChartClose] = useState<{ key: string; value: number } | null>(null);
+  const [library, setLibrary] = useState(readLibrary);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
+  const previousLibrary = useRef(library);
+  useEffect(() => {
+    if (previousLibrary.current === library) return;
+    previousLibrary.current = library;
+    try {
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
+      setStorageUnavailable(false);
+    } catch {
+      setStorageUnavailable(true);
+    }
+  }, [library]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [shortcutsEverOpened, setShortcutsEverOpened] = useState(false);
   const [orderDrawerOpen, setOrderDrawerOpen] = useState(false);
   const [orderDrawerEverOpened, setOrderDrawerEverOpened] = useState(false);
   const [orderPreset, setOrderPreset] = useState<OrderTicketPreset | null>(null);
 
-  useEffect(() => {
-    if (commandOpen) setCommandEverOpened(true);
-  }, [commandOpen]);
   useEffect(() => {
     if (shortcutsOpen) setShortcutsEverOpened(true);
   }, [shortcutsOpen]);
@@ -330,16 +341,13 @@ export default function App() {
       const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        // Pieza 36: dentro de Opciones, Ctrl+K pertenece al selector institucional.
-        if (activePage === 'opciones') return;
         e.preventDefault();
         setCommandOpen((v) => !v);
         return;
       }
-      if (isInput) return;
+      if (isInput || commandOpen || (e.target as HTMLElement)?.isContentEditable) return;
 
       if (e.key === '/') {
-        if (activePage === 'opciones') return;
         e.preventDefault();
         setCommandOpen(true);
       } else if (e.key.toLowerCase() === 'n') {
@@ -356,7 +364,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activePage]);
+  }, [commandOpen]);
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -377,9 +385,16 @@ export default function App() {
     setOrderDrawerOpen(true);
   }, []);
 
-  const handleSelectStockDetail = useCallback((ticker: string) => {
+  const handleSelectStockDetail = useCallback((ticker: string, info?: RemoteInstrument) => {
+    setLibrary(prev => updateLibrary(prev, 'visit', ticker, info));
     setSelectedTicker(ticker);
     setActivePage('acciones');
+  }, []);
+
+  const selectUnderlying = useCallback((key: string, info?: RemoteInstrument) => {
+    const { canonicalKey } = parseOptionsUnderlyingKey(key);
+    setLibrary(prev => updateLibrary(prev, 'visit', canonicalKey, info));
+    setSelectedOptionsUnderlying(key);
   }, []);
 
   const handleToggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
@@ -833,7 +848,11 @@ export default function App() {
                       <LazyStockDetailView.Component
                         onShowNavigation={immersiveStart ? () => setImmersiveStart(false) : undefined}
                         ticker={selectedTicker}
-                        onSelectTicker={setSelectedTicker}
+                        onSelectTicker={handleSelectStockDetail}
+                        selectorOpen={commandOpen}
+                        onSearchClosePrice={setChartClose}
+                        onOpenSearch={handleOpenCommandPalette}
+                        instrument={library.metadata.find(item => item.market + ':' + item.symbol === selectedTicker)}
                         onGoToOptions={handleGoToOptions}
                         onBackToMonitor={handleBackToMonitor}
                         onOpenOrderTicket={handleOpenOrderTicket}
@@ -845,7 +864,9 @@ export default function App() {
                         activeSubView={optionsSubView}
                         onSelectSubView={setOptionsSubView}
                         selectedUnderlying={selectedOptionsUnderlying}
-                        onSelectUnderlying={setSelectedOptionsUnderlying}
+                        onSelectUnderlying={selectUnderlying}
+                        onOpenSearch={handleOpenCommandPalette}
+                        favoriteKeys={library.favorites}
                         density={density}
                         onSelectStock={handleSelectStockDetail}
                         onOpenOrderTicket={handleOpenOrderTicket}
@@ -900,10 +921,15 @@ export default function App() {
       )}
 
       {/* PALETA DE COMANDOS (CTRL K) */}
-      {(commandEverOpened || commandOpen) && (
+      {commandOpen && (
         <React.Suspense fallback={null}>
           <LazyCommandPaletteModal.Component
-            open={commandOpen}
+            library={library}
+            chartClose={activePage === 'acciones' ? chartClose : null}
+            storageUnavailable={storageUnavailable}
+            onStar={(key, item) => setLibrary(prev => updateLibrary(prev, 'star', key, item))}
+            selectedKey={activePage === 'opciones' ? parseOptionsUnderlyingKey(selectedOptionsUnderlying).canonicalKey : selectedTicker}
+            onUnderlying={activePage === 'opciones' ? selectUnderlying : undefined}
             onClose={() => setCommandOpen(false)}
             onSelectStock={handleSelectStockDetail}
             onNavigate={handleNavigate}

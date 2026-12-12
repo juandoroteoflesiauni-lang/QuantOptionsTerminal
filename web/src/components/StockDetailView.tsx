@@ -190,7 +190,6 @@ import type {
 } from './stock-detail/stockDetailTypes';
 import {
   formatExtendedSessionBadge,
-  getAtomicMarketQuote,
   type LiveBarUpdateEvent,
   type MarketLiveOrderBook,
   setVisibleMarketSymbols,
@@ -205,11 +204,7 @@ import {
 const EMPTY_MINIMAL_BARS: readonly MinimalOhlcvBar[] = [];
 const EMPTY_INSTITUTIONAL_AVWAP_PRICE_LINES: readonly InstitutionalAvwapChartPriceLine[] = [];
 const INSTITUTIONAL_AVWAP_PRICE_LINE_SLOTS = 9;
-import {
-  StockDetailSymbolSelector,
-  type StockDetailCategory,
-  type StockDetailSelectorItem,
-} from './StockDetailSymbolSelector';
+import type { RemoteInstrument } from '../presentation/instrumentCatalog';
 import {
   dualAdrSymbol,
   resolveStockDetailRoute,
@@ -518,6 +513,10 @@ function rangePositionPct(
 export const StockDetailView: React.FC<{
   ticker: string;
   onSelectTicker: (t: string) => void;
+  selectorOpen: boolean;
+  onSearchClosePrice: (close: { key: string; value: number } | null) => void;
+  onOpenSearch: () => void;
+  instrument?: RemoteInstrument;
   onGoToOptions: (t: string) => void;
   onBackToMonitor: () => void;
   onShowNavigation?: () => void;
@@ -531,13 +530,16 @@ export const StockDetailView: React.FC<{
 }> = ({
   ticker,
   onSelectTicker,
+  selectorOpen,
+  onSearchClosePrice,
+  onOpenSearch,
+  instrument,
   onGoToOptions,
   onBackToMonitor,
   onShowNavigation,
   onOpenOrderTicket,
 }) => {
   const tickerRaw = ticker.trim().toUpperCase() || 'GGAL';
-  const [selectorOpen, setSelectorOpen] = useState(false);
   const [sessionLevelsEnabled, setSessionLevelsEnabled] = useState(false);
   const [openingRange, setOpeningRange] = useState<OpeningRangeMinutes>(15);
   const [proximityMode, setProximityMode] = useState<AutoAvwapProximityMode>('PCT_1_5');
@@ -788,183 +790,6 @@ export const StockDetailView: React.FC<{
     setAutoAnchorEnabled({ SUPPORT: true, RESISTANCE: true, EVENT: true });
   }, [currentStockKey]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        event.stopPropagation();
-        setSelectorOpen((open) => !open);
-        return;
-      }
-      if (
-        event.key === '/' &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        (event.target as HTMLElement | null)?.tagName !== 'INPUT' &&
-        (event.target as HTMLElement | null)?.tagName !== 'TEXTAREA' &&
-        (event.target as HTMLElement | null)?.tagName !== 'SELECT'
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        setSelectorOpen(true);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, []);
-
-  const selectorItems: readonly StockDetailSelectorItem[] = useMemo(() => {
-    const items: StockDetailSelectorItem[] = [];
-    const seen = new Set<string>();
-
-    const usSymbols = [...new Set(
-      runtime.optionsUnderlyings
-        .filter((meta) => meta.market === 'US' && meta.symbol !== 'GGAL')
-        .map((meta) => meta.symbol),
-    )];
-    if (usSymbols.length === 0) {
-      for (const usMeta of US_MARKET_DATA) {
-        const selectionKey = `US:${usMeta.ticker}`;
-        if (seen.has(selectionKey)) continue;
-        seen.add(selectionKey);
-        items.push({
-          key: usMeta.ticker,
-          selectionKey,
-          ticker: usMeta.ticker,
-          name: usMeta.name,
-          category: 'US_STOCKS',
-          categoryLabel: 'US Stocks',
-          venue: 'OPRA',
-          currency: 'USD',
-          sector: usMeta.sector,
-          price: Number.NaN,
-          changePct: Number.NaN,
-          ratio: null,
-          cclImplicit: null,
-        });
-      }
-    } else {
-      for (const symbol of usSymbols) {
-        const selectionKey = `US:${symbol}`;
-        if (seen.has(selectionKey)) continue;
-        seen.add(selectionKey);
-        const meta = runtime.optionsUnderlyings.find((u) => u.symbol === symbol && u.market === 'US');
-        const staticMeta = US_MARKET_DATA.find((u) => u.ticker === symbol);
-        items.push({
-          key: symbol,
-          selectionKey,
-          ticker: symbol,
-          name: meta?.name ?? staticMeta?.name ?? symbol,
-          category: 'US_STOCKS',
-          categoryLabel: 'US Stocks',
-          venue: 'OPRA',
-          currency: 'USD',
-          sector: meta?.sector ?? staticMeta?.sector ?? 'US Equity',
-          price: Number.NaN,
-          changePct: Number.NaN,
-          ratio: null,
-          cclImplicit: null,
-        });
-      }
-    }
-
-    const arLeader =
-      runtime.overview?.mervalStocks.length && runtime.overview.mervalStocks.length > 0
-        ? runtime.overview.mervalStocks
-        : AR_STOCKS;
-    for (const stock of arLeader) {
-      const selectionKey = `AR:${stock.ticker}`;
-      if (seen.has(selectionKey)) continue;
-      seen.add(selectionKey);
-      items.push({
-        key: stock.ticker,
-        selectionKey,
-        ticker: stock.ticker,
-        name: stock.name,
-        category: 'PANEL_LIDER',
-        categoryLabel: 'Panel Líder',
-        venue: 'BYMA',
-        currency: 'ARS',
-        sector: stock.sector,
-        price: Number.NaN,
-        changePct: Number.NaN,
-        ratio: normalizeFiniteOrNull(stock.adrRatio),
-        cclImplicit: normalizeFiniteOrNull(stock.cclImplicit),
-      });
-    }
-
-    const arGeneral =
-      runtime.overview?.generalPanelStocks.length && runtime.overview.generalPanelStocks.length > 0
-        ? runtime.overview.generalPanelStocks
-        : AR_GENERAL_PANEL_STOCKS;
-    for (const stock of arGeneral) {
-      const selectionKey = `AR:${stock.ticker}`;
-      if (seen.has(selectionKey)) continue;
-      seen.add(selectionKey);
-      items.push({
-        key: stock.ticker,
-        selectionKey,
-        ticker: stock.ticker,
-        name: stock.name,
-        category: 'PANEL_GENERAL',
-        categoryLabel: 'Panel General',
-        venue: 'BYMA',
-        currency: 'ARS',
-        sector: stock.sector,
-        price: Number.NaN,
-        changePct: Number.NaN,
-        ratio: normalizeFiniteOrNull(stock.adrRatio),
-        cclImplicit: normalizeFiniteOrNull(stock.cclImplicit),
-      });
-    }
-
-    for (const cedear of runtime.overview?.cedears ?? []) {
-      const selectionKey = `AR:${cedear.ticker}`;
-      if (seen.has(selectionKey)) continue;
-      seen.add(selectionKey);
-      items.push({
-        key: cedear.ticker,
-        selectionKey,
-        ticker: cedear.ticker,
-        name: cedear.name,
-        category: 'CEDEARS',
-        categoryLabel: 'CEDEARs',
-        venue: 'BYMA',
-        currency: 'ARS',
-        sector: cedear.sector,
-        price: Number.NaN,
-        changePct: Number.NaN,
-        ratio: normalizeFiniteOrNull(cedear.adrRatio),
-        cclImplicit: normalizeFiniteOrNull(cedear.cclImplicit),
-      });
-    }
-
-    return items.map((item) => {
-      const quote = selectorOpen
-        ? getAtomicMarketQuote(item.currency === 'ARS' ? 'AR' : 'US', item.ticker)
-        : null;
-      const staticPrice =
-        item.currency === 'ARS'
-          ? [...AR_STOCKS, ...AR_GENERAL_PANEL_STOCKS].find((stock) => stock.ticker === item.ticker)?.last
-          : US_MARKET_DATA.find((stock) => stock.ticker === item.ticker)?.price;
-      const cedearPrice = runtime.overview?.cedears.find((stock) => stock.ticker === item.ticker)?.last;
-      const overviewPrice =
-        runtime.overview?.mervalStocks.find((stock) => stock.ticker === item.ticker)?.last ??
-        runtime.overview?.generalPanelStocks.find((stock) => stock.ticker === item.ticker)?.last;
-      const staticChange =
-        item.currency === 'ARS'
-          ? [...AR_STOCKS, ...AR_GENERAL_PANEL_STOCKS].find((stock) => stock.ticker === item.ticker)?.deltaPct
-          : US_MARKET_DATA.find((stock) => stock.ticker === item.ticker)?.deltaPct;
-      return {
-        ...item,
-        price: quote?.price ?? normalizeFiniteOrNull(cedearPrice ?? overviewPrice ?? staticPrice) ?? Number.NaN,
-        changePct: quote?.changePct ?? normalizeFiniteOrNull(staticChange) ?? Number.NaN,
-      };
-    });
-  }, [selectorOpen, runtime.optionsUnderlyings, runtime.overview]);
-
   const stockDetail = runtime.stockDetail as ArStockDetailWithOverlays | undefined;
   // Pieza 50.3: lectura aislada por mercado (`AR:<ticker>` vs `US:<ticker>`).
   const arOptions = runtime.arOptions;
@@ -977,6 +802,15 @@ export const StockDetailView: React.FC<{
   const arBars1dResp = isArMarket ? arBarsByKey[`${currentStockKey}:1D`] : undefined;
   // Pieza 50.4: en `1W` el contexto US se alimenta del mismo dataset 1D que el resample.
   const usBarsContextResp = timeframe === '1W' ? usBars1dResp : usBarsResp;
+
+  // Share only the visible market's last completed daily candle while the selector is open.
+  const dailySource = isArMarket ? arBars1dResp : usBars1dResp;
+  const searchClose = dailySource?.timeframe === '1D' ? dailySource.bars.at(-1)?.close : undefined;
+  useEffect(() => {
+    if (!selectorOpen || searchClose === undefined || !Number.isFinite(searchClose)) return;
+    onSearchClosePrice({ key: currentStockKey, value: searchClose });
+    return () => onSearchClosePrice(null);
+  }, [currentStockKey, onSearchClosePrice, searchClose, selectorOpen]);
 
   const contextInfo: StockContextBannerInfo = useMemo(() => {
     const cclMed = normalizeFiniteOrNull(runtime.overviewCclMedian);
@@ -1009,7 +843,7 @@ export const StockDetailView: React.FC<{
       return {
         market: 'AR',
         ticker: cleanTicker,
-        name: ovStock?.name ?? cedearStock?.name ?? arMeta?.name ?? cleanTicker,
+        name: ovStock?.name ?? cedearStock?.name ?? arMeta?.name ?? instrument?.name ?? cleanTicker,
         marketLabel: stockMode === 'ADR_USD' ? 'ADR · USD' : cedearStock !== null ? 'CEDEAR · BYMA' : 'BYMA 24hs',
         currencySymbol: 'ARS',
         spot,
@@ -1087,7 +921,7 @@ export const StockDetailView: React.FC<{
     return {
       market: 'US',
       ticker: cleanTicker,
-      name: selectorMeta?.name ?? usMeta?.name ?? cleanTicker,
+      name: selectorMeta?.name ?? usMeta?.name ?? instrument?.name ?? cleanTicker,
       marketLabel: `US · ${stockExchange}${stockRoute?.isAdr === true ? ' · ADR' : ''}`,
       currencySymbol: 'USD',
       spot,
@@ -1120,7 +954,7 @@ export const StockDetailView: React.FC<{
       cedearArsPrice: cedPrice,
       cedearCclMismatchPct: cclMismatchPct,
     };
-  }, [cleanTicker, isArMarket, liveQuote, stockExchange, stockMode, stockRoute?.isAdr, runtime.feedStatus, runtime.optionsUnderlyings, runtime.overviewArStock, runtime.overviewCclMedian, runtime.overviewCedear, stockDetail, usBarsContextResp, usSnap]);
+  }, [cleanTicker, instrument, isArMarket, liveQuote, stockExchange, stockMode, stockRoute?.isAdr, runtime.feedStatus, runtime.optionsUnderlyings, runtime.overviewArStock, runtime.overviewCclMedian, runtime.overviewCedear, stockDetail, usBarsContextResp, usSnap]);
 
   const isArIntradayFallbackActive =
     isArMarket &&
@@ -2008,30 +1842,14 @@ export const StockDetailView: React.FC<{
     mainCrosshairRef.current?.(time);
   }, []);
 
-  const currentCategory: StockDetailCategory = useMemo(() => {
-    if (selectorItems.some((item) => item.selectionKey === currentStockKey && item.category === 'PANEL_LIDER')) return 'PANEL_LIDER';
-    if (selectorItems.some((item) => item.selectionKey === currentStockKey && item.category === 'PANEL_GENERAL')) return 'PANEL_GENERAL';
-    if (selectorItems.some((item) => item.selectionKey === currentStockKey && item.category === 'CEDEARS')) return 'CEDEARS';
-    return 'US_STOCKS';
-  }, [currentStockKey, selectorItems]);
-
+  const localLeader = runtime.overview?.mervalStocks.some(s => s.ticker === cleanTicker)
+    || AR_STOCKS.some(s => s.ticker === cleanTicker);
+  const localGeneral = runtime.overview?.generalPanelStocks.some(s => s.ticker === cleanTicker)
+    || AR_GENERAL_PANEL_STOCKS.some(s => s.ticker === cleanTicker);
   const currentBadge = isArMarket
-    ? stockMode === 'ADR_USD'
-      ? 'ADR · USD'
-      : currentCategory === 'CEDEARS'
-        ? 'CEDEAR · BYMA'
-        : currentCategory === 'PANEL_LIDER'
-          ? 'LÍDER · BYMA'
-          : 'GENERAL · BYMA'
-    : stockExchange === 'NASDAQ'
-      ? 'NASDAQ'
-      : stockExchange === 'NYSE'
-        ? 'NYSE'
-        : stockExchange === 'AMEX'
-          ? 'AMEX'
-          : stockRoute?.isAdr === true
-            ? 'ADR'
-            : 'US';
+    ? runtime.overviewCedear || instrument?.kind === 'CEDEAR' ? 'CEDEAR · BYMA'
+      : localLeader ? 'LÍDER · BYMA' : localGeneral ? 'GENERAL · BYMA' : 'BYMA'
+    : instrument?.exchange || (stockExchange === 'ADR' && !stockRoute?.isAdr ? 'US' : stockExchange);
 
   const usExtendedBadge = !isArMarket
     ? formatExtendedSessionBadge(
@@ -2041,7 +1859,11 @@ export const StockDetailView: React.FC<{
       )
     : null;
   const rangePct = rangePositionPct(contextInfo.spot, contextInfo.dayLow, contextInfo.dayHigh);
-  const optionsEnabled = contextInfo.market === 'US' || cleanTicker === 'GGAL';
+  const optionKey = runtime.optionsUnderlyings.find(
+    meta => meta.symbol === cleanTicker && meta.market === (isArMarket ? 'AR' : 'US'),
+  )?.key;
+  const optionsEnabled = optionKey !== undefined;
+  const openSelectedOptions = optionKey === undefined ? undefined : () => onGoToOptions(optionKey);
   const rawLocalSymbol = tickerRaw.replace(/^(?:AR|US):/, '');
   const dualAdr = dualAdrSymbol(rawLocalSymbol);
   const canToggleAdrMode = dualAdr !== null;
@@ -2341,11 +2163,11 @@ export const StockDetailView: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSelectorOpen(true)}
+              onClick={onOpenSearch}
               aria-label="Cambiar símbolo" title={`${contextInfo.name} · Selector unificado (Ctrl+K o /)`}
               className="qot-control"
             >
-              <CompanyLogo ticker={cleanTicker} name={contextInfo.name} size="sm" />
+              <CompanyLogo ticker={currentStockKey} name={contextInfo.name} size="sm" />
               <span className="qot-summary-symbol font-mono-num">
                 {cleanTicker}
               </span>
@@ -2908,9 +2730,9 @@ export const StockDetailView: React.FC<{
           <button
             type="button"
             disabled={!optionsEnabled}
-            onClick={() => onGoToOptions(cleanTicker)}
+            onClick={openSelectedOptions}
             aria-label="Ir a Opciones"
-            title={optionsEnabled ? 'Ir a Opciones' : 'Opciones habilitadas solo para US Stocks y GGAL'}
+            title={optionsEnabled ? 'Ir a Opciones' : 'Sin cobertura de opciones confirmada para este mercado'}
             className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-bold transition-colors ${
               optionsEnabled
                 ? 'qot-primary bg-[#8B7CF6] text-[var(--qot-fg)] hover:bg-[#7A6AE8] cursor-pointer'
@@ -3096,7 +2918,7 @@ export const StockDetailView: React.FC<{
               keyLevels={keyLevels}
               onHighlightLevel={handleToggleHighlight}
               onOpenOrderTicket={onOpenOrderTicket}
-              onGoToOptions={onGoToOptions}
+              onGoToOptions={openSelectedOptions}
             />
             </div>
           </section>
@@ -3379,19 +3201,6 @@ export const StockDetailView: React.FC<{
           </div>
         </div>
       </div>
-
-      <StockDetailSymbolSelector
-        open={selectorOpen}
-        onClose={() => setSelectorOpen(false)}
-        onSelect={onSelectTicker}
-        selectedTicker={currentStockKey}
-        items={selectorItems}
-        status={runtime.optionsUnderlyingsStatus}
-        selectedName={contextInfo.name}
-        selectedPrice={contextInfo.spot ?? Number.NaN}
-        selectedChangePct={contextInfo.changePct ?? Number.NaN}
-        selectedFlash={liveHeaderFlash}
-      />
 
       <StockDetailPitDebugModal
         open={chartFirst.debugModalOpen}
@@ -5072,7 +4881,7 @@ const StockDetailExecutionSection: React.FC<{
     qty: number;
     instrumentLabel: string;
   }) => void;
-  readonly onGoToOptions: (t: string) => void;
+  readonly onGoToOptions: (() => void) | undefined;
   readonly stacked?: boolean;
 }> = memo(({
   isArMarket,

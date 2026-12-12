@@ -1,0 +1,276 @@
+{
+  "vista": {
+    "saved": [
+      "AR:VISTA",
+      "US:VIST",
+      "AR:VIST"
+    ],
+    "identities": [
+      "AR:VIST",
+      "US:VIST"
+    ],
+    "metadata": [
+      {
+        "market": "AR",
+        "symbol": "VISTA",
+        "name": "Vista"
+      },
+      {
+        "market": "US",
+        "symbol": "VIST",
+        "name": "Vista ADR"
+      },
+      {
+        "market": "AR",
+        "symbol": "VIST",
+        "name": "Vista"
+      }
+    ]
+  },
+  "visits": [
+    "AR:GGAL",
+    "US:GGAL",
+    "AR:NVDA",
+    "US:NVDA",
+    "US:SPY",
+    "AR:YPFD",
+    "US:YPF",
+    "US:DIA",
+    "US:QQQ",
+    "AR:BMA",
+    "US:BMA",
+    "AR:PAMP",
+    "US:BRK.B",
+    "US:SPY",
+    "US:QQQ"
+  ],
+  "stars": [
+    "AR:GGAL",
+    "US:GGAL",
+    "AR:GGAL",
+    "AR:NVDA",
+    "US:NVDA",
+    "US:NVDA"
+  ],
+  "recent": [
+    "US:QQQ",
+    "US:SPY",
+    "US:BRK.B",
+    "AR:PAMP",
+    "US:BMA",
+    "AR:BMA",
+    "US:DIA",
+    "US:YPF",
+    "AR:YPFD",
+    "US:NVDA",
+    "AR:NVDA",
+    "US:GGAL"
+  ],
+  "favorites": [
+    "AR:NVDA",
+    "US:GGAL"
+  ],
+  "badKeys": [
+    "",
+    "AR:",
+    "AAPL",
+    "MX:SPY",
+    "AR:US:SPY",
+    "US:../",
+    "US:abc",
+    "AR: AAPL",
+    "US:AAAAAAAAAAAAAAAAAAAAAAAAA"
+  ],
+  "storage": {
+    "recent": [
+      "US:QQQ",
+      "US:QQQ",
+      "US:SPY",
+      "US:BRK.B",
+      "AR:PAMP",
+      "US:BMA",
+      "AR:BMA",
+      "US:DIA",
+      "US:YPF",
+      "AR:YPFD",
+      "US:NVDA",
+      "AR:NVDA",
+      "US:GGAL",
+      "AR:GGAL",
+      "US:GGAL",
+      "AR:NVDA",
+      "US:NVDA",
+      "US:SPY",
+      "AR:YPFD",
+      "US:YPF",
+      "US:DIA",
+      "US:QQQ",
+      "AR:BMA",
+      "US:BMA",
+      "AR:PAMP",
+      "US:BRK.B",
+      "US:SPY",
+      "US:QQQ",
+      "",
+      "AR:",
+      "AAPL",
+      "MX:SPY",
+      "AR:US:SPY",
+      "US:../",
+      "US:abc",
+      "AR: AAPL",
+      "US:AAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "favorites": [
+      null,
+      12,
+      {},
+      "",
+      "AR:",
+      "AAPL",
+      "MX:SPY",
+      "AR:US:SPY",
+      "US:../",
+      "US:abc",
+      "AR: AAPL",
+      "US:AAAAAAAAAAAAAAAAAAAAAAAAA",
+      "AR:NVDA",
+      "US:GGAL",
+      "AR:NVDA",
+      "US:GGAL"
+    ],
+    "metadata": [
+      {
+        "market": "US",
+        "symbol": "GGAL",
+        "name": "Galicia ADR",
+        "exchange": "NASDAQ",
+        "currency": "USD",
+        "price": 1,
+        "changePct": 0,
+        "asOfUtcSec": 1,
+        "risk": "test"
+      },
+      {
+        "market": "US",
+        "symbol": "GGAL",
+        "name": "Old name",
+        "exchange": "NASDAQ",
+        "currency": "USD"
+      },
+      {
+        "market": "US",
+        "symbol": "QQQ",
+        "name": "",
+        "exchange": false
+      },
+      {
+        "market": "US",
+        "symbol": "UNUSED",
+        "name": "Not listed"
+      },
+      {
+        "market": "AR",
+        "symbol": "NVDA",
+        "name": "NVIDIA",
+        "kind": "CEDEAR",
+        "currency": "ARS",
+        "last": 2,
+        "ratio": 3
+      }
+    ]
+  },
+  "expectedMetadata": [
+    {
+      "market": "US",
+      "symbol": "GGAL",
+      "name": "Galicia ADR",
+      "exchange": "NASDAQ",
+      "currency": "USD"
+    },
+    {
+      "market": "AR",
+      "symbol": "NVDA",
+      "name": "NVIDIA",
+      "kind": "CEDEAR",
+      "currency": "ARS"
+    }
+  ],
+  "validHits": [
+    {
+      "market": "US",
+      "symbol": "GGAL",
+      "name": "Galicia ADR",
+      "exchange": "NASDAQ",
+      "currency": "USD"
+    },
+    {
+      "market": "AR",
+      "symbol": "NVDA",
+      "name": "NVIDIA",
+      "kind": "CEDEAR",
+      "currency": "ARS"
+    },
+    {
+      "market": "US",
+      "symbol": "BRK.B",
+      "name": "Berkshire Hathaway"
+    }
+  ],
+  "invalidHits": [
+    null,
+    {},
+    "AAPL",
+    {
+      "market": "USA",
+      "symbol": "GGAL",
+      "name": "Galicia ADR",
+      "exchange": "NASDAQ",
+      "currency": "USD"
+    },
+    {
+      "market": "US",
+      "symbol": "GGAL",
+      "name": "  ",
+      "exchange": "NASDAQ",
+      "currency": "USD"
+    },
+    {
+      "market": "US",
+      "symbol": "AA/PL",
+      "name": "Galicia ADR",
+      "exchange": "NASDAQ",
+      "currency": "USD"
+    },
+    {
+      "market": "US",
+      "symbol": "GGAL",
+      "name": "Galicia ADR",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "sector": 4
+    },
+    {
+      "market": "US",
+      "symbol": "GGAL",
+      "name": "Galicia ADR",
+      "exchange": [],
+      "currency": "USD"
+    },
+    {
+      "market": "US",
+      "symbol": "GGAL",
+      "name": "Galicia ADR",
+      "exchange": "NASDAQ",
+      "currency": false
+    },
+    {
+      "market": "US",
+      "symbol": "GGAL",
+      "name": "Galicia ADR",
+      "exchange": "NASDAQ",
+      "currency": "USD",
+      "kind": {}
+    }
+  ]
+}

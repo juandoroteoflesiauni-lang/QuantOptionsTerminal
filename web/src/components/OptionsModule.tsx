@@ -54,7 +54,6 @@ import {
 } from '../data/optionsUnderlying';
 import { presentMetric } from '../presentation/metricViewModel';
 import { buildOptionsExposureViewModel, buildOptionsFlowViewModel, buildStructureRiskViewModel } from '../presentation/optionsViewModels';
-import { OptionsSymbolSelector } from './OptionsSymbolSelector';
 import { formatMarketTime } from '../presentation/marketTime';
 import { LiveClockBadge } from './common/LiveClockBadge';
 import {
@@ -855,20 +854,13 @@ const OptionsHeaderClock = memo(function OptionsHeaderClock({
   return <LiveClockBadge enabled={live !== null} />;
 });
 
-const OptionsLiveSymbolSelector = memo(function OptionsLiveSymbolSelector({
-  market, symbol, fallbackSpot, fallbackDeltaPct, ...props
-}: OptionsHeaderQuoteProps & Omit<
-  React.ComponentProps<typeof OptionsSymbolSelector>, 'selectedPrice' | 'selectedChangePct' | 'selectedFlash'
->) {
-  const { headerSpot, headerDeltaPct, headerFlash } = useOptionsHeaderQuote({ market, symbol, fallbackSpot, fallbackDeltaPct });
-  return <OptionsSymbolSelector {...props} selectedPrice={headerSpot} selectedChangePct={headerDeltaPct} selectedFlash={headerFlash} />;
-});
-
 export const OptionsModule: React.FC<{
   activeSubView: OptionsSubView;
   onSelectSubView: (v: OptionsSubView) => void;
   selectedUnderlying: string;
   onSelectUnderlying: (ticker: string) => void;
+  onOpenSearch: () => void;
+  favoriteKeys: readonly string[];
   onSelectStock: (ticker: string) => void;
   density: 'densa' | 'normal' | 'comoda';
   onOpenOrderTicket: (preset: {
@@ -883,6 +875,8 @@ export const OptionsModule: React.FC<{
   onSelectSubView,
   selectedUnderlying,
   onSelectUnderlying,
+  onOpenSearch,
+  favoriteKeys,
   onSelectStock,
   density,
   onOpenOrderTicket,
@@ -898,14 +892,17 @@ export const OptionsModule: React.FC<{
   const usSnapshot = useLiveUsSnapshot(isUsMarket ? upperUnderlying : null);
   const usVolSurface = useLiveUsVolSurface(isUsMarket && activeSubView === 'volatilidad' ? canonicalUnderlyingKey : null);
   const { catalysts } = useLiveOptionsCatalysts(isUsMarket ? upperUnderlying : null);
-  const { underlyings, status: universeStatus } = useLiveOptionsUniverse();
+  const { underlyings } = useLiveOptionsUniverse();
+  const quickKeys = useMemo(() => {
+    const eligible = new Map(underlyings.map(meta => [meta.market + ':' + meta.symbol, meta.key]));
+    return favoriteKeys.flatMap(key => eligible.get(key) ?? []);
+  }, [favoriteKeys, underlyings]);
   const liveMarket = useLiveMarketStatus();
   const overview = useLiveBridgeSelector(isUsMarket ? [] : ['overview'], (state) => isUsMarket ? null : state.overview);
   const macro = useLiveBridgeSelector(isUsMarket ? [] : ['macro'], (state) => isUsMarket ? null : state.macro);
   const expiryController = useRef<AbortController | null>(null);
   // Pieza 32: origen del feed de opciones US (Tradier Live + ORATS / Massive + ORATS).
   const usOptionsFeedBadge = useLiveUsProvidersStatus(isUsMarket)?.usOptionsFeedBadge ?? null;
-  const [symbolSelectorOpen, setSymbolSelectorOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
 
   useEffect(() => {
@@ -948,25 +945,6 @@ export const OptionsModule: React.FC<{
     void requestOptionsCatalysts(selectedUnderlyingKey, false, controller.signal);
     return () => controller.abort();
   }, [isUsMarket, selectedUnderlyingKey]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setSymbolSelectorOpen((v) => !v);
-        return;
-      }
-      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        const tag = (event.target as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-        event.preventDefault();
-        setSymbolSelectorOpen(true);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   // Estado del Header de Opciones
   const [selectedExpiryId, setSelectedExpiryId] = useState<string>('');
@@ -2229,12 +2207,12 @@ export const OptionsModule: React.FC<{
                     title="Ver detalle de acción"
                     className="inline-flex items-center gap-2 rounded-lg p-1 hover:bg-[var(--surface-2)] cursor-pointer"
                   >
-                    <CompanyLogo ticker={upperUnderlying} name={stockName} size="lg" />
+                    <CompanyLogo ticker={canonicalUnderlyingKey} name={stockName} size="lg" />
                     <span className="text-[20px] font-extrabold text-[var(--text-primary)] tracking-tight">{upperUnderlying}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSymbolSelectorOpen(true)}
+                    onClick={onOpenSearch}
                     title="Selector de subyacente · Ctrl+K o /"
                     aria-label="Cambiar subyacente"
                     className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-2 py-1 text-[11px] font-mono-num text-[var(--text-secondary)] hover:bg-[var(--surface-2)] cursor-pointer"
@@ -2517,9 +2495,9 @@ export const OptionsModule: React.FC<{
         {/* Favoritos / Plazas líquidas (selector completo en Ctrl+K / /) */}
         <div className="pt-2 border-t border-[#1E222D]/60 flex items-center gap-1.5 overflow-x-auto">
           <span className="text-[10px] font-mono-num uppercase tracking-wider text-[#6D7282] mr-1 shrink-0">
-            Favoritos:
+            {quickKeys.length ? 'Favoritos:' : 'Accesos rápidos:'}
           </span>
-          {OPTIONS_FAVORITE_KEYS.map((key) => {
+          {(quickKeys.length ? quickKeys : OPTIONS_FAVORITE_KEYS).map((key) => {
             const meta = underlyings.find((u) => u.key === key);
             const { symbol, canonicalKey } = parseOptionsUnderlyingKey(key);
             const active = key === selectedUnderlyingKey;
@@ -2539,7 +2517,7 @@ export const OptionsModule: React.FC<{
                   title={meta ? `${meta.name} · ${meta.market} · ${meta.currency}` : symbol}
                   className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 cursor-pointer hover:underline"
                 >
-                  <CompanyLogo ticker={symbol} size="xs" />
+                  <CompanyLogo ticker={canonicalKey} size="xs" />
                   {key === 'US:GGAL' ? 'GGAL·US' : symbol}
                 </button>
                 <button
@@ -2567,7 +2545,7 @@ export const OptionsModule: React.FC<{
           )}
           <button
             type="button"
-            onClick={() => setSymbolSelectorOpen(true)}
+            onClick={onOpenSearch}
             className={`${isUsMarket ? '' : 'ml-auto '}inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#232733] bg-[#0B0E14] px-2.5 py-1 text-[11px] font-semibold text-[#9CA3AF] hover:border-[#2E3446] hover:text-white cursor-pointer`}
           >
             <Search className="w-3.5 h-3.5" />
@@ -2675,7 +2653,7 @@ export const OptionsModule: React.FC<{
                 </button>
               </div>
               <button type="button" onClick={() => onSelectStock(canonicalUnderlyingKey)} className="cursor-pointer hover:underline flex items-center gap-2 px-3 py-1.5 rounded-[10px] bg-[#0B0D12] border border-[#1E222D]">
-                <CompanyLogo ticker={upperUnderlying} name={stockName} size="sm" />
+                <CompanyLogo ticker={canonicalUnderlyingKey} name={stockName} size="sm" />
                 <span className="font-mono-num text-[12px] font-bold text-[#FFFFFF]">
                   {upperUnderlying}
                 </span>
@@ -4514,7 +4492,7 @@ export const OptionsModule: React.FC<{
           <div className="rounded-[12px] bg-[#111116] border border-[#1C1C24] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
               <button type="button" onClick={() => onSelectStock(canonicalUnderlyingKey)} className="cursor-pointer hover:underline inline-flex items-center gap-1.5 pr-2.5 mr-0.5 border-r border-[#1E222D]">
-                <CompanyLogo ticker={upperUnderlying} name={stockName} size="sm" />
+                <CompanyLogo ticker={canonicalUnderlyingKey} name={stockName} size="sm" />
                 <span className="font-mono-num text-[12px] font-bold text-[#F3F4F6]">
                   {upperUnderlying}
                 </span>
@@ -5637,22 +5615,6 @@ export const OptionsModule: React.FC<{
             </div>
           </div>
         </div>
-      )}
-
-      {symbolSelectorOpen && (
-        <OptionsLiveSymbolSelector
-          open
-          onClose={() => setSymbolSelectorOpen(false)}
-          onSelect={onSelectUnderlying}
-          selectedKey={selectedUnderlyingKey}
-          underlyings={underlyings}
-          status={universeStatus}
-          selectedName={stockName}
-          market={underlyingMeta.market}
-          symbol={upperUnderlying}
-          fallbackSpot={displaySpot}
-          fallbackDeltaPct={displayDeltaPct}
-        />
       )}
 
       {isUsMarket && exportModalOpen && (

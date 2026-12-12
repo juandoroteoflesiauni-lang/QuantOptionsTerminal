@@ -8290,6 +8290,23 @@ export class MarketRuntime {
     };
   }
 
+  /** Sólo metadatos de acciones. El router agrega las credenciales del pool dedicado. */
+  public async searchUsInstruments(query: string): Promise<unknown> {
+    this.assertStocksRestConfigured();
+    const base = (this.baseUrl ?? 'https://api.massive.com').replace(/\/+$/, '');
+    const params = new URLSearchParams({ search: query, market: 'stocks', active: 'true', limit: '40' });
+    const response = await this.massiveKeyRouter.executeRest({
+      domain: 'STOCKS_REST',
+      url: base + '/v3/reference/tickers?' + params.toString(),
+      fetchFn: this.fetchFn,
+      maxAttempts: 2,
+      perAttemptTimeoutMs: 1_300,
+      totalDeadlineMs: 2_800,
+    });
+    if (!response.ok) throw new Error('Instrument reference unavailable');
+    return JSON.parse(response.text) as unknown;
+  }
+
   public async getUsVolSurface(
     rawSymbol: string,
     options: { readonly forceRefresh?: boolean } = {},

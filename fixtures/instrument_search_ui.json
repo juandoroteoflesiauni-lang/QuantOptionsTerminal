@@ -1,0 +1,99 @@
+{
+  "universe": {
+    "status": "OK",
+    "asOfUtcSec": 1779824700,
+    "underlyings": [
+      {
+        "key": "GGAL",
+        "symbol": "GGAL",
+        "market": "AR",
+        "venue": "BYMA",
+        "currency": "ARS",
+        "name": "Grupo Financiero Galicia",
+        "sector": "Finanzas",
+        "color": "#0099bb"
+      },
+      {
+        "key": "US:GGAL",
+        "symbol": "GGAL",
+        "market": "US",
+        "venue": "OPRA",
+        "currency": "USD",
+        "name": "Grupo Financiero Galicia ADR",
+        "sector": "Finanzas",
+        "color": "#0099bb"
+      },
+      {
+        "key": "SPY",
+        "symbol": "SPY",
+        "market": "US",
+        "venue": "OPRA",
+        "currency": "USD",
+        "name": "SPDR S&P 500 ETF",
+        "sector": "Finanzas",
+        "color": "#0099bb"
+      }
+    ]
+  },
+  "results": {
+    "QTEST": {
+      "market": "US",
+      "symbol": "QTEST",
+      "name": "Test Equity",
+      "exchange": "NYSE"
+    },
+    "AR:PRUE": {
+      "market": "AR",
+      "symbol": "PRUE",
+      "name": "Prueba local",
+      "exchange": "BYMA"
+    }
+  },
+  "spyDaily": {
+    "asOfUtcSec": 1779824700,
+    "symbol": "SPY",
+    "timeframe": "1D",
+    "barSeconds": 86400,
+    "status": "OK",
+    "visibleStartIndex": 0,
+    "rthOnly": false,
+    "formingBar": null,
+    "bars": [
+      {
+        "time": 1779321600,
+        "open": 624,
+        "high": 627,
+        "low": 621,
+        "close": 625,
+        "volume": 90000
+      },
+      {
+        "time": 1779408000,
+        "open": 625,
+        "high": 629,
+        "low": 624,
+        "close": 628.25,
+        "volume": 96000
+      }
+    ],
+    "overlays": {
+      "ema21": [],
+      "sma50": [],
+      "sma200": [],
+      "hma55": [],
+      "sessionVwap": [],
+      "avwap": [],
+      "sessionVwapSupported": false
+    },
+    "subPanes": {
+      "rsi14": [],
+      "sessionCvd": [],
+      "deltaMode": null
+    }
+  },
+  "spyClose": "628,25",
+  "sameSymbol": {
+    "AR:NVDA": "ARS",
+    "US:NVDA": "USD"
+  }
+}

@@ -239,7 +239,7 @@ const MemoizedTickerChip: React.FC<TickerChipProps> = memo(({ tickerId, onSelect
       title={selectionKey === null ? item.displayName : `${item.symbol} (${item.displayName}) — Abrir gráfico`}
       className="group inline-flex items-center gap-2 px-2.5 h-[30px] rounded-[8px] bg-[#131722] hover:bg-[#1A1F2C] border border-[#2A2E3D] hover:border-[#3D4358] shrink-0 cursor-pointer disabled:cursor-default select-none"
     >
-      <CompanyLogo ticker={item.id} name={item.displayName} size="sm" />
+      <CompanyLogo ticker={selectionKey ?? item.id} name={item.displayName} size="sm" />
 
       <span className="text-[11.5px] font-semibold text-[#8A8F9E] group-hover:text-[#D1D4DC] transition-colors whitespace-nowrap">
         {item.symbol}

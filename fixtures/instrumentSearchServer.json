@@ -1,0 +1,203 @@
+{
+  "primary": [
+    {
+      "instrumentId": {
+        "symbol": "MERV - XMEV - QOT - 24hs",
+        "marketId": "ROFX"
+      },
+      "cficode": "ESVUFR",
+      "description": "QOT Energía"
+    },
+    {
+      "instrumentId": {
+        "symbol": "MERV - XMEV - QOTB - 24hs",
+        "marketId": "ROFX"
+      },
+      "cficode": "DBFTFR",
+      "description": "QOT Bono"
+    },
+    {
+      "instrumentId": {
+        "symbol": "MERV - XMEV - QOTC - 24hs",
+        "marketId": "ROFX"
+      },
+      "cficode": "OCASPS",
+      "description": "QOT Opción"
+    },
+    {
+      "instrumentId": {
+        "symbol": "MERV - XMEV - QOTF - CI",
+        "marketId": "ROFX"
+      },
+      "cficode": "ESVUFR",
+      "description": "QOT CI"
+    }
+  ],
+  "massive": {
+    "status": "OK",
+    "results": [
+      {
+        "ticker": "QOT.A",
+        "name": "QOT ADR",
+        "market": "stocks",
+        "locale": "us",
+        "active": true,
+        "primary_exchange": "XNYS",
+        "currency_name": "usd",
+        "type": "ADRC"
+      },
+      {
+        "ticker": "QOT",
+        "name": "QOT Trust",
+        "market": "stocks",
+        "locale": "us",
+        "active": true,
+        "primary_exchange": "ARCX",
+        "currency_name": "usd",
+        "type": "ETF"
+      },
+      {
+        "ticker": "QOTZ",
+        "name": "QOT Corporation",
+        "market": "stocks",
+        "locale": "us",
+        "active": true,
+        "primary_exchange": "XNAS",
+        "currency_name": "usd",
+        "type": "CS"
+      },
+      {
+        "ticker": "QOT.A",
+        "name": "QOT ADR",
+        "market": "stocks",
+        "locale": "us",
+        "active": true,
+        "primary_exchange": "XNYS",
+        "currency_name": "usd",
+        "type": "ADRC"
+      },
+      {
+        "ticker": "QOTX",
+        "name": "QOT ADR",
+        "market": "stocks",
+        "locale": "us",
+        "active": false,
+        "primary_exchange": "XNYS",
+        "currency_name": "usd",
+        "type": "ADRC"
+      },
+      {
+        "ticker": "QOTF",
+        "name": "QOT ADR",
+        "market": "stocks",
+        "locale": "us",
+        "active": true,
+        "primary_exchange": "XNYS",
+        "currency_name": "usd",
+        "type": "WARRANT"
+      },
+      {
+        "ticker": "QOTD",
+        "name": "QOT ADR",
+        "market": "stocks",
+        "locale": "us",
+        "active": true,
+        "primary_exchange": "XNYS",
+        "currency_name": "eur",
+        "type": "ADRC"
+      },
+      {
+        "ticker": "QOT Y",
+        "name": "QOT ADR",
+        "market": "stocks",
+        "locale": "us",
+        "active": true,
+        "primary_exchange": "XNYS",
+        "currency_name": "usd",
+        "type": "CS"
+      },
+      {
+        "ticker": "QOTB",
+        "name": "QOT ADR",
+        "market": "stocks",
+        "locale": "gb",
+        "active": true,
+        "primary_exchange": "XNYS",
+        "currency_name": "usd",
+        "type": "ADRC"
+      }
+    ]
+  },
+  "ordered": [
+    {
+      "symbol": "QOT",
+      "name": "QOT Energía",
+      "market": "AR",
+      "currency": "ARS",
+      "kind": "STOCK",
+      "exchange": "BYMA"
+    },
+    {
+      "symbol": "QOT",
+      "name": "QOT Trust",
+      "market": "US",
+      "currency": "USD",
+      "kind": "ETF",
+      "exchange": "NYSE ARCA"
+    },
+    {
+      "symbol": "QOT.A",
+      "name": "QOT ADR",
+      "market": "US",
+      "currency": "USD",
+      "kind": "ADR",
+      "exchange": "NYSE"
+    },
+    {
+      "symbol": "QOTZ",
+      "name": "QOT Corporation",
+      "market": "US",
+      "currency": "USD",
+      "kind": "STOCK",
+      "exchange": "NASDAQ"
+    }
+  ],
+  "data912": [
+    {
+      "symbol": "QZZ",
+      "c": 10
+    },
+    {
+      "symbol": "QZZ",
+      "c": 10
+    },
+    {
+      "symbol": "GGAL",
+      "c": 10
+    },
+    {
+      "symbol": "GD30",
+      "c": 10
+    },
+    {
+      "symbol": "GFGC523F",
+      "c": 10
+    },
+    {
+      "symbol": "XX QQ",
+      "c": 10
+    }
+  ],
+  "local": [
+    {
+      "market": "AR",
+      "symbol": "QZZ",
+      "name": "QZZ",
+      "exchange": "BYMA",
+      "currency": "ARS",
+      "kind": "STOCK"
+    }
+  ],
+  "normalizedQuery": "QOT",
+  "ttlMs": 900000
+}

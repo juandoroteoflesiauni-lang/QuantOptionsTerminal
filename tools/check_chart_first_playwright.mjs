@@ -1,3 +1,4 @@
+import { checkInstrumentSearch } from './check_instrument_search_playwright.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -448,6 +449,7 @@ try {
   }
   await checkDarkTheme(browser);
   await checkMarketNavigation(browser);
+  await checkInstrumentSearch(browser, openWorkspace, reference.viewports[1], screenshotPath);
 } finally {
   await browser.close();
 }

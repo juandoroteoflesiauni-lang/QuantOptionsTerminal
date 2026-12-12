@@ -4,6 +4,7 @@ import { coalesceOptionQuoteUpdate } from '../core/opraOptionIntegrity.js';
  *
  * Endpoints HTTP:
  *  - `GET /api/health`
+ *  - `GET /api/instruments/search?q=SPY`
  *  - `GET /api/snapshot?symbol=SPY`
  *  - `GET /api/bars?symbol=SPY&timeframe=5m&visibleBars=240&rthOnly=0`
  *  - `GET /api/unusual?symbol=SPY&root=...&minPremium=...&limit=100`
@@ -71,6 +72,7 @@ import {
 import { loadOratsClientConfigFromEnv } from './oratsHybridClient.js';
 import { probeFmpPlans } from './fmpPlanProbe.js';
 import { collectBrokerSecretsFromEnv } from './primaryRofexLoader.js';
+import { InstrumentSearchServer } from './instrumentSearchServer.js';
 import { redactSecrets } from './runtimeCache.js';
 import {
   WS_BACKPRESSURE_CLOSE_CODE,
@@ -431,6 +433,10 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
   const getAllSecrets = (): readonly string[] => [
     ...new Set([...secrets, ...extraSecrets, ...arRuntime.getSecrets()]),
   ];
+  const instrumentSearch = new InstrumentSearchServer(
+    () => arRuntime.loadInstrumentSearchCatalog(),
+    (query) => runtime.searchUsInstruments(query),
+  );
   const sharedOrats = runtime.getOratsClient();
   const ggalRuntime =
     options.ggalRuntime ??
@@ -915,6 +921,13 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
       if (pathname === '/api/fmp/plan-probe') {
         const planProbe = await probeFmpPlans();
         sendJson(res, 200, planProbe);
+        return;
+      }
+
+      if (pathname === '/api/instruments/search') {
+        const { code, body } = await instrumentSearch.search(params.getAll('q'));
+        if (code === 429) res.setHeader('Retry-After', '10');
+        sendJson(res, code, body);
         return;
       }
 

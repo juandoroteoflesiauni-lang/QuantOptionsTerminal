@@ -6,7 +6,7 @@ import type { OptionsUnderlyingMetaDto } from './liveTypes';
  *  - `US:GGAL` es el ADR OPRA/USD (canónica `US:GGAL`).
  *  - Todos los demás tickers US usan su símbolo plano y canónica `US:<SYM>`.
  * `key` preserva retrocompatibilidad con `OPTIONS_FAVORITE_KEYS` y
- * `OptionsSymbolSelector.tsx`; `canonicalKey` (`market:symbol`) es la clave de almacenamiento
+ * `InstrumentSearch.tsx`; `canonicalKey` (`market:symbol`) es la clave de almacenamiento
  * aislada por mercado del bridge en vivo.
  */
 export interface OptionsUnderlyingSelection {
