@@ -4,8 +4,15 @@ import { stockDetailIndicators, type StockIndicator, type StockIndicatorInput } 
 import './stockDetailIndicators.css';
 
 type Props = StockIndicatorInput & {
+  readonly compact?: boolean;
+  readonly hideUnsupportedMarketReadings?: boolean;
   readonly instrumentKey: string;
   readonly onOpenPanel: (id: NonNullable<StockIndicator['panel']>) => void;
+};
+
+const compactLabels = {
+  bias: 'Sesgo', institutional: 'Instit.', premium: 'VRP',
+  gamma: 'Gamma', risk: 'Riesgo BYMA', quote: 'Cotización',
 };
 
 const panelLabels = {
@@ -16,7 +23,10 @@ const panelLabels = {
 };
 
 export const StockDetailIndicators = memo(function StockDetailIndicators(props: Props) {
-  const rows = stockDetailIndicators(props);
+  const readings = stockDetailIndicators(props);
+  const rows = props.hideUnsupportedMarketReadings && props.market === 'US'
+    ? readings.filter(row => row.id !== 'risk' || row.status !== 'Sin cobertura')
+    : readings;
   const panelId = useId();
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -55,12 +65,15 @@ export const StockDetailIndicators = memo(function StockDetailIndicators(props: 
         {rows.map(row => (
           <button key={row.id} type="button" data-indicator={row.id} data-tone={row.tone}
             aria-expanded={row.id === selected} aria-controls={row.id === selected ? panelId : undefined}
-            aria-label={row.label + ' · ' + row.value + ' · ' + row.status}
+            title={row.id === 'risk' && props.market === 'AR'
+              ? 'Guardrail pre-trade BYMA: liquidez, profundidad de libro y CCL'
+              : props.compact ? row.label : undefined}
+            aria-label={(props.compact ? compactLabels[row.id] + ' · ' : '') + row.label + ' · ' + row.value + ' · ' + row.status}
             onClick={event => {
               trigger.current = event.currentTarget;
               setSelected(selected === row.id ? null : row.id);
             }}>
-            <span>{row.label}</span>
+            <span>{props.compact ? compactLabels[row.id] : row.label}</span>
             <strong>{row.value}</strong>
             {row.id === 'premium' && row.status === 'Cargando' && <span>{row.status}</span>}
             <ChevronDown size={11} aria-hidden />
