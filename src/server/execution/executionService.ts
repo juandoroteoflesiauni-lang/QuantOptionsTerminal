@@ -6,7 +6,7 @@ import {
 } from '../../core/execution/index.js';
 import type {
   AlpacaMlegOrder, BrokerPositionInput, ComboPositionViewDto, DryRunPreviewResponseDto, EnvMode, ExecWsEventDto,
-  LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto, SyntheticRuleDto,
+  LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
 } from '../../core/execution/index.js';
 import type { AlpacaStreamEvent, BrokerRecord } from './alpacaBrokerClient.js';
 import { AlpacaBrokerClient, AlpacaHttpError } from './alpacaBrokerClient.js';
@@ -15,6 +15,10 @@ import { loadAlpacaConfig, requireAlpacaProfile } from './alpacaConfig.js';
 import { AlpacaPricingService, createMarketRuntimeOpraQuoteProvider } from './alpacaPricingService.js';
 import type { OpraQuoteProvider } from './alpacaPricingService.js';
 import { JournalStore } from './journalStore.js';
+import type { RuleBranch, SyntheticRuleInput, WatchedRule } from './journalStore.js';
+import { SyntheticWatcher } from './syntheticWatcher.js';
+import type { ClosedBarProvider, RuleNoticeCode } from './syntheticWatcher.js';
+import type { MarketRuntime } from '../marketRuntime.js';
 import { LimitWalker, prepareWalker } from './limitWalker.js';
 import type { WalkerClock, WalkerPlan } from './limitWalker.js';
 import { TRADIER_LIVE_TOKEN_ENV_NAMES, TRADIER_PROD_REST_BASE, TRADIER_WS_BASE } from '../tradierAdapter.js';
@@ -28,6 +32,9 @@ type Broker = Pick<AlpacaBrokerClient, 'getAccount' | 'listPositions' | 'listOpe
 type Pricing = Pick<AlpacaPricingService, 'priceCombo'>;
 type PriceResult = Awaited<ReturnType<Pricing['priceCombo']>>;
 type Health = Extract<ExecWsEventDto, { type: 'system_health' }>;
+type ExecutionEvent = ExecWsEventDto | (Health & {
+  readonly ruleNotice: { readonly ruleId: string; readonly strategyId: string; readonly code: RuleNoticeCode };
+});
 type Session = { readonly env: EnvMode; readonly epoch: number };
 type Preview = DryRunPreviewResponseDto & { readonly signedAlpacaLimit: string | null };
 type SubmitResult = {
@@ -48,6 +55,7 @@ type PreviewEntry = {
   sent: boolean; rejected?: boolean; pending?: Promise<SubmitResult>; result?: SubmitResult; idempotencyKey?: string;
   readonly earlyUpdates: BrokerUpdate[];
   readonly walker?: WalkerPlan;
+  autoGuard?: () => boolean;
 };
 type CloseRequest = {
   readonly closePct: 50 | 100; readonly priceMode: 'MID' | 'NATURAL';
@@ -62,12 +70,17 @@ export interface ExecutionServiceOptions {
   readonly nowMs?: () => number;
   readonly scheduleWalker?: WalkerClock['schedule'];
   readonly walkerTickMicros?: bigint;
+  readonly closedBars?: ClosedBarProvider;
+  readonly watcherIntervalMs?: number;
   readonly closeJournal?: boolean;
 }
 
 const PREVIEW_TTL_MS = 30_000;
 const SUBMIT_CACHE_MS = 10 * 60_000;
 const et = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const structuralAnchorKeys = {
+  ZERO_GAMMA: 'zeroGamma', PUT_WALL: 'putWall', CALL_WALL: 'callWall', SMA_200: 'sma200_1h',
+} as const;
 const strategies = new Set(['BULL_PUT_CREDIT', 'BEAR_CALL_CREDIT', 'BULL_CALL_DEBIT', 'BEAR_PUT_DEBIT', 'IRON_CONDOR', 'CUSTOM_DEFINED']);
 const terminal = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'DONE_FOR_DAY']);
 const transitional = new Set(['accepted', 'pending_new', 'pending_cancel', 'pending_replace']);
@@ -176,7 +189,7 @@ export class ExecutionService {
   private stopUpdates: (() => void) | undefined;
   private readonly previews = new Map<string, PreviewEntry>();
   private readonly keys = new Map<string, string>();
-  private readonly listeners = new Set<(event: ExecWsEventDto) => void>();
+  private readonly listeners = new Set<(event: ExecutionEvent) => void>();
   private readonly knownStrategies = new Map<EnvMode, Set<string>>([['PAPER', new Set()], ['LIVE', new Set()]]);
   private readonly orderIndex = new Map<string, { orderId: string; strategyId: string; alpacaId: string }>();
   private readonly inFlight = new Set<Promise<SubmitResult>>();
@@ -187,6 +200,7 @@ export class ExecutionService {
   private readonly unwantedChildren = new Set<string>();
   private submitTail: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
+  private watcher: SyntheticWatcher | undefined;
   private killTask: Promise<{ readonly env: EnvMode; readonly results: readonly BrokerRecord[] }> | undefined;
   public readonly walkerRegistry = new Map<string, () => void>();
   public readonly watcherRegistry = new Map<string, () => void>();
@@ -201,13 +215,13 @@ export class ExecutionService {
       isLiveArmed: this.armed, isKillSwitchActive: this.kill };
   }
 
-  public subscribe(listener: (event: ExecWsEventDto) => void): () => void {
+  public subscribe(listener: (event: ExecutionEvent) => void): () => void {
     this.listeners.add(listener);
     listener(this.health());
     return () => { this.listeners.delete(listener); };
   }
 
-  public publish(event: ExecWsEventDto): void {
+  public publish(event: ExecutionEvent): void {
     if (event.env !== this.env) return;
     for (const listener of this.listeners) {
       try { listener(event); } catch { this.listeners.delete(listener); }
@@ -219,15 +233,79 @@ export class ExecutionService {
     try {
       requireAlpacaProfile(this.opts.config, this.env);
       const session = this.session();
+      this.startWatcher(session);
       this.stopUpdates = this.opts.broker.subscribeTradeUpdates(this.env, async event => {
         if (!this.sameSession(session)) return;
         await this.handleBrokerEvent(event);
       });
     } catch {
       this.synchronized = false;
+      this.watcher?.stop();
       this.publish(this.health());
     }
   }
+
+  private startWatcher(session: Session): void {
+    const { pricing, journal, closedBars, watcherIntervalMs } = this.opts;
+    const { env } = session;
+    const watcher = new SyntheticWatcher({ env, journal, now: this.now,
+      isReady: () => this.sameSession(session) && this.synchronized && !this.kill && (env !== 'LIVE' || this.armed),
+      positions: rules => this.watcherPositions(session, rules),
+      quote: async combo => {
+        const priced = await pricing.priceCombo(combo.legs);
+        if (!priced.pricing.ok) return null;
+        const value = computeComboCloseValuation(quoteLegs(combo.legs, priced), null, combo.openQty);
+        return value.ok ? formatMicrosToDecimal(value.currentNaturalCloseDebit) : null;
+      },
+      notice: (rule, code) => {
+        if (this.sameSession(session) && !this.kill) {
+          this.publish({ ...this.health(), ruleNotice: { ruleId: rule.rule_id, strategyId: rule.strategy_id, code } });
+        }
+      },
+      trigger: (rule, branch, canAct) => this.actOnRule(rule, branch, canAct),
+      ...(closedBars === undefined ? {} : { bars: closedBars }),
+      ...(watcherIntervalMs === undefined ? {} : { intervalMs: watcherIntervalMs }),
+    });
+    this.watcher = watcher;
+    this.watcherRegistry.set('synthetic', () => { watcher.stop(); });
+    watcher.start();
+  }
+
+  private async watcherPositions(session: Session, rules: readonly WatchedRule[]) {
+    const raw = await this.opts.broker.listPositions(session.env);
+    const { combos } = await this.getCombos(session, raw, false);
+    const attributed = new Set(combos.map(combo => combo.strategyId));
+    const unmatched = rules.filter(rule => !attributed.has(rule.strategy_id));
+    const unresolved = new Set<string>();
+    if (unmatched.length === 0) return { combos, unresolved };
+    const signs = new Map<string, number>();
+    for (const row of raw) {
+      if (row['asset_class'] !== 'us_option' && row['asset_class'] !== 'option') continue;
+      const symbol = parseOccSymbol(requiredText(row['symbol']))?.compactSymbol;
+      if (symbol === undefined || signs.has(symbol)) throw new ExecutionError(502, 'INVALID_BROKER_OPTION');
+      signs.set(symbol, signedQuantity(row));
+    }
+    for (const rule of unmatched) {
+      const strategy = this.opts.journal.getStrategy(session.env, rule.strategy_id);
+      const legsJson = strategy?.['legs_template_json'];
+      const legs = typeof legsJson === 'string' ? JSON.parse(legsJson) as unknown : undefined;
+      if (!Array.isArray(legs) || legs.length === 0) throw new ExecutionError(502, 'INVALID_WATCHED_STRATEGY_LEGS');
+      for (const item of legs) {
+        const leg = parseLeg(item);
+        const symbol = leg === null ? undefined : parseOccSymbol(leg.symbol)?.compactSymbol;
+        if (leg === null || symbol === undefined) throw new ExecutionError(502, 'INVALID_WATCHED_STRATEGY_LEGS');
+        const qty = signs.get(symbol);
+        if (qty !== undefined && (leg.side === 'buy' ? qty > 0 : qty < 0)) unresolved.add(rule.strategy_id);
+      }
+    }
+    return { combos, unresolved };
+  }
+
+  public tickSyntheticWatcher(nowUtcMs: number): Promise<void> {
+    return this.watcher?.tickOnce(nowUtcMs) ?? Promise.resolve();
+  }
+
+  public get syntheticWatcherStatus() { return this.watcher?.status; }
 
   public async close(): Promise<void> {
     this.kill = true;
@@ -237,9 +315,11 @@ export class ExecutionService {
     this.stopUpdates = undefined;
     this.listeners.clear();
     const walkerOperations = this.walkerOperations();
+    const watcherOperation = this.watcher?.inFlight;
     this.stopAll(this.walkerRegistry);
     this.stopAll(this.watcherRegistry);
-    await Promise.allSettled([...this.inFlight, ...walkerOperations, ...(this.killTask === undefined ? [] : [this.killTask])]);
+    await Promise.allSettled([...this.inFlight, ...walkerOperations,
+      ...(watcherOperation === undefined ? [] : [watcherOperation]), ...(this.killTask === undefined ? [] : [this.killTask])]);
     if (this.opts.closeJournal) this.opts.journal.close();
   }
 
@@ -641,6 +721,7 @@ export class ExecutionService {
         if (combo === undefined) throw new ExecutionError(409, 'COMBO_CHANGED');
         this.saveCombo(env, combo, combo.label ?? null, combo.entryNetPriceSigned);
       }
+      if (p.autoGuard !== undefined && !p.autoGuard()) throw new ExecutionError(409, 'AUTO_EXEC_PAUSED');
       // Once POST begins, retries may only look up this same broker ID.
       p.sent = true;
       this.pendingByClientId.set(order.client_order_id, p);
@@ -913,11 +994,15 @@ export class ExecutionService {
     const session = this.session();
     if (event.type === 'health') {
       this.synchronized = event.synchronized;
-      if (this.synchronized) for (const walker of this.walkers.values()) walker.resume();
       if (event.state === 'AUTH_FAILED' && event.env === 'LIVE') this.armed = false;
+      if (this.synchronized) {
+        for (const walker of this.walkers.values()) walker.resume();
+      } else this.watcher?.pause();
       this.publish(this.health());
+      if (this.synchronized) await this.watcher?.reconcileActiveRules(this.now());
     } else if (event.type === 'snapshot') {
       this.synchronized = false;
+      this.watcher?.pause();
       const seen = new Set(event.openOrders.map(order => order['id']));
       for (const order of event.openOrders) {
         const status = this.brokerState(order, 'submitted');
@@ -944,7 +1029,10 @@ export class ExecutionService {
         }
       }
     } else {
-      if (!event.synchronized) this.synchronized = false;
+      if (!event.synchronized && this.synchronized) {
+        this.synchronized = false;
+        this.watcher?.pause();
+      }
       const order = asRecord(event.data['order']);
       const type = event.data['event'];
       if (order === undefined || typeof type !== 'string') return;
@@ -1077,15 +1165,55 @@ export class ExecutionService {
     return true;
   }
 
+  private async actOnRule(rule: WatchedRule, branch: RuleBranch, canAct: () => boolean): Promise<void> {
+    if (!canAct()) throw new ExecutionError(409, 'RULE_ACTION_PAUSED');
+    const { env, rule_id: ruleId, strategy_id: strategyId } = rule;
+    const emit = (preview: DryRunPreviewResponseDto | null) => {
+      this.publish({ type: 'rule_triggered', env, occurredAtUtcMs: this.now(), ruleId, strategyId, branch, preview });
+    };
+    if (rule.mode === 'ALERT_ONLY') { emit(null); return; }
+
+    const walkerConfig = rule.walker_config_json === null ? null : JSON.parse(rule.walker_config_json) as LimitWalkerConfigDto;
+    if (rule.mode === 'AUTO_EXEC' && (rule.auto_exec_confirmed_at_utc_ms === null || walkerConfig?.enabled !== true)) {
+      emit(null);
+      throw new ExecutionError(400, 'AUTO_EXEC_REQUIRES_CONFIRMATION_AND_WALKER');
+    }
+    let preview: Preview;
+    try { preview = await this.createCloseComboPreview(strategyId, { closePct: 100, priceMode: 'MID', walkerConfig }); }
+    catch (error) { if (canAct()) emit(null); throw error; }
+    if (!canAct()) throw new ExecutionError(409, 'RULE_ACTION_PAUSED');
+    const token = preview.previewToken;
+    if (!preview.isValid || token === null) {
+      emit(null);
+      throw new ExecutionError(409, 'RULE_CLOSE_PREVIEW_INVALID');
+    }
+    if (rule.mode === 'SEMI_AUTO') { emit(preview); return; }
+
+    const pending = this.previews.get(token);
+    if (pending?.walker === undefined) {
+      emit(null);
+      throw new ExecutionError(409, 'AUTO_EXEC_REQUIRES_WALKER');
+    }
+    pending.autoGuard = canAct;
+    emit(null);
+    await this.submitPreview({ previewToken: token, confirmEnv: env });
+  }
+
   public listRules() { return { env: this.env, rules: this.opts.journal.listRules(this.env) }; }
   public getRule(ruleId: string) {
     const rule = this.opts.journal.getRule(this.env, ruleId);
     if (rule === undefined) throw new ExecutionError(404, 'RULE_NOT_FOUND');
     return rule;
   }
-  public async upsertRule(rule: SyntheticRuleDto, mode: 'create' | 'update') {
+  public async upsertRule(rule: SyntheticRuleInput, mode: 'create' | 'update') {
     const session = this.session();
     this.checkIntentEnv(session, rule.env);
+    if (rule.mode === 'AUTO_EXEC') {
+      if (rule.autoExecConfirmedAtUtcMs === null || rule.autoExecConfirmedAtUtcMs > this.now()) {
+        throw new ExecutionError(400, 'AUTO_EXEC_REQUIRES_CONFIRMATION');
+      }
+      if (rule.walkerConfig?.enabled !== true) throw new ExecutionError(400, 'AUTO_EXEC_REQUIRES_WALKER');
+    }
     if (this.opts.journal.getStrategy(session.env, rule.strategyId) === undefined) {
       const combo = await this.getCombo(session, rule.strategyId);
       this.saveCombo(session.env, combo, combo.label ?? null, combo.entryNetPriceSigned);
@@ -1095,7 +1223,17 @@ export class ExecutionService {
     if (mode === 'create' && previous !== undefined) throw new ExecutionError(409, 'RULE_ALREADY_EXISTS');
     if (mode === 'update' && previous === undefined) throw new ExecutionError(404, 'RULE_NOT_FOUND');
     if (previous?.['triggered_branch'] != null) throw new ExecutionError(409, 'RULE_ALREADY_TRIGGERED');
-    this.opts.journal.upsertRule(rule, this.now());
+    const structural = rule.structural;
+    if (structural === null) this.opts.journal.upsertRule(rule, this.now());
+    else {
+      const rawContext = this.opts.journal.getStrategy(session.env, rule.strategyId)?.['context_json'];
+      const context = typeof rawContext === 'string' ? asRecord(JSON.parse(rawContext) as unknown) : undefined;
+      const value = structural.level ?? context?.[structuralAnchorKeys[structural.anchor]];
+      if (typeof value !== 'string' || toMoney(value, 400) <= 0n) {
+        throw new ExecutionError(400, 'STRUCTURAL_LEVEL_UNAVAILABLE');
+      }
+      this.opts.journal.upsertRule({ ...rule, structural: { ...structural, level: value } }, this.now());
+    }
     return this.getRule(rule.ruleId);
   }
   public deleteRule(ruleId: string): void {
@@ -1107,7 +1245,7 @@ export class ExecutionService {
 }
 
 export function createDefaultExecutionService(env: NodeJS.ProcessEnv,
-  runtime: Pick<OpraQuoteProvider, 'getSnapshot'>): ExecutionService | undefined {
+  runtime: Pick<OpraQuoteProvider, 'getSnapshot'> & Pick<MarketRuntime, 'getBars'>): ExecutionService | undefined {
   if (![env['ALPACA_PAPER_KEY_ID'], env['ALPACA_LIVE_KEY_ID']].some(value => value?.trim())) return undefined;
   const config = loadAlpacaConfig(env);
   const tokenEnvName = TRADIER_LIVE_TOKEN_ENV_NAMES.find(name => Boolean(env[name]?.trim())) ?? null;
@@ -1119,5 +1257,10 @@ export function createDefaultExecutionService(env: NodeJS.ProcessEnv,
     wsBaseUrl: TRADIER_WS_BASE, restBaseUrl: TRADIER_PROD_REST_BASE, tokenIsGeneric: false, sandboxFallbackAllowed: false,
   } });
   return new ExecutionService({ config, pricing: new AlpacaPricingService(provider),
-    broker: new AlpacaBrokerClient(config), journal: new JournalStore(config.sqlitePath), closeJournal: true });
+    broker: new AlpacaBrokerClient(config), journal: new JournalStore(config.sqlitePath), closeJournal: true,
+    closedBars: async (underlying, timeframe) => {
+      const response = await runtime.getBars(underlying, timeframe,
+        { rthOnly: true, includeOverlays: false, visibleBars: 2, fullHistory: false });
+      return { bars: response.bars, asOfUtcSec: response.asOfUtcSec };
+    } });
 }

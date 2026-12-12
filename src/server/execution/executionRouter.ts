@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
-  StrategyType, SyntheticRuleDto } from '../../core/execution/index.js';
+  StrategyType } from '../../core/execution/index.js';
 import { parseDecimalToMicros } from '../../core/execution/index.js';
 import { AlpacaHttpError } from './alpacaBrokerClient.js';
 import { ExecutionError } from './executionService.js';
 import type { ExecutionService } from './executionService.js';
+import type { SyntheticRuleInput } from './journalStore.js';
 
 export const EXECUTION_API_PREFIX = '/api/v1/exec/';
 const METHODS = 'GET, POST, PATCH, DELETE, OPTIONS';
@@ -77,28 +78,36 @@ function intent(body: Obj): OrderIntentRequestDto {
   };
 }
 
-function structural(value: unknown): NonNullable<SyntheticRuleDto['structural']> {
+function structural(value: unknown): NonNullable<SyntheticRuleInput['structural']> {
   const row = obj(value);
-  return { timeframe: choice(row['timeframe'], ['5m','15m','1h']),
+  const timeframe = choice(row['timeframe'] ?? '1h', ['5m','15m','1h','1H']);
+  const level = opt(row['level'], price);
+  return { timeframe: timeframe === '1H' ? '1h' : timeframe,
     anchor: choice(row['anchor'], ['ZERO_GAMMA','PUT_WALL','CALL_WALL','SMA_200']),
-    direction: choice(row['direction'], ['ABOVE','BELOW']) };
+    direction: choice(row['direction'], ['ABOVE','BELOW']), ...(level === null ? {} : { level }) };
 }
 
-function rule(body: Obj, env: EnvMode, ruleId: string, prior?: Obj): SyntheticRuleDto {
+function rule(body: Obj, env: EnvMode, ruleId: string, prior?: Obj): SyntheticRuleInput {
+  const field = (json: string, sql: string): unknown => json in body ? body[json] : prior?.[sql];
+  const strategyId = key(field('strategyId', 'strategy_id'));
   const oldStructural = prior?.['structural_anchor'] == null ? null : {
     anchor: prior['structural_anchor'], timeframe: prior['structural_timeframe'], direction: prior['structural_direction'],
+    level: prior['strategy_id'] === strategyId ? prior['structural_level'] : null,
   };
-  const field = (json: string, sql: string): unknown => json in body ? body[json] : prior?.[sql];
   const enabled = field('enabled', 'enabled');
   const mode = choice(field('mode', 'mode'), ['ALERT_ONLY','SEMI_AUTO','AUTO_EXEC']);
   const confirmed = opt(field('autoExecConfirmedAtUtcMs', 'auto_exec_confirmed_at_utc_ms'), int);
   const active = enabled === 0 || enabled === 1 ? enabled === 1 : bool(enabled);
-  if (active && mode === 'AUTO_EXEC' && confirmed === null) invalid('AUTO_EXEC_REQUIRES_CONFIRMATION');
+  if (mode === 'AUTO_EXEC' && confirmed === null) invalid('AUTO_EXEC_REQUIRES_CONFIRMATION');
+  const savedWalker = prior?.['walker_config_json'];
+  const walkerConfig = opt('walkerConfig' in body ? body['walkerConfig']
+    : typeof savedWalker === 'string' ? JSON.parse(savedWalker) as unknown : null, walker);
+  if (mode === 'AUTO_EXEC' && walkerConfig?.enabled !== true) invalid('AUTO_EXEC_REQUIRES_WALKER');
   if (body['env'] !== undefined && body['env'] !== env || body['ruleId'] !== undefined && body['ruleId'] !== ruleId) invalid();
-  return { env, ruleId, strategyId: key(field('strategyId', 'strategy_id')), enabled: active, mode,
+  return { env, ruleId, strategyId, enabled: active, mode, walkerConfig,
     autoExecConfirmedAtUtcMs: confirmed, tpCloseDebitAbs: opt(field('tpCloseDebitAbs', 'tp_close_debit_abs'), price),
     slCloseDebitAbs: opt(field('slCloseDebitAbs', 'sl_close_debit_abs'), price),
-    debounceSeconds: int(field('debounceSeconds', 'debounce_seconds'), 0),
+    debounceSeconds: int(field('debounceSeconds', 'debounce_seconds') ?? 10, 0),
     structural: opt('structural' in body ? body['structural'] : oldStructural, structural) };
 }
 

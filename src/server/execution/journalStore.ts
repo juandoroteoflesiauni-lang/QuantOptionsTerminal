@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { formatMicrosToDecimal, parseDecimalToMicros, roundToTickMicros } from '../../core/execution/index.js';
-import type { EnvMode, ExecutionContextSnapshot, LegIntentInput, OrderAction, StrategyType,
+import type { EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderAction, StrategyType,
   SyntheticRuleDto } from '../../core/execution/index.js';
 
 export interface JournalStrategy {
@@ -41,6 +42,28 @@ export interface JournalOrder {
 }
 
 export type RuleBranch = 'TP' | 'SL' | 'STRUCTURAL';
+
+export type SyntheticRuleInput = SyntheticRuleDto & {
+  readonly walkerConfig?: LimitWalkerConfigDto | null;
+  readonly structural: (NonNullable<SyntheticRuleDto['structural']> & { readonly level?: string }) | null;
+};
+
+export interface WatchedRule {
+  readonly env: EnvMode;
+  readonly rule_id: string;
+  readonly strategy_id: string;
+  readonly mode: SyntheticRuleDto['mode'];
+  readonly auto_exec_confirmed_at_utc_ms: number | null;
+  readonly tp_close_debit_abs: string | null;
+  readonly sl_close_debit_abs: string | null;
+  readonly debounce_seconds: number;
+  readonly structural_timeframe: NonNullable<SyntheticRuleDto['structural']>['timeframe'] | null;
+  readonly structural_direction: NonNullable<SyntheticRuleDto['structural']>['direction'] | null;
+  readonly structural_level: string | null;
+  readonly last_evaluated_bar_open_sec: number | null;
+  readonly walker_config_json: string | null;
+  readonly watch_revision: string | null;
+}
 export interface JournalFill {
   readonly alpacaOrderId: string;
   /** Broker cumulative quantity. Accepted PATCH successors can share the predecessor's cumulative stream. */
@@ -204,12 +227,18 @@ export class JournalStore {
       this.transaction(() => {
         this.db.exec(SCHEMA);
         const migrations = [
-          ['exec_orders', 'active_client_order_id'],
-          ['exec_order_events', 'fill_stream_id'],
+          ['exec_orders', 'active_client_order_id', 'TEXT'],
+          ['exec_order_events', 'fill_stream_id', 'TEXT'],
+          ['exec_rules', 'structural_level', 'TEXT'],
+          ['exec_rules', 'walker_config_json', 'TEXT'],
+          ['exec_rules', 'watch_revision', 'TEXT'],
+          ['exec_rules', 'disabled_reason', 'TEXT'],
+          ['exec_rules', 'last_notice_code', 'TEXT'],
+          ['exec_rules', 'last_notice_at_utc_ms', 'INTEGER'],
         ] as const;
-        for (const [table, column] of migrations) {
+        for (const [table, column, type] of migrations) {
           if (!this.db.prepare('PRAGMA table_info(' + table + ')').all().some(row => row['name'] === column)) {
-            this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' TEXT');
+            this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + type);
           }
         }
         this.db.exec('CREATE INDEX IF NOT EXISTS exec_fill_stream ON exec_order_events(order_id, fill_stream_id, filled_qty)');
@@ -528,17 +557,24 @@ export class JournalStore {
       remaining === 0 ? 'CLOSED' : 'PARTIALLY_CLOSED', remaining === 0 ? t : null, order.env, order.strategy_id);
   }
 
-  public upsertRule(rule: SyntheticRuleDto, nowUtcMs: number): void {
+  public upsertRule(rule: SyntheticRuleInput, nowUtcMs: number): void {
     this.transaction(() => {
       const t = integer(nowUtcMs);
-      if (rule.mode === 'AUTO_EXEC' && rule.enabled && rule.autoExecConfirmedAtUtcMs === null) {
+      if (rule.mode === 'AUTO_EXEC' && rule.autoExecConfirmedAtUtcMs === null) {
         throw new Error('AUTO_EXEC_REQUIRES_CONFIRMATION');
       }
       const confirmation = rule.autoExecConfirmedAtUtcMs === null ? null : integer(rule.autoExecConfirmedAtUtcMs, 1);
       this.db.prepare([
         'INSERT INTO exec_rules(env,rule_id,strategy_id,enabled,mode,auto_exec_confirmed_at_utc_ms,tp_close_debit_abs,',
         'sl_close_debit_abs,structural_anchor,structural_direction,structural_timeframe,debounce_seconds,created_at_utc_ms,',
-        'updated_at_utc_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(env,rule_id) DO UPDATE SET',
+        'updated_at_utc_ms,structural_level,walker_config_json,watch_revision)',
+        'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(env,rule_id) DO UPDATE SET',
+        'last_evaluated_bar_open_sec=CASE WHEN exec_rules.strategy_id IS excluded.strategy_id',
+        'AND exec_rules.structural_anchor IS excluded.structural_anchor AND exec_rules.structural_level IS excluded.structural_level',
+        'AND exec_rules.structural_timeframe IS excluded.structural_timeframe',
+        'AND exec_rules.structural_direction IS excluded.structural_direction THEN exec_rules.last_evaluated_bar_open_sec ELSE NULL END,',
+        'structural_level=excluded.structural_level,walker_config_json=excluded.walker_config_json,watch_revision=excluded.watch_revision,',
+        'disabled_reason=NULL,last_notice_code=NULL,last_notice_at_utc_ms=NULL,',
         'strategy_id=excluded.strategy_id,enabled=excluded.enabled,mode=excluded.mode,',
         'auto_exec_confirmed_at_utc_ms=excluded.auto_exec_confirmed_at_utc_ms,tp_close_debit_abs=excluded.tp_close_debit_abs,',
         'sl_close_debit_abs=excluded.sl_close_debit_abs,structural_anchor=excluded.structural_anchor,',
@@ -547,7 +583,8 @@ export class JournalStore {
         'WHERE exec_rules.triggered_branch IS NULL',
       ].join(' ')).run(rule.env, rule.ruleId, rule.strategyId, Number(rule.enabled), rule.mode, confirmation,
         optionalPositive(rule.tpCloseDebitAbs), optionalPositive(rule.slCloseDebitAbs), rule.structural?.anchor ?? null,
-        rule.structural?.direction ?? null, rule.structural?.timeframe ?? null, integer(rule.debounceSeconds), t, t);
+        rule.structural?.direction ?? null, rule.structural?.timeframe ?? null, integer(rule.debounceSeconds), t, t,
+        optionalPositive(rule.structural?.level ?? null), rule.walkerConfig == null ? null : JSON.stringify(rule.walkerConfig), randomUUID());
     });
   }
 
@@ -559,28 +596,56 @@ export class JournalStore {
     return this.db.prepare('SELECT * FROM exec_rules WHERE env=? ORDER BY rule_id').all(env);
   }
 
+  public listWatchedRules(env: EnvMode): readonly WatchedRule[] {
+    return this.db.prepare('SELECT * FROM exec_rules WHERE env=? AND enabled=1 AND triggered_branch IS NULL ORDER BY rule_id')
+      .all(env) as unknown as WatchedRule[];
+  }
+
+  public disableOrphanedRule(rule: WatchedRule, nowUtcMs: number): boolean {
+    const time = integer(nowUtcMs);
+    return this.transaction(() => this.db.prepare([
+      "UPDATE exec_rules SET enabled=0,updated_at_utc_ms=?,disabled_reason='AUTO_DISABLED_NO_OPEN_POSITION',",
+      "last_notice_code='AUTO_DISABLED_NO_OPEN_POSITION',last_notice_at_utc_ms=?",
+      'WHERE env=? AND rule_id=? AND watch_revision IS ? AND enabled=1 AND triggered_branch IS NULL',
+    ].join(' ')).run(time, time, rule.env, rule.rule_id, rule.watch_revision).changes === 1);
+  }
+
+  public recordRuleNotice(rule: WatchedRule, code: string, nowUtcMs: number): boolean {
+    return this.transaction(() => this.db.prepare([
+      'UPDATE exec_rules SET last_notice_code=?,last_notice_at_utc_ms=?',
+      'WHERE env=? AND rule_id=? AND watch_revision IS ?',
+    ].join(' ')).run(code, integer(nowUtcMs), rule.env, rule.rule_id, rule.watch_revision).changes === 1);
+  }
+
   public deleteRule(env: EnvMode, ruleId: string): boolean {
     return this.transaction(() => this.db.prepare('DELETE FROM exec_rules WHERE env=? AND rule_id=?').run(env, ruleId).changes === 1);
   }
 
-  public markRuleBarEvaluated(env: EnvMode, ruleId: string, barOpenSec: number): boolean {
+  public markRuleBarEvaluated(env: EnvMode, ruleId: string, barOpenSec: number, revision?: string | null): boolean {
     const bar = integer(barOpenSec, 1);
     if (bar >= 10_000_000_000) throw new Error('INVALID_RULE_BAR_SECONDS');
     return this.transaction(() => this.db.prepare([
       'UPDATE exec_rules SET last_evaluated_bar_open_sec=? WHERE env=? AND rule_id=? AND enabled=1',
       'AND (last_evaluated_bar_open_sec IS NULL OR last_evaluated_bar_open_sec < ?)',
-    ].join(' ')).run(bar, env, ruleId, bar).changes === 1);
+      'AND (?=0 OR watch_revision IS ?)',
+    ].join(' ')).run(bar, env, ruleId, bar, Number(revision !== undefined), revision ?? null).changes === 1);
   }
 
-  public claimRuleTriggerAtomic(env: EnvMode, ruleId: string, branch: RuleBranch, nowUtcMs: number): boolean {
+  public claimRuleTriggerAtomic(env: EnvMode, ruleId: string, branch: RuleBranch, nowUtcMs: number,
+    guard?: { readonly revision: string | null; readonly barOpenSec?: number }): boolean {
     const t = integer(nowUtcMs);
+    const bar = guard?.barOpenSec === undefined ? null : integer(guard.barOpenSec, 1);
+    if (bar !== null && (branch !== 'STRUCTURAL' || bar > Math.floor(t / 1000))) throw new Error('INVALID_RULE_BAR_SECONDS');
     return this.transaction(() => this.db.prepare([
-      'UPDATE exec_rules SET triggered_branch=?,triggered_at_utc_ms=?,enabled=0,updated_at_utc_ms=?',
+      'UPDATE exec_rules SET triggered_branch=?,triggered_at_utc_ms=?,enabled=0,updated_at_utc_ms=?,',
+      'last_evaluated_bar_open_sec=COALESCE(?,last_evaluated_bar_open_sec)',
       'WHERE env=? AND rule_id=? AND enabled=1 AND triggered_branch IS NULL',
       'AND (mode!=\'AUTO_EXEC\' OR auto_exec_confirmed_at_utc_ms <= ?)',
+      'AND (?=0 OR watch_revision IS ?)',
+      'AND (? IS NULL OR last_evaluated_bar_open_sec IS NULL OR last_evaluated_bar_open_sec < ?)',
       'AND CASE ? WHEN \'TP\' THEN tp_close_debit_abs IS NOT NULL WHEN \'SL\' THEN sl_close_debit_abs IS NOT NULL',
       'WHEN \'STRUCTURAL\' THEN structural_anchor IS NOT NULL ELSE 0 END',
-    ].join(' ')).run(branch, t, t, env, ruleId, t, branch).changes === 1);
+    ].join(' ')).run(branch, t, t, bar, env, ruleId, t, Number(guard !== undefined), guard?.revision ?? null, bar, bar, branch).changes === 1);
   }
 
   public listJournal(env: EnvMode, page: { readonly limit: number; readonly offset: number }) {
