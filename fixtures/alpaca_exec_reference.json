@@ -1,0 +1,4764 @@
+[
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "''",
+    "input": {
+      "raw": ""
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "'NaN'",
+    "input": {
+      "raw": "NaN"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "'1e3'",
+    "input": {
+      "raw": "1e3"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "'1.0000000'",
+    "input": {
+      "raw": "1.0000000"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "' -1.55'",
+    "input": {
+      "raw": " -1.55"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "'2\\n'",
+    "input": {
+      "raw": "2\n"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "'.1'",
+    "input": {
+      "raw": ".1"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": null,
+      "micros": null,
+      "positive": null
+    },
+    "id": "'1.'",
+    "input": {
+      "raw": "1."
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "0.00",
+      "micros": "0",
+      "positive": null
+    },
+    "id": "'0'",
+    "input": {
+      "raw": "0"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "0.00",
+      "micros": "0",
+      "positive": null
+    },
+    "id": "'-0'",
+    "input": {
+      "raw": "-0"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "114.00",
+      "micros": "114000000",
+      "positive": "114000000"
+    },
+    "id": "'114'",
+    "input": {
+      "raw": "114"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "-1.55",
+      "micros": "-1550000",
+      "positive": null
+    },
+    "id": "'-1.550000'",
+    "input": {
+      "raw": "-1.550000"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "0.1255",
+      "micros": "125500",
+      "positive": "125500"
+    },
+    "id": "'+0.125500'",
+    "input": {
+      "raw": "+0.125500"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "1.000001",
+      "micros": "1000001",
+      "positive": "1000001"
+    },
+    "id": "'0001.000001'",
+    "input": {
+      "raw": "0001.000001"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "9007199254740993.999999",
+      "micros": "9007199254740993999999",
+      "positive": "9007199254740993999999"
+    },
+    "id": "'9007199254740993.999999'",
+    "input": {
+      "raw": "9007199254740993.999999"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": {
+      "formatted": "12345678901234567890123456789.123456",
+      "micros": "12345678901234567890123456789123456",
+      "positive": "12345678901234567890123456789123456"
+    },
+    "id": "'12345678901234567890123456789.123456'",
+    "input": {
+      "raw": "12345678901234567890123456789.123456"
+    },
+    "operation": "decimal"
+  },
+  {
+    "expected": "114.00",
+    "id": "114/0",
+    "input": {
+      "micros": "114000000",
+      "minDecimals": 0
+    },
+    "operation": "format"
+  },
+  {
+    "expected": "-1.5500",
+    "id": "-1.55/4",
+    "input": {
+      "micros": "-1550000",
+      "minDecimals": 4
+    },
+    "operation": "format"
+  },
+  {
+    "expected": "0.125500",
+    "id": "0.1255/6",
+    "input": {
+      "micros": "125500",
+      "minDecimals": 6
+    },
+    "operation": "format"
+  },
+  {
+    "expected": "0.00000",
+    "id": "0/5",
+    "input": {
+      "micros": "0",
+      "minDecimals": 5
+    },
+    "operation": "format"
+  },
+  {
+    "expected": "1240000",
+    "id": "1.245/.01/NEAREST_HALF_EVEN",
+    "input": {
+      "micros": "1245000",
+      "mode": "NEAREST_HALF_EVEN",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1240000",
+    "id": "1.245/.01/FLOOR",
+    "input": {
+      "micros": "1245000",
+      "mode": "FLOOR",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1250000",
+    "id": "1.245/.01/CEIL",
+    "input": {
+      "micros": "1245000",
+      "mode": "CEIL",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1260000",
+    "id": "1.255/.01/NEAREST_HALF_EVEN",
+    "input": {
+      "micros": "1255000",
+      "mode": "NEAREST_HALF_EVEN",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1250000",
+    "id": "1.255/.01/FLOOR",
+    "input": {
+      "micros": "1255000",
+      "mode": "FLOOR",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1260000",
+    "id": "1.255/.01/CEIL",
+    "input": {
+      "micros": "1255000",
+      "mode": "CEIL",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "-1240000",
+    "id": "-1.245/.01/NEAREST_HALF_EVEN",
+    "input": {
+      "micros": "-1245000",
+      "mode": "NEAREST_HALF_EVEN",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "-1250000",
+    "id": "-1.245/.01/FLOOR",
+    "input": {
+      "micros": "-1245000",
+      "mode": "FLOOR",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "-1240000",
+    "id": "-1.245/.01/CEIL",
+    "input": {
+      "micros": "-1245000",
+      "mode": "CEIL",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "-1260000",
+    "id": "-1.255/.01/NEAREST_HALF_EVEN",
+    "input": {
+      "micros": "-1255000",
+      "mode": "NEAREST_HALF_EVEN",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "-1260000",
+    "id": "-1.255/.01/FLOOR",
+    "input": {
+      "micros": "-1255000",
+      "mode": "FLOOR",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "-1250000",
+    "id": "-1.255/.01/CEIL",
+    "input": {
+      "micros": "-1255000",
+      "mode": "CEIL",
+      "tickMicros": "10000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "0",
+    "id": "-.001/.05/NEAREST_HALF_EVEN",
+    "input": {
+      "micros": "-1000",
+      "mode": "NEAREST_HALF_EVEN",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "-50000",
+    "id": "-.001/.05/FLOOR",
+    "input": {
+      "micros": "-1000",
+      "mode": "FLOOR",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "0",
+    "id": "-.001/.05/CEIL",
+    "input": {
+      "micros": "-1000",
+      "mode": "CEIL",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1250000",
+    "id": "1.25/.05/NEAREST_HALF_EVEN",
+    "input": {
+      "micros": "1250000",
+      "mode": "NEAREST_HALF_EVEN",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1250000",
+    "id": "1.25/.05/FLOOR",
+    "input": {
+      "micros": "1250000",
+      "mode": "FLOOR",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "1250000",
+    "id": "1.25/.05/CEIL",
+    "input": {
+      "micros": "1250000",
+      "mode": "CEIL",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "0",
+    "id": "0.025/.05/NEAREST_HALF_EVEN",
+    "input": {
+      "micros": "25000",
+      "mode": "NEAREST_HALF_EVEN",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "0",
+    "id": "0.025/.05/FLOOR",
+    "input": {
+      "micros": "25000",
+      "mode": "FLOOR",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": "50000",
+    "id": "0.025/.05/CEIL",
+    "input": {
+      "micros": "25000",
+      "mode": "CEIL",
+      "tickMicros": "50000"
+    },
+    "operation": "round"
+  },
+  {
+    "expected": 0,
+    "id": "[]",
+    "input": {
+      "values": []
+    },
+    "operation": "gcd"
+  },
+  {
+    "expected": 1,
+    "id": "[1]",
+    "input": {
+      "values": [
+        1
+      ]
+    },
+    "operation": "gcd"
+  },
+  {
+    "expected": 3,
+    "id": "[6, 9, 12]",
+    "input": {
+      "values": [
+        6,
+        9,
+        12
+      ]
+    },
+    "operation": "gcd"
+  },
+  {
+    "expected": 1,
+    "id": "[2, 3]",
+    "input": {
+      "values": [
+        2,
+        3
+      ]
+    },
+    "operation": "gcd"
+  },
+  {
+    "expected": 0,
+    "id": "[4, 0]",
+    "input": {
+      "values": [
+        4,
+        0
+      ]
+    },
+    "operation": "gcd"
+  },
+  {
+    "expected": 0,
+    "id": "[1, -2]",
+    "input": {
+      "values": [
+        1,
+        -2
+      ]
+    },
+    "operation": "gcd"
+  },
+  {
+    "expected": 0,
+    "id": "[9007199254740992, 2]",
+    "input": {
+      "values": [
+        9007199254740992,
+        2
+      ]
+    },
+    "operation": "gcd"
+  },
+  {
+    "expected": {
+      "compactSymbol": "NVDA261218P00114000",
+      "expiration": "2026-12-18",
+      "optionType": "P",
+      "paddedSymbol": "NVDA  261218P00114000",
+      "strikeMicros": "114000000",
+      "underlying": "NVDA"
+    },
+    "id": "'NVDA261218P00114000'",
+    "input": {
+      "raw": "NVDA261218P00114000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": {
+      "compactSymbol": "NVDA261218P00114000",
+      "expiration": "2026-12-18",
+      "optionType": "P",
+      "paddedSymbol": "NVDA  261218P00114000",
+      "strikeMicros": "114000000",
+      "underlying": "NVDA"
+    },
+    "id": "'NVDA  261218P00114000'",
+    "input": {
+      "raw": "NVDA  261218P00114000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": {
+      "compactSymbol": "ABCDEF240229C99999999",
+      "expiration": "2024-02-29",
+      "optionType": "C",
+      "paddedSymbol": "ABCDEF240229C99999999",
+      "strikeMicros": "99999999000",
+      "underlying": "ABCDEF"
+    },
+    "id": "'ABCDEF240229C99999999'",
+    "input": {
+      "raw": "ABCDEF240229C99999999"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": {
+      "compactSymbol": "X000229C00000000",
+      "expiration": "2000-02-29",
+      "optionType": "C",
+      "paddedSymbol": "X     000229C00000000",
+      "strikeMicros": "0",
+      "underlying": "X"
+    },
+    "id": "'X     000229C00000000'",
+    "input": {
+      "raw": "X     000229C00000000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'SPY250229C00605000'",
+    "input": {
+      "raw": "SPY250229C00605000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'SPY261231C00605000\\n'",
+    "input": {
+      "raw": "SPY261231C00605000\n"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'SPY  261218C00605000'",
+    "input": {
+      "raw": "SPY  261218C00605000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'SPY   261218X00605000'",
+    "input": {
+      "raw": "SPY   261218X00605000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'spy261218C00605000'",
+    "input": {
+      "raw": "spy261218C00605000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'SPY260431C00605000'",
+    "input": {
+      "raw": "SPY260431C00605000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'ABCDEF 261218C00605000'",
+    "input": {
+      "raw": "ABCDEF 261218C00605000"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": null,
+    "id": "'SPY261218C00605A00'",
+    "input": {
+      "raw": "SPY261218C00605A00"
+    },
+    "operation": "occ"
+  },
+  {
+    "expected": {
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 2,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "qty": 6
+    },
+    "id": "3/[2, 4]",
+    "input": {
+      "legs": [
+        {
+          "ratioQty": 2,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 4,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "qty": 3
+    },
+    "operation": "normalize"
+  },
+  {
+    "expected": {
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 2,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "qty": 1
+    },
+    "id": "1/[1, 2]",
+    "input": {
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 2,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "qty": 1
+    },
+    "operation": "normalize"
+  },
+  {
+    "expected": null,
+    "id": "1/[0, 2]",
+    "input": {
+      "legs": [
+        {
+          "ratioQty": 0,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 2,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "qty": 1
+    },
+    "operation": "normalize"
+  },
+  {
+    "expected": null,
+    "id": "4503599627370496/[2, 2]",
+    "input": {
+      "legs": [
+        {
+          "ratioQty": 2,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 2,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "qty": 4503599627370496
+    },
+    "operation": "normalize"
+  },
+  {
+    "expected": null,
+    "id": "0/[2, 2]",
+    "input": {
+      "legs": [
+        {
+          "ratioQty": 2,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 2,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "qty": 0
+    },
+    "operation": "normalize"
+  },
+  {
+    "expected": null,
+    "id": "1/[]",
+    "input": {
+      "legs": [],
+      "qty": 1
+    },
+    "operation": "normalize"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_demo_OPEN_a-1",
+        "legs": [
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "NVDA261218P00110000"
+          }
+        ],
+        "limit_price": "-1.55",
+        "order_class": "mleg",
+        "qty": "2",
+        "time_in_force": "day",
+        "type": "limit"
+      }
+    },
+    "id": "nvda-credit",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_demo_OPEN_a-1",
+        "legs": [
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "NVDA261218P00110000"
+          }
+        ],
+        "limit_price": "-12345678901234567890123456789.123456",
+        "order_class": "mleg",
+        "qty": "2",
+        "time_in_force": "day",
+        "type": "limit"
+      }
+    },
+    "id": "wide-credit",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "12345678901234567890123456789.123456",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_demo_OPEN_a-1",
+        "legs": [
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "GLD261218P00185000"
+          },
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "GLD261218P00190000"
+          },
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "GLD261218C00205000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "GLD261218C00210000"
+          }
+        ],
+        "limit_price": "-1.55",
+        "order_class": "mleg",
+        "qty": "1",
+        "time_in_force": "day",
+        "type": "limit"
+      }
+    },
+    "id": "gld-condor",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "GLD261218P00185000"
+        },
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "GLD261218P00190000"
+        },
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "GLD261218C00205000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "GLD261218C00210000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_demo_OPEN_a-1",
+        "legs": [
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "SPY261218C00605000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "SPY261218C00610000"
+          }
+        ],
+        "limit_price": "0.39",
+        "order_class": "mleg",
+        "qty": "2",
+        "time_in_force": "day",
+        "type": "limit"
+      }
+    },
+    "id": "spy-debit",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "limitPriceAbs": "0.39",
+      "nonce": "a-1",
+      "priceType": "DEBIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "DUPLICATE_OCC_SYMBOL"
+    },
+    "id": "duplicate-padded",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA  261218P00114000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "NON_COPRIME_RATIO_QTY"
+    },
+    "id": "non-coprime",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 2,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 2,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_demo_OPEN_a-1",
+        "legs": [
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "2",
+            "side": "sell",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "NVDA261218P00110000"
+          }
+        ],
+        "limit_price": "-1.55",
+        "order_class": "mleg",
+        "qty": "2",
+        "time_in_force": "day",
+        "type": "limit"
+      }
+    },
+    "id": "coprime",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 2,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_LEG_COUNT"
+    },
+    "id": "single-leg",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_ORDER_QTY"
+    },
+    "id": "zero-order",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 0,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "MARKET_ORDER_REQUIRES_EMERGENCY_OVERRIDE"
+    },
+    "id": "market-disabled",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "market"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_demo_OPEN_a-1",
+        "legs": [
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "NVDA261218P00110000"
+          }
+        ],
+        "order_class": "mleg",
+        "qty": "2",
+        "time_in_force": "day",
+        "type": "market"
+      }
+    },
+    "id": "market-enabled",
+    "input": {
+      "action": "OPEN",
+      "emergencyMarketOverride": true,
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "market"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_LIMIT_PRICE"
+    },
+    "id": "bad-price",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "-1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_PRICE_TYPE"
+    },
+    "id": "bad-price-type",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "INVALID",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_OCC_SYMBOL"
+    },
+    "id": "bad-symbol",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_RATIO_QTY"
+    },
+    "id": "bad-ratio",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 0,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_POSITION_INTENT"
+    },
+    "id": "bad-intent",
+    "input": {
+      "action": "REDUCE",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_CLIENT_ORDER_ID"
+    },
+    "id": "long-id",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa_OPEN_a-1",
+        "legs": [
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "NVDA261218P00110000"
+          }
+        ],
+        "limit_price": "-1.55",
+        "order_class": "mleg",
+        "qty": "2",
+        "time_in_force": "day",
+        "type": "limit"
+      }
+    },
+    "id": "max-id",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_CLIENT_ORDER_ID"
+    },
+    "id": "unsafe-id",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "bad id",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_CLIENT_ORDER_ID"
+    },
+    "id": "null-strategy-id",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": null,
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_CLIENT_ORDER_ID"
+    },
+    "id": "numeric-nonce",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": 23,
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "order": {
+        "client_order_id": "qot_PAPER_demo_OPEN_23",
+        "legs": [
+          {
+            "position_intent": "sell_to_open",
+            "ratio_qty": "1",
+            "side": "sell",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "position_intent": "buy_to_open",
+            "ratio_qty": "1",
+            "side": "buy",
+            "symbol": "NVDA261218P00110000"
+          }
+        ],
+        "limit_price": "-1.55",
+        "order_class": "mleg",
+        "qty": "2",
+        "time_in_force": "day",
+        "type": "limit"
+      }
+    },
+    "id": "text-nonce",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "23",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "demo",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_CLIENT_ORDER_ID"
+    },
+    "id": "ambiguous-id-nonce",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "beta_CLOSE_xyz",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "alpha",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_CLIENT_ORDER_ID"
+    },
+    "id": "ambiguous-id-strategy",
+    "input": {
+      "action": "CLOSE",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_close",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_close",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "xyz",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "alpha_OPEN_beta",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "reason": "INVALID_CLIENT_ORDER_ID"
+    },
+    "id": "overlapping-action-delimiters",
+    "input": {
+      "action": "OPEN",
+      "env": "PAPER",
+      "legs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbs": "1.55",
+      "nonce": "a-1",
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": "alpha_OPEN",
+      "type": "limit"
+    },
+    "operation": "order"
+  },
+  {
+    "expected": {
+      "comboAskAbs": "1650000",
+      "comboBidAbs": "1550000",
+      "comboMidAbs": "1600000",
+      "comboSpreadAbs": "100000",
+      "midSigned": "1600000",
+      "naturalSigned": "1550000",
+      "ok": true,
+      "passiveSigned": "1650000",
+      "priceType": "CREDIT",
+      "spreadPctOfMid": 6.25
+    },
+    "id": "credit",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "1850000",
+          "bidMicros": "1800000",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "250000",
+          "bidMicros": "200000",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "comboAskAbs": "1800000",
+      "comboBidAbs": "1360000",
+      "comboMidAbs": "1580000",
+      "comboSpreadAbs": "440000",
+      "midSigned": "-1580000",
+      "naturalSigned": "-1800000",
+      "ok": true,
+      "passiveSigned": "-1360000",
+      "priceType": "DEBIT",
+      "spreadPctOfMid": 27.848101265822784
+    },
+    "id": "debit",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "1000000",
+          "bidMicros": "800000",
+          "ratioQty": 2,
+          "side": "buy"
+        },
+        {
+          "askMicros": "240000",
+          "bidMicros": "200000",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "comboAskAbs": "6",
+      "comboBidAbs": "5",
+      "comboMidAbs": "6",
+      "comboSpreadAbs": "1",
+      "midSigned": "6",
+      "naturalSigned": "5",
+      "ok": true,
+      "passiveSigned": "6",
+      "priceType": "CREDIT",
+      "spreadPctOfMid": 18.181818181818183
+    },
+    "id": "odd-mid",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "9",
+          "bidMicros": "8",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "3",
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "invalidLegIndices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "ok": false,
+      "reason": "MISSING_OR_CROSSED_OPRA_QUOTE"
+    },
+    "id": "multiple-invalid",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "3",
+          "bidMicros": null,
+          "ratioQty": 1,
+          "side": "buy"
+        },
+        {
+          "askMicros": null,
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "2",
+          "bidMicros": "0",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "4",
+          "bidMicros": "5",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "comboAskAbs": null,
+      "comboBidAbs": null,
+      "comboMidAbs": null,
+      "comboSpreadAbs": "7",
+      "midSigned": "0",
+      "naturalSigned": "-3",
+      "ok": true,
+      "passiveSigned": "4",
+      "priceType": null,
+      "spreadPctOfMid": 1400.0
+    },
+    "id": "crosses-zero",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "8",
+          "bidMicros": "2",
+          "ratioQty": 1,
+          "side": "buy"
+        },
+        {
+          "askMicros": "6",
+          "bidMicros": "5",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "comboAskAbs": null,
+      "comboBidAbs": null,
+      "comboMidAbs": null,
+      "comboSpreadAbs": "2",
+      "midSigned": "0",
+      "naturalSigned": "-1",
+      "ok": true,
+      "passiveSigned": "1",
+      "priceType": null,
+      "spreadPctOfMid": null
+    },
+    "id": "zero-mid",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "4",
+          "bidMicros": "2",
+          "ratioQty": 1,
+          "side": "buy"
+        },
+        {
+          "askMicros": "3",
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "comboAskAbs": "3",
+      "comboBidAbs": "0",
+      "comboMidAbs": "2",
+      "comboSpreadAbs": "3",
+      "midSigned": "2",
+      "naturalSigned": "0",
+      "ok": true,
+      "passiveSigned": "3",
+      "priceType": "CREDIT",
+      "spreadPctOfMid": 200.0
+    },
+    "id": "zero-edge",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "3",
+          "bidMicros": "2",
+          "ratioQty": 1,
+          "side": "buy"
+        },
+        {
+          "askMicros": "5",
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "comboAskAbs": "1",
+      "comboBidAbs": "1",
+      "comboMidAbs": "1",
+      "comboSpreadAbs": "0",
+      "midSigned": "1",
+      "naturalSigned": "1",
+      "ok": true,
+      "passiveSigned": "1",
+      "priceType": "CREDIT",
+      "spreadPctOfMid": 0.0
+    },
+    "id": "locked",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "2",
+          "bidMicros": "2",
+          "ratioQty": 1,
+          "side": "buy"
+        },
+        {
+          "askMicros": "3",
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "comboAskAbs": "10000000000000000000000000",
+      "comboBidAbs": "9999999999999999999999999",
+      "comboMidAbs": "10000000000000000000000000",
+      "comboSpreadAbs": "1",
+      "midSigned": "10000000000000000000000000",
+      "naturalSigned": "9999999999999999999999999",
+      "ok": true,
+      "passiveSigned": "10000000000000000000000000",
+      "priceType": "CREDIT",
+      "spreadPctOfMid": 1e-23
+    },
+    "id": "small-relative-spread",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "10000000000000000000000001",
+          "bidMicros": "10000000000000000000000000",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "1",
+          "bidMicros": "1",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "INVALID_COMBO_LEGS"
+    },
+    "id": "empty",
+    "input": {
+      "legs": []
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "INVALID_COMBO_LEGS"
+    },
+    "id": "invalid-ratio",
+    "input": {
+      "legs": [
+        {
+          "askMicros": "9",
+          "bidMicros": "8",
+          "ratioQty": 0,
+          "side": "sell"
+        },
+        {
+          "askMicros": "3",
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ]
+    },
+    "operation": "quotes"
+  },
+  {
+    "expected": {
+      "creditCapturedPct": 0.0,
+      "currentMidCloseDebit": "1600000",
+      "currentNaturalCloseDebit": "1650000",
+      "ok": true,
+      "unrealizedPnlMid": "0",
+      "unrealizedPnlNatural": "-15000000"
+    },
+    "id": "credit-pnl",
+    "input": {
+      "entryMicros": "1600000",
+      "legs": [
+        {
+          "askMicros": "1850000",
+          "bidMicros": "1800000",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "250000",
+          "bidMicros": "200000",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ],
+      "qty": 3
+    },
+    "operation": "valuation"
+  },
+  {
+    "expected": {
+      "creditCapturedPct": null,
+      "currentMidCloseDebit": "-1580000",
+      "currentNaturalCloseDebit": "-1360000",
+      "ok": true,
+      "unrealizedPnlMid": "56000000",
+      "unrealizedPnlNatural": "12000000"
+    },
+    "id": "debit-pnl",
+    "input": {
+      "entryMicros": "-1300000",
+      "legs": [
+        {
+          "askMicros": "1000000",
+          "bidMicros": "800000",
+          "ratioQty": 2,
+          "side": "buy"
+        },
+        {
+          "askMicros": "240000",
+          "bidMicros": "200000",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ],
+      "qty": 2
+    },
+    "operation": "valuation"
+  },
+  {
+    "expected": {
+      "creditCapturedPct": null,
+      "currentMidCloseDebit": "1600000",
+      "currentNaturalCloseDebit": "1650000",
+      "ok": true,
+      "unrealizedPnlMid": null,
+      "unrealizedPnlNatural": null
+    },
+    "id": "unknown-entry",
+    "input": {
+      "entryMicros": null,
+      "legs": [
+        {
+          "askMicros": "1850000",
+          "bidMicros": "1800000",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "250000",
+          "bidMicros": "200000",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ],
+      "qty": 1
+    },
+    "operation": "valuation"
+  },
+  {
+    "expected": {
+      "creditCapturedPct": 31.25,
+      "currentMidCloseDebit": "6",
+      "currentNaturalCloseDebit": "6",
+      "ok": true,
+      "unrealizedPnlMid": "500",
+      "unrealizedPnlNatural": "400"
+    },
+    "id": "odd-exact-pnl",
+    "input": {
+      "entryMicros": "8",
+      "legs": [
+        {
+          "askMicros": "9",
+          "bidMicros": "8",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "3",
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ],
+      "qty": 2
+    },
+    "operation": "valuation"
+  },
+  {
+    "expected": {
+      "invalidLegIndices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "ok": false,
+      "reason": "MISSING_OR_CROSSED_OPRA_QUOTE"
+    },
+    "id": "no-quote",
+    "input": {
+      "entryMicros": "5",
+      "legs": [
+        {
+          "askMicros": "3",
+          "bidMicros": null,
+          "ratioQty": 1,
+          "side": "buy"
+        },
+        {
+          "askMicros": null,
+          "bidMicros": "3",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "2",
+          "bidMicros": "0",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "4",
+          "bidMicros": "5",
+          "ratioQty": 1,
+          "side": "sell"
+        }
+      ],
+      "qty": 1
+    },
+    "operation": "valuation"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "INVALID_ORDER_QTY"
+    },
+    "id": "invalid-qty",
+    "input": {
+      "entryMicros": "1500000",
+      "legs": [
+        {
+          "askMicros": "1850000",
+          "bidMicros": "1800000",
+          "ratioQty": 1,
+          "side": "sell"
+        },
+        {
+          "askMicros": "250000",
+          "bidMicros": "200000",
+          "ratioQty": 1,
+          "side": "buy"
+        }
+      ],
+      "qty": 0
+    },
+    "operation": "valuation"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "INVALID_ORDER_QTY"
+    },
+    "id": "0/100",
+    "input": {
+      "percent": 100,
+      "qty": 0
+    },
+    "operation": "closeQty"
+  },
+  {
+    "expected": {
+      "ok": true,
+      "qty": 1
+    },
+    "id": "1/100",
+    "input": {
+      "percent": 100,
+      "qty": 1
+    },
+    "operation": "closeQty"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "CLOSE_50_PCT_REQUIRES_MIN_QTY_2"
+    },
+    "id": "1/50",
+    "input": {
+      "percent": 50,
+      "qty": 1
+    },
+    "operation": "closeQty"
+  },
+  {
+    "expected": {
+      "ok": true,
+      "qty": 1
+    },
+    "id": "2/50",
+    "input": {
+      "percent": 50,
+      "qty": 2
+    },
+    "operation": "closeQty"
+  },
+  {
+    "expected": {
+      "ok": true,
+      "qty": 1
+    },
+    "id": "3/50",
+    "input": {
+      "percent": 50,
+      "qty": 3
+    },
+    "operation": "closeQty"
+  },
+  {
+    "expected": {
+      "ok": true,
+      "qty": 2
+    },
+    "id": "5/50",
+    "input": {
+      "percent": 50,
+      "qty": 5
+    },
+    "operation": "closeQty"
+  },
+  {
+    "expected": {
+      "ok": true,
+      "qty": 5
+    },
+    "id": "5/100",
+    "input": {
+      "percent": 100,
+      "qty": 5
+    },
+    "operation": "closeQty"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7755000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "245000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 1.225,
+      "warnings": []
+    },
+    "id": "nvda-bull-put",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7310000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "606550000"
+          }
+        ],
+        "maxLossMicros": "690000000",
+        "maxProfitMicros": "310000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "riskPctOfEquity": 3.45,
+      "warnings": [
+        "RISK_ABOVE_2PCT_WARN"
+      ]
+    },
+    "id": "spy-bear-call",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7655000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "188450000"
+          },
+          {
+            "denominator": "1",
+            "numeratorMicros": "206550000"
+          }
+        ],
+        "maxLossMicros": "345000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "GLD261218P00185000"
+        },
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "GLD261218P00190000"
+        },
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "GLD261218C00205000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "GLD261218C00210000"
+        }
+      ],
+      "riskPctOfEquity": 1.725,
+      "warnings": []
+    },
+    "id": "gld-condor",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "GLD261218P00185000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "GLD261218P00190000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "GLD261218C00205000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "GLD261218C00210000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7961000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "605390000"
+          }
+        ],
+        "maxLossMicros": "39000000",
+        "maxProfitMicros": "461000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "riskPctOfEquity": 0.195,
+      "warnings": []
+    },
+    "id": "spy-bull-call-debit",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "limitPriceAbsMicros": "390000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "DEBIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7900000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "3",
+            "numeratorMicros": "1816000000"
+          }
+        ],
+        "maxLossMicros": "100000000",
+        "maxProfitMicros": null,
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 3,
+          "side": "buy",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "riskPctOfEquity": 0.5,
+      "warnings": []
+    },
+    "id": "non-integral-root",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 3,
+          "side": "buy",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "limitPriceAbsMicros": "1000000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "DEBIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "8000000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [],
+        "maxLossMicros": "0",
+        "maxProfitMicros": "400000000",
+        "zeroPayoffIntervals": [
+          {
+            "fromMicros": "0",
+            "toMicros": "110000000"
+          }
+        ]
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 0.0,
+      "warnings": []
+    },
+    "id": "zero-payoff-interval",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "4000000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "NON_POSITIVE_MAX_PROFIT"
+    },
+    "id": "flat-tail-break-evens",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218C00610000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218P00605000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218P00600000"
+        }
+      ],
+      "limitPriceAbsMicros": "5000000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "DEBIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "NAKED_SHORT_OR_UNPROTECTED_WING"
+    },
+    "id": "opening-short-ratio",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 2,
+          "side": "sell",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "NAKED_SHORT_OR_UNPROTECTED_WING"
+    },
+    "id": "opening-put-ratio",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 2,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "NON_POSITIVE_MAX_PROFIT"
+    },
+    "id": "guaranteed-loss",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "DEBIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "EXPIRED_OPTION_LEG"
+    },
+    "id": "expired",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-19"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7755000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "245000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 1.225,
+      "warnings": []
+    },
+    "id": "same-day",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-18"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "MIXED_OPEN_UNDERLYING_OR_EXPIRATION"
+    },
+    "id": "mixed-roots",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00610000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "MIXED_OPEN_UNDERLYING_OR_EXPIRATION"
+    },
+    "id": "mixed-expiry",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA270115P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "OPPOSITE_POSITION_EXISTS_USE_CLOSE"
+    },
+    "id": "opposite-position",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [
+        [
+          "NVDA  261218P00114000",
+          3
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "INSUFFICIENT_BUYING_POWER"
+    },
+    "id": "insufficient-bp",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "244999999",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "MAX_RISK_PCT_EXCEEDED"
+    },
+    "id": "excess-equity",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "1.224999",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "0",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "245000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 1.225,
+      "warnings": [
+        "LOW_BP_BUFFER_LT_10PCT"
+      ]
+    },
+    "id": "limits-equal",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "245000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "1.225",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "1510000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "490000000",
+        "maxProfitMicros": "310000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 2.45,
+      "warnings": [
+        "LOW_BP_BUFFER_LT_10PCT",
+        "RISK_ABOVE_2PCT_WARN",
+        "WIDE_COMBO_SPREAD_WARN"
+      ]
+    },
+    "id": "risk-bp-and-spread-warnings",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "2000000000",
+      "comboPricing": {
+        "naturalSigned": "920000",
+        "passiveSigned": "1080000"
+      },
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 2,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7755000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "245000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 1.225,
+      "warnings": [
+        "WIDE_COMBO_SPREAD_WARN"
+      ]
+    },
+    "id": "warning-spread-percent",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "comboPricing": {
+        "naturalSigned": "425000",
+        "passiveSigned": "575000"
+      },
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7755000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "245000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 1.225,
+      "warnings": [
+        "WIDE_COMBO_SPREAD_WARN"
+      ]
+    },
+    "id": "warning-odd-spread",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "comboPricing": {
+        "naturalSigned": "925000",
+        "passiveSigned": "1075001"
+      },
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "7755000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "245000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 1.225,
+      "warnings": [
+        "WIDE_COMBO_SPREAD_WARN"
+      ]
+    },
+    "id": "warning-zero-mid",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "8000000000",
+      "comboPricing": {
+        "naturalSigned": "-5000",
+        "passiveSigned": "5000"
+      },
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "1225000000",
+      "ok": true,
+      "payoff": {
+        "breakevens": [
+          {
+            "denominator": "1",
+            "numeratorMicros": "112450000"
+          }
+        ],
+        "maxLossMicros": "245000000",
+        "maxProfitMicros": "155000000",
+        "zeroPayoffIntervals": []
+      },
+      "resolvedLegs": [
+        {
+          "positionIntent": "sell_to_open",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_open",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": 2.0,
+      "warnings": []
+    },
+    "id": "warning-boundaries",
+    "input": {
+      "action": "OPEN",
+      "buyingPowerMicros": "1470000000",
+      "comboPricing": {
+        "naturalSigned": "675000",
+        "passiveSigned": "825000"
+      },
+      "equityMicros": "12250000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": null,
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "8000000000",
+      "ok": true,
+      "payoff": null,
+      "resolvedLegs": [
+        {
+          "positionIntent": "buy_to_close",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "sell_to_close",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": null,
+      "warnings": []
+    },
+    "id": "buy-and-sell-to-close",
+    "input": {
+      "action": "CLOSE",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [
+        [
+          "NVDA261218P00114000",
+          -3
+        ],
+        [
+          "NVDA261218P00110000",
+          3
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 3,
+      "strategyId": "nvda",
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "8000000000",
+      "ok": true,
+      "payoff": null,
+      "resolvedLegs": [
+        {
+          "positionIntent": "buy_to_close",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "sell_to_close",
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "riskPctOfEquity": null,
+      "warnings": []
+    },
+    "id": "close-without-usable-equity",
+    "input": {
+      "action": "CLOSE",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "0",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "NaN",
+      "openPositionsBySymbol": [
+        [
+          "NVDA261218P00114000",
+          -3
+        ],
+        [
+          "NVDA261218P00110000",
+          3
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 3,
+      "strategyId": "nvda",
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "CROSSING_ZERO_FORBIDDEN"
+    },
+    "id": "crossing-zero",
+    "input": {
+      "action": "REDUCE",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [
+        [
+          "NVDA261218P00114000",
+          -3
+        ],
+        [
+          "NVDA261218P00110000",
+          3
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 4,
+      "strategyId": "nvda",
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "CLOSE_REQUIRES_STRATEGY_ID"
+    },
+    "id": "missing-strategy",
+    "input": {
+      "action": "CLOSE",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00110000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [
+        [
+          "NVDA261218P00114000",
+          -3
+        ],
+        [
+          "NVDA261218P00110000",
+          3
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": " ",
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "NAKED_SHORT_OR_UNPROTECTED_WING"
+    },
+    "id": "wing-legging",
+    "input": {
+      "action": "REDUCE",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218P00110000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "NVDA261218C00120000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [
+        [
+          "NVDA261218P00114000",
+          -3
+        ],
+        [
+          "NVDA261218P00110000",
+          3
+        ],
+        [
+          "NVDA261218C00120000",
+          1
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": "nvda",
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "ok": false,
+      "reason": "NAKED_SHORT_OR_UNPROTECTED_WING"
+    },
+    "id": "unlimited-projected-call-tail",
+    "input": {
+      "action": "REDUCE",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218C00605000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [
+        [
+          "NVDA261218P00114000",
+          -3
+        ],
+        [
+          "SPY261218C00605000",
+          -3
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": "multiple",
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "buyingPowerAfterMicros": "8000000000",
+      "ok": true,
+      "payoff": null,
+      "resolvedLegs": [
+        {
+          "positionIntent": "buy_to_close",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "positionIntent": "buy_to_close",
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218P00580000"
+        }
+      ],
+      "riskPctOfEquity": null,
+      "warnings": []
+    },
+    "id": "reduce-finite-put-overhang",
+    "input": {
+      "action": "REDUCE",
+      "buyingPowerMicros": "8000000000",
+      "equityMicros": "20000000000",
+      "legs": [
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "SPY261218P00580000"
+        }
+      ],
+      "limitPriceAbsMicros": "1550000",
+      "maxRiskPerTradePct": "8",
+      "openPositionsBySymbol": [
+        [
+          "NVDA261218P00114000",
+          -3
+        ],
+        [
+          "SPY261218P00580000",
+          -3
+        ]
+      ],
+      "priceType": "CREDIT",
+      "qty": 1,
+      "strategyId": "multiple",
+      "todayEt": "2026-12-11"
+    },
+    "operation": "risk"
+  },
+  {
+    "expected": {
+      "collateral": [
+        {
+          "assetClass": "us_equity",
+          "averageEntryPrice": null,
+          "signedQty": "-2",
+          "symbol": "IEF"
+        },
+        {
+          "assetClass": "us_equity",
+          "averageEntryPrice": "100.50",
+          "signedQty": "2.5",
+          "symbol": "SGOV"
+        },
+        {
+          "assetClass": "us_equity",
+          "averageEntryPrice": "604.00",
+          "signedQty": "10",
+          "symbol": "SPY"
+        }
+      ],
+      "combos": [
+        {
+          "entryNetPriceSigned": "1.35",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "GLD261218P00185000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "GLD261218P00190000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "GLD261218C00205000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "GLD261218C00210000"
+            }
+          ],
+          "openQty": 2,
+          "source": "HEURISTIC",
+          "strategyId": "h-e673212ed63dfefe",
+          "strategyType": "IRON_CONDOR",
+          "underlying": "GLD"
+        },
+        {
+          "entryNetPriceSigned": "0.55",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "GLD261218P00185000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "GLD261218P00190000"
+            }
+          ],
+          "openQty": 1,
+          "source": "HEURISTIC",
+          "strategyId": "h-0bcafc91a8ed7abc",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "GLD"
+        },
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            }
+          ],
+          "openQty": 3,
+          "source": "HEURISTIC",
+          "strategyId": "h-90219908bb374abc",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "NVDA"
+        },
+        {
+          "entryNetPriceSigned": "0.80",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "SPY261218C00610000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "SPY261218C00605000"
+            }
+          ],
+          "openQty": 3,
+          "source": "HEURISTIC",
+          "strategyId": "h-489bf7db254089b0",
+          "strategyType": "BEAR_CALL_CREDIT",
+          "underlying": "SPY"
+        }
+      ],
+      "ungroupedOptions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.65",
+          "signedQty": 1,
+          "symbol": "GLD261218P00185000",
+          "warning": "NAKED_OR_UNGROUPED_LEG"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.20",
+          "signedQty": 1,
+          "symbol": "SPY261218C00610000",
+          "warning": "NAKED_OR_UNGROUPED_LEG"
+        }
+      ]
+    },
+    "id": "gld-spy-nvda-and-collateral",
+    "input": {
+      "ledger": [],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.65",
+          "signedQty": 4,
+          "symbol": "GLD261218P00185000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.20",
+          "signedQty": -3,
+          "symbol": "GLD261218P00190000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.30",
+          "signedQty": -2,
+          "symbol": "GLD261218C00205000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.50",
+          "signedQty": 2,
+          "symbol": "GLD261218C00210000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.20",
+          "signedQty": 4,
+          "symbol": "SPY261218C00610000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 3,
+          "symbol": "NVDA261218P00110000"
+        },
+        {
+          "assetClass": "us_equity",
+          "averageEntryPrice": "100.50",
+          "signedQty": "2.5",
+          "symbol": "SGOV"
+        },
+        {
+          "assetClass": "us_equity",
+          "averageEntryPrice": null,
+          "signedQty": "-2",
+          "symbol": "IEF"
+        },
+        {
+          "assetClass": "us_equity",
+          "averageEntryPrice": "604.00",
+          "signedQty": "10",
+          "symbol": "SPY"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [
+        {
+          "entryNetPriceSigned": "1.35",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "GLD261218P00185000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "GLD261218P00190000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "GLD261218C00205000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "GLD261218C00210000"
+            }
+          ],
+          "openQty": 2,
+          "source": "HEURISTIC",
+          "strategyId": "h-e673212ed63dfefe",
+          "strategyType": "IRON_CONDOR",
+          "underlying": "GLD"
+        },
+        {
+          "entryNetPriceSigned": "0.55",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "GLD261218P00185000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "GLD261218P00190000"
+            }
+          ],
+          "openQty": 1,
+          "source": "HEURISTIC",
+          "strategyId": "h-0bcafc91a8ed7abc",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "GLD"
+        },
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            }
+          ],
+          "openQty": 3,
+          "source": "HEURISTIC",
+          "strategyId": "h-90219908bb374abc",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "NVDA"
+        },
+        {
+          "entryNetPriceSigned": "0.80",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "SPY261218C00610000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "SPY261218C00605000"
+            }
+          ],
+          "openQty": 3,
+          "source": "HEURISTIC",
+          "strategyId": "h-489bf7db254089b0",
+          "strategyType": "BEAR_CALL_CREDIT",
+          "underlying": "SPY"
+        }
+      ],
+      "ungroupedOptions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.65",
+          "signedQty": 1,
+          "symbol": "GLD261218P00185000",
+          "warning": "NAKED_OR_UNGROUPED_LEG"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.20",
+          "signedQty": 1,
+          "symbol": "SPY261218C00610000",
+          "warning": "NAKED_OR_UNGROUPED_LEG"
+        }
+      ]
+    },
+    "id": "reversed-inventory",
+    "input": {
+      "ledger": [],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 3,
+          "symbol": "NVDA261218P00110000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.20",
+          "signedQty": 4,
+          "symbol": "SPY261218C00610000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "SPY261218C00605000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.50",
+          "signedQty": 2,
+          "symbol": "GLD261218C00210000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.30",
+          "signedQty": -2,
+          "symbol": "GLD261218C00205000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.20",
+          "signedQty": -3,
+          "symbol": "GLD261218P00190000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.65",
+          "signedQty": 4,
+          "symbol": "GLD261218P00185000"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "source": "LEDGER",
+          "strategyId": "nvda-1",
+          "strategyType": "CUSTOM_DEFINED",
+          "underlying": "NVDA"
+        },
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            }
+          ],
+          "openQty": 1,
+          "source": "HEURISTIC",
+          "strategyId": "h-90219908bb374abc",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "NVDA"
+        }
+      ],
+      "ungroupedOptions": []
+    },
+    "id": "ledger-first",
+    "input": {
+      "ledger": [
+        {
+          "entryNetPriceSigned": "1.15",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "strategyId": "nvda-1",
+          "strategyType": "CUSTOM_DEFINED"
+        }
+      ],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 3,
+          "symbol": "NVDA261218P00110000"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "source": "LEDGER",
+          "strategyId": "h-90219908bb374abc",
+          "strategyType": "CUSTOM_DEFINED",
+          "underlying": "NVDA"
+        },
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            }
+          ],
+          "openQty": 1,
+          "source": "HEURISTIC",
+          "strategyId": "h-90219908bb374abd",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "NVDA"
+        }
+      ],
+      "ungroupedOptions": []
+    },
+    "id": "ledger-adopts-heuristic",
+    "input": {
+      "ledger": [
+        {
+          "entryNetPriceSigned": "1.15",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "strategyId": "h-90219908bb374abc",
+          "strategyType": "CUSTOM_DEFINED"
+        }
+      ],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 3,
+          "symbol": "NVDA261218P00110000"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [
+        {
+          "entryNetPriceSigned": null,
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "source": "LEDGER",
+          "strategyId": "nvda-2",
+          "strategyType": "CUSTOM_DEFINED",
+          "underlying": "NVDA"
+        },
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            }
+          ],
+          "openQty": 1,
+          "source": "HEURISTIC",
+          "strategyId": "h-90219908bb374abc",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "NVDA"
+        }
+      ],
+      "ungroupedOptions": []
+    },
+    "id": "ledger-padded",
+    "input": {
+      "ledger": [
+        {
+          "entryNetPriceSigned": null,
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA  261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "strategyId": "nvda-2",
+          "strategyType": "CUSTOM_DEFINED"
+        }
+      ],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 3,
+          "symbol": "NVDA261218P00110000"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [
+        {
+          "entryNetPriceSigned": "1.15",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            }
+          ],
+          "openQty": 3,
+          "source": "HEURISTIC",
+          "strategyId": "h-90219908bb374abc",
+          "strategyType": "BULL_PUT_CREDIT",
+          "underlying": "NVDA"
+        }
+      ],
+      "ungroupedOptions": []
+    },
+    "id": "insufficient-ledger",
+    "input": {
+      "ledger": [
+        {
+          "entryNetPriceSigned": "1.15",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 4,
+          "strategyId": "nvda-2",
+          "strategyType": "CUSTOM_DEFINED"
+        }
+      ],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -3,
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 3,
+          "symbol": "NVDA261218P00110000"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [
+        {
+          "entryNetPriceSigned": "2.50",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 2,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "source": "LEDGER",
+          "strategyId": "nvda-ratio",
+          "strategyType": "CUSTOM_DEFINED",
+          "underlying": "NVDA"
+        }
+      ],
+      "ungroupedOptions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 1,
+          "symbol": "NVDA261218P00110000",
+          "warning": "NAKED_OR_UNGROUPED_LEG"
+        }
+      ]
+    },
+    "id": "ledger-ratio",
+    "input": {
+      "ledger": [
+        {
+          "entryNetPriceSigned": "2.50",
+          "legs": [
+            {
+              "ratioQty": 2,
+              "side": "sell",
+              "symbol": "NVDA261218P00114000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "NVDA261218P00110000"
+            }
+          ],
+          "openQty": 2,
+          "strategyId": "nvda-ratio",
+          "strategyType": "CUSTOM_DEFINED"
+        }
+      ],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.00",
+          "signedQty": -4,
+          "symbol": "NVDA261218P00114000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "0.85",
+          "signedQty": 3,
+          "symbol": "NVDA261218P00110000"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [
+        {
+          "entryNetPriceSigned": "-1.00",
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "IWM261218P00190000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "IWM261218P00185000"
+            }
+          ],
+          "openQty": 1,
+          "source": "HEURISTIC",
+          "strategyId": "h-b734aa56ee79a224",
+          "strategyType": "BEAR_PUT_DEBIT",
+          "underlying": "IWM"
+        },
+        {
+          "entryNetPriceSigned": null,
+          "expiration": "2026-12-18",
+          "legs": [
+            {
+              "ratioQty": 1,
+              "side": "buy",
+              "symbol": "QQQ261218C00400000"
+            },
+            {
+              "ratioQty": 1,
+              "side": "sell",
+              "symbol": "QQQ261218C00410000"
+            }
+          ],
+          "openQty": 2,
+          "source": "HEURISTIC",
+          "strategyId": "h-590fbf24c4bcb415",
+          "strategyType": "BULL_CALL_DEBIT",
+          "underlying": "QQQ"
+        }
+      ],
+      "ungroupedOptions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.50",
+          "signedQty": 1,
+          "symbol": "IWM261218P00190000",
+          "warning": "NAKED_OR_UNGROUPED_LEG"
+        }
+      ]
+    },
+    "id": "debit-and-missing-basis",
+    "input": {
+      "ledger": [],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": null,
+          "signedQty": 2,
+          "symbol": "QQQ261218C00400000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.30",
+          "signedQty": -2,
+          "symbol": "QQQ261218C00410000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "2.50",
+          "signedQty": 2,
+          "symbol": "IWM261218P00190000"
+        },
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": "1.50",
+          "signedQty": -1,
+          "symbol": "IWM261218P00185000"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [],
+      "ungroupedOptions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": null,
+          "signedQty": -2,
+          "symbol": "BAD",
+          "warning": "NAKED_OR_UNGROUPED_LEG"
+        }
+      ]
+    },
+    "id": "invalid-option-visible",
+    "input": {
+      "ledger": [],
+      "positions": [
+        {
+          "assetClass": "us_option",
+          "averageEntryPrice": null,
+          "signedQty": -2,
+          "symbol": "BAD"
+        }
+      ]
+    },
+    "operation": "group"
+  },
+  {
+    "expected": {
+      "collateral": [],
+      "combos": [],
+      "ungroupedOptions": []
+    },
+    "id": "empty",
+    "input": {
+      "ledger": [],
+      "positions": []
+    },
+    "operation": "group"
+  }
+]
