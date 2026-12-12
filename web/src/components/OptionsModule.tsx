@@ -145,7 +145,6 @@ import {
 import {
   type CreditOptionQuoteInput,
   type CreditStructureCandidate,
-  type CreditStructureKind,
   type SpreadExecutionMode,
   rankCreditStructures,
   resolveDefaultSpreadModeFromRegime,
@@ -166,6 +165,8 @@ import {
 import { validateChainIntegrity } from '../../../src/core/options/chainIntegrity';
 import type { WhatIfOptionLeg } from '../../../src/core/options/whatIfPayoff';
 import { WhatIfPayoffSimulator } from './options/WhatIfPayoffSimulator';
+import { SpreadWorkspace } from './options/SpreadWorkspace';
+import type { SpreadCellMetric } from './options/spreadComparison';
 
 import { draftKey, emptyDraft, hedgeSize, proposalLegs, reviseStructure, type PlanningBook, type PlanningDraft } from './options/planningDraft';
 import './options/planning.css';
@@ -558,31 +559,14 @@ function buildWhatIfLegsFromDebitCell(
   const longRow = rows.find((r) => Math.abs(r.strike - cell.longStrike) < 1e-6);
   const shortRow = rows.find((r) => Math.abs(r.strike - cell.shortStrike) < 1e-6);
   const isCall = cell.side === 'CALL';
-  const rawLongPx = isCall
-    ? longRow?.callAsk && longRow.callAsk > 0
-      ? longRow.callAsk
-      : longRow?.callLast
-    : longRow?.putAsk && longRow.putAsk > 0
-      ? longRow.putAsk
-      : longRow?.putLast;
-  const rawShortPx = isCall
-    ? shortRow?.callBid && shortRow.callBid > 0
-      ? shortRow.callBid
-      : shortRow?.callLast
-    : shortRow?.putBid && shortRow.putBid > 0
-      ? shortRow.putBid
-      : shortRow?.putLast;
   const longIvRaw = isCall ? longRow?.callIV : longRow?.putIV;
   const shortIvRaw = isCall ? shortRow?.callIV : shortRow?.putIV;
   const longIv = longIvRaw && Number.isFinite(longIvRaw) && longIvRaw > 0 ? longIvRaw / 100 : fallbackIvDec;
   const shortIv = shortIvRaw && Number.isFinite(shortIvRaw) && shortIvRaw > 0 ? shortIvRaw / 100 : fallbackIvDec;
   if (!Number.isFinite(longIv) || longIv <= 0 || !Number.isFinite(shortIv) || shortIv <= 0) return [];
 
-  const shortEntry = rawShortPx !== undefined && Number.isFinite(rawShortPx) && rawShortPx >= 0 ? rawShortPx : 0;
-  const longEntry =
-    rawLongPx !== undefined && Number.isFinite(rawLongPx) && rawLongPx > 0
-      ? rawLongPx
-      : shortEntry + cell.debit;
+  const { longPrice: longEntry, shortPrice: shortEntry } = cell;
+  if (!Number.isFinite(longEntry) || !Number.isFinite(shortEntry)) return [];
 
   return [
     {
@@ -609,26 +593,6 @@ function buildWhatIfLegsFromDebitCell(
 /* ============================================================================
    COMPONENTE PRINCIPAL: `OptionsModule`
    ============================================================================ */
-type SpreadCellMetric = {
-  readonly side: 'CALL' | 'PUT';
-  readonly longPrice: number;
-  readonly shortPrice: number;
-  readonly longStrike: number;
-  readonly shortStrike: number;
-  readonly widthBases: 1 | 2 | 3 | 4;
-  readonly widthArs: number;
-  readonly debit: number;
-  readonly maxProfit: number;
-  readonly ratio: number;
-  readonly breakeven: number;
-  readonly beDistPct: number;
-  readonly probBePct: number;
-  readonly edgePct: number;
-  readonly usesEodRef: boolean;
-  readonly bidAskPctOfMid: number;
-  readonly liquiditySemaphore: LiquiditySemaphore;
-  readonly eligibleForAutoRanking: boolean;
-};
 
 type DetailedSpreadRow = {
   readonly base: string;
@@ -685,6 +649,7 @@ function buildDetailedSpreadMatrix(
   filter: 'donde_estoy' | 'cerca' | 'tenencia' | 'todas',
   isUsMarket: boolean,
   pricingMode: VerticalSpreadPricingMode,
+  holdings: ReadonlyMap<string, number>,
 ): readonly DetailedSpreadRow[] {
   if (rows.length < 2) return [];
   const formatStrike = (value: number): string =>
@@ -694,13 +659,10 @@ function buildDetailedSpreadMatrix(
   const formatSigmaValue = (value: number): string => fmtNum(value, isUsMarket ? 2 : 0);
   const sorted = [...rows].sort((a, b) => a.strike - b.strike);
   const visible = sorted.filter((r) => {
-    if (!Number.isFinite(spot) || spot <= 0 || filter === 'todas') return true;
-    const dist = Math.abs(r.strike - spot) / spot;
-    if (filter === 'donde_estoy') return dist <= 0.08;
-    if (filter === 'cerca') return dist <= 0.22;
-    return dist <= 0.14;
+    if (filter === 'tenencia' || filter === 'todas') return true;
+    if (!Number.isFinite(spot) || spot <= 0) return false;
+    return Math.abs(r.strike - spot) / spot <= (filter === 'donde_estoy' ? 0.08 : 0.22);
   });
-  const target = visible.length > 0 ? visible : sorted;
 
   const makeMetric = (
     longRow: OptionChainRow | undefined,
@@ -709,6 +671,14 @@ function buildDetailedSpreadMatrix(
     widthBases: 1 | 2 | 3 | 4,
   ): SpreadCellMetric | null => {
     if (!longRow || !shortRow) return null;
+    if (filter === 'tenencia') {
+      const ticker = side === 'CALL' ? 'callTicker' : 'putTicker';
+      const held = [longRow, shortRow].some(row => {
+        const quantity = holdings.get(row[ticker].trim().toUpperCase());
+        return Number.isFinite(quantity) && quantity !== 0;
+      });
+      if (!held) return null;
+    }
     const result = computeVerticalSpreadMetrics({
       side,
       longLeg: {
@@ -756,9 +726,9 @@ function buildDetailedSpreadMatrix(
   let insertedSpot = false;
   let insertedSigma = false;
 
-  return target.map((row, idx) => {
+  return visible.map((row, idx): DetailedSpreadRow => {
     const fullIdx = sorted.findIndex((s) => s.strike === row.strike);
-    const next = target[idx + 1];
+    const next = visible[idx + 1];
     let spotMarkerAfter: string | undefined;
     if (!insertedSpot && Number.isFinite(spot) && next && row.strike <= spot && next.strike > spot) {
       insertedSpot = true;
@@ -792,7 +762,8 @@ function buildDetailedSpreadMatrix(
       ...(spotMarkerAfter !== undefined ? { spotMarkerAfter } : {}),
       ...(sigmaMarkerAfter !== undefined ? { sigmaMarkerAfter } : {}),
     };
-  });
+  }).filter(row => filter !== 'tenencia' ||
+    [row.c1, row.c2, row.c3, row.c4, row.p1, row.p2, row.p3, row.p4].some(cell => cell !== null));
 }
 
 interface OptionsHeaderQuoteProps {
@@ -976,13 +947,10 @@ export const OptionsModule: React.FC<{
   // Estado del Módulo 2: Spreads (Pieza 46: toggle Débito / Crédito conectado al régimen)
   const [spreadFilter, setSpreadFilter] = useState<'donde_estoy' | 'cerca' | 'tenencia' | 'todas'>('cerca');
   const [spreadViewMode, setSpreadViewMode] = useState<'pares' | 'escalera'>('escalera');
-  const [selectedSpreadCell, setSelectedSpreadCell] = useState<SpreadCellMetric | null>(null);
   const [spreadModeOverride, setSpreadModeOverride] = useState<{
     readonly token: string;
     readonly mode: SpreadExecutionMode;
   } | null>(null);
-  const [creditKindFilter, setCreditKindFilter] = useState<'ALL' | CreditStructureKind>('ALL');
-  const [selectedCreditId, setSelectedCreditId] = useState<string | null>(null);
 
   // Estado del Módulo 3: Flujo
   const [flowUnit, setFlowUnit] = useState<'lotes' | '$'>('lotes');
@@ -1035,7 +1003,6 @@ export const OptionsModule: React.FC<{
   useEffect(() => {
     setSelectedExpiryId('');
     setExpiryDropdownOpen(false);
-    setSelectedCreditId(null);
     setSelectedStrategyInspectorId(null);
   }, [canonicalUnderlyingKey]);
 
@@ -1462,8 +1429,9 @@ export const OptionsModule: React.FC<{
         spreadFilter,
         isUsMarket,
         spreadPricingMode,
+        optionHoldingsMap,
       ) : [],
-    [activeSubView, activeExpiry, safeActiveRows, displaySpot, activeDays, effectiveRateDec, activeAtmIvDec, spreadFilter, isUsMarket, spreadPricingMode],
+    [activeSubView, activeExpiry, safeActiveRows, displaySpot, activeDays, effectiveRateDec, activeAtmIvDec, spreadFilter, isUsMarket, spreadPricingMode, optionHoldingsMap],
   );
 
   // Pieza 49.1: ventana virtual de la escalera de spreads (>50 filas → solo visibles).
@@ -1507,19 +1475,8 @@ export const OptionsModule: React.FC<{
     }
     return map;
   }, [detailedSpreadRows]);
-  const spreadMetricByKeyRef = useRef(spreadMetricByKey);
-  spreadMetricByKeyRef.current = spreadMetricByKey;
 
   const spreadScrollRef = useRef<HTMLDivElement | null>(null);
-
-  const handleSpreadLadderClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-spread-key]');
-    if (!target) return;
-    const key = target.dataset['spreadKey'];
-    if (key === undefined) return;
-    const cell = spreadMetricByKeyRef.current.get(key);
-    if (cell !== undefined) setSelectedSpreadCell(cell);
-  }, []);
 
   const spreadSummaryStats = useMemo(() => {
     const allCells: SpreadCellMetric[] = [];
@@ -1536,13 +1493,11 @@ export const OptionsModule: React.FC<{
       .filter((c) => Number.isFinite(c.edgePct))
       .sort((a, b) => b.edgePct - a.edgePct)[0] ?? null;
     return {
-      totalValid: allCells.length,
       bestCall: callCells[0] ?? null,
       bestPut: putCells[0] ?? null,
-      bestEdgeCell,
-      focusedCell: allCells.find(c => c.side === selectedSpreadCell?.side && c.longStrike === selectedSpreadCell.longStrike && c.shortStrike === selectedSpreadCell.shortStrike) ?? bestEdgeCell ?? callCells[0] ?? putCells[0] ?? null,
+      focusedCell: bestEdgeCell ?? callCells[0] ?? putCells[0] ?? null,
     };
-  }, [detailedSpreadRows, selectedSpreadCell]);
+  }, [detailedSpreadRows]);
 
   // Pieza 46: Régimen activo -> preselección Crédito / Débito + ranking de Credit Spreads & Iron Condors
   const activeDividendYield =
@@ -1612,7 +1567,7 @@ export const OptionsModule: React.FC<{
   const baseRegimeCode = activeRegimeEvaluation.baseRegimeCode;
   const activeRegimeCode = activeRegimeEvaluation.activeRegimeCode;
 
-  const spreadModeToken = `${upperUnderlying}:${activeExpiry?.id ?? ''}`;
+  const spreadModeToken = `${canonicalUnderlyingKey}:${activeExpiry?.id ?? ''}`;
   const autoSpreadMode: SpreadExecutionMode = useMemo(
     () =>
       shortPremiumBreaker.autoSelectCreditMode
@@ -1666,6 +1621,8 @@ export const OptionsModule: React.FC<{
     return extracted.status === 'OK' ? extracted.nodes : [];
   }, [rankCredit, activeExpiry, safeActiveRows, displaySpot, activeDays, activeDte, effectiveRateDec, activeDividendYield, activeAtmIvDec]);
 
+  // Keep the market's standard lot only when the adapter omits the field.
+  const spreadMultiplier = liveOptions?.lotSize === undefined ? LOT : liveOptions.lotSize;
   const creditRankingResult = useMemo(() => {
     if (!rankCredit) return null;
     const quotes: CreditOptionQuoteInput[] = [];
@@ -1704,7 +1661,7 @@ export const OptionsModule: React.FC<{
       rate: effectiveRateDec,
       dividendYield: activeDividendYield,
       atmIv: activeAtmIvDec,
-      lotSize: Number.isFinite(contractMultiplier) && contractMultiplier > 0 ? contractMultiplier : LOT,
+      lotSize: spreadMultiplier,
       contracts: quotes,
       densityNodes: activeBlDensityNodes,
       operativeRegimeCode: activeRegimeCode,
@@ -1716,27 +1673,12 @@ export const OptionsModule: React.FC<{
     effectiveRateDec,
     activeDividendYield,
     activeAtmIvDec,
-    contractMultiplier,
+    spreadMultiplier,
     activeBlDensityNodes,
     activeRegimeCode,
     rankCredit,
   ]);
 
-  const focusedCreditCandidate: CreditStructureCandidate | null = useMemo(() => {
-    if (creditRankingResult === null) return null;
-    const list = creditRankingResult.allCandidates;
-    if (selectedCreditId !== null) {
-      const hit = list.find((c) => c.id === selectedCreditId);
-      if (hit) return hit;
-    }
-    return (
-      creditRankingResult.bestIronCondor ??
-      creditRankingResult.bestBullPut ??
-      creditRankingResult.bestBearCall ??
-      list[0] ??
-      null
-    );
-  }, [creditRankingResult, selectedCreditId]);
 
   const catalystWindow = useMemo(() => {
     const rawCat = isUsMarket ? catalysts ?? null : null;
@@ -2477,7 +2419,7 @@ export const OptionsModule: React.FC<{
     </section>
   );
   return (
-    <div className={activeSubView === 'planificacion' ? 'plan-page animate-module' : 'space-y-5 animate-module'}>
+    <div className={activeSubView === 'planificacion' ? 'plan-page animate-module' : activeSubView === 'spreads' ? 'spread-page animate-module' : 'space-y-5 animate-module'}>
       {/* =====================================================================
           1. HEADER DEL ACTIVO SUBYACENTE Y DATOS CLAVE
           ===================================================================== */}
@@ -2533,29 +2475,33 @@ export const OptionsModule: React.FC<{
                   <Bell className="w-3.5 h-3.5" />
                 </button>
 
-                <div className="hidden md:flex items-center gap-2 text-[12px] text-[#9CA3AF]">
+                <div className="spread-status hidden md:flex items-center gap-2 text-[12px] text-[#9CA3AF]">
                   <span
                     className={`w-2 h-2 rounded-full ${
                       liveOptions?.feedStatus === 'LIVE' ? 'bg-[#22C55E]' : 'border border-[#9CA3AF]'
                     }`}
                   />
                   <span className="underline decoration-dotted underline-offset-4 text-[#D1D4DC]">
-                    {liveMarket.marketStateLabel} ({liveOptions?.feedStatus ?? liveMarket.feedStatus})
+                    {activeSubView === 'spreads' && liveOptions?.feedStatus === 'EOD_CIERRE'
+                      ? 'Datos de cierre'
+                      : <>{liveMarket.marketStateLabel} ({liveOptions?.feedStatus ?? liveMarket.feedStatus})</>}
                   </span>
                   <span className="font-mono-num text-[#6D7282]">{syncTimeLabel}</span>
                   <OptionsHeaderClock market={underlyingMeta.market} symbol={upperUnderlying} />
-                  <span
-                    className={`rounded-full border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
-                      usOptionsFeedBadge === 'TRADIER LIVE + ORATS'
-                        ? 'border-[#22C55E]/40 bg-[#22C55E]/10 text-[#22C55E]'
-                        : usOptionsFeedBadge === 'MASSIVE + ORATS'
-                          ? 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[#38BDF8]'
-                          : 'border-[#232733] bg-[#0B0E14] text-[#787B86]'
-                    }`}
-                    title="Origen del feed de opciones US: puntas bid/ask/size y griegas (Tradier Live o Massive) + superficie ORATS (smvVol, IV Rank, impliedMove)"
-                  >
-                    {usOptionsFeedBadge ?? 'ORIGEN —'}
-                  </span>
+                  {(isUsMarket || activeSubView !== 'spreads') && (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
+                        usOptionsFeedBadge === 'TRADIER LIVE + ORATS'
+                          ? 'border-[#22C55E]/40 bg-[#22C55E]/10 text-[#22C55E]'
+                          : usOptionsFeedBadge === 'MASSIVE + ORATS'
+                            ? 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[#38BDF8]'
+                            : 'border-[#232733] bg-[#0B0E14] text-[#787B86]'
+                      }`}
+                      title="Origen del feed de opciones US: puntas bid/ask/size y griegas (Tradier Live o Massive) + superficie ORATS (smvVol, IV Rank, impliedMove)"
+                    >
+                      {usOptionsFeedBadge ?? 'ORIGEN —'}
+                    </span>
+                  )}
                   {(isUsMarket || catalystWindow.status !== 'NO_DATA') && (
                     <span
                       title={catalystWindow.detailLabel}
@@ -2886,11 +2832,11 @@ export const OptionsModule: React.FC<{
           3. MÓDULO 2: MATRIZ DE SPREADS (ESCALERA / PARES)
           ===================================================================== */}
       {activeSubView === 'spreads' && creditRankingResult !== null && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="spread-section">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-[24px] font-extrabold text-[#FFFFFF] tracking-tight">Spreads</h2>
+                <h2 className="text-[20px] font-extrabold text-[#FFFFFF] tracking-tight">Spreads</h2>
                 <HelpTooltip
                   title="Matriz Débito / Ranking Crédito por Régimen"
                   text="Alterna entre spreads de Débito (Convexidad) y estrategias de Crédito (Bull Put, Bear Call, Iron Condor) filtradas por crédito mínimo >= 0,10 y Bid-Ask % del Mid <= 35%."
@@ -2923,14 +2869,9 @@ export const OptionsModule: React.FC<{
                   </span>
                 )}
               </div>
-              <p className="text-[13px] text-[#9CA3AF]">
-                {activeSpreadMode === 'CREDIT'
-                  ? `Ranking cuantitativo de Bull Put, Bear Call e Iron Condors para ${upperUnderlying} (${activeExpiry?.label ?? '—'}) usando densidad neutral y griegas netas.`
-                  : `Cada par de bases de ${upperUnderlying} (${activeExpiry?.label ?? '—'}), con Débito Neto, Ratio Max Profit / Débito, Breakeven y Edge implícito.`}
-              </p>
             </div>
 
-            <div className="inline-flex items-center rounded-full border border-[#2A3040] bg-[#0B0E14] p-1 text-[12px] font-bold">
+            <div className="spread-switch inline-flex items-center rounded-full border border-[#2A3040] bg-[#0B0E14] p-1 text-[12px] font-bold">
               {(
                 [
                   { id: 'CREDIT' as const, label: 'Crédito' },
@@ -2940,6 +2881,7 @@ export const OptionsModule: React.FC<{
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={activeSpreadMode === opt.id}
                   onClick={() =>
                     setSpreadModeOverride({ token: spreadModeToken, mode: opt.id })
                   }
@@ -2956,684 +2898,300 @@ export const OptionsModule: React.FC<{
               ))}
             </div>
           </div>
-
-          {activeSpreadMode === 'CREDIT' ? (
-            <div className="space-y-4">
-              {/* Top 3 Tarjetas Adaptadas al Modo Crédito */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {(
-                  [
-                    {
-                      title: 'MEJOR BULL PUT',
-                      accent: 'text-emerald-400 border-emerald-500/35',
-                      item: creditRankingResult.bestBullPut,
-                    },
-                    {
-                      title: 'MEJOR BEAR CALL',
-                      accent: 'text-amber-400 border-amber-500/35',
-                      item: creditRankingResult.bestBearCall,
-                    },
-                    {
-                      title: 'MEJOR IRON CONDOR',
-                      accent: 'text-cyan-300 border-cyan-500/35',
-                      item: creditRankingResult.bestIronCondor,
-                    },
-                  ] as const
-                ).map((slot) => {
-                  const cand = slot.item;
-                  const isSel = cand !== null && focusedCreditCandidate?.id === cand.id;
-                  const ccy = isUsMarket ? 'US$' : '$';
-                  return (
-                    <button
-                      key={slot.title}
-                      type="button"
-                      disabled={cand === null}
-                      onClick={() => {
-                        if (cand) setSelectedCreditId(cand.id);
-                      }}
-                      className={`text-left rounded-[10px] bg-[#101218] border p-3.5 space-y-1.5 transition-all ${
-                        isSel
-                          ? 'border-[#38BDF8] ring-1 ring-[#38BDF8]/40'
-                          : 'border-[#232733] hover:border-[#343B4E]'
-                      } ${cand ? 'cursor-pointer' : 'opacity-75 cursor-default'}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={`text-[10.5px] font-mono-num uppercase tracking-wider font-bold ${slot.accent.split(' ')[0]}`}>
-                          {slot.title}
-                        </span>
-                        {cand && Number.isFinite(cand.bidAskPctOfMid) && (
-                          <span
-                            className={`px-2 py-0.5 rounded-full border font-mono-num text-[10px] font-semibold ${getLiquiditySemaphoreBadgeStyle(cand.liquiditySemaphore)}`}
-                          >
-                            ● {fmtNum(cand.bidAskPctOfMid, 1)}% Mid
-                          </span>
-                        )}
-                      </div>
-                      {cand ? (
-                        <>
-                          <div className="font-mono-num text-[14.5px] font-extrabold text-[#FFFFFF]">
-                            {cand.label}
-                          </div>
-                          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#D1D4DC]">
-                            <span>
-                              Créd/Ancho:{' '}
-                              <strong className="text-emerald-400">
-                                {fmtNum(cand.creditPctOfWidth, 1)}%
-                              </strong>{' '}
-                              ({ccy} {fmtNum(cand.netCreditPerShare, 2)})
-                            </span>
-                            <span>
-                              POP ({cand.popSource === 'BL_DENSITY' ? 'BL' : 'LN'}):{' '}
-                              <strong className="text-[#FFFFFF]">
-                                {Number.isFinite(cand.pop) ? `${fmtNum(cand.pop * 100, 1)}%` : '—'}
-                              </strong>
-                            </span>
-                            <span>
-                              EV:{' '}
-                              <strong className={cand.expectedValuePerShare >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                                {Number.isFinite(cand.expectedValuePerShare) ? `${ccy} ${fmtNum(cand.expectedValuePerShare, 2)}` : '—'}
-                              </strong>
-                            </span>
-                            <span>
-                              Máx Pérd: <strong className="text-rose-400">{ccy} {fmtNum(cand.maxLossPerShare, 2)}</strong>
-                            </span>
-                            <span className="col-span-2 text-[#9CA3AF]">
-                              |Θ/ν| neta:{' '}
-                              <strong className="text-[#EAB308]">
-                                {Number.isFinite(cand.absThetaToVegaRatio) ? fmtNum(cand.absThetaToVegaRatio, 2) : '—'}
-                              </strong>{' '}
-                              (Θ {Number.isFinite(cand.netThetaDaily) ? fmtNum(cand.netThetaDaily, 3) : '—'} / ν {Number.isFinite(cand.netVegaPer1Pct) ? fmtNum(cand.netVegaPer1Pct, 3) : '—'})
-                            </span>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="text-[12px] font-mono-num text-[#787B86]">
-                          Sin estructura líquida (Créd ≥ 0,10, Bid &gt; 0, B/A ≤ 35%)
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Inspector Activo Crédito + Simulador What-If */}
-              {focusedCreditCandidate && (() => {
-                const ccy = isUsMarket ? 'US$' : '$';
-                const mult = Number.isFinite(contractMultiplier) && contractMultiplier > 0 ? contractMultiplier : LOT;
-                const creditWhatIfLegs = buildWhatIfLegsFromCreditCandidate(
-                  focusedCreditCandidate,
-                  activeDays,
-                  activeAtmIvDec,
-                );
+            <SpreadWorkspace
+              key={spreadModeToken + activeSpreadMode}
+              mode={activeSpreadMode}
+              currency={optionCurrency}
+              spot={displaySpot}
+              multiplier={spreadMultiplier}
+              midAtClose={spreadPricingMode === 'EOD_MID'}
+              credits={creditRankingResult}
+              debits={spreadMetricByKey}
+              initialDebit={spreadSummaryStats.focusedCell}
+              bestCall={spreadSummaryStats.bestCall}
+              bestPut={spreadSummaryStats.bestPut}
+              onPlan={structure => {
+                const next: BuilderLeg[] = [];
+                for (const leg of structure.legs) {
+                  const row = builderRows.find(item => item.strike === leg.strike);
+                  if (!row) return;
+                  next.push({
+                    ...legFromRow(row, leg.contractType === 'call' ? 'Call' : 'Put',
+                      leg.quantity > 0 ? 'Compra' : 'Venta', Math.abs(leg.quantity)),
+                    premium: leg.price,
+                  });
+                }
+                offer(next, structure.label);
+              }}
+              onTrade={structure => onOpenOrderTicket({
+                ticker: `COMBO-${upperUnderlying}`,
+                side: structure.mode === 'CREDIT' ? 'Venta' : 'Compra',
+                price: structure.premium * structure.multiplier,
+                qty: 1,
+                instrumentLabel: `${upperUnderlying} · ${structure.label} · ${activeExpiry?.label ?? '—'}`,
+              })}
+              renderScenarios={structure => {
+                const credit = structure.mode === 'CREDIT'
+                  ? creditRankingResult.allCandidates.find(item => item.id === structure.id) : null;
+                const debit = spreadMetricByKey.get(structure.id);
+                const legs = credit
+                  ? buildWhatIfLegsFromCreditCandidate(credit, activeDays, activeAtmIvDec)
+                  : debit ? buildWhatIfLegsFromDebitCell(debit, safeActiveRows, activeDays, activeAtmIvDec) : [];
+                if (!Number.isFinite(effectiveRateDec) || !Number.isFinite(activeDividendYield) || !legs.length) {
+                  return <p className="spread-note">No se puede simular sin plazo, tasas e IV disponible.</p>;
+                }
                 return (
-                  <div className="rounded-[12px] bg-[#101218] border border-[#38BDF8]/40 p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#38BDF8]">
-                          INSPECTOR ACTIVO (CRÉDITO) · {focusedCreditCandidate.label}
-                        </div>
-                        <div className="font-mono-num text-[13px] font-bold text-[#FFFFFF]">
-                          Crédito {ccy} {fmtNum(focusedCreditCandidate.netCreditPerShare, 2)} ({fmtNum(focusedCreditCandidate.creditPctOfWidth, 1)}% ancho) · Máx Pérdida {ccy} {fmtNum(focusedCreditCandidate.maxLossContract, 0)}/cto · BE {focusedCreditCandidate.breakevens.map((b) => (Number.isFinite(b) && b > 0 ? formatStrike(b) : '—')).join(' / ')}
-                        </div>
-                      </div>
-                      <button type="button" className="plan-import" data-testid="planning-import-credit"
-                        onClick={() => {
-                          const next: BuilderLeg[] = [];
-                          for (const leg of focusedCreditCandidate.legs) {
-                            const row = builderRows.find(item => item.strike === leg.strike);
-                            if (!row) return;
-                            next.push({
-                              ...legFromRow(row, leg.contractType === 'call' ? 'Call' : 'Put',
-                                leg.side === 'BUY' ? 'Compra' : 'Venta', leg.quantity),
-                              premium: leg.executionPrice,
-                            });
-                          }
-                          offer(next, focusedCreditCandidate.label);
-                        }}>Abrir en Planificación</button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenOrderTicket({
-                            ticker: focusedCreditCandidate.id,
-                            side: 'Venta',
-                            price: focusedCreditCandidate.netCreditPerShare * mult,
-                            qty: 1,
-                            instrumentLabel: `${focusedCreditCandidate.label} (${upperUnderlying})`,
-                          })
-                        }
-                        className="px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-[#090D14] text-[11.5px] font-bold cursor-pointer"
-                      >
-                        Operar Crédito →
-                      </button>
-                    </div>
-                    <WhatIfPayoffSimulator
-                      key={`cred-whatif-${upperUnderlying}-${focusedCreditCandidate.id}-${isZeroDte ? '0dte' : 'dte'}`}
-                      structureLabel={focusedCreditCandidate.label}
-                      spot={displaySpot}
-                      rate={Number.isFinite(effectiveRateDec) ? effectiveRateDec : 0}
-                      dividendYield={activeDividendYield}
-                      horizonDte={Math.max(1, Math.round(activeDays || 1))}
-                      zeroDte={isZeroDte}
-                      legs={creditWhatIfLegs}
-                      currencyPrefix={isUsMarket ? 'US$' : '$'}
-                      contractMultiplier={mult}
-                      callWallStrike={Number.isFinite(dealerGammaReport.callWallStrike) ? dealerGammaReport.callWallStrike : null}
-                      putWallStrike={Number.isFinite(dealerGammaReport.putWallStrike) ? dealerGammaReport.putWallStrike : null}
-                      zeroGammaSpot={Number.isFinite(dealerGammaReport.zeroGammaSpot) ? dealerGammaReport.zeroGammaSpot : null}
-                      breakevens={focusedCreditCandidate.breakevens}
-                    />
-                  </div>
+                  <WhatIfPayoffSimulator
+                    key={structure.id}
+                    structureLabel={structure.label}
+                    spot={displaySpot}
+                    rate={effectiveRateDec}
+                    dividendYield={activeDividendYield}
+                    horizonDte={Math.max(1, Math.round(activeDays))}
+                    zeroDte={isZeroDte}
+                    legs={legs}
+                    currencyPrefix={isUsMarket ? 'US$' : '$'}
+                    contractMultiplier={structure.multiplier}
+                    callWallStrike={Number.isFinite(dealerGammaReport.callWallStrike) ? dealerGammaReport.callWallStrike : null}
+                    putWallStrike={Number.isFinite(dealerGammaReport.putWallStrike) ? dealerGammaReport.putWallStrike : null}
+                    zeroGammaSpot={Number.isFinite(dealerGammaReport.zeroGammaSpot) ? dealerGammaReport.zeroGammaSpot : null}
+                    breakevens={structure.breakevens}
+                  />
                 );
-              })()}
-
-              {/* Tabla Rankeada de Crédito */}
-              <div className="rounded-[12px] bg-[#101218] border border-[#232733] overflow-hidden">
-                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#232733]">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {(
-                      [
-                        { id: 'ALL' as const, label: `Todos (${String(creditRankingResult.allCandidates.length)})` },
-                        { id: 'BULL_PUT_SPREAD' as const, label: `Bull Put (${String(creditRankingResult.bullPutSpreads.length)})` },
-                        { id: 'BEAR_CALL_SPREAD' as const, label: `Bear Call (${String(creditRankingResult.bearCallSpreads.length)})` },
-                        { id: 'IRON_CONDOR' as const, label: `Iron Condor (${String(creditRankingResult.ironCondors.length)})` },
-                      ] as const
-                    ).map((f) => (
+              }}
+              debitFilters={(
+                <div className="flex items-center gap-2 flex-wrap">
+                  {(
+                    [
+                      { id: 'donde_estoy', label: 'cerca ATM (±8%)' },
+                      { id: 'cerca', label: 'cerca del precio (±22%)' },
+                      { id: 'todas', label: 'todas' },
+                      { id: 'tenencia', label: 'Tenencia' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id} aria-pressed={spreadFilter === f.id}
+                      type="button"
+                      onClick={() => setSpreadFilter(f.id)}
+                      className={`px-3 py-1 rounded-full text-[12px] font-semibold border cursor-pointer transition-colors ${
+                        spreadFilter === f.id
+                          ? 'bg-[#1F2433] text-[#FFFFFF] border-[#3E465E]'
+                          : 'bg-transparent text-[#9CA3AF] border-[#262B38] hover:text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              renderMatrix={(choose, active, filters) => (
+                <div className="rounded-[12px] bg-[#101218] border border-[#232733] overflow-hidden">
+                  <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#232733]">
+                    {filters}
+                    <div className="flex items-center gap-2">
                       <button
-                        key={f.id}
                         type="button"
-                        onClick={() => setCreditKindFilter(f.id)}
-                        className={`px-3 py-1 rounded-full text-[11.5px] font-semibold border cursor-pointer transition-colors ${
-                          creditKindFilter === f.id
-                            ? 'bg-[#1F2433] text-[#FFFFFF] border-[#3E465E]'
-                            : 'bg-transparent text-[#9CA3AF] border-[#262B38] hover:text-white'
+                        onClick={() => setSpreadViewMode('pares')}
+                        className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-bold cursor-pointer ${
+                          spreadViewMode === 'pares' ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
                         }`}
                       >
-                        {f.label}
+                        pares
                       </button>
-                    ))}
-                  </div>
-                  <div className="text-[11px] font-mono-num text-[#787B86]">
-                    Contratos líquidos: {String(creditRankingResult.liquidContractsCount)} · Filtrados: {String(creditRankingResult.skippedContractsCount)}
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-right font-mono-num text-[12px]">
-                    <thead>
-                      <tr className="border-b border-[#232733] bg-[#0D1017] text-[11px] font-medium text-[#787B86]">
-                        <th className="py-2.5 px-3 text-left">Estructura</th>
-                        <th className="py-2.5 px-2.5 text-center">Tipo</th>
-                        <th className="py-2.5 px-2.5">Crédito</th>
-                        <th className="py-2.5 px-2.5">Créd/Ancho</th>
-                        <th className="py-2.5 px-2.5">POP</th>
-                        <th className="py-2.5 px-2.5">EV</th>
-                        <th className="py-2.5 px-2.5">Máx Pérd</th>
-                        <th className="py-2.5 px-2.5">|Θ/ν|</th>
-                        <th className="py-2.5 px-3">Liquidez</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1E222D]">
-                      {(() => {
-                        const rowsToShow =
-                          creditKindFilter === 'ALL'
-                            ? creditRankingResult.allCandidates
-                            : creditRankingResult.allCandidates.filter((c) => c.kind === creditKindFilter);
-                        if (rowsToShow.length === 0) {
-                          return (
-                            <tr>
-                              <td colSpan={9} className="py-6 text-center text-[#787B86]">
-                                Sin estrategias de crédito líquidas con Crédito ≥ 0,10 y Bid-Ask ≤ 35% del Mid.
-                              </td>
-                            </tr>
-                          );
-                        }
-                        const ccy = isUsMarket ? 'US$' : '$';
-                        return rowsToShow.slice(0, 40).map((cand) => {
-                          const isSel = focusedCreditCandidate?.id === cand.id;
-                          return (
-                            <tr
-                              key={cand.id}
-                              onClick={() => setSelectedCreditId(cand.id)}
-                              className={`cursor-pointer transition-colors ${
-                                isSel ? 'bg-[#171E2E]' : 'hover:bg-[#151922]'
-                              }`}
-                            >
-                              <td className="py-2.5 px-3 text-left font-sans font-semibold text-[#FFFFFF]">
-                                {cand.label}
-                              </td>
-                              <td className="py-2.5 px-2.5 text-center">
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                    cand.kind === 'BULL_PUT_SPREAD'
-                                      ? 'bg-emerald-500/15 text-emerald-300'
-                                      : cand.kind === 'BEAR_CALL_SPREAD'
-                                        ? 'bg-amber-500/15 text-amber-300'
-                                        : 'bg-cyan-500/15 text-cyan-300'
-                                  }`}
-                                >
-                                  {cand.kind === 'BULL_PUT_SPREAD'
-                                    ? 'BULL PUT'
-                                    : cand.kind === 'BEAR_CALL_SPREAD'
-                                      ? 'BEAR CALL'
-                                      : 'IRON CONDOR'}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-2.5 text-emerald-400 font-bold">
-                                {ccy} {fmtNum(cand.netCreditPerShare, 2)}
-                              </td>
-                              <td className="py-2.5 px-2.5 text-[#FFFFFF] font-semibold">
-                                {fmtNum(cand.creditPctOfWidth, 1)}%
-                              </td>
-                              <td className="py-2.5 px-2.5 text-[#FFFFFF]">
-                                {Number.isFinite(cand.pop) ? `${fmtNum(cand.pop * 100, 1)}%` : '—'}
-                              </td>
-                              <td
-                                className={`py-2.5 px-2.5 font-semibold ${
-                                  Number.isFinite(cand.expectedValuePerShare)
-                                    ? cand.expectedValuePerShare >= 0
-                                      ? 'text-emerald-400'
-                                      : 'text-rose-400'
-                                    : 'text-[#787B86]'
-                                }`}
-                              >
-                                {Number.isFinite(cand.expectedValuePerShare)
-                                  ? `${ccy} ${fmtNum(cand.expectedValuePerShare, 2)}`
-                                  : '—'}
-                              </td>
-                              <td className="py-2.5 px-2.5 text-rose-400">
-                                {ccy} {fmtNum(cand.maxLossPerShare, 2)}
-                              </td>
-                              <td className="py-2.5 px-2.5 text-[#EAB308]">
-                                {Number.isFinite(cand.absThetaToVegaRatio)
-                                  ? fmtNum(cand.absThetaToVegaRatio, 2)
-                                  : '—'}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${getLiquiditySemaphoreBadgeStyle(cand.liquiditySemaphore)}`}
-                                >
-                                  ● {fmtNum(cand.bidAskPctOfMid, 1)}%
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        });
-                      })()}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Panel Resumen de Decisión Spreads (Calls Bull & Puts Bear) */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="rounded-[10px] bg-[#101218] border border-[#232733] p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#EAB308]">
-                  MEJOR BULL CALL SPREAD ({spreadSummaryStats.bestCall ? `${spreadSummaryStats.bestCall.longStrike}/${spreadSummaryStats.bestCall.shortStrike}` : '—'})
-                </div>
-                {spreadSummaryStats.bestCall && Number.isFinite(spreadSummaryStats.bestCall.bidAskPctOfMid) && (
-                  <span
-                    title={`Semáforo Bid-Ask % del Mid: ${fmtNum(spreadSummaryStats.bestCall.bidAskPctOfMid, 1)}% (${spreadSummaryStats.bestCall.liquiditySemaphore})`}
-                    className={`px-2 py-0.5 rounded-full border font-mono-num text-[10px] font-semibold ${getLiquiditySemaphoreBadgeStyle(spreadSummaryStats.bestCall.liquiditySemaphore)}`}
-                  >
-                    ● {fmtNum(spreadSummaryStats.bestCall.bidAskPctOfMid, 1)}% Mid
-                  </span>
-                )}
-              </div>
-              {spreadSummaryStats.bestCall ? (
-                <>
-                  <div className="font-mono-num text-[17px] font-extrabold text-[#FFFFFF]">
-                    {fmtNum(spreadSummaryStats.bestCall.ratio, 2)}x R/B · Deb {isUsMarket ? 'US$' : '$'} {fmtNum(spreadSummaryStats.bestCall.debit, 2)}
-                  </div>
-                  <div className="text-[11px] font-mono-num text-[#9CA3AF]">
-                    BE {isUsMarket ? 'US$' : '$'} {fmtNum(spreadSummaryStats.bestCall.breakeven, isUsMarket ? 2 : 0)} ({fmtPct(spreadSummaryStats.bestCall.beDistPct, 1)}) · Prob {fmtNum(spreadSummaryStats.bestCall.probBePct, 1)}% · Edge {fmtPct(spreadSummaryStats.bestCall.edgePct, 1)}
-                  </div>
-                </>
-              ) : (
-                <div className="text-[12px] text-[#787B86] font-mono-num">Sin Call Spread líquido (Deb ≥ 0,10 y Bid &gt; 0)</div>
-              )}
-            </div>
-
-            <div className="rounded-[10px] bg-[#101218] border border-[#232733] p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#C084FC]">
-                  MEJOR BEAR PUT SPREAD ({spreadSummaryStats.bestPut ? `${spreadSummaryStats.bestPut.longStrike}/${spreadSummaryStats.bestPut.shortStrike}` : '—'})
-                </div>
-                {spreadSummaryStats.bestPut && Number.isFinite(spreadSummaryStats.bestPut.bidAskPctOfMid) && (
-                  <span
-                    title={`Semáforo Bid-Ask % del Mid: ${fmtNum(spreadSummaryStats.bestPut.bidAskPctOfMid, 1)}% (${spreadSummaryStats.bestPut.liquiditySemaphore})`}
-                    className={`px-2 py-0.5 rounded-full border font-mono-num text-[10px] font-semibold ${getLiquiditySemaphoreBadgeStyle(spreadSummaryStats.bestPut.liquiditySemaphore)}`}
-                  >
-                    ● {fmtNum(spreadSummaryStats.bestPut.bidAskPctOfMid, 1)}% Mid
-                  </span>
-                )}
-              </div>
-              {spreadSummaryStats.bestPut ? (
-                <>
-                  <div className="font-mono-num text-[17px] font-extrabold text-[#FFFFFF]">
-                    {fmtNum(spreadSummaryStats.bestPut.ratio, 2)}x R/B · Deb {isUsMarket ? 'US$' : '$'} {fmtNum(spreadSummaryStats.bestPut.debit, 2)}
-                  </div>
-                  <div className="text-[11px] font-mono-num text-[#9CA3AF]">
-                    BE {isUsMarket ? 'US$' : '$'} {fmtNum(spreadSummaryStats.bestPut.breakeven, isUsMarket ? 2 : 0)} ({fmtPct(spreadSummaryStats.bestPut.beDistPct, 1)}) · Prob {fmtNum(spreadSummaryStats.bestPut.probBePct, 1)}% · Edge {fmtPct(spreadSummaryStats.bestPut.edgePct, 1)}
-                  </div>
-                </>
-              ) : (
-                <div className="text-[12px] text-[#787B86] font-mono-num">Sin Put Spread líquido (Deb ≥ 0,10 y Bid &gt; 0)</div>
-              )}
-            </div>
-
-            <div className="rounded-[10px] bg-[#101218] border border-[#8B7CF6]/40 p-3.5 space-y-1 flex flex-col justify-between">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#A78BFA]">
-                  INSPECTOR ACTIVO ({spreadSummaryStats.focusedCell ? `${spreadSummaryStats.focusedCell.side} ${spreadSummaryStats.focusedCell.longStrike}/${spreadSummaryStats.focusedCell.shortStrike}` : 'SELECCIONA CELDA'})
-                </span>
-                {spreadSummaryStats.focusedCell && (
-                <>
-                  <button type="button" className="plan-import" data-testid="planning-import-debit"
-                    onClick={() => {
-                      const cell = spreadSummaryStats.focusedCell;
-                      if (!cell) return;
-                      const long = builderRows.find(row => row.strike === cell.longStrike);
-                      const short = builderRows.find(row => row.strike === cell.shortStrike);
-                      if (!long || !short) return;
-                      const type = cell.side === 'CALL' ? 'Call' : 'Put';
-                      offer([
-                        { ...legFromRow(long, type, 'Compra', 1), premium: cell.longPrice },
-                        { ...legFromRow(short, type, 'Venta', 1), premium: cell.shortPrice },
-                      ], 'Spread de débito');
-                    }}>Abrir en Planificación</button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const sel = spreadSummaryStats.focusedCell;
-                      if (!sel) return;
-                      onOpenOrderTicket({
-                        ticker: `${sel.side}-SPREAD-${sel.longStrike}-${sel.shortStrike}`,
-                        side: 'Compra',
-                        price: sel.debit * LOT,
-                        qty: 10,
-                        instrumentLabel: `${sel.side === 'CALL' ? 'Bull Call' : 'Bear Put'} ${upperUnderlying} ${sel.longStrike}/${sel.shortStrike} (${sel.widthBases} bases)`,
-                      });
-                    }}
-                    className="px-2 py-0.5 rounded bg-[#8B7CF6] hover:bg-[#7C6CE6] text-white text-[10.5px] font-semibold cursor-pointer"
-                  >
-                    Operar
-                  </button>
-                </>
-                )}
-              </div>
-              {spreadSummaryStats.focusedCell ? (
-                <>
-                  <div className="font-mono-num text-[14px] font-bold text-[#FFFFFF]">
-                    Débito $ {fmtNum(spreadSummaryStats.focusedCell.debit, 2)} ($ {fmtNum(spreadSummaryStats.focusedCell.debit * LOT, 0)}/lote) · Max Gain $ {fmtNum(spreadSummaryStats.focusedCell.maxProfit, 1)}
-                  </div>
-                  <div className="text-[11px] font-mono-num text-[#9CA3AF]">
-                    R/B {fmtNum(spreadSummaryStats.focusedCell.ratio, 2)}x · BE $ {fmtNum(spreadSummaryStats.focusedCell.breakeven, 1)} ({fmtPct(spreadSummaryStats.focusedCell.beDistPct, 1)}) · Prob {fmtNum(spreadSummaryStats.focusedCell.probBePct, 1)}% · Edge {fmtPct(spreadSummaryStats.focusedCell.edgePct, 1)}
-                  </div>
-                </>
-              ) : (
-                <div className="text-[12px] text-[#787B86] font-mono-num">Hacé click en una celda Call o Put para inspeccionar</div>
-              )}
-            </div>
-          </div>
-
-          {spreadSummaryStats.focusedCell && (() => {
-            const debCell = spreadSummaryStats.focusedCell;
-            const debitWhatIfLegs = buildWhatIfLegsFromDebitCell(
-              debCell,
-              activeExpiry?.rows ?? [],
-              activeDays,
-              activeAtmIvDec,
-            );
-            if (debitWhatIfLegs.length === 0) return null;
-            return (
-              <WhatIfPayoffSimulator
-                key={`deb-whatif-${upperUnderlying}-${debCell.side}-${String(debCell.longStrike)}-${String(debCell.shortStrike)}-${isZeroDte ? '0dte' : 'dte'}`}
-                structureLabel={`${debCell.side === 'CALL' ? 'Bull Call' : 'Bear Put'} ${String(debCell.longStrike)}/${String(debCell.shortStrike)}`}
-                spot={displaySpot}
-                rate={Number.isFinite(effectiveRateDec) ? effectiveRateDec : 0}
-                dividendYield={activeDividendYield}
-                horizonDte={Math.max(1, Math.round(activeDays || 1))}
-                      zeroDte={isZeroDte}
-                legs={debitWhatIfLegs}
-                currencyPrefix={isUsMarket ? 'US$' : '$'}
-                contractMultiplier={Number.isFinite(contractMultiplier) && contractMultiplier > 0 ? contractMultiplier : LOT}
-                callWallStrike={Number.isFinite(dealerGammaReport.callWallStrike) ? dealerGammaReport.callWallStrike : null}
-                putWallStrike={Number.isFinite(dealerGammaReport.putWallStrike) ? dealerGammaReport.putWallStrike : null}
-                zeroGammaSpot={Number.isFinite(dealerGammaReport.zeroGammaSpot) ? dealerGammaReport.zeroGammaSpot : null}
-                breakevens={[debCell.breakeven]}
-              />
-            );
-          })()}
-
-          <div className="rounded-[12px] bg-[#101218] border border-[#232733] overflow-hidden">
-            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#232733]">
-              <div className="flex items-center gap-2 flex-wrap">
-                {(
-                  [
-                    { id: 'donde_estoy', label: 'cerca ATM (±8%)' },
-                    { id: 'cerca', label: 'cerca del precio (±20%)' },
-                    { id: 'todas', label: 'todas' },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setSpreadFilter(f.id)}
-                    className={`px-3 py-1 rounded-full text-[12px] font-semibold border cursor-pointer transition-colors ${
-                      spreadFilter === f.id
-                        ? 'bg-[#1F2433] text-[#FFFFFF] border-[#3E465E]'
-                        : 'bg-transparent text-[#9CA3AF] border-[#262B38] hover:text-white'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSpreadViewMode('pares')}
-                  className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-bold cursor-pointer ${
-                    spreadViewMode === 'pares' ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
-                  }`}
-                >
-                  pares
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSpreadViewMode('escalera')}
-                  className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-bold cursor-pointer ${
-                    spreadViewMode === 'escalera' ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
-                  }`}
-                >
-                  escalera
-                </button>
-              </div>
-            </div>
-
-            <div
-              ref={spreadScrollRef}
-              onClick={handleSpreadLadderClick}
-              className="perf-table-viewport max-h-[64vh] overflow-auto bg-[#0A0A0D] text-center font-mono-num text-[12.5px]"
-            >
-              <div className={SPREAD_MIN_WIDTH_CLASS[spreadViewMode]}>
-                <div className="sticky top-0 z-20 bg-[#13161F]">
-                  <div className={`${SPREAD_GRID_CLASS[spreadViewMode]} border-b border-[#232733] text-[11px] font-bold uppercase tracking-wider`}>
-                    <div className={`py-2.5 bg-[#2B2819] text-[#EAB308] ${spreadViewMode === 'escalera' ? 'col-span-4' : ''}`}>
-                      CALL
-                    </div>
-                    <div className="py-2.5 bg-[#161922] text-[#9CA3AF]" />
-                    <div className={`py-2.5 bg-[#261D30] text-[#C084FC] ${spreadViewMode === 'escalera' ? 'col-span-4' : ''}`}>
-                      PUT
+                      <button
+                        type="button"
+                        onClick={() => setSpreadViewMode('escalera')}
+                        className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-bold cursor-pointer ${
+                          spreadViewMode === 'escalera' ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
+                        }`}
+                      >
+                        escalera
+                      </button>
                     </div>
                   </div>
-                  <div className={`${SPREAD_GRID_CLASS[spreadViewMode]} border-b border-[#232733] bg-[#13161F] text-[11.5px] font-medium text-[#9CA3AF]`}>
-                    {spreadViewMode === 'escalera' ? (
-                      <>
-                        <div className="py-2.5 px-3">4 bases</div>
-                        <div className="py-2.5 px-3">3 bases</div>
-                        <div className="py-2.5 px-3">2 bases</div>
-                        <div className="py-2.5 px-3">1 base</div>
-                        <div className="py-2.5 px-4 bg-[#1C202B] text-[#D1D4DC] font-semibold">BASE</div>
-                        <div className="py-2.5 px-3">1 base</div>
-                        <div className="py-2.5 px-3">2 bases</div>
-                        <div className="py-2.5 px-3">3 bases</div>
-                        <div className="py-2.5 px-3">4 bases</div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="py-2.5 px-3">1 base</div>
-                        <div className="py-2.5 px-4 bg-[#1C202B] text-[#D1D4DC] font-semibold">BASE</div>
-                        <div className="py-2.5 px-3">1 base</div>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {isActiveChainCorrupt ? (
-                  <div className="p-3">
-                    <ChainIntegrityBanner
-                      context={`Spreads ${canonicalUnderlyingKey}`}
-                      medianStrike={activeChainIntegrity.medianStrike}
-                      spot={displaySpot}
-                      ratio={activeChainIntegrity.ratio}
-                    />
-                  </div>
-                ) : detailedSpreadRows.length === 0 ? (
-                  <div className="py-8 text-[#787B86]">
-                    Sin puntas ni referencias de cierre suficientes en {upperUnderlying} para construir spreads verticales.
-                  </div>
-                ) : (
-                  <VirtualizedRows
-                    scrollRef={spreadScrollRef}
-                    items={spreadLadderEntries}
-                    getKey={(entry) => entry.key}
-                    estimateSize={(_, entry) => (entry.kind === 'row' ? 66 : 22)}
-                    overscan={8}
+
+                  <div
+                    ref={spreadScrollRef}
+                        onClick={event => {
+                          const key = (event.target as HTMLElement).closest<HTMLElement>('[data-spread-key]')?.dataset['spreadKey'];
+                          if (key && spreadMetricByKey.has(key)) choose(key);
+                        }}
+                    className="perf-table-viewport max-h-[64vh] overflow-auto bg-[#0A0A0D] text-center font-mono-num text-[12.5px]"
                   >
-                    {(entry) => {
-                      if (entry.kind === 'marker') {
-                        return (
-                          <div className="relative flex w-full items-center justify-center">
-                            <div
-                              className={
-                                entry.tone === 'spot'
-                                  ? 'absolute inset-x-0 top-0 border-t border-[#EAB308]/80'
-                                  : 'absolute inset-x-0 top-0 border-t border-dashed border-[#6D7282]'
-                              }
-                            />
-                            <span
-                              className={
-                                entry.tone === 'spot'
-                                  ? 'relative -top-2 px-2 py-0.2 rounded-full bg-[#EAB308] text-[#0B0E14] font-mono-num font-extrabold text-[10.5px] shadow'
-                                  : 'relative -top-2 px-2 py-0.2 rounded-full bg-[#1C202B] border border-[#6D7282] text-[#D1D4DC] font-mono-num font-bold text-[10px]'
-                              }
-                            >
-                              {entry.label}
-                            </span>
+                    <div className={SPREAD_MIN_WIDTH_CLASS[spreadViewMode]}>
+                      <div className="sticky top-0 z-20 bg-[#13161F]">
+                        <div className={`${SPREAD_GRID_CLASS[spreadViewMode]} border-b border-[#232733] text-[11px] font-bold uppercase tracking-wider`}>
+                          <div className={`py-2.5 bg-[#2B2819] text-[#EAB308] ${spreadViewMode === 'escalera' ? 'col-span-4' : ''}`}>
+                            CALL
                           </div>
-                        );
-                      }
-                      const row = entry.row;
-                      const isAtmRow =
-                        Number.isFinite(displaySpot) &&
-                        displaySpot > 0 &&
-                        Math.abs(row.strikeNum / displaySpot - 1) <= 0.025;
-                      const callCols =
-                        spreadViewMode === 'pares'
-                          ? [{ metric: row.c1, width: 1 }]
-                          : [
-                              { metric: row.c4, width: 4 },
-                              { metric: row.c3, width: 3 },
-                              { metric: row.c2, width: 2 },
-                              { metric: row.c1, width: 1 },
-                            ];
-                      const putCols =
-                        spreadViewMode === 'pares'
-                          ? [{ metric: row.p1, width: 1 }]
-                          : [
-                              { metric: row.p1, width: 1 },
-                              { metric: row.p2, width: 2 },
-                              { metric: row.p3, width: 3 },
-                              { metric: row.p4, width: 4 },
-                            ];
-
-                      const renderSpreadCell = (cell: SpreadCellMetric | null, key: string) => (
-                        <div key={key} className="py-2 px-1.5">
-                          {cell !== null ? (
-                            <button
-                              type="button"
-                              data-spread-key={`${cell.side}|${String(cell.longStrike)}|${String(cell.shortStrike)}|${String(cell.widthBases)}`}
-                              title={`Long ${cell.longStrike} / Short ${cell.shortStrike} · Débito $${fmtNum(cell.debit, 2)} · R/B ${fmtNum(cell.ratio, 2)}x · BE $${fmtNum(cell.breakeven, 1)} (${fmtPct(cell.beDistPct, 1)}) · Prob ${fmtNum(cell.probBePct, 1)}% · Edge ${fmtPct(cell.edgePct, 1)} (Clic para inspeccionar)`}
-                              className={`w-full rounded-[6px] px-1.5 py-1 flex flex-col items-center gap-0.5 cursor-pointer transition-all hover:bg-[#1E2434] ${
-                                selectedSpreadCell?.longStrike === cell.longStrike &&
-                                selectedSpreadCell?.shortStrike === cell.shortStrike &&
-                                selectedSpreadCell?.side === cell.side
-                                  ? 'ring-1 ring-[#8B7CF6] bg-[#1E1B33]'
-                                  : ''
-                              }`}
-                            >
-                              <div className="inline-flex items-center gap-1">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full font-bold text-[11.5px] ${getSpreadPillColor(
-                                    cell.ratio
-                                  )}`}
-                                >
-                                  {fmtNum(cell.ratio, 2)}x
-                                </span>
-                                {Number.isFinite(cell.bidAskPctOfMid) && (
-                                  <span
-                                    className={`px-1.5 py-0.2 rounded-full border font-mono-num text-[8.5px] font-semibold ${getLiquiditySemaphoreBadgeStyle(cell.liquiditySemaphore)}`}
-                                  >
-                                    ● {fmtNum(cell.bidAskPctOfMid, 0)}%
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[9.5px] font-mono-num text-[#9CA3AF] leading-tight whitespace-nowrap">
-                                Deb {isUsMarket ? 'US$' : '$'}{fmtNum(cell.debit, isUsMarket ? 2 : 1)} · BE {fmtPct(cell.beDistPct, 1)}
-                              </span>
-                              <span
-                                className={`text-[9.5px] font-mono-num leading-tight whitespace-nowrap ${
-                                  Number.isFinite(cell.edgePct)
-                                    ? cell.edgePct >= 0
-                                      ? 'text-[#22C55E]'
-                                      : 'text-[#9CA3AF]'
-                                    : 'text-[#6D7282]'
-                                }`}
-                              >
-                                P:{fmtNum(cell.probBePct, 0)}% · E:{fmtPct(cell.edgePct, 1)}
-                              </span>
-                            </button>
+                          <div className="py-2.5 bg-[#161922] text-[#9CA3AF]" />
+                          <div className={`py-2.5 bg-[#261D30] text-[#C084FC] ${spreadViewMode === 'escalera' ? 'col-span-4' : ''}`}>
+                            PUT
+                          </div>
+                        </div>
+                        <div className={`${SPREAD_GRID_CLASS[spreadViewMode]} border-b border-[#232733] bg-[#13161F] text-[11.5px] font-medium text-[#9CA3AF]`}>
+                          {spreadViewMode === 'escalera' ? (
+                            <>
+                              <div className="py-2.5 px-3">4 bases</div>
+                              <div className="py-2.5 px-3">3 bases</div>
+                              <div className="py-2.5 px-3">2 bases</div>
+                              <div className="py-2.5 px-3">1 base</div>
+                              <div className="py-2.5 px-4 bg-[#1C202B] text-[#D1D4DC] font-semibold">BASE</div>
+                              <div className="py-2.5 px-3">1 base</div>
+                              <div className="py-2.5 px-3">2 bases</div>
+                              <div className="py-2.5 px-3">3 bases</div>
+                              <div className="py-2.5 px-3">4 bases</div>
+                            </>
                           ) : (
-                            <span className="text-[#6D7282] inline-block py-2">—</span>
+                            <>
+                              <div className="py-2.5 px-3">1 base</div>
+                              <div className="py-2.5 px-4 bg-[#1C202B] text-[#D1D4DC] font-semibold">BASE</div>
+                              <div className="py-2.5 px-3">1 base</div>
+                            </>
                           )}
                         </div>
-                      );
-
-                      return (
-                        <div
-                          className={`${SPREAD_GRID_CLASS[spreadViewMode]} items-stretch border-b border-[#1A1E29] ${isAtmRow ? 'bg-[#1B1F2A]' : 'hover:bg-[#161A24]'}`}
-                        >
-                          {callCols.map((c, cIdx) => renderSpreadCell(c.metric, `c-${cIdx}`))}
-
-                          <div className={`flex items-center justify-center py-2.5 px-4 font-bold text-[#FFFFFF] ${isAtmRow ? 'bg-[#2A2F3D]' : 'bg-[#1C202B]'}`}>
-                            {row.base}
-                          </div>
-
-                          {putCols.map((p, pIdx) => renderSpreadCell(p.metric, `p-${pIdx}`))}
+                      </div>
+                      {isActiveChainCorrupt ? (
+                        <div className="p-3">
+                          <ChainIntegrityBanner
+                            context={`Spreads ${canonicalUnderlyingKey}`}
+                            medianStrike={activeChainIntegrity.medianStrike}
+                            spot={displaySpot}
+                            ratio={activeChainIntegrity.ratio}
+                          />
                         </div>
-                      );
-                    }}
-                  </VirtualizedRows>
-                )}
-              </div>
-            </div>
-          </div>
-            </>
-          )}
+                      ) : detailedSpreadRows.length === 0 ? (
+                        <div className="py-8 text-[#787B86]">
+                          {spreadFilter === 'tenencia'
+                            ? 'No hay estructuras con una pata en cartera para este activo y vencimiento.'
+                            : `Sin pares en el rango elegido para ${upperUnderlying}. Revisá las puntas y los precios de cierre.`}
+                        </div>
+                      ) : (
+                        <VirtualizedRows
+                          scrollRef={spreadScrollRef}
+                          items={spreadLadderEntries}
+                          getKey={(entry) => entry.key}
+                          estimateSize={(_, entry) => (entry.kind === 'row' ? 66 : 22)}
+                          overscan={8}
+                        >
+                          {(entry) => {
+                            if (entry.kind === 'marker') {
+                              return (
+                                <div className="relative flex w-full items-center justify-center">
+                                  <div
+                                    className={
+                                      entry.tone === 'spot'
+                                        ? 'absolute inset-x-0 top-0 border-t border-[#EAB308]/80'
+                                        : 'absolute inset-x-0 top-0 border-t border-dashed border-[#6D7282]'
+                                    }
+                                  />
+                                  <span
+                                    className={
+                                      entry.tone === 'spot'
+                                        ? 'relative -top-2 px-2 py-0.2 rounded-full bg-[#EAB308] text-[#0B0E14] font-mono-num font-extrabold text-[10.5px] shadow'
+                                        : 'relative -top-2 px-2 py-0.2 rounded-full bg-[#1C202B] border border-[#6D7282] text-[#D1D4DC] font-mono-num font-bold text-[10px]'
+                                    }
+                                  >
+                                    {entry.label}
+                                  </span>
+                                </div>
+                              );
+                            }
+                            const row = entry.row;
+                            const isAtmRow =
+                              Number.isFinite(displaySpot) &&
+                              displaySpot > 0 &&
+                              Math.abs(row.strikeNum / displaySpot - 1) <= 0.025;
+                            const callCols =
+                              spreadViewMode === 'pares'
+                                ? [{ metric: row.c1, width: 1 }]
+                                : [
+                                    { metric: row.c4, width: 4 },
+                                    { metric: row.c3, width: 3 },
+                                    { metric: row.c2, width: 2 },
+                                    { metric: row.c1, width: 1 },
+                                  ];
+                            const putCols =
+                              spreadViewMode === 'pares'
+                                ? [{ metric: row.p1, width: 1 }]
+                                : [
+                                    { metric: row.p1, width: 1 },
+                                    { metric: row.p2, width: 2 },
+                                    { metric: row.p3, width: 3 },
+                                    { metric: row.p4, width: 4 },
+                                  ];
+
+                            const renderSpreadCell = (cell: SpreadCellMetric | null, key: string) => (
+                              <div key={key} className="py-2 px-1.5">
+                                {cell !== null ? (
+                                  <button
+                                    type="button"
+                                    data-spread-key={`${cell.side}|${String(cell.longStrike)}|${String(cell.shortStrike)}|${String(cell.widthBases)}`}
+                                    title={`Long ${cell.longStrike} / Short ${cell.shortStrike} · Débito $${fmtNum(cell.debit, 2)} · R/B ${fmtNum(cell.ratio, 2)}x · BE $${fmtNum(cell.breakeven, 1)} (${fmtPct(cell.beDistPct, 1)}) · Prob ${fmtNum(cell.probBePct, 1)}% · Edge ${fmtPct(cell.edgePct, 1)} (Clic para inspeccionar)`}
+                                    className={`w-full rounded-[6px] px-1.5 py-1 flex flex-col items-center gap-0.5 cursor-pointer transition-all hover:bg-[#1E2434] ${
+                                            active?.id === `${cell.side}|${cell.longStrike}|${cell.shortStrike}|${cell.widthBases}`
+                                        ? 'ring-1 ring-[#8B7CF6] bg-[#1E1B33]'
+                                        : ''
+                                    }`}
+                                  >
+                                    <div className="inline-flex items-center gap-1">
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full font-bold text-[11.5px] ${getSpreadPillColor(
+                                          cell.ratio
+                                        )}`}
+                                      >
+                                        {fmtNum(cell.ratio, 2)}x
+                                      </span>
+                                      {Number.isFinite(cell.bidAskPctOfMid) && (
+                                        <span
+                                          className={`px-1.5 py-0.2 rounded-full border font-mono-num text-[8.5px] font-semibold ${getLiquiditySemaphoreBadgeStyle(cell.liquiditySemaphore)}`}
+                                        >
+                                          ● {fmtNum(cell.bidAskPctOfMid, 0)}%
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span className="text-[9.5px] font-mono-num text-[#9CA3AF] leading-tight whitespace-nowrap">
+                                      Deb {isUsMarket ? 'US$' : '$'}{fmtNum(cell.debit, isUsMarket ? 2 : 1)} · BE {fmtPct(cell.beDistPct, 1)}
+                                    </span>
+                                    <span
+                                      className={`text-[9.5px] font-mono-num leading-tight whitespace-nowrap ${
+                                        Number.isFinite(cell.edgePct)
+                                          ? cell.edgePct >= 0
+                                            ? 'text-[#22C55E]'
+                                            : 'text-[#9CA3AF]'
+                                          : 'text-[#6D7282]'
+                                      }`}
+                                    >
+                                      P:{fmtNum(cell.probBePct, 0)}% · E:{fmtPct(cell.edgePct, 1)}
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <span className="text-[#6D7282] inline-block py-2">—</span>
+                                )}
+                              </div>
+                            );
+
+                            return (
+                              <div
+                                className={`${SPREAD_GRID_CLASS[spreadViewMode]} items-stretch border-b border-[#1A1E29] ${isAtmRow ? 'bg-[#1B1F2A]' : 'hover:bg-[#161A24]'}`}
+                              >
+                                {callCols.map((c, cIdx) => renderSpreadCell(c.metric, `c-${cIdx}`))}
+
+                                <div className={`flex items-center justify-center py-2.5 px-4 font-bold text-[#FFFFFF] ${isAtmRow ? 'bg-[#2A2F3D]' : 'bg-[#1C202B]'}`}>
+                                  {row.base}
+                                </div>
+
+                                {putCols.map((p, pIdx) => renderSpreadCell(p.metric, `p-${pIdx}`))}
+                              </div>
+                            );
+                          }}
+                        </VirtualizedRows>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            />
         </div>
       )}
 

@@ -1,3 +1,4 @@
+import { CompanyLogoFilters } from './components/common/CompanyLogo';
 import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   Home,
@@ -761,8 +762,10 @@ export default function App() {
         isChartFirstStockDetail ? 'qot-terminal qot-app-chart' : 'min-h-screen'
       } flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]`}
       data-immersive={isChartFirstStockDetail}
+      data-spreads={activePage === 'opciones' && optionsSubView === 'spreads' || undefined}
       data-planning={activePage === 'opciones' && optionsSubView === 'planificacion' || undefined}
     >
+      <CompanyLogoFilters />
       <a href="#qot-main" className="qot-skip-link">Ir al contenido principal</a>
       {/* BARRA SUPERIOR DE MERCADO CON MARQUEE INFINITO (`MarketTickerBar`) */}
       <MarketTickerBar
@@ -813,7 +816,8 @@ export default function App() {
           >
             {/* Cabecera contextual de ruta (oculta en modo Chart-First) */}
             {!isChartFirstStockDetail && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+              <div className={activePage === 'opciones' && optionsSubView === 'spreads'
+                ? 'sr-only' : 'flex flex-wrap items-center justify-between gap-2 pb-1'}>
                 <div>
                   <div className="flex items-center gap-2 text-[11px] font-mono-num text-[var(--text-tertiary)]">
                     <span>Quant Core</span>

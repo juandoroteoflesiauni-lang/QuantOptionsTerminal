@@ -9,6 +9,7 @@
 
 ## Engineer rules
 - Al adaptar una referencia visual, conservá las funciones y el layout de QOT y limitá el tema a colores, selección, bordes y movimiento.
+- Los logos de tickers conservan su silueta, sin marco, fondo ni recorte circular agregado por la interfaz.
 - En el workspace chart-first, el gráfico llena la superficie disponible y las placas de información se superponen sin redimensionarlo.
 - For anything bigger than one file, write a short plan and wait for my OK before you edit. If the work goes wrong, stop and plan again. Don't patch a bad plan.
 - Before you say done, run something that can fail: the tests, the build, or the page in a real browser. Show me the output. If you could not run it, say UNTESTED.

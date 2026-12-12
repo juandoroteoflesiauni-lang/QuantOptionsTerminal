@@ -1,0 +1,14 @@
+/* The square reserves space in lists. Only the issuer's own pixels are visible. */
+.qot-company-logo img { filter: var(--qot-matte, ) var(--qot-ink, ); }
+.qot-company-logo img[data-ink="mono"] { --qot-ink: brightness(0) invert(.94); }
+.qot-company-logo img[data-ink="ink"] { --qot-ink: url(#qot-mark-on-dark); }
+.qot-company-logo img[data-ink="navy"] { --qot-ink: brightness(1.95); }
+:is([data-theme="light"], .qot-selected) .qot-company-logo img[data-ink] { --qot-ink: brightness(1); }
+:is([data-theme="light"], .qot-selected) .qot-company-logo img[data-ink="mono"] { --qot-ink: brightness(0) invert(.1); }
+:is([data-theme="light"], .qot-selected) .qot-company-logo img[data-ink="reverse"] { --qot-ink: url(#qot-mark-on-light); }
+
+/* The scrolling tape keeps its dark cells in both themes. */
+.qot-market-header .qot-company-logo img[data-ink="mono"] { --qot-ink: brightness(0) invert(.94); }
+.qot-market-header .qot-company-logo img[data-ink="ink"] { --qot-ink: url(#qot-mark-on-dark); }
+.qot-market-header .qot-company-logo img[data-ink="reverse"] { --qot-ink: brightness(1); }
+.qot-market-header .qot-company-logo img[data-ink="navy"] { --qot-ink: brightness(1.95); }

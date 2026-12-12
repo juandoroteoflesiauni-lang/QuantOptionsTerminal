@@ -1,0 +1,89 @@
+{
+  "swatches": {
+    "AR:GFGC5000AB": {
+      "ffffff": 0,
+      "fa6400": 1
+    },
+    "AR:CEPU": {
+      "f0f3fa": 0,
+      "1f4fa3": 1
+    },
+    "US:AAPL": {
+      "ffffff": 0,
+      "0d0d0d": 1
+    },
+    "US:YPF": {
+      "0070b8": 0,
+      "ffffff": 1
+    },
+    "AR:LOMA": {
+      "e20613": 0,
+      "ffffff": 1
+    },
+    "AR:ALUA": {
+      "8e9090": 0,
+      "ffffff": 1
+    },
+    "AR:AGRO": {
+      "fdba2d": 0,
+      "feffff": 1
+    },
+    "US:VIST": {
+      "6848d9": 0,
+      "ffffff": 1
+    },
+    "US:IWM": {
+      "50cd00": 0,
+      "000000": 1
+    },
+    "US:NBIS": {
+      "e1ff4f": 0,
+      "052b42": 1
+    },
+    "US:HIMS": {
+      "e5dacf": 0,
+      "000000": 1
+    },
+    "US:FCX": {
+      "000000": 0,
+      "4eade3": 1
+    },
+    "US:WULF": {
+      "191f2f": 0,
+      "e4e2eb": 1
+    },
+    "US:AI": {
+      "ffffffff": 0,
+      "00000000": 1
+    },
+    "US:PATH": {
+      "fa440eff": 0,
+      "00000000": 1
+    },
+    "AR:PAMP": {
+      "00a7f3": 0,
+      "003399": 1
+    },
+    "AR:HARG": {
+      "f2353b": 0,
+      "000000": 1
+    }
+  },
+  "native": [
+    "US:MSFT",
+    "US:GOOGL",
+    "US:NVDA",
+    "US:SBUX",
+    "US:SPY",
+    "US:TSLA"
+  ],
+  "inline": [
+    "MEP",
+    "I:VIX",
+    "EMBI"
+  ],
+  "monograms": {
+    "US:UNLISTED": "UNL",
+    "PANEL LÍDER": "MRV"
+  }
+}
