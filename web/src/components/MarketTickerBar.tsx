@@ -8,7 +8,7 @@ import {
   Moon,
   HelpCircle,
 } from 'lucide-react';
-import { subscribeLiveTickerUpdates, useLiveMarketStatus, type LiveTickerUpdate } from '../data/liveRuntimeBridge';
+import { subscribeLiveTickerUpdates, type LiveTickerUpdate } from '../data/liveRuntimeBridge';
 import {
   formatExtendedSessionBadge,
   getAtomicMarketQuote,
@@ -18,10 +18,10 @@ import {
   subscribeMarketLiveFx,
   tickFlashClass,
   useMarketStreamConnection,
-  useMarketStreamClock,
   type LiveUsSessionPhase,
   type MarketLiveQuote,
 } from '../api/useMarketLiveStream';
+import { formatMarketTime, nysePhaseAt } from '../presentation/marketTime';
 import { CompanyLogo } from './common/CompanyLogo';
 import { useFeedsBadgeSummary } from '../data/feedsHealthStore';
 import {
@@ -46,11 +46,11 @@ export type TickerCategory =
   | 'TOP_LOSER'
   | 'RISK_ON_FX';
 
-export type MarketSessionState = 'Abierto' | 'Pre-Market' | 'After-Hours' | 'Cerrado' | 'Feriado';
-
 export interface TickerItem {
   id: string;
   symbol: string;
+  market: 'AR' | 'US' | null;
+  providerSymbol?: string;
   displayName: string;
   category: TickerCategory;
   categoryTag?: string;
@@ -67,8 +67,6 @@ export interface TickerItem {
 export interface MarketTickerBarProps {
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
-  marketStatus?: MarketSessionState;
-  onCycleMarketStatus?: () => void;
   onSelectTicker?: (symbol: string) => void;
   onOpenCommandPalette?: () => void;
   onOpenAlerts?: () => void;
@@ -78,30 +76,34 @@ export interface MarketTickerBarProps {
   onOpenShortcuts?: () => void;
   marqueeDurationSeconds?: number;
   liveFeedEnabled?: boolean;
+  chartActive?: boolean;
 }
 
 /* ============================================================================
    2. CATÁLOGO BASE DEL MARQUEE (VALORES INICIALES EN NaN HASTA CARGAR FEED REAL)
    ============================================================================ */
 const INITIAL_TICKER_ITEMS: TickerItem[] = [
-  { id: 'SPY', symbol: 'SPY', displayName: 'S&P 500 ETF', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'QQQ', symbol: 'QQQ', displayName: 'Nasdaq 100', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'IWM', symbol: 'IWM', displayName: 'Russell 2000', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'DIA', symbol: 'DIA', displayName: 'Dow Jones ETF', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'VIX', symbol: 'VIX', displayName: 'Volatilidad 30d', category: 'VOLATILITY_YIELD', price: Number.NaN, changePct: Number.NaN, decimals: 2 },
-  { id: 'SUPV', symbol: 'SUPV', displayName: 'Banco Supervielle', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'GGAL', symbol: 'GGAL', displayName: 'Grupo Galicia', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'YPFD', symbol: 'YPFD', displayName: 'YPF S.A.', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'PAMP', symbol: 'PAMP', displayName: 'Pampa Energía', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'BMA', symbol: 'BMA', displayName: 'Banco Macro', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'NVDA', symbol: 'NVDA', displayName: 'NVIDIA Corp.', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'AAPL', symbol: 'AAPL', displayName: 'Apple Inc.', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'TXAR', symbol: 'TXAR', displayName: 'Ternium Argentina', category: 'TOP_LOSER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
-  { id: 'MEP', symbol: 'Dólar MEP', displayName: 'AL30 Implicito', category: 'RISK_ON_FX', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$ ' },
-  { id: 'CCL', symbol: 'Dólar CCL', displayName: 'Mediana ADRs/Bonos', category: 'RISK_ON_FX', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$ ' },
-  { id: 'EMBI', symbol: 'Riesgo País', displayName: 'EMBI+ AR', category: 'RISK_ON_FX', price: Number.NaN, changePct: Number.NaN, decimals: 0, suffix: ' pb' },
+  { id: 'SPY', market: 'US', symbol: 'SPY', displayName: 'S&P 500 ETF', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'QQQ', market: 'US', symbol: 'QQQ', displayName: 'Nasdaq 100', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'IWM', market: 'US', symbol: 'IWM', displayName: 'Russell 2000', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'DIA', market: 'US', symbol: 'DIA', displayName: 'Dow Jones ETF', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'VIX', market: 'US', providerSymbol: 'I:VIX', symbol: 'VIX', displayName: 'Volatilidad 30d', category: 'VOLATILITY_YIELD', price: Number.NaN, changePct: Number.NaN, decimals: 2 },
+  { id: 'SUPV', market: 'AR', symbol: 'SUPV', displayName: 'Banco Supervielle', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'GGAL', market: 'AR', symbol: 'GGAL', displayName: 'Grupo Galicia', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'YPFD', market: 'AR', symbol: 'YPFD', displayName: 'YPF S.A.', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'PAMP', market: 'AR', symbol: 'PAMP', displayName: 'Pampa Energía', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'BMA', market: 'AR', symbol: 'BMA', displayName: 'Banco Macro', category: 'TOP_GAINER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'NVDA', market: 'US', symbol: 'NVDA', displayName: 'NVIDIA Corp.', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'AAPL', market: 'US', symbol: 'AAPL', displayName: 'Apple Inc.', category: 'MACRO_ETF', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'TXAR', market: 'AR', symbol: 'TXAR', displayName: 'Ternium Argentina', category: 'TOP_LOSER', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$' },
+  { id: 'MEP', market: null, symbol: 'Dólar MEP', displayName: 'AL30 Implicito', category: 'RISK_ON_FX', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$ ' },
+  { id: 'CCL', market: null, symbol: 'Dólar CCL', displayName: 'Mediana ADRs/Bonos', category: 'RISK_ON_FX', price: Number.NaN, changePct: Number.NaN, decimals: 2, prefix: '$ ' },
+  { id: 'EMBI', market: null, symbol: 'Riesgo País', displayName: 'EMBI+ AR', category: 'RISK_ON_FX', price: Number.NaN, changePct: Number.NaN, decimals: 0, suffix: ' pb' },
 ];
 
+const TICKER_QUOTE_KEYS = INITIAL_TICKER_ITEMS.flatMap((item) =>
+  item.market === null ? [] : [item.market + ':' + (item.providerSymbol ?? item.symbol)],
+);
 const TICKER_ORDER_IDS: readonly string[] = INITIAL_TICKER_ITEMS.map((item) => item.id);
 
 /* ============================================================================
@@ -226,20 +228,19 @@ const MemoizedTickerChip: React.FC<TickerChipProps> = memo(({ tickerId, onSelect
   const isPositive = Number.isFinite(item.changePct) && item.changePct > 0;
   const isNegative = Number.isFinite(item.changePct) && item.changePct < 0;
   const extendedBadge = formatExtendedSessionBadge(item.sessionPhase);
-  const hasExtendedSession = ['SPY', 'QQQ', 'IWM', 'DIA', 'VIX', 'NVDA', 'AAPL'].includes(item.id);
-
-  const clickableSymbol = ['GGAL', 'SUPV', 'TXAR', 'YPFD', 'PAMP', 'BMA'].includes(item.symbol)
-    ? item.symbol
-    : 'GGAL';
+  const hasExtendedSession = item.market === 'US';
+  const selectionKey = item.market === null ? null : item.market + ':' + (item.providerSymbol ?? item.symbol);
 
   return (
     <button
       type="button"
-      onClick={() => onSelectTicker?.(clickableSymbol)}
-      title={`${item.symbol} (${item.displayName}) — Click para inspeccionar`}
-      className="group inline-flex items-center gap-2 px-2.5 h-[30px] rounded-[8px] bg-[#131722] hover:bg-[#1A1F2C] border border-[#2A2E3D] hover:border-[#3D4358] shrink-0 cursor-pointer select-none"
+      data-symbol-key={selectionKey ?? undefined}
+      disabled={selectionKey === null}
+      onClick={selectionKey === null ? undefined : () => onSelectTicker?.(selectionKey)}
+      title={selectionKey === null ? item.displayName : `${item.symbol} (${item.displayName}) — Abrir gráfico`}
+      className="group inline-flex items-center gap-2 px-2.5 h-[30px] rounded-[8px] bg-[#131722] hover:bg-[#1A1F2C] border border-[#2A2E3D] hover:border-[#3D4358] shrink-0 cursor-pointer disabled:cursor-default select-none"
     >
-      <CompanyLogo ticker={item.id} name={item.displayName} size="sm" />
+      <CompanyLogo ticker={selectionKey ?? item.id} name={item.displayName} size="sm" />
 
       <span className="text-[11.5px] font-semibold text-[#8A8F9E] group-hover:text-[#D1D4DC] transition-colors whitespace-nowrap">
         {item.symbol}
@@ -345,138 +346,68 @@ function quoteToTickerUpdate(
   };
 }
 
-const MarketSessionStatusPill: React.FC<{
-  readonly marketStatus: MarketSessionState;
-  readonly onCycleMarketStatus?: () => void;
-}> = memo(({ marketStatus, onCycleMarketStatus }) => {
-  const { feedStatus } = useLiveMarketStatus();
-  const meta = useMarketStreamClock();
-  const streamIsFresh = meta.isFresh;
-  const liveClock = meta.clock ?? '--:--:--';
-  const feedTag = streamIsFresh
-    ? meta.arSourceMode === 'LIVE_BMB'
-      ? 'EN VIVO · BMB'
-      : meta.arSourceMode === 'LIVE_IOL'
-        ? 'EN VIVO · IOL'
-        : `EN VIVO · ${meta.transport ?? 'WS'}`
-    : feedStatus === 'LIVE'
-      ? 'EN VIVO'
-      : feedStatus === 'EOD_CIERRE'
-      ? 'EOD CIERRE'
-      : feedStatus === 'DIFERIDO_20M'
-      ? 'DIFERIDO 20M'
-      : feedStatus === 'PARTIAL'
-      ? 'PARCIAL'
-      : meta.status === 'CONNECTING' || meta.status === 'RECONNECTING'
-        ? 'CONECTANDO ...'
-        : 'SIN FEED';
+const NYSE_PHASES = {
+  PRE_MARKET: { label: 'Premarket', color: 'var(--qot-alert)' },
+  RTH: { label: 'Abierto', color: 'var(--qot-price-up)' },
+  AFTER_HOURS: { label: 'After hours', color: 'var(--qot-gamma-pos)' },
+  CLOSED: { label: 'Cerrado', color: 'var(--qot-muted)' },
+  UNKNOWN: { label: 'Calendario sin cobertura', color: 'var(--qot-missing)' },
+} as const;
 
-  const isOpen = marketStatus === 'Abierto' && feedStatus === 'LIVE';
-  const isExtended =
-    marketStatus === 'Pre-Market' ||
-    marketStatus === 'After-Hours' ||
-    feedStatus === 'EOD_CIERRE' ||
-    feedStatus === 'DIFERIDO_20M' ||
-    feedStatus === 'PARTIAL';
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={onCycleMarketStatus}
-        aria-label="Cambiar sesión de mercado"
-        title="Cambiar sesión de mercado"
-        data-session-tone={isOpen ? 'live' : isExtended ? 'delayed' : 'unavailable'}
-        className={`inline-flex items-center gap-2 px-3 h-[30px] rounded-full border text-[11.5px] font-mono-num font-semibold cursor-pointer ${
-          isOpen
-            ? 'bg-[#0D221E] text-[#22C55E] border-[#164E3F] hover:border-[#22C55E]/60'
-            : isExtended
-            ? 'bg-[#281E0E] text-[#F5B544] border-[#59411A]'
-            : 'bg-[#1A1318] text-[#F23645] border-[#4A2229]'
-        }`}
-      >
-        <span className="relative flex h-2 w-2">
-          {isOpen && (
-            <span className="absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-20" />
-          )}
-          <span
-            className={`relative inline-flex rounded-full h-2 w-2 ${
-              isOpen ? 'bg-[#22C55E]' : isExtended ? 'bg-[#F5B544]' : 'bg-[#F23645]'
-            }`}
-          />
-        </span>
-        <span className="qot-session-label tracking-tight whitespace-nowrap">
-          NYSE / BYMA: {marketStatus} · {feedTag}
-          {streamIsFresh && (
-            <>
-              {' · '}{liveClock}{' · '}
-              <span className="inline-block w-[4ch] tabular-nums">{meta.ticksPerSecond}</span>
-              {' ticks/s'}
-            </>
-          )}
-        </span>
-      </button>
-
-      {streamIsFresh && (
-        <span className="hidden lg:inline-flex items-center gap-1 rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-2 py-0.5 font-mono-num text-[10px] font-semibold text-[#22C55E]">
-          ● Tiempo real {liveClock}
-        </span>
-      )}
-    </>
-  );
-});
-
-MarketSessionStatusPill.displayName = 'MarketSessionStatusPill';
-
-/* ============================================================================
-   7. COMPONENTE PRINCIPAL: `MarketTickerBar`
-   Layout: [Extremo Izquierdo Fijo] + [Marquee Central Infinito] + [Extremo Derecho Fijo]
-   ============================================================================ */
-const FeedsHealthTriggerButton = memo(function FeedsHealthTriggerButton({
+const NyseClock = memo(function NyseClock({
   open, onOpen,
 }: { readonly open: boolean; readonly onOpen: () => void }) {
-  const feedsSummary = useFeedsBadgeSummary();
-  const feedsLabel =
-    feedsSummary.totalProviders === null
-      ? 'Feeds: —'
-      : (feedsSummary.activeCount ?? 0) > 0
-        ? `Feeds: ${String(feedsSummary.activeCount)}/${String(feedsSummary.totalProviders)} Activos`
-        : `Feeds: ${String(feedsSummary.configuredCount)}/${String(feedsSummary.totalProviders)} Armados`;
-  const feedsBadgeTone =
-    feedsSummary.totalProviders === null
-      ? { bg: 'bg-[#131722]', text: 'text-[#787B86]', border: 'border-[#2A2E3D]' }
-      : (feedsSummary.activeCount ?? 0) > 0
-        ? { bg: 'bg-[#0D221E]', text: 'text-[#22C55E]', border: 'border-[#164E3F]' }
-        : (feedsSummary.configuredCount ?? 0) > 0
-          ? { bg: 'bg-[#281E0E]', text: 'text-[#F5B544]', border: 'border-[#59411A]' }
-          : { bg: 'bg-[#1A1318]', text: 'text-[#F23645]', border: 'border-[#4A2229]' };
-
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1_000));
+  const { pulseFresh } = useFeedsBadgeSummary();
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const sync = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const ms = Date.now();
+      setNow(Math.floor(ms / 1_000));
+      timer = setTimeout(sync, 60_000 - ms % 60_000);
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, []);
+  const phase = nysePhaseAt(now);
+  const { color, label } = NYSE_PHASES[phase];
+  const time = formatMarketTime(now).slice(0, 5);
+  const summary = `NYSE · ${time} ET · ${label}`;
   return (
-        <button
-          type="button"
-          onClick={onOpen}
-          {...FEEDS_PREFETCH_HANDLERS}
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          aria-label="Salud de feeds"
-          title="Monitor unificado de salud, latencia y ticks de proveedores"
-          className={`qot-market-feeds inline-flex h-[26px] w-[125px] items-center gap-1.5 rounded-full border px-2.5 font-mono-num text-[10.5px] font-semibold transition-colors cursor-pointer ${feedsBadgeTone.bg} ${feedsBadgeTone.text} ${feedsBadgeTone.border} hover:brightness-110`}
-        >
-          <span
-            className={`inline-flex h-1.5 w-1.5 shrink-0 rounded-full ${
-              feedsSummary.socketStatus === 'LIVE' ? 'bg-current' : 'bg-[#787B86]'
-            }`}
-          />
-          {feedsLabel}
-        </button>
+    <button
+      type="button"
+      onClick={onOpen}
+      {...FEEDS_PREFETCH_HANDLERS}
+      aria-expanded={open}
+      aria-haspopup="dialog"
+      aria-label="Salud de feeds"
+      aria-description={summary + (pulseFresh ? '' : ' · Telemetría sin confirmar')}
+      title={summary + ' · Ver salud de feeds'}
+      data-session-tone={phase}
+      style={{ color, backgroundColor: 'color-mix(in srgb, currentColor 7%, var(--qot-bg))' }}
+      className="inline-flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 font-mono-num text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer"
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+      NYSE · {time} ET
+    </button>
   );
 });
 
-export const MarketTickerBar = memo(function MarketTickerBar({
+// Keep the shared stream connected while removing the global UI and its ticker subscriptions.
+export const MarketTickerBar = memo(function MarketTickerBar(props: MarketTickerBarProps) {
+  useMarketStreamConnection(props.liveFeedEnabled ?? true);
+  return props.chartActive ? null : <MarketHeader {...props} />;
+});
+
+const MarketHeader = memo(function MarketHeader({
   sidebarCollapsed = false,
   onToggleSidebar,
-  marketStatus = 'Abierto',
-  onCycleMarketStatus,
   onSelectTicker,
   onOpenCommandPalette,
   onOpenAlerts,
@@ -487,7 +418,6 @@ export const MarketTickerBar = memo(function MarketTickerBar({
   marqueeDurationSeconds = 48,
   liveFeedEnabled = true,
 }: MarketTickerBarProps) {
-  useMarketStreamConnection(liveFeedEnabled);
   const [feedsDrawerOpen, setFeedsDrawerOpen] = useState(false);
   const [feedsDrawerEverOpened, setFeedsDrawerEverOpened] = useState(false);
   const openFeedsDrawer = useCallback(() => {
@@ -498,10 +428,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
 
   useEffect(() => {
     if (!liveFeedEnabled) return;
-    setVisibleMarketSymbols([
-      'US:SPY', 'US:QQQ', 'US:IWM', 'US:DIA', 'US:NVDA', 'US:AAPL', 'US:I:VIX',
-      'AR:GGAL', 'AR:SUPV', 'AR:TXAR', 'AR:YPFD', 'AR:PAMP', 'AR:BMA',
-    ], 'ticker-bar');
+    setVisibleMarketSymbols(TICKER_QUOTE_KEYS, 'ticker-bar');
     return () => setVisibleMarketSymbols([], 'ticker-bar');
   }, [liveFeedEnabled]);
 
@@ -521,12 +448,8 @@ export const MarketTickerBar = memo(function MarketTickerBar({
       );
     };
 
-    for (const symbol of ['SPY', 'QQQ', 'IWM', 'DIA', 'NVDA', 'AAPL']) {
-      bindSymbol(symbol, 'US', symbol);
-    }
-    bindSymbol('VIX', 'US', 'I:VIX');
-    for (const symbol of ['GGAL', 'SUPV', 'TXAR', 'YPFD', 'PAMP', 'BMA']) {
-      bindSymbol(symbol, 'AR', symbol);
+    for (const item of INITIAL_TICKER_ITEMS) {
+      if (item.market !== null) bindSymbol(item.id, item.market, item.providerSymbol ?? item.symbol);
     }
 
     const publishFxFromMeta = (): void => {
@@ -564,7 +487,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
 
   return (
     <>
-      <header className="qot-market-header sticky top-0 z-40 h-[50px] w-full bg-[#0B0E14] border-b border-[#1E222D] px-3 flex items-center justify-between gap-3 select-none">
+      <header className="qot-market-header sticky top-0 z-40 h-[50px] w-full bg-[#0B0E14] border-b border-[#1E222D] px-1 sm:px-3 flex items-center justify-between gap-1 sm:gap-3 select-none">
       {/* =====================================================================
           A) EXTREMO IZQUIERDO FIJO: Colapsar Sidebar + Badge Estado de Mercado
           ===================================================================== */}
@@ -574,7 +497,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
             type="button"
             onClick={onToggleSidebar}
             title="Colapsar / Expandir barra lateral ([)"
-          aria-label={sidebarCollapsed ? "Expandir navegación" : "Colapsar navegación"}
+            aria-label={sidebarCollapsed ? "Expandir navegación" : "Colapsar navegación"}
             aria-expanded={!sidebarCollapsed}
             className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center text-[#787B86] hover:text-[#D1D4DC] hover:bg-[#131722] border border-transparent hover:border-[#2A2E3D] transition-colors cursor-pointer"
           >
@@ -586,13 +509,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
           </button>
         )}
 
-        {/* Badge de Estado de Mercado con LED circular pulsante */}
-        <MarketSessionStatusPill
-          marketStatus={marketStatus}
-          onCycleMarketStatus={onCycleMarketStatus}
-        />
-
-        <FeedsHealthTriggerButton open={feedsDrawerOpen} onOpen={openFeedsDrawer} />
+        <NyseClock open={feedsDrawerOpen} onOpen={openFeedsDrawer} />
 
         {/* Separador vertical sutil */}
         <div className="h-5 w-[1px] bg-[#1E222D] ml-0.5 hidden sm:block" />
@@ -624,7 +541,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
           <span className="hidden md:inline font-medium text-[#9CA3AF]">
             Buscar o ir...
           </span>
-          <kbd className="px-1.5 py-0.5 rounded-[5px] text-[10px] font-mono-num font-semibold bg-[#1A1F2C] text-[#D1D4DC] border border-[#2A2E3D]">
+          <kbd className="hidden sm:inline px-1.5 py-0.5 rounded-[5px] text-[10px] font-mono-num font-semibold bg-[#1A1F2C] text-[#D1D4DC] border border-[#2A2E3D]">
             Ctrl K
           </kbd>
         </button>
@@ -674,7 +591,7 @@ export const MarketTickerBar = memo(function MarketTickerBar({
         <button
           type="button"
           title="Perfil Institucional: Quant Macro Desk (QM)"
-          className="qot-avatar w-[30px] h-[30px] rounded-full bg-[#241F48] border border-[#8B7CF6] inline-flex items-center justify-center text-[11px] font-bold text-[#F3F3F9] hover:brightness-110 transition-all cursor-pointer shrink-0"
+          className="qot-avatar w-[30px] h-[30px] rounded-full bg-[#241F48] border border-[#8B7CF6] hidden sm:inline-flex items-center justify-center text-[11px] font-bold text-[#F3F3F9] hover:brightness-110 transition-all cursor-pointer shrink-0"
         >
           QM
         </button>

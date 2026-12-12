@@ -4,50 +4,41 @@
       "width": 1280,
       "height": 800,
       "deviceScaleFactor": 1,
-      "marketHeader": 44,
-      "rail": 56,
-      "chartWidth": 1224,
-      "chartHeight": 756
+      "chartWidth": 1280,
+      "chartHeight": 800
     },
     {
       "width": 1440,
       "height": 900,
       "deviceScaleFactor": 1,
-      "marketHeader": 44,
-      "rail": 56,
-      "chartWidth": 1384,
-      "chartHeight": 856
+      "chartWidth": 1440,
+      "chartHeight": 900
     },
     {
       "width": 1920,
       "height": 1080,
       "deviceScaleFactor": 1,
-      "marketHeader": 44,
-      "rail": 56,
-      "chartWidth": 1864,
-      "chartHeight": 1036
+      "chartWidth": 1920,
+      "chartHeight": 1080
     },
     {
       "width": 720,
       "height": 450,
       "deviceScaleFactor": 2,
-      "marketHeader": 44,
-      "rail": 56,
-      "chartWidth": 664,
-      "chartHeight": 406
+      "chartWidth": 720,
+      "chartHeight": 450
     },
     {
       "width": 390,
       "height": 844,
       "deviceScaleFactor": 1,
-      "marketHeader": 44,
-      "rail": 42,
-      "chartWidth": 348,
-      "chartHeight": 800
+      "chartWidth": 390,
+      "chartHeight": 844
     }
   ],
   "asOfUtcSec": 1779824700,
   "utcTime": "19:45:00 UTC",
+  "marketTime": "15:45:00 ET",
   "daily": [
     {
       "time": 1767618000,

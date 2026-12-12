@@ -2,6 +2,7 @@ import React, { memo, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { fmtNum } from '../../../data/marketData';
 import { FX_EASE, Market, MapMode, Sized, isUsOptionsTicker, money, pct } from '../engine';
+import { parseCapital } from '../planningDraft';
 import { AnimatedNumber } from './AnimatedNumber';
 
 export const BUDGETS_ARS = [50_000, 100_000, 250_000, 500_000];
@@ -9,9 +10,9 @@ export const BUDGETS_USD = [500, 1_000, 2_500, 5_000, 10_000];
 export const BUDGETS = BUDGETS_ARS;
 export type RoleKey = 'seguido' | 'medio' | 'grande';
 export const ROLES: { key: RoleKey; label: string }[] = [
-  { key: 'seguido', label: 'Más seguido' },
-  { key: 'medio', label: 'Al medio' },
-  { key: 'grande', label: 'Más grande' },
+  { key: 'seguido', label: 'Mayor probabilidad' },
+  { key: 'medio', label: 'Equilibrada' },
+  { key: 'grande', label: 'Mayor resultado' },
 ];
 
 function semaphorePillClass(sem: string): string {
@@ -45,6 +46,7 @@ export const StrategyCards: React.FC<{
   mkt: Market;
   mode: MapMode;
   ready: boolean;
+  estimated: boolean;
   three: Partial<Record<RoleKey, Sized>>;
   sized: Sized[];
   selectedId: string | null;
@@ -52,11 +54,11 @@ export const StrategyCards: React.FC<{
   budget: number;
   isCustom: boolean;
   onBudget: (b: number, custom: boolean) => void;
-}> = memo(({ mkt, mode, ready, three, sized, selectedId, onSelect, budget, isCustom, onBudget }) => {
+}> = memo(({ mkt, mode, ready, estimated, three, sized, selectedId, onSelect, budget, isCustom, onBudget }) => {
   const [expanded, setExpanded] = useState(false);
   const [sortBy, setSortBy] = useState<'chance' | 'ganancia'>('chance');
   const [visible, setVisible] = useState(10);
-  const [customText, setCustomText] = useState('');
+  const [customText, setCustomText] = useState(isCustom && Number.isFinite(budget) ? String(budget) : '');
 
   const isUs = isUsOptionsTicker(mkt.ticker, mkt.market);
   const currencyPrefix: 'US$' | '$' = isUs ? 'US$' : '$';
@@ -68,12 +70,12 @@ export const StrategyCards: React.FC<{
     [sized, sortBy]
   );
   const picks = ROLES.map((r) => ({ ...r, s: three[r.key] })).filter((p): p is typeof p & { s: Sized } => !!p.s);
-  const gainHeader = mode === 'rango' ? 'Ganás adentro' : mode === 'mueve' ? 'Ganás si se va' : 'Ganás ahí';
+  const gainHeader = mode === 'rango' ? 'En rango' : mode === 'mueve' ? 'Si se mueve' : 'Resultado';
 
   return (
-    <div className="rounded-[14px] bg-[var(--fx-panel)] border border-[var(--fx-line)] p-5 flex flex-col gap-4">
+    <div className="plan-proposals rounded-[14px] bg-[var(--fx-panel)] border border-[var(--fx-line)] p-5 flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[16px] font-extrabold tracking-tight text-white">Tres maneras de jugarla</h3>
+        <h3 className="text-[16px] font-extrabold tracking-tight text-white">Propuestas</h3>
         <span className="px-2 py-0.5 rounded-full bg-[#161A25] border border-[#232733] font-mono-num text-[10.5px] text-[#9CA3AF]">
           {isUs ? 'USD · 100 acc/lote' : 'ARS · 100 acc/lote'}
         </span>
@@ -81,7 +83,7 @@ export const StrategyCards: React.FC<{
 
       {/* Capital disponible */}
       <div className="flex flex-wrap items-center gap-1">
-        <span className="text-[12.5px] text-[#9CA3AF] mr-1">Ponés hasta</span>
+        <span className="text-[12.5px] text-[#9CA3AF] mr-1">Capital</span>
         {activeBudgets.map((b) => (
           <Pill key={b} on={!isCustom && budget === b} layoutId="sc-budget" onClick={() => onBudget(b, false)}>
             {isUs ? `US$${fmtNum(b, 0)}` : `$${fmtNum(b / 1000, 0)} mil`}
@@ -90,24 +92,26 @@ export const StrategyCards: React.FC<{
         <input
           value={isCustom ? customText : ''}
           onFocus={() => {
-            setCustomText(String(budget));
+            if (!isCustom) setCustomText(String(budget));
             onBudget(budget, true);
           }}
           onChange={(e) => {
             setCustomText(e.target.value);
-            const v = Number(e.target.value.replace(/\D/g, ''));
-            if (v >= minCustomBudget) onBudget(v, true);
+            onBudget(parseCapital(e.target.value, minCustomBudget), true);
           }}
-          placeholder="otro"
+          aria-invalid={!Number.isFinite(budget)} aria-label="Capital personalizado" inputMode="numeric"
+          placeholder="Otro"
           className={`ml-1 w-[76px] px-2.5 py-1.5 rounded-[10px] bg-[var(--fx-base-2)] border font-mono-num text-[12.5px] text-white outline-none transition-colors ${
             isCustom ? 'border-[var(--fx-line-strong)]' : 'border-[var(--fx-line)]'
           }`}
         />
       </div>
 
-      {!ready ? (
+      {!Number.isFinite(budget) ? (
+        <p role="alert">Ingresá un capital entero de al menos {currencyPrefix}{fmtNum(minCustomBudget, 0)}.</p>
+      ) : !ready ? (
         <p className="text-[13px] text-[#9CA3AF] py-6 text-center">
-          Marcá en el mapa a dónde va {mkt.ticker} y acá aparecen tres maneras de jugarla.
+          Marcá un objetivo para {mkt.ticker} en el mapa para comparar propuestas.
         </p>
       ) : picks.length === 0 ? (
         <p className="text-[13px] text-[#9CA3AF] py-6 text-center">
@@ -118,17 +122,17 @@ export const StrategyCards: React.FC<{
         <>
           <div>
             <div className="grid grid-cols-[1fr_124px_56px_104px] gap-3 px-3 pb-2 text-[11px] font-semibold text-[#787B86]">
-              <span>Manera</span>
+              <span>Perfil</span>
               <span className="text-right whitespace-nowrap">{gainHeader}</span>
-              <span className="text-right">Chance</span>
-              <span className="text-right">Arriesgás</span>
+              <span className="text-right">Prob. ATM</span>
+              <span className="text-right">{estimated ? 'Riesgo est.' : 'Riesgo'}</span>
             </div>
             <div className="space-y-1">
               {picks.map((p) => {
                 const on = selectedId === p.key || selectedId === p.s.ev.strategy.id;
                 return (
                   <motion.button
-                    key={p.key}
+                    key={p.key} data-testid="planning-proposal" aria-pressed={on}
                     type="button"
                     layout
                     onClick={() => onSelect(p.key)}
@@ -170,19 +174,17 @@ export const StrategyCards: React.FC<{
           </div>
 
           <div className="text-[12.5px] leading-relaxed text-[#9CA3AF] space-y-1">
+            {estimated && <p>El riesgo antes del vencimiento es una estimación. La pérdida podría superar el capital elegido.</p>}
+            <p>Las propuestas usan VI ATM. La posición usa la volatilidad de sus patas.</p>
             <p>
-              De <strong className="font-mono-num text-white">{sized.length}</strong> que sirven, estos{' '}
-              {picks.length === 3 ? 'tres' : picks.length}. La chance es la de las primas, no un pronóstico.
-            </p>
-            <p>
-              Con lo que se movió {mkt.ticker} desde 2021, habrían ganado{' '}
+              Con volatilidad histórica de {mkt.ticker} ·{' '}
               {picks.map((p, i) => (
                 <React.Fragment key={p.key}>
-                  <strong className="font-mono-num text-white">{Math.round(p.s.ev.popHist * 100)}</strong>
+                  <strong className="font-mono-num text-white">{Number.isFinite(p.s.ev.popHist) ? pct(p.s.ev.popHist) : '—'}</strong>
                   {i < picks.length - 2 ? ', ' : i === picks.length - 2 ? ' y ' : ''}
                 </React.Fragment>
               ))}{' '}
-              de cada 100.
+
             </p>
           </div>
 
@@ -195,7 +197,7 @@ export const StrategyCards: React.FC<{
               }}
               className="px-3.5 py-1.5 rounded-[10px] bg-white/[0.07] hover:bg-white/[0.12] text-[12.5px] font-bold text-white cursor-pointer transition-colors"
             >
-              {expanded ? 'Volver a las tres' : `Ver las ${sized.length}`}
+              {expanded ? 'Cerrar lista' : `Ver todas (${sized.length})`}
             </button>
             <AnimatePresence>
               {expanded && (

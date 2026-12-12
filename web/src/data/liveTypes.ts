@@ -749,7 +749,26 @@ export interface RelativeStrengthAndCatalystsDto {
   readonly blockReason: string;
 }
 
+// Both markets classify snapshot references, without a tape of individual fills.
+export interface OptionAggressionDto {
+  readonly askPct: number;
+  readonly bidPct: number;
+  readonly neutralPct: number;
+  readonly netBiasPct: number;
+  readonly direction: 'COMPRADOR' | 'VENDEDOR' | 'EQUILIBRADO';
+  readonly label: string;
+  readonly totalNotional: number;
+  readonly classifiedContracts: number;
+  readonly method: 'LEE_READY_BBO' | 'TICK_VARIATION_EOD';
+}
+
 export interface SignedOptionsOrderFlowDto {
+  readonly agresionTicks?: OptionAggressionDto | null;
+  readonly byStrikeFlow?: readonly {
+    readonly strike: number;
+    readonly netCallAggressiveContracts: number | null;
+    readonly netPutAggressiveContracts: number | null;
+  }[];
   readonly evaluatedPrints: number;
   readonly callBuyPremiumUsd: number | null;
   readonly callSellPremiumUsd: number | null;
@@ -970,6 +989,7 @@ export interface ArStockInstitutionalEnginesDto {
 }
 
 export interface ArOptionsQuantEnginesDto {
+  readonly agresionTicks?: OptionAggressionDto | null;
   readonly orderFlowArs: SignedOptionsOrderFlowDto | null;
   readonly netDirectionalPremiumUsdCcl: number | null;
   readonly callNetPremiumCvdUsdCcl: number | null;
@@ -992,6 +1012,7 @@ export interface ArOptionsQuantEnginesDto {
 }
 
 export interface SerializedTerminalEnginesDto {
+  readonly agresionTicks?: OptionAggressionDto | null;
   readonly atr14d: number | null;
   readonly cvdSlopeSign: number | null;
   readonly volumeProfile: VolumeProfileAmtDto | null;

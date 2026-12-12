@@ -1998,6 +1998,13 @@ function computeLognormalCreditPopAndEv(params: {
     if (be !== undefined && be > 0) {
       pop = normCdf(-d2At(be));
     }
+  } else if (breakevens.length === 1) {
+    // An asymmetric condor can stay profitable beyond the entire narrower wing.
+    const be = breakevens[0];
+    const shortPut = legs.find(leg => leg.contractType === 'put' && leg.side === 'SELL');
+    if (shortPut && be !== undefined && be > 0) {
+      pop = be < shortPut.strike ? normCdf(d2At(be)) : normCdf(-d2At(be));
+    }
   } else {
     const beLo = breakevens[0];
     const beHi = breakevens[1];
@@ -2562,7 +2569,11 @@ export function rankCreditStructures(
         kind: 'IRON_CONDOR',
         label: `Iron Condor ${String(longPut.strike)}/${String(shortPut.strike)} · ${String(shortCall.strike)}/${String(longCall.strike)}`,
         widthPerShare: icWidth,
-        breakevens: [shortPut.strike - rawCredit, shortCall.strike + rawCredit],
+        // The linear payoff ends at each long strike. At equality, the whole
+        // outer plateau breaks even and its endpoint bounds strict profit.
+        breakevens: [shortPut.strike - rawCredit, shortCall.strike + rawCredit].filter(
+          price => price >= longPut.strike - CREDIT_EPS && price <= longCall.strike + CREDIT_EPS,
+        ),
         rawLegs: [
           { contract: longPut, side: 'BUY', quantity: 1 },
           { contract: shortPut, side: 'SELL', quantity: 1 },

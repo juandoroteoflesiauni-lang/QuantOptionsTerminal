@@ -1,0 +1,135 @@
+{
+  "ar": {
+    "debit": {
+      "legs": [
+        {
+          "qty": 1,
+          "strike": 4800,
+          "side": "Compra",
+          "type": "Put",
+          "premiumCents": 10280
+        },
+        {
+          "qty": 1,
+          "strike": 4000,
+          "side": "Venta",
+          "type": "Put",
+          "premiumCents": 225
+        }
+      ],
+      "amountCents": 1005500,
+      "lossCents": 1005500,
+      "gainCents": 6994500,
+      "breakevenCents": [
+        469945
+      ],
+      "probability": 26.0
+    },
+    "credit": {
+      "legs": [
+        {
+          "qty": 1,
+          "strike": 3600,
+          "side": "Compra",
+          "type": "Put",
+          "premiumCents": 9
+        },
+        {
+          "qty": 1,
+          "strike": 4000,
+          "side": "Venta",
+          "type": "Put",
+          "premiumCents": 222
+        },
+        {
+          "qty": 1,
+          "strike": 5000,
+          "side": "Venta",
+          "type": "Call",
+          "premiumCents": 23961
+        },
+        {
+          "qty": 1,
+          "strike": 5400,
+          "side": "Compra",
+          "type": "Call",
+          "premiumCents": 9321
+        }
+      ],
+      "amountCents": 1485300,
+      "lossCents": 2514700,
+      "gainCents": 1485300,
+      "breakevenCents": [
+        385147,
+        514853
+      ],
+      "probability": 58.2
+    }
+  },
+  "us": {
+    "debit": {
+      "legs": [
+        {
+          "qty": 1,
+          "strike": 610,
+          "side": "Compra",
+          "type": "Put",
+          "premiumCents": 720
+        },
+        {
+          "qty": 1,
+          "strike": 570,
+          "side": "Venta",
+          "type": "Put",
+          "premiumCents": 46
+        }
+      ],
+      "amountCents": 67400,
+      "lossCents": 67400,
+      "gainCents": 332600,
+      "breakevenCents": [
+        60326
+      ],
+      "probability": 28.2
+    },
+    "credit": {
+      "legs": [
+        {
+          "qty": 1,
+          "strike": 600,
+          "side": "Compra",
+          "type": "Put",
+          "premiumCents": 423
+        },
+        {
+          "qty": 1,
+          "strike": 610,
+          "side": "Venta",
+          "type": "Put",
+          "premiumCents": 709
+        },
+        {
+          "qty": 1,
+          "strike": 620,
+          "side": "Venta",
+          "type": "Call",
+          "premiumCents": 1250
+        },
+        {
+          "qty": 1,
+          "strike": 640,
+          "side": "Compra",
+          "type": "Call",
+          "premiumCents": 519
+        }
+      ],
+      "amountCents": 101700,
+      "lossCents": 98300,
+      "gainCents": 101700,
+      "breakevenCents": [
+        63017
+      ],
+      "probability": 62.6
+    }
+  }
+}

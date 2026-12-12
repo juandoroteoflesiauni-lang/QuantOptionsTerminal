@@ -1,3 +1,4 @@
+import { formatMarketDateTime } from '../../presentation/marketTime';
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
@@ -506,7 +507,7 @@ export const Dr7ConfluencePanel: React.FC<Dr7ConfluencePanelProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-[#6B7280]">
               <span>Feed: {vm.feedState ?? '—'}</span>
               <span>·</span>
-              <span>{vm.emitUtcLabel}</span>
+              <span>{formatMarketDateTime(snapshot?.emitUtcSec)}</span>
               <span>·</span>
               <span>{vm.registryLabel}</span>
             </div>

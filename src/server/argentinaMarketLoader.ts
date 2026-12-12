@@ -237,6 +237,7 @@ import {
   evaluateBymaLiteGateFromArBars,
   mapRuntimeFeedStatusToF21FeedState,
 } from './confluence/dr7ConfluenceRuntime.js';
+import type { SearchInstrument } from './instrumentSearchServer.js';
 import {
   BmbBridgeClient,
   collectBrokerSecretsFromEnv,
@@ -245,6 +246,7 @@ import {
   computeSpreadVsBadlarBps,
   isBmbInversionesSignalRConfigured,
   PrimaryRofexClient,
+  parseMervInstrumentSymbol,
   type ArBrokerPositionsResponse,
   type BmbBridgeSnapshotDto,
   type BmbConnectorHealthDto,
@@ -4057,6 +4059,52 @@ export class ArgentinaMarketRuntime {
     return this.iolClient.getFeedHealth();
   }
 
+  /** Sin suscripciones. Compartir el inventario de acciones por quince minutos, no sus precios. */
+  public async loadInstrumentSearchCatalog(): Promise<readonly SearchInstrument[]> {
+    await this.computedCache.getOrCompute('instruments:arg_stocks', async () => {
+      const { rows, error } = await this.getData912Live('/live/arg_stocks', false, 2_500);
+      if (error !== null || !rows.length) throw new Error('Stocks directory unavailable');
+      return rows.map(({ symbol }) => symbol);
+    }, { ttlMs: 15 * 60_000 }).catch(() => undefined);
+    return this.getInstrumentSearchCatalog();
+  }
+
+  /** Catálogo para búsqueda sin suscribir instrumentos ni solicitar cotizaciones. */
+  public getInstrumentSearchCatalog(): readonly SearchInstrument[] {
+    const bySymbol = new Map<string, SearchInstrument>();
+    for (const { ticker, name, sector } of AR_STOCK_META) {
+      bySymbol.set(ticker, { market: 'AR', symbol: ticker, name, sector, kind: 'STOCK', currency: 'ARS', exchange: 'BYMA' });
+    }
+    for (const [symbol, { name }] of Object.entries(CEDEAR_RATIOS)) {
+      if (!bySymbol.has(symbol)) {
+        bySymbol.set(symbol, { market: 'AR', symbol, name, kind: 'CEDEAR', currency: 'ARS', exchange: 'BYMA' });
+      }
+    }
+    // El segmento MERV también incluye deuda, opciones y cauciones. Exigir CFI
+    // de acción ordinaria o coincidencia con el catálogo de acciones BYMA.
+    const rows = this.liveCache.peek('d912:/live/arg_stocks')?.value as readonly NormalizedQuoteRow[] | undefined;
+    const symbols = this.computedCache.peek('instruments:arg_stocks')?.value as readonly string[] | undefined;
+    const stocks = new Set([...(symbols ?? []), ...(rows?.map((row) => row.symbol) ?? [])]);
+    for (const instrument of this.primaryClient.getCachedInstrumentCatalog()) {
+      const parsed = parseMervInstrumentSymbol(instrument.symbol);
+      if (parsed === null || parsed.settlement !== '24hs' || bySymbol.has(parsed.ticker)) continue;
+      const symbol = parsed.ticker;
+      if (!/^[A-Z][A-Z0-9.]{0,14}$/.test(symbol) || BYMA_FIXED_INCOME_TICKER_SET.has(symbol)) continue;
+      if (!stocks.has(symbol) && !/^ES[A-Z]{4}$/i.test(instrument.cfiCode ?? '')) continue;
+      bySymbol.set(symbol, {
+        market: 'AR', symbol, name: instrument.description?.trim() || symbol,
+        kind: 'STOCK', currency: 'ARS', exchange: 'BYMA',
+      });
+    }
+    // Una acción de Data912 es identificable aunque XOMS esté frío o no configurado.
+    for (const symbol of stocks) {
+      if (bySymbol.has(symbol) || !/^[A-Z][A-Z0-9.]{0,14}$/.test(symbol) ||
+          BYMA_FIXED_INCOME_TICKER_SET.has(symbol) || BYMA_OPTION_PREFIXES.some((prefix) => symbol.startsWith(prefix))) continue;
+      bySymbol.set(symbol, { market: 'AR', symbol, name: symbol, kind: 'STOCK', currency: 'ARS', exchange: 'BYMA' });
+    }
+    return [...bySymbol.values()];
+  }
+
   /** Pieza 44: accesores síncronos en memoria/caché para fast-path de GGAL Specialist. */
   public getCachedPrimaryMervBook(
     rawTicker: string,
@@ -4692,13 +4740,14 @@ export class ArgentinaMarketRuntime {
   private async getData912Live(
     endpoint: string,
     forceRefresh = false,
+    timeoutMs = this.timeoutMs,
   ): Promise<{ readonly rows: readonly NormalizedQuoteRow[]; readonly error: string | null }> {
     const url = `${this.data912BaseUrl}${endpoint}`;
     try {
       const cached = await this.liveCache.getOrCompute(
         `d912:${endpoint}`,
         async () => {
-          const res = await this.fetchJsonSafe(url, { headers: { Accept: 'application/json' } }, true);
+          const res = await this.fetchJsonSafe(url, { timeoutMs, headers: { Accept: 'application/json' } }, true);
           if (!res.ok) {
             throw new Error(res.error);
           }

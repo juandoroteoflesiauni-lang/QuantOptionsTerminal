@@ -1,0 +1,979 @@
+{
+  "base": {
+    "market": "US",
+    "loading": false,
+    "feed": "EOD_CIERRE",
+    "asOf": 1779824700,
+    "gammaAsOf": 1779824700,
+    "netGamma": -1200,
+    "guardrail": null,
+    "dr1": null,
+    "dr7": null,
+    "institutional": {
+      "available": false,
+      "gammaBadge": {
+        "kind": "UNKNOWN"
+      },
+      "dominantConfluence": "BALANCED",
+      "bounceScore": null,
+      "breakoutScore": null
+    }
+  },
+  "labels": [
+    "Sesgo de mercado",
+    "Contexto institucional",
+    "Prima de volatilidad",
+    "Exposición gamma",
+    "Control de riesgo operativo",
+    "Estado de cotización"
+  ],
+  "cases": [
+    {
+      "id": "bias",
+      "input": {
+        "dr7": {
+          "status": "VALID",
+          "emitUtcSec": 1779824700,
+          "pitValid": true,
+          "dagValid": true,
+          "reasonCodes": [
+            "OK"
+          ],
+          "familyVector": {
+            "observedFamiliesCount": 8,
+            "applicableFamiliesCount": 8,
+            "bullishFamiliesCount": 2,
+            "bearishFamiliesCount": 6,
+            "meanAvailableStrength01": 0.57
+          }
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Bajista · 57/100",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "Intensidad 57/100 · 8 de 8 familias"
+    },
+    {
+      "id": "bias",
+      "input": {
+        "dr7": {
+          "status": "VALID",
+          "emitUtcSec": 1779824700,
+          "pitValid": true,
+          "dagValid": true,
+          "reasonCodes": [
+            "OK"
+          ],
+          "familyVector": {
+            "observedFamiliesCount": 8,
+            "applicableFamiliesCount": 8,
+            "bullishFamiliesCount": 4,
+            "bearishFamiliesCount": 1,
+            "meanAvailableStrength01": 0.225
+          }
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Alcista · 23/100",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "Intensidad 23/100 · 8 de 8 familias"
+    },
+    {
+      "id": "bias",
+      "input": {
+        "dr7": {
+          "status": "VALID",
+          "emitUtcSec": 1779824700,
+          "pitValid": true,
+          "dagValid": true,
+          "reasonCodes": [
+            "OK"
+          ],
+          "familyVector": {
+            "observedFamiliesCount": 8,
+            "applicableFamiliesCount": 8,
+            "bullishFamiliesCount": 1,
+            "bearishFamiliesCount": 1,
+            "meanAvailableStrength01": 0.0
+          }
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Neutro · 0/100",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "Intensidad 0/100 · 8 de 8 familias"
+    },
+    {
+      "id": "bias",
+      "input": {
+        "dr7": {
+          "status": "ABSTAIN",
+          "emitUtcSec": 1779824700,
+          "pitValid": true,
+          "dagValid": true,
+          "reasonCodes": [
+            "OK"
+          ],
+          "familyVector": {
+            "observedFamiliesCount": 8,
+            "applicableFamiliesCount": 8,
+            "bullishFamiliesCount": 1,
+            "bearishFamiliesCount": 1,
+            "meanAvailableStrength01": 0.0
+          }
+        }
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "bias",
+      "input": {
+        "dr7": {
+          "status": "VALID",
+          "emitUtcSec": 1779824700,
+          "pitValid": false,
+          "dagValid": true,
+          "reasonCodes": [
+            "OK"
+          ],
+          "familyVector": {
+            "observedFamiliesCount": 8,
+            "applicableFamiliesCount": 8,
+            "bullishFamiliesCount": 1,
+            "bearishFamiliesCount": 1,
+            "meanAvailableStrength01": 0.0
+          }
+        }
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "bias",
+      "input": {
+        "dr7": {
+          "status": "VALID",
+          "emitUtcSec": 1779824700,
+          "pitValid": true,
+          "dagValid": false,
+          "reasonCodes": [
+            "OK"
+          ],
+          "familyVector": {
+            "observedFamiliesCount": 8,
+            "applicableFamiliesCount": 8,
+            "bullishFamiliesCount": 1,
+            "bearishFamiliesCount": 1,
+            "meanAvailableStrength01": 0.0
+          }
+        }
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "bias",
+      "input": {
+        "dr7": {
+          "status": "VALID",
+          "emitUtcSec": 1779824700,
+          "pitValid": true,
+          "dagValid": true,
+          "reasonCodes": [
+            "OK"
+          ],
+          "familyVector": {
+            "observedFamiliesCount": 8,
+            "applicableFamiliesCount": 8,
+            "bullishFamiliesCount": 1,
+            "bearishFamiliesCount": 1,
+            "meanAvailableStrength01": null
+          }
+        }
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Neutro · —",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "bias",
+      "input": {
+        "loading": true
+      },
+      "expected": {
+        "status": "Cargando",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "institutional",
+      "input": {
+        "institutional": {
+          "available": true,
+          "gammaBadge": {
+            "kind": "SHORT_GAMMA_BOUNCE_HAZARD"
+          },
+          "dominantConfluence": "BREAKOUT",
+          "bounceScore": 12,
+          "breakoutScore": 36
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Gamma negativa",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "Gamma negativa · Riesgo de amplificación · Puntuación de ruptura 36"
+    },
+    {
+      "id": "institutional",
+      "input": {
+        "market": "AR",
+        "institutional": {
+          "available": true,
+          "gammaBadge": {
+            "kind": "SHORT_GAMMA_BOUNCE_HAZARD"
+          },
+          "dominantConfluence": "BREAKOUT",
+          "bounceScore": 12,
+          "breakoutScore": 36
+        }
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "institutional",
+      "input": {
+        "market": "AR",
+        "book": {
+          "bids": [
+            {},
+            {}
+          ],
+          "asks": [
+            {}
+          ],
+          "asOfUtcSec": 1779824700,
+          "source": "BYMA"
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Libro BYMA",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "Compras en 2 niveles"
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.058,
+            "spreadRegime": "RICH_IV",
+            "status": "VALID",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "+5,8 pp",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": -0.035,
+            "spreadRegime": "CHEAP_IV",
+            "status": "VALID",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "-3,5 pp",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.0,
+            "spreadRegime": "FAIR_IV",
+            "status": "VALID",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "0,0 pp",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": true
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.0,
+            "spreadRegime": "FAIR_IV",
+            "status": "VALID",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "Bloqueado",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.0,
+            "spreadRegime": "FAIR_IV",
+            "status": "ABSTAIN",
+            "reasonCodes": [
+              "STALE_ORATS_IV30"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "Vencido",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "vencida"
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.0,
+            "spreadRegime": "FAIR_IV",
+            "status": "NOT_SUPPORTED",
+            "reasonCodes": [
+              "BYMA_LITE_NO_IV_SURFACE"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "Sin cobertura",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "solo aporta"
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.0,
+            "spreadRegime": "FAIR_IV",
+            "status": "ABSTAIN",
+            "reasonCodes": [
+              "MISSING_RV_ONLY_REFERENCE"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "historia"
+    },
+    {
+      "id": "premium",
+      "input": {
+        "volState": "loading"
+      },
+      "expected": {
+        "status": "Cargando",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "volState": "unsupported"
+      },
+      "expected": {
+        "status": "Sin cobertura",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": null,
+            "spreadRegime": "FAIR_IV",
+            "status": "NOT_SUPPORTED",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        },
+        "volState": "loading"
+      },
+      "expected": {
+        "status": "Cargando",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "consultando"
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": null,
+            "spreadRegime": "FAIR_IV",
+            "status": "NOT_SUPPORTED",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        },
+        "volState": "unsupported"
+      },
+      "expected": {
+        "status": "Sin cobertura",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.0,
+            "spreadRegime": "FAIR_IV",
+            "status": "VALID",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        },
+        "volState": "loading"
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "0,0 pp",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "premium",
+      "input": {
+        "dr1": {
+          "overallStatus": "VALID",
+          "asOfUtcSec": 1779824700,
+          "ivCollapseGuard": {
+            "triggered": false
+          },
+          "reasonCodes": [],
+          "vrpDual": {
+            "vrpVolSpread": 0.0,
+            "spreadRegime": "FAIR_IV",
+            "status": "VALID",
+            "reasonCodes": [
+              "OK"
+            ]
+          }
+        },
+        "volState": "unavailable"
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "0,0 pp",
+        "updated": "15:45:00 ET"
+      },
+      "contains": "Falló la actualización de volatilidad"
+    },
+    {
+      "id": "gamma",
+      "input": {
+        "netGamma": null,
+        "gammaLoading": true
+      },
+      "expected": {
+        "status": "Cargando",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "gamma",
+      "input": {
+        "loading": true,
+        "netGamma": null,
+        "gammaLoading": false
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "gamma",
+      "input": {
+        "netGamma": 0
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Neutra",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "gamma",
+      "input": {
+        "netGamma": 100
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Positiva",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "gamma",
+      "input": {
+        "netGamma": -100
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Negativa",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "gamma",
+      "input": {
+        "gammaAsOf": null,
+        "netGamma": null
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "—"
+      },
+      "contains": ""
+    },
+    {
+      "id": "risk",
+      "input": {
+        "market": "AR",
+        "guardrail": {
+          "overallStatus": "CLEAR",
+          "reasonCodes": [
+            "OK"
+          ],
+          "asOfUtcSec": 1779824700
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Dentro de límites",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "risk",
+      "input": {
+        "market": "AR",
+        "guardrail": {
+          "overallStatus": "CAUTION",
+          "reasonCodes": [
+            "OK"
+          ],
+          "asOfUtcSec": 1779824700
+        }
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "Cautela",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "risk",
+      "input": {
+        "market": "AR",
+        "guardrail": {
+          "overallStatus": "BLOCKED",
+          "reasonCodes": [
+            "OK"
+          ],
+          "asOfUtcSec": 1779824700
+        }
+      },
+      "expected": {
+        "status": "Bloqueado",
+        "value": "Bloqueado",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "risk",
+      "input": {
+        "market": "AR",
+        "guardrail": {
+          "overallStatus": "UNAVAILABLE",
+          "reasonCodes": [
+            "OK"
+          ],
+          "asOfUtcSec": 1779824700
+        }
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "15:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "risk",
+      "input": {
+        "guardrail": {
+          "overallStatus": "CLEAR",
+          "reasonCodes": [
+            "OK"
+          ],
+          "asOfUtcSec": 1779824700
+        }
+      },
+      "expected": {
+        "status": "Sin cobertura",
+        "value": "—",
+        "updated": "—"
+      },
+      "contains": "modelo independiente"
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": "DIFERIDO_20M",
+        "asOf": 1767728700
+      },
+      "expected": {
+        "status": "Diferido",
+        "value": "Diferido",
+        "updated": "14:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "quote",
+      "input": {
+        "asOf": 1767728700
+      },
+      "expected": {
+        "status": "Cierre",
+        "value": "Cierre",
+        "updated": "14:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": "LIVE",
+        "asOf": 1767728700
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "En vivo",
+        "updated": "14:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": "PARTIAL",
+        "asOf": 1767728700
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Parcial",
+        "updated": "14:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": "NO_DATA",
+        "asOf": 1767728700
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "14:45:00 ET"
+      },
+      "contains": ""
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": null,
+        "asOf": 1779824700000
+      },
+      "expected": {
+        "status": "Sin datos suficientes",
+        "value": "—",
+        "updated": "—"
+      },
+      "contains": ""
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": null,
+        "asOf": null,
+        "quoteSource": "bars",
+        "quoteAsOf": 1779824747
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Últ. cierre",
+        "updated": "15:45:47 ET",
+        "source": "Barras de precios · EE. UU.",
+        "unit": "Cierre de la última vela"
+      },
+      "contains": "Falta una cotización"
+    },
+    {
+      "id": "quote",
+      "input": {
+        "market": "AR",
+        "feed": "LIVE",
+        "quoteSource": "bars",
+        "quoteAsOf": null
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Últ. cierre",
+        "updated": "—",
+        "source": "Barras de precios · BYMA"
+      },
+      "contains": "actualización de las barras"
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": null,
+        "quoteSource": "stream",
+        "quoteAsOf": 1779824747
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Último precio",
+        "updated": "15:45:47 ET",
+        "source": "Flujo de cotizaciones · EE. UU.",
+        "unit": "Precio recibido"
+      },
+      "contains": "demora del flujo"
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": "NO_DATA",
+        "quoteSource": "stream",
+        "quoteAsOf": 1779824747
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Último precio",
+        "updated": "15:45:47 ET",
+        "source": "Flujo de cotizaciones · EE. UU.",
+        "unit": "Precio recibido"
+      },
+      "contains": "demora del flujo"
+    },
+    {
+      "id": "quote",
+      "input": {
+        "quoteSource": "stream",
+        "quoteAsOf": 1779824747
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Último precio",
+        "updated": "15:45:47 ET",
+        "source": "Flujo de cotizaciones · EE. UU.",
+        "unit": "Precio recibido"
+      },
+      "contains": "demora del flujo"
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": "LIVE",
+        "quoteSource": "stream",
+        "quoteAsOf": 1779824747
+      },
+      "expected": {
+        "status": "Parcial",
+        "value": "Último precio",
+        "updated": "15:45:47 ET",
+        "source": "Flujo de cotizaciones · EE. UU.",
+        "unit": "Precio recibido"
+      },
+      "contains": "demora del flujo"
+    },
+    {
+      "id": "quote",
+      "input": {
+        "feed": "LIVE",
+        "quoteSource": "snapshot",
+        "quoteAsOf": 1779824747
+      },
+      "expected": {
+        "status": "Disponible",
+        "value": "En vivo",
+        "updated": "15:45:47 ET"
+      },
+      "contains": ""
+    }
+  ]
+}

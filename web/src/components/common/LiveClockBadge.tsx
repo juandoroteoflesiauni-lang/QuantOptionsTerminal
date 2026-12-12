@@ -26,7 +26,7 @@ export const LiveClockBadge = memo(function LiveClockBadge({
         extended ? 'border-[#F5B544]/35 bg-[#F5B544]/10 text-[#F5B544]' : 'border-[#22C55E]/35 bg-[#22C55E]/10 text-[#22C55E]'
       } ${visible ? '' : 'invisible'}`}
     >
-      ● {extended ?? 'Tiempo real'} {clock}
+      ● {extended ?? 'Actualizado'} {clock}
     </span>
   );
 });

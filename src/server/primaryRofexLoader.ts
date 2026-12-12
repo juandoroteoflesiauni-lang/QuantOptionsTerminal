@@ -440,6 +440,13 @@ export interface PrimaryMervMarketDataFrame {
   readonly receivedAtUtcSec: number;
 }
 
+interface PrimaryCatalogInstrument {
+  readonly marketId: string;
+  readonly symbol: string;
+  readonly cfiCode?: string;
+  readonly description?: string;
+}
+
 export interface InstrumentDetailMetadata {
   readonly symbol: string;
   readonly marketId: string;
@@ -1887,7 +1894,7 @@ export class PrimaryRofexClient {
     | ((frame: PrimaryMervMarketDataFrame) => void)
     | null = null;
 
-  private readonly instrumentListCache: SingleFlightRuntimeCache<readonly { readonly marketId: string; readonly symbol: string }[]>;
+  private readonly instrumentListCache: SingleFlightRuntimeCache<readonly PrimaryCatalogInstrument[]>;
   private readonly detailCache: SingleFlightRuntimeCache<InstrumentDetailMetadata | null>;
   private readonly marketDataCache: SingleFlightRuntimeCache<ParsedPrimaryMarketData | null>;
 
@@ -2244,7 +2251,7 @@ export class PrimaryRofexClient {
     return parsed;
   }
 
-  private parseInstrumentList(raw: unknown): readonly { readonly marketId: string; readonly symbol: string }[] {
+  private parseInstrumentList(raw: unknown): readonly PrimaryCatalogInstrument[] {
     const listRaw = Array.isArray(raw)
       ? raw
       : isPlainRecord(raw) && Array.isArray(raw['instruments'])
@@ -2253,7 +2260,7 @@ export class PrimaryRofexClient {
     if (listRaw === null) {
       return [];
     }
-    const out: { readonly marketId: string; readonly symbol: string }[] = [];
+    const out: PrimaryCatalogInstrument[] = [];
     for (const item of listRaw) {
       if (!isPlainRecord(item)) {
         continue;
@@ -2262,7 +2269,9 @@ export class PrimaryRofexClient {
       const symbol = readStr(nested ?? item, ['symbol']);
       const marketId = readStr(nested ?? item, ['marketId']) ?? 'ROFX';
       if (symbol !== null) {
-        out.push({ marketId, symbol });
+        const cfiCode = readStr(item, ['cficode', 'cfiCode', 'CFICode', 'cfi']);
+        const description = readStr(item, ['description', 'name']);
+        out.push({ marketId, symbol, ...(cfiCode && { cfiCode }), ...(description && { description }) });
       }
     }
     return out;
@@ -2331,6 +2340,11 @@ export class PrimaryRofexClient {
       { forceRefresh },
     );
     return res.value;
+  }
+
+  /** El buscador lee únicamente el catálogo que XOMS ya descubrió al iniciar el mercado. */
+  public getCachedInstrumentCatalog(): readonly PrimaryCatalogInstrument[] {
+    return this.instrumentListCache.peek('all')?.value ?? [];
   }
 
   private async discoverDlrInstruments(

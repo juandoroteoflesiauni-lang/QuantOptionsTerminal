@@ -22,8 +22,9 @@ export const StrategyDetailPanel: React.FC<{
     const { ev, units } = sized;
     const total = (ev.cash - ev.commission) * units;
     const maxLoss = ev.maxLoss != null ? ev.maxLoss * units : null;
-    const riskCopy =
-      total < 0
+    const riskCopy = ev.daysLeft > 0
+      ? `Flujo inicial neto ${signedMoney(total, currencyPrefix)} · Riesgo estimado al ${dateAt(mkt, mkt.days - ev.daysLeft)} ${maxLoss == null ? 'sin cota' : money(maxLoss, 0, currencyPrefix)}.`
+      : total < 0
         ? maxLoss != null && Math.abs(maxLoss + total) < Math.abs(total) * 0.02
           ? `Pagás ${money(-total, 0, currencyPrefix)} con comisiones, y es lo más que podés perder.`
           : `Pagás ${money(-total, 0, currencyPrefix)} con comisiones. Podés perder hasta ${maxLoss == null ? 'sin techo' : money(maxLoss, 0, currencyPrefix)}.`
@@ -52,7 +53,7 @@ export const StrategyDetailPanel: React.FC<{
     const text = [
       `${label}: ${data.ev.strategy.name} (${mkt.ticker} · vence ${mkt.expiryLabel})`,
       ...data.ev.legs.map(
-        (l) => `${l.side > 0 ? 'Comprás' : 'Vendés'} ${l.ratio * data.units} ${l.code} a $${fmtNum(l.premium, 2)}`
+        (l) => `${l.side > 0 ? 'Comprás' : 'Vendés'} ${l.ratio * data.units} ${l.code} a ${currencyPrefix}${fmtNum(l.premium, 2)}`
       ),
       data.riskCopy,
     ].join('\n');
@@ -114,7 +115,7 @@ export const StrategyDetailPanel: React.FC<{
 
             <div>
               <div className="grid grid-cols-[1fr_90px_130px] gap-3 pb-1.5 text-[11px] font-semibold text-[#787B86] border-b border-[var(--fx-line)]">
-                <span>El {dateAt(mkt, mkt.days)}</span>
+                <span>El {dateAt(mkt, mkt.days - data.ev.daysLeft)}</span>
                 <span className="text-right">{mkt.ticker}</span>
                 <span className="text-right">Te queda</span>
               </div>
@@ -143,7 +144,7 @@ export const StrategyDetailPanel: React.FC<{
                 onClick={() => onGoToBuilder(data.ev.legs, data.units)}
                 className="inline-flex items-center gap-1.5 text-[13px] font-extrabold text-white hover:text-[var(--fx-target)] cursor-pointer"
               >
-                Ir al armador <ArrowRight className="w-4 h-4" />
+                Usar en el editor <ArrowRight className="w-4 h-4" />
               </motion.button>
               <button type="button" onClick={onGoToSheet} className="text-[13px] font-bold text-[#9CA3AF] hover:text-white cursor-pointer">
                 Ir a la planilla →

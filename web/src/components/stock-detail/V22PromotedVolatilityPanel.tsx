@@ -1,3 +1,4 @@
+import { formatMarketDateTime } from '../../presentation/marketTime';
 import React from 'react';
 import type { V22PromotedBundleDto } from '../../data/liveTypes';
 import { buildV22PromotedViewModel, V22_VRP_TONE_COLOR } from './v22PromotedViewModel';
@@ -88,7 +89,7 @@ export function V22PromotedVolatilityPanel({
                   ['Modelo', h.modelVersion],
                   ['Política PIT', h.pitLagPolicy],
                   ['Calidad de muestra', h.sampleQualityBadge],
-                  ['Evaluación (UTC s)', h.asOfUtc],
+                  ['Evaluación', formatMarketDateTime(Number(h.asOfUtc))],
                 ].map(([label, value]) => (
                   <div key={label} className="flex flex-wrap justify-between gap-x-2">
                     <dt className="text-[#94A3B8]">{label}</dt>

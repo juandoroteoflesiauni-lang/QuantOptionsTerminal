@@ -1,3 +1,4 @@
+import { formatMarketTime } from '../presentation/marketTime';
 import { parseOpraWireRow, coalesceOptionQuoteUpdate, type LiveOptionQuoteSnapshot } from '../../../src/core/opraOptionIntegrity.js';
 import type { CclTemporalValuation } from '../../../src/core/temporalFeedIntegrity';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -945,7 +946,7 @@ export function isMarketLiveStreamFresh(snapshot: MarketLiveStreamState): boolea
 
 export function getMarketLiveClock(snapshot: MarketLiveStreamState): string | null {
   if (!isMarketLiveStreamFresh(snapshot) || snapshot.lastReceivedAtMs === null) return null;
-  return new Date(snapshot.lastReceivedAtMs).toLocaleTimeString('es-AR', { hour12: false });
+  return formatMarketTime(Math.floor(snapshot.lastReceivedAtMs / 1_000));
 }
 
 export function tickFlashClass(direction: 'up' | 'down' | null): string {
@@ -2812,7 +2813,7 @@ export function isMarketStreamMetaFresh(meta: MarketStreamMeta): boolean {
 
 export function getMarketStreamMetaClock(meta: MarketStreamMeta): string | null {
   if (!meta.isFresh || meta.lastReceivedAtMs === null) return null;
-  return new Date(meta.lastReceivedAtMs).toLocaleTimeString('es-AR', { hour12: false });
+  return formatMarketTime(Math.floor(meta.lastReceivedAtMs / 1_000));
 }
 
 export function getMarketLiveCauciones(): readonly MarketLiveCaucion[] {

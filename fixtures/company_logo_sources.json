@@ -1,0 +1,821 @@
+{
+  "coverage": {
+    "byma": 39,
+    "cedears": 68,
+    "us": 179
+  },
+  "unverified": [],
+  "sponsors": {
+    "DIA": "SPDR",
+    "EEM": "ISHARES",
+    "HYG": "ISHARES",
+    "IBIT": "ISHARES",
+    "IWM": "ISHARES",
+    "LQD": "ISHARES",
+    "QQQ": "INVESCO",
+    "SLV": "ISHARES",
+    "SPY": "SPDR",
+    "TLT": "ISHARES",
+    "XLE": "SPDR",
+    "XLF": "SPDR",
+    "XLI": "SPDR",
+    "XLK": "SPDR",
+    "XLV": "SPDR"
+  },
+  "dark": [
+    "AFRM",
+    "AMZN",
+    "APP",
+    "BLK",
+    "CAT",
+    "CLSK",
+    "CRES",
+    "DIS",
+    "HUT",
+    "INVESCO",
+    "IREN",
+    "LMT",
+    "MARA",
+    "MRVL",
+    "NKE",
+    "RBLX",
+    "TEM",
+    "TXAR",
+    "UBER",
+    "UNH"
+  ],
+  "assets": {
+    "AA": {
+      "source": "https://financialmodelingprep.com/image-stock/AA.png",
+      "sha256": "ca792fa568f65f003176efe47aedc3481e7aacf4997b88fe3cbd11dd4e1e344b"
+    },
+    "AAPL": {
+      "source": "https://financialmodelingprep.com/image-stock/AAPL.png",
+      "sha256": "41483c742e810831c12663ef2040d306f81440e15126f34b623dd08a09bbb63e"
+    },
+    "ABBV": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/ABBV.png",
+      "sha256": "4fd3d8457a7f9986e8acbc530f054fa6e5ec887ed9ab51ab18c79ba9264c8d90"
+    },
+    "ABNB": {
+      "source": "https://financialmodelingprep.com/image-stock/ABNB.png",
+      "sha256": "183e24c6461d7f74d6638faf574668ffe279499627a26d5c222bb99b8334f939"
+    },
+    "AFRM": {
+      "source": "https://financialmodelingprep.com/image-stock/AFRM.png",
+      "sha256": "c555b686d17c4bfc779f6809d406fa388d023d698064b810d352585d3742131e"
+    },
+    "AGRO": {
+      "source": "https://www.google.com/s2/favicons?domain=agrometal.com.ar&sz=64",
+      "sha256": "e4a8c6b5b9c1c03778f943d2aa364704df0dfcf0bd9f063709da547242547782"
+    },
+    "AI": {
+      "source": "https://financialmodelingprep.com/image-stock/AI.png",
+      "sha256": "3c99b9f37a14a333ba1a89cbf0bf083e241b620c0015023b642733b63e80e385"
+    },
+    "ALUA": {
+      "source": "https://financialmodelingprep.com/image-stock/ALUA.BA.png",
+      "sha256": "7410da971dbfb9b4c93c529ecfc78aacf3a42eb26e11978f230b1ec535c4ffb6"
+    },
+    "AMAT": {
+      "source": "https://financialmodelingprep.com/image-stock/AMAT.png",
+      "sha256": "7627d2610c4d9e8442c2c06969ebdf1b15169199fc3f836a95cc36021efab0ab"
+    },
+    "AMD": {
+      "source": "https://financialmodelingprep.com/image-stock/AMD.png",
+      "sha256": "2c94246f0c6dd24e4136d603400d486def9be17696db53d7841533011b3a99c9"
+    },
+    "AMGN": {
+      "source": "https://financialmodelingprep.com/image-stock/AMGN.png",
+      "sha256": "be0823b5af9e054f31f67a782b9563683e1575581c6c45538592fc6e61e54538"
+    },
+    "AMZN": {
+      "source": "https://financialmodelingprep.com/image-stock/AMZN.png",
+      "sha256": "4940123a81ddefbf5915f143f2ab7220e0a76e5c06e6b7a9eaad1b4acf42da51"
+    },
+    "ANET": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/ANET.png",
+      "sha256": "f8923685f1120eabe448a30a37e4176761a1cebfa37622a961a3a265e92d078b"
+    },
+    "APP": {
+      "source": "https://financialmodelingprep.com/image-stock/APP.png",
+      "sha256": "daefac1fa9a309660a858039b4dc5c78268988da34d84e5b79733509a3189f0c"
+    },
+    "ARM": {
+      "source": "https://financialmodelingprep.com/image-stock/ARM.png",
+      "sha256": "76eadc1bbd3f9d6a50a9e7fa81cb99c2e5f33e547e6a6b6460706062a496ed46"
+    },
+    "ASML": {
+      "source": "https://financialmodelingprep.com/image-stock/ASML.png",
+      "sha256": "71881684c6043abd8121aee1e8e4a8032b50b36c69026da066f16e6cdc8d4d3e"
+    },
+    "ASTS": {
+      "source": "https://financialmodelingprep.com/image-stock/ASTS.png",
+      "sha256": "036f63e081b730c30c5cf839939f9dc2cf261c814e8d56886f5eaff4cfb71d21"
+    },
+    "AUSO": {
+      "source": "https://www.google.com/s2/favicons?domain=ausol.com.ar&sz=64",
+      "sha256": "106e8e6c35dee2fa8d14ca5c6c6e4aa4b880f93c9b2afd20fe88ddca8db1ca7d"
+    },
+    "AVGO": {
+      "source": "https://financialmodelingprep.com/image-stock/AVGO.png",
+      "sha256": "0afd68b45dbefb8ad9e75bc9cda3898a3d75ab026dde215cfe9def48d4fb4a41"
+    },
+    "AXP": {
+      "source": "https://financialmodelingprep.com/image-stock/AXP.png",
+      "sha256": "7c00ed137b208b3a8ba8607a212a2ff9961874c8c93a0488a5123875d99cd201"
+    },
+    "BA": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/BA.png",
+      "sha256": "a225ad4d7fccf2c46ea2f17e38dab1605b0c7a080abf886909e7febe5c9704e0"
+    },
+    "BABA": {
+      "source": "https://financialmodelingprep.com/image-stock/BABA.png",
+      "sha256": "9fc084fb10f7462a34a2c627f76fcd3d5700ac9f64b53fe1865d89f4d4054d7f"
+    },
+    "BAC": {
+      "source": "https://financialmodelingprep.com/image-stock/BAC.png",
+      "sha256": "b3b40cd5048cab28bd39df62fb7f4da0c13547cff272cbfc6951dc1c1f591643"
+    },
+    "BBAI": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/BBAI.png",
+      "sha256": "965644de7598c51b5ed6b7d7e6fd24c29459508590d0a4f9074d0974691d2e0d"
+    },
+    "BBAR": {
+      "source": "https://financialmodelingprep.com/image-stock/BBAR.BA.png",
+      "sha256": "1ffd98ad6588e300c317d7476a53c2b5bfb6f0e91533c68abacd7ed8d2a34cee"
+    },
+    "BHIP": {
+      "source": "https://www.google.com/s2/favicons?domain=hipotecario.com.ar&sz=64",
+      "sha256": "4833e2dbff4d87c1fcf5c41ffdd0cbe053c3f51dd900e993cc13027e38c75787"
+    },
+    "BIIB": {
+      "source": "https://financialmodelingprep.com/image-stock/BIIB.png",
+      "sha256": "707722b4e6956623a8f7e82a3c707ce868e04678cd9ea50aab2a9ae983821a84"
+    },
+    "BKNG": {
+      "source": "https://financialmodelingprep.com/image-stock/BKNG.png",
+      "sha256": "396d5f6c5be56a1cbd727599de0f1f84ec6caf77d820ea6a34531494ff8d26d4"
+    },
+    "BLK": {
+      "source": "https://financialmodelingprep.com/image-stock/BLK.png",
+      "sha256": "84549b73db7988264c398ffb05b9a75982430eacf6f60ab07def3b10687f36b4"
+    },
+    "BMA": {
+      "source": "https://financialmodelingprep.com/image-stock/BMA.BA.png",
+      "sha256": "70f1a2037afacdb1b0c2035b8ea2f9c9e2303b62b73882c119f0a896360b5e12"
+    },
+    "BOLT": {
+      "source": "https://www.google.com/s2/favicons?domain=boldt.com.ar&sz=128",
+      "sha256": "63e75559f6f0ca8ce8a4f4401d8ccf7950aa946504aca31760b483360942761e"
+    },
+    "BPAT": {
+      "source": "https://www.google.com/s2/favicons?domain=www.bancopatagonia.com.ar&sz=64",
+      "sha256": "7ef626feb8fc4b99240317ae79cc52ba080df30a2a976d1acc3d6e06dd1f268f"
+    },
+    "BRK.B": {
+      "source": "https://financialmodelingprep.com/image-stock/BRK-B.png",
+      "sha256": "74e4092f93a90a16f6882bb2b5f13aaf1122e8fee0e731e1ca1580db3d20cea4"
+    },
+    "BYMA": {
+      "source": "https://financialmodelingprep.com/image-stock/BYMA.BA.png",
+      "sha256": "b88109bd159474c51275e94c38d700e44caae374bafce9074fcd1717a7500a32"
+    },
+    "C": {
+      "source": "https://financialmodelingprep.com/image-stock/C.png",
+      "sha256": "60de9540d5421b99daacce2a0b51670a00ac3785bdc27ca5d3247f38b8b7438d"
+    },
+    "CAT": {
+      "source": "https://financialmodelingprep.com/image-stock/CAT.png",
+      "sha256": "1dea5c009e07ea5d57e821e7ae04dcf356e5e9ed1d3f6cefc96fba5ad3481e06"
+    },
+    "CECO2": {
+      "source": "https://www.google.com/s2/favicons?domain=centralcostanera.com&sz=64",
+      "sha256": "813e8309491fd0f486b60c8befe77e16e7c7cbd12c91b8b014f30f1d7b9e442a"
+    },
+    "CEG": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/CEG.png",
+      "sha256": "b646d894a60390bd89ad6fd35671ba20298b57e3199b7ed12157f5378c7f9d55"
+    },
+    "CEPU": {
+      "source": "https://financialmodelingprep.com/image-stock/CEPU.BA.png",
+      "sha256": "4500304e9cd02680f69de0ff3f59066d54e4cd4ef164e825db97269a45f711fa"
+    },
+    "CGPA2": {
+      "source": "https://www.google.com/s2/favicons?domain=camuzzigas.com.ar&sz=64",
+      "sha256": "0199ece731c8124c88ec28d2ac4a68b9f9bd8ddcaa9ba7c863f668ffdbc71080"
+    },
+    "CLSK": {
+      "source": "https://financialmodelingprep.com/image-stock/CLSK.png",
+      "sha256": "f05a834804570a58493c88b81700c43d2fa8e62fc796e5def8579c32b2305e42"
+    },
+    "CMG": {
+      "source": "https://financialmodelingprep.com/image-stock/CMG.png",
+      "sha256": "0883b68a6ab6d95c6018a114461a7a00205f3fdf9dc38a3c248ee5abca87db42"
+    },
+    "COIN": {
+      "source": "https://financialmodelingprep.com/image-stock/COIN.png",
+      "sha256": "7e6731c56cc0420dd150bf591bd370d5db6271dffb815df36f71b59ba0bbb2da"
+    },
+    "COME": {
+      "source": "https://financialmodelingprep.com/image-stock/COME.BA.png",
+      "sha256": "b077be11de703102d278a0046759b916ca2c02dc89b56baaef7951be10cca29b"
+    },
+    "COP": {
+      "source": "https://financialmodelingprep.com/image-stock/COP.png",
+      "sha256": "d9d547cbc6d24f241ca8ab54f9cdecb4ab32d6d8d1e13e34df9bfd01a5cd6500"
+    },
+    "CORZ": {
+      "source": "https://financialmodelingprep.com/image-stock/CORZ.png",
+      "sha256": "560dadd8cc2f7ec7d0dd954d453cf5637c2949adba45c257eabd724ae37ece2d"
+    },
+    "COST": {
+      "source": "https://financialmodelingprep.com/image-stock/COST.png",
+      "sha256": "64f1f9025601494ea8848780219672c8b83d1aa8993a2dd285183c89caf516a1"
+    },
+    "CRES": {
+      "source": "https://financialmodelingprep.com/image-stock/CRES.BA.png",
+      "sha256": "0e29689c80a4ca4339f273f03b6f76fdfec0a1a0f3c016fcbff14a359ed4f3de"
+    },
+    "CRM": {
+      "source": "https://financialmodelingprep.com/image-stock/CRM.png",
+      "sha256": "abd0c3efe9b4cd4541fbc642b1cf7575898361ca1d89d03b857d7bc0fd2fede5"
+    },
+    "CRWD": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/CRWD.png",
+      "sha256": "ef6805ada7c0aa505dd96717752e7266e1a4525d1b8f3cf2c753ce2f30dd0762"
+    },
+    "CRWV": {
+      "source": "https://financialmodelingprep.com/image-stock/CRWV.png",
+      "sha256": "31eea998270f715c1e7966e72bb270cf94ce286b0d9d508ed860c7e99b769cdf"
+    },
+    "CVH": {
+      "source": "https://www.google.com/s2/favicons?domain=cablevisionholding.com&sz=128",
+      "sha256": "4bb3cc6cc16e6be05b215e4e8c7bc67169632c49b1920d13e746d51d14073d65"
+    },
+    "CVX": {
+      "source": "https://financialmodelingprep.com/image-stock/CVX.png",
+      "sha256": "1ec4fa69f5cbaa598602b1722a32092cc5686b476353d1985ea84d9cf61a92fd"
+    },
+    "DASH": {
+      "source": "https://financialmodelingprep.com/image-stock/DASH.png",
+      "sha256": "0fc66c474393fb2df60013e62c85ed3fc0c6384224c2752da5fb640cca93fa84"
+    },
+    "DDOG": {
+      "source": "https://www.google.com/s2/favicons?domain=datadoghq.com&sz=128",
+      "sha256": "10d1c58d2fd63806d013242cde0a6b536437bd715377410808d9ef853bcbf68d"
+    },
+    "DE": {
+      "source": "https://financialmodelingprep.com/image-stock/DE.png",
+      "sha256": "f4e47c8234c8a3d65a3c037dcb48ad5d6146c651204d8bb8e9c9650bdac19ca6"
+    },
+    "DGCU2": {
+      "source": "https://www.google.com/s2/favicons?domain=ecogas.com.ar&sz=128",
+      "sha256": "28dc8202664558f25abbaaeecbdeb2dbb1b618904441adf02581bc89d890de04"
+    },
+    "DHR": {
+      "source": "https://financialmodelingprep.com/image-stock/DHR.png",
+      "sha256": "502c7f44ddaa9269881dc373398ec543960afed9a672eec68ff7a43b821d5370"
+    },
+    "DIS": {
+      "source": "https://financialmodelingprep.com/image-stock/DIS.png",
+      "sha256": "a03f60cf9c7961578f75b24583227ffd175454ad17e5fecf9d0d31041761a559"
+    },
+    "DUOL": {
+      "source": "https://financialmodelingprep.com/image-stock/DUOL.png",
+      "sha256": "d14ca7192e6d5bb5dab9d152a669ebcc1139cf4805e3f60fd97c5bbd52952481"
+    },
+    "EDN": {
+      "source": "https://financialmodelingprep.com/image-stock/EDN.BA.png",
+      "sha256": "5658b776cdcec93166a236e138df4f4c6bee541114a433372fcab683a2ff9139"
+    },
+    "ETN": {
+      "source": "https://financialmodelingprep.com/image-stock/ETN.png",
+      "sha256": "1b733bb0c941db095d32c38df6336d94e235056a3f24e55263aa747ccb15d2db"
+    },
+    "EWZ": {
+      "source": "https://financialmodelingprep.com/image-stock/EWZ.png",
+      "sha256": "bdecaada1feffb7b5741f1cceff2e5611935d45d5e57458f082c17bb2a25add2"
+    },
+    "FCX": {
+      "source": "https://financialmodelingprep.com/image-stock/FCX.png",
+      "sha256": "dff01d6734b5cace16c3519e81fb460b29f6cb30fb514c6932236a0d705ef841"
+    },
+    "FDX": {
+      "source": "https://financialmodelingprep.com/image-stock/FDX.png",
+      "sha256": "356ae2e0eb7de7671827a0d4e901caba359ba6a5094d5db9cde04cc576295a46"
+    },
+    "FTNT": {
+      "source": "https://financialmodelingprep.com/image-stock/FTNT.png",
+      "sha256": "81d2a48932a394ef7589bb3ce34376faab23f16f1a5e79a64f54685ba47e9b6e"
+    },
+    "GCLA": {
+      "source": "https://www.google.com/s2/favicons?domain=grupoclarin.com&sz=128",
+      "sha256": "40eb069e3e6e5d06cf91a088b5f15a2bd88d58c3d18e57047f25bd146f0713a3"
+    },
+    "GD": {
+      "source": "https://financialmodelingprep.com/image-stock/GD.png",
+      "sha256": "bd22571d875b34668f2239bb97bcbd251feff1ceb82290ec9fff4e5690cc8996"
+    },
+    "GE": {
+      "source": "https://financialmodelingprep.com/image-stock/GE.png",
+      "sha256": "95188b797921032142bd64712d0e49c18140138cebfc66896ac878bda76ab022"
+    },
+    "GEV": {
+      "source": "https://financialmodelingprep.com/image-stock/GEV.png",
+      "sha256": "09c27fa096cd240860891056de221ace634838475eea11b8269154564dcdc139"
+    },
+    "GGAL": {
+      "source": "https://www.google.com/s2/favicons?domain=galicia.ar&sz=64",
+      "sha256": "a1e137f8330deb1e978f5d6b2cc7633f886f3a9c552092a9166e99d660686b8c"
+    },
+    "GILD": {
+      "source": "https://financialmodelingprep.com/image-stock/GILD.png",
+      "sha256": "4b720d4da5cb3b6cbe71a054d8696156960836a27f4500698998f59fdf117892"
+    },
+    "GLD": {
+      "source": "https://financialmodelingprep.com/image-stock/GLD.png",
+      "sha256": "d58b0e4c4f2580bf2dccdb14aa5c7985527fbd59534a5f6a38def93528f3eb25"
+    },
+    "GLOB": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/GLOB.png",
+      "sha256": "e3fe1f2815691ca060e229dad21cc5b44ffb763b12d3b6e7a4f80349f5e17696"
+    },
+    "GOOGL": {
+      "source": "https://financialmodelingprep.com/image-stock/GOOGL.png",
+      "sha256": "bd3b7de49841562702c9b4f18f221a2c318979e1380f1658064600081021e4fe"
+    },
+    "GS": {
+      "source": "https://www.google.com/s2/favicons?domain=goldmansachs.com&sz=128",
+      "sha256": "6a5a973d69e19c10b8991881ec4632fb5cf218de8832c1f6efc8c6956a2c988f"
+    },
+    "HAL": {
+      "source": "https://financialmodelingprep.com/image-stock/HAL.png",
+      "sha256": "df409bec05fe44e59325c20650d0604fbce8e998b494d1e6696d1bb70a624082"
+    },
+    "HARG": {
+      "source": "https://financialmodelingprep.com/image-stock/HARG.BA.png",
+      "sha256": "d551365f4277fd5dbb1208b1332e1e7b97ab5c641e577311ac4f20baf010240e"
+    },
+    "HD": {
+      "source": "https://financialmodelingprep.com/image-stock/HD.png",
+      "sha256": "cd366480e47c9b4a370cdb61400d9b65a685343c900d4d570d6fa496a48c4545"
+    },
+    "HIMS": {
+      "source": "https://www.google.com/s2/favicons?domain=forhims.com&sz=128",
+      "sha256": "a6927b9725a1199044404416fb84419afebaf9743e0bd70fc783e637e09176da"
+    },
+    "HON": {
+      "source": "https://financialmodelingprep.com/image-stock/HON.png",
+      "sha256": "507d9a4703996d02bf1d0234dfb7610bf7b7c49b1efaf140c9d0c876caa4f548"
+    },
+    "HOOD": {
+      "source": "https://financialmodelingprep.com/image-stock/HOOD.png",
+      "sha256": "7e231a0969c743544890e6ee370d63d5f7d41c5f922c2c583171f5455d8b6962"
+    },
+    "HUT": {
+      "source": "https://financialmodelingprep.com/image-stock/HUT.png",
+      "sha256": "67ef9e897bcbbcc72d8f7727600e678f19f5819dfd97ea6f9ee3a835156d3b12"
+    },
+    "INTC": {
+      "source": "https://financialmodelingprep.com/image-stock/INTC.png",
+      "sha256": "fed34e20fa27940daa8aabdf3da83d87b4ec1bc73956f5fd773d9acb72d12d7d"
+    },
+    "INVESCO": {
+      "source": "https://financialmodelingprep.com/image-stock/QQQ.png",
+      "sha256": "d8525b3f7d8cc9c921e8e4cceb89bd0d2d07e860717f83bae11d4c6852b105d8"
+    },
+    "INVJ": {
+      "source": "https://www.google.com/s2/favicons?domain=juramento.com.ar&sz=64",
+      "sha256": "30ccf4286829dad319f560f92931caefdbe95e03c7b9df377cd63f6e3bd24534"
+    },
+    "IONQ": {
+      "source": "https://financialmodelingprep.com/image-stock/IONQ.png",
+      "sha256": "7b96d3755044185c4a8ca3ef015cefe5f23f47e5d39303d40b713b99d597214c"
+    },
+    "IREN": {
+      "source": "https://financialmodelingprep.com/image-stock/IREN.png",
+      "sha256": "6173e731e2755cd6ddd973baa962edc095d20a3597d7b98578558bb2f6edc6f9"
+    },
+    "IRSA": {
+      "source": "https://www.google.com/s2/favicons?domain=www.irsa.com.ar&sz=64",
+      "sha256": "8aa0d4182064f0d28615b4ec2701e0ee81184bf84d6e56d071ded02a3a2a39c6"
+    },
+    "ISHARES": {
+      "source": "https://financialmodelingprep.com/image-stock/IWM.png",
+      "sha256": "21ca18ff633a0df7c481d622997d150dde9877878e68d3422d19d7a82dc89a8f"
+    },
+    "ISRG": {
+      "source": "https://financialmodelingprep.com/image-stock/ISRG.png",
+      "sha256": "ca31a30767368dea36d9afc33da1e3f31cb5889f3bb242c7c8f2fbbac3fb764c"
+    },
+    "JNJ": {
+      "source": "https://financialmodelingprep.com/image-stock/JNJ.png",
+      "sha256": "fcec0737190e8ba4f725075149ab35a7f16ab74ac13586fd7b164228beb6f1af"
+    },
+    "JPM": {
+      "source": "https://financialmodelingprep.com/image-stock/JPM.png",
+      "sha256": "79b7f8e3a577e3abefac1c78c74aa8fc76c518549c2d39fbd1149e34f434f84c"
+    },
+    "KLAC": {
+      "source": "https://financialmodelingprep.com/image-stock/KLAC.png",
+      "sha256": "3a7e834aad08546a969d17854d2045ff8a8e40d52002d527933ff6b2370bed0b"
+    },
+    "KO": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/KO.png",
+      "sha256": "66f5b33d53ea04c26d91f3e3e788e218b61ddc38b5fb8d8c260a902c3eccdde6"
+    },
+    "LEDE": {
+      "source": "https://www.google.com/s2/favicons?domain=ledesma.com.ar&sz=128",
+      "sha256": "514c39a3558d412b204d124aa3ffef6fbc144e9f042e0ab0b72fdf9149774ac5"
+    },
+    "LLY": {
+      "source": "https://financialmodelingprep.com/image-stock/LLY.png",
+      "sha256": "e51670387d685b1e5a01ebf54fc43b6dbabf04206787bfa9e54bd4048760590f"
+    },
+    "LMT": {
+      "source": "https://financialmodelingprep.com/image-stock/LMT.png",
+      "sha256": "4d28a29af0d15d46ef4da0855e899bfc57ac43cc1d338fea30e29809fc95c4e7"
+    },
+    "LOMA": {
+      "source": "https://financialmodelingprep.com/image-stock/LOMA.BA.png",
+      "sha256": "d61a24bd3b3014f642121fd59465e896bf48cadee703b9a31383825d113ce1f7"
+    },
+    "LOW": {
+      "source": "https://financialmodelingprep.com/image-stock/LOW.png",
+      "sha256": "ae01c7c8c8cc53d0f7bed3592446c20b1b34b271f15f5568487dec907b1aa1d0"
+    },
+    "LRCX": {
+      "source": "https://financialmodelingprep.com/image-stock/LRCX.png",
+      "sha256": "08d7dfb395a5bba7f75ac10f6aa58808e43f6c3ff04530576d2f76436020ba75"
+    },
+    "LULU": {
+      "source": "https://financialmodelingprep.com/image-stock/LULU.png",
+      "sha256": "3ac8b09ce259e3d918c809ea5004fe8b71600c8aa23a1eab97c63ee0e2ddf4e2"
+    },
+    "LUNR": {
+      "source": "https://financialmodelingprep.com/image-stock/LUNR.png",
+      "sha256": "92dfec9297e9616951390289c5c3a611115bf67dcaf3e9491a9e77b6b94b444d"
+    },
+    "MA": {
+      "source": "https://financialmodelingprep.com/image-stock/MA.png",
+      "sha256": "576c5f65faa602df0f1eed590072aa1e4a08d488cd7d07a5d1a027ba47b1fc9b"
+    },
+    "MARA": {
+      "source": "https://financialmodelingprep.com/image-stock/MARA.png",
+      "sha256": "46fc49cac2f64f7c876083db68c727fda8051363fd019419eaf23b3dc85a9cc2"
+    },
+    "MCD": {
+      "source": "https://financialmodelingprep.com/image-stock/MCD.png",
+      "sha256": "c7f24a76bf035ac59bc09366bbe8eb37f3fe79fcc53239e93169e2e9ee227d37"
+    },
+    "MDB": {
+      "source": "https://financialmodelingprep.com/image-stock/MDB.png",
+      "sha256": "2502efbee11bd201a563c5a20c4b13302e255ea62998918d2e4800fb286754e5"
+    },
+    "MELI": {
+      "source": "https://financialmodelingprep.com/image-stock/MELI.png",
+      "sha256": "a379f7289eeb6320d08c4139001e43b078b9c5019949a7c6bbb364e78ab4c5f1"
+    },
+    "META": {
+      "source": "https://financialmodelingprep.com/image-stock/META.png",
+      "sha256": "c48757bf1cc853fcf07dd247df5cc8edc2699853d09874e9cf6cfec6702c15c5"
+    },
+    "METR": {
+      "source": "https://www.google.com/s2/favicons?domain=metrogas.com.ar&sz=128",
+      "sha256": "ac9a1897b75c8e315d84baf14d561f1bfa2b70f879ee7eb8617fb2d14d7fb7b0"
+    },
+    "MIRG": {
+      "source": "https://financialmodelingprep.com/image-stock/MIRG.BA.png",
+      "sha256": "94e84390580bfdf396cea984bdaa34b1b148c9cfd0d3394bf4d064efb8ab2bc6"
+    },
+    "MOLI": {
+      "source": "https://www.google.com/s2/favicons?domain=molinos.com.ar&sz=64",
+      "sha256": "93449dc6063a34c3924c951dfe78c9bf18dfdfb44fd48ec91904ccf737c8e0fc"
+    },
+    "MORI": {
+      "source": "https://www.google.com/s2/favicons?domain=morixe.com.ar&sz=64",
+      "sha256": "c52c5f6bb5f39689c74d427c36a82bca5e05f81342d113840ce8d46e420435af"
+    },
+    "MRK": {
+      "source": "https://financialmodelingprep.com/image-stock/MRK.png",
+      "sha256": "64f37fe23c4de57f810b54664c25db9928113cef76451e86e180eebae3102c10"
+    },
+    "MRNA": {
+      "source": "https://financialmodelingprep.com/image-stock/MRNA.png",
+      "sha256": "57f9b4ece9db5aaa51d965c26aff5a21504062017f06e685f322597bf9a878b2"
+    },
+    "MRVL": {
+      "source": "https://financialmodelingprep.com/image-stock/MRVL.png",
+      "sha256": "c6f5463cceacf32245f2d6488edd22c20567a72fd209aecfe9a5ea4b53edc26d"
+    },
+    "MS": {
+      "source": "https://financialmodelingprep.com/image-stock/MS.png",
+      "sha256": "06d79421d80b52dd29b8708260915755b8e9f86323eb8fc3b2ac16e9e505c0ff"
+    },
+    "MSFT": {
+      "source": "https://financialmodelingprep.com/image-stock/MSFT.png",
+      "sha256": "5464732326598baca91f5aaa9b19ca9b8ced1655465a41a54f3424485be5e33a"
+    },
+    "MSTR": {
+      "source": "https://financialmodelingprep.com/image-stock/MSTR.png",
+      "sha256": "0737730840238e228ec100e74d965fe2a3e025ec621ec5f9e0f0a04486ab22e2"
+    },
+    "MU": {
+      "source": "https://financialmodelingprep.com/image-stock/MU.png",
+      "sha256": "c4c6752eef5eeef3392c61484b4e971eb95c4a3876fe5ce416a68d7ab9d43985"
+    },
+    "NBIS": {
+      "source": "https://financialmodelingprep.com/image-stock/NBIS.png",
+      "sha256": "c2d8b049c17a2511cf288a97ebe3763de35843970d61ba657df8cdb89c1832e1"
+    },
+    "NEM": {
+      "source": "https://financialmodelingprep.com/image-stock/NEM.png",
+      "sha256": "36c9cfd897bd60edf20796e7d71caf1ab30ebaf187e3b3466889b9c77f8e487c"
+    },
+    "NET": {
+      "source": "https://financialmodelingprep.com/image-stock/NET.png",
+      "sha256": "567cdaf8e2e36d1aaf15837e8e3458c88c334d1473f1a9dbebb60f5e1ea2dc4f"
+    },
+    "NFLX": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/NFLX.png",
+      "sha256": "81ec956216cfebbbf364a29280f0bb44fcfb9ecbb05f6c7edd7a6db47cb6ad9b"
+    },
+    "NKE": {
+      "source": "https://financialmodelingprep.com/image-stock/NKE.png",
+      "sha256": "a2eb7087831d5228cd8231b84e5e2ac254d8d5f6d35df1874780c7aa3acf8411"
+    },
+    "NOC": {
+      "source": "https://financialmodelingprep.com/image-stock/NOC.png",
+      "sha256": "87fa0658f431c372626379cb4b2ddfde284dde8c3d1b43eb707e881bc6299800"
+    },
+    "NU": {
+      "source": "https://financialmodelingprep.com/image-stock/NU.png",
+      "sha256": "e55f451c2ac914984263f6eceee08f6beeab74bb912fe52ed60f8cf29674a0e1"
+    },
+    "NUE": {
+      "source": "https://www.google.com/s2/favicons?domain=nucor.com&sz=128",
+      "sha256": "10f0b1bb505db4d8db14bccc4116be3f975528b44595994dfe849636615ce5aa"
+    },
+    "NVDA": {
+      "source": "https://financialmodelingprep.com/image-stock/NVDA.png",
+      "sha256": "65adfc123c82dd816d8bebeaded5d0bdd72a4a799d1c0e23d310eaf6e2c457e6"
+    },
+    "NVO": {
+      "source": "https://financialmodelingprep.com/image-stock/NVO.png",
+      "sha256": "eb426ed536c793db470130efec3536cee816e804f07680c892b6ea7f00b5dd49"
+    },
+    "OEST": {
+      "source": "https://www.google.com/s2/favicons?domain=auoeste.com.ar&sz=64",
+      "sha256": "1b663007409cd4bfcf1eb633d323fe80fe2ff11cd02c51d15a0a2f8c6d3a360b"
+    },
+    "OKLO": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/OKLO.png",
+      "sha256": "82fa941c5fb3cd958bf6f496f6ce21e291a428fc06ceda9f3f95244d8c4d604d"
+    },
+    "ORCL": {
+      "source": "https://financialmodelingprep.com/image-stock/ORCL.png",
+      "sha256": "79bb1cdf0dc02acc962bff80867e4d4ce6d6a035cff1180270a71472fece99f0"
+    },
+    "OXY": {
+      "source": "https://financialmodelingprep.com/image-stock/OXY.png",
+      "sha256": "b536922f329c03968850ca8897ca9bc5b0bcd4e9e0e92c94b43f466d0aaa4c7c"
+    },
+    "PAMP": {
+      "source": "https://financialmodelingprep.com/image-stock/PAMP.BA.png",
+      "sha256": "eec83cb19f9950f94f162404d6d7d5d1fbdf9ea60ce4b344a5f7b7899e622ae0"
+    },
+    "PANW": {
+      "source": "https://financialmodelingprep.com/image-stock/PANW.png",
+      "sha256": "cef4b0f5b4260c13862ada016f5298570e20346e9d58f1778669709feb049f7f"
+    },
+    "PATH": {
+      "source": "https://financialmodelingprep.com/image-stock/PATH.png",
+      "sha256": "6cf1c40d8e65c08aa3cd5bdfe58bb806accddc916d2eea84913876cf88df2f2c"
+    },
+    "PBR": {
+      "source": "https://financialmodelingprep.com/image-stock/PBR.png",
+      "sha256": "7d014cf78f36dae367e3c1f0f5735d6b2ccfcf060e828d3896573748195345b8"
+    },
+    "PEP": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/PEP.png",
+      "sha256": "5b6fa9f2cf87f868658f1613d0a37b2fd02481cb6c1915da41a297defa86789e"
+    },
+    "PFE": {
+      "source": "https://financialmodelingprep.com/image-stock/PFE.png",
+      "sha256": "9cddfdf72e5d9eb617674bd5dd0c958b651a9bc03ba2c9208b45c2dc4be55ccd"
+    },
+    "PG": {
+      "source": "https://financialmodelingprep.com/image-stock/PG.png",
+      "sha256": "0f791f99071560d447ebe8dbcdbad2062913bb321ee0f6f86d4798ee240ba939"
+    },
+    "PLTR": {
+      "source": "https://financialmodelingprep.com/image-stock/PLTR.png",
+      "sha256": "b33a15c8379a89328ea6a77282bbef4c65a3c419d69695278d82071fb398e236"
+    },
+    "QBTS": {
+      "source": "https://financialmodelingprep.com/image-stock/QBTS.png",
+      "sha256": "e725218794030d71398ccfa8776a8cec4859bfc05bbe85cc9553a2ae6a3be941"
+    },
+    "QCOM": {
+      "source": "https://financialmodelingprep.com/image-stock/QCOM.png",
+      "sha256": "3b097b1488401cb2848e4cda192043098f14e37504a5e5f661516bb2e789d2a2"
+    },
+    "RBLX": {
+      "source": "https://financialmodelingprep.com/image-stock/RBLX.png",
+      "sha256": "e96501ca23b7c61bd442dbf5d73bfdfacf43033d937eeb9ee8adbd5e8c7da553"
+    },
+    "RGTI": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/RGTI.png",
+      "sha256": "8b552e22532f837dec665df83f2f4bc2a0dd5e5a586d8fe29456226ecd9c68a0"
+    },
+    "RIOT": {
+      "source": "https://financialmodelingprep.com/image-stock/RIOT.png",
+      "sha256": "d5f5dae28ca3df0213040701f61e88f0e6840f27aab494114f9e54b5195f79e4"
+    },
+    "RKLB": {
+      "source": "https://financialmodelingprep.com/image-stock/RKLB.png",
+      "sha256": "8b314c7254d4ae0de72d6c45bf8914c99a8dec601ce7c057025d2311922061a1"
+    },
+    "RTX": {
+      "source": "https://financialmodelingprep.com/image-stock/RTX.png",
+      "sha256": "1ce0e669f91c5a5125ac31e93fc1b81fa6989b0dd9f35766e73923ed34021219"
+    },
+    "RXRX": {
+      "source": "https://financialmodelingprep.com/image-stock/RXRX.png",
+      "sha256": "50ebb422c294e7a1b5c29aab15469626477219bd92f351a7db1e7a592ead56ec"
+    },
+    "SBUX": {
+      "source": "https://financialmodelingprep.com/image-stock/SBUX.png",
+      "sha256": "33aaa49b362e5f7b9826a8b0a6d20a420e51acb470b41053ee33c291128a44f4"
+    },
+    "SCHW": {
+      "source": "https://financialmodelingprep.com/image-stock/SCHW.png",
+      "sha256": "24a552b83558d7e2d8d5defb4a248a622e815e5b180a8d735b120347e89141ec"
+    },
+    "SEMI": {
+      "source": "https://www.google.com/s2/favicons?domain=semino.com.ar&sz=64",
+      "sha256": "b18815735d1651802be065c291ccb5ac5bd87a8a214439b590ef0aa3d75c7f7c"
+    },
+    "SHOP": {
+      "source": "https://financialmodelingprep.com/image-stock/SHOP.png",
+      "sha256": "9d23c906679a8e9489a3ee6d9dbbff7efc1e14ef4511d53e749e122a9cb60cd8"
+    },
+    "SLB": {
+      "source": "https://financialmodelingprep.com/image-stock/SLB.png",
+      "sha256": "81f480956c5801203977ad050ed2cc2a4e9bff8d790c5cdb2971604781d16a40"
+    },
+    "SMR": {
+      "source": "https://financialmodelingprep.com/image-stock/SMR.png",
+      "sha256": "4be5ed0815619f42e7dbf8f021e6477e1714ea1fbb745d11752dd1132a18e560"
+    },
+    "SNOW": {
+      "source": "https://financialmodelingprep.com/image-stock/SNOW.png",
+      "sha256": "bd46063b61d215127e12d7b9ed1777c965f0cb0e4ec9bbf387acf7c54ec43b7c"
+    },
+    "SOFI": {
+      "source": "https://financialmodelingprep.com/image-stock/SOFI.png",
+      "sha256": "c6117c2961041554ddfe1e25d2fe8c31454629dc6d6ae1ac57c6cccfe555d3fe"
+    },
+    "SOUN": {
+      "source": "https://financialmodelingprep.com/image-stock/SOUN.png",
+      "sha256": "a0fceb80051db4b0decbc023877b1606318d1259602c1062a2ae5e751012195d"
+    },
+    "SPDR": {
+      "source": "https://financialmodelingprep.com/image-stock/SPY.png",
+      "sha256": "ed83f3c088d3df794c68fd4ed6fcc4d5daf240b906edd88251406479b1163ef4"
+    },
+    "SPOT": {
+      "source": "https://financialmodelingprep.com/image-stock/SPOT.png",
+      "sha256": "c5dde25edcc35233150b06078c5f3b7b9c1a407d686560544bba81b9b3f6ba34"
+    },
+    "SQ": {
+      "source": "https://financialmodelingprep.com/image-stock/SQ.png",
+      "sha256": "7a8cc8dbdd12b6612253431b643be6a49939be1ad5c54db6b9849eefdf29c3b3"
+    },
+    "SUPV": {
+      "source": "https://financialmodelingprep.com/image-stock/SUPV.BA.png",
+      "sha256": "1212f03b83559fa90b1fa7c8131bb8bb98346d9cde726404ee5e8f6163e8436a"
+    },
+    "TECO2": {
+      "source": "https://companiesmarketcap.com/img/company-logos/64/TEO.png",
+      "sha256": "ee2796af599883b215277669ad266f6312a576cc1efa254622879bc11c8943ad"
+    },
+    "TEM": {
+      "source": "https://financialmodelingprep.com/image-stock/TEM.png",
+      "sha256": "ef071914d037291515166441da3f2f3bdd50af67c77396c83255cb9b61545c39"
+    },
+    "TGNO4": {
+      "source": "https://financialmodelingprep.com/image-stock/TGNO4.BA.png",
+      "sha256": "ce3f39e2e137c5d46ea0841cbe636beecd79a0a829d3fa33b112c2fd3467e267"
+    },
+    "TGSU2": {
+      "source": "https://financialmodelingprep.com/image-stock/TGSU2.BA.png",
+      "sha256": "710a08d96af6b201b938238067919df92ccf817f310b83410ec1a06aecd5218c"
+    },
+    "TGT": {
+      "source": "https://financialmodelingprep.com/image-stock/TGT.png",
+      "sha256": "7afd965a29503897889befe24cea6a944da98fa587604bc1e4ec4a711b96856e"
+    },
+    "TMO": {
+      "source": "https://financialmodelingprep.com/image-stock/TMO.png",
+      "sha256": "62dbd6a7db09fc55d35fd8123307a75c18621b44cd499bca93a6b2f32aef5b35"
+    },
+    "TRAN": {
+      "source": "https://financialmodelingprep.com/image-stock/TRAN.BA.png",
+      "sha256": "a42ee18463b2f5fed061d6578b002285ee43fb1374a8fdb47dc3b0384c778942"
+    },
+    "TSLA": {
+      "source": "https://financialmodelingprep.com/image-stock/TSLA.png",
+      "sha256": "4f1bd145f2ad8de3c83d973ab4c2a36e352fdd838bf3ba10e8b186f53509f8c0"
+    },
+    "TSM": {
+      "source": "https://financialmodelingprep.com/image-stock/TSM.png",
+      "sha256": "7fabd18a1cc531cd6b815f95b4263bde42c5250f5bf846465925e85df55c4a95"
+    },
+    "TXAR": {
+      "source": "https://financialmodelingprep.com/image-stock/TXAR.BA.png",
+      "sha256": "05679719104093bca4bd45743ce6e6c6a7d21e8fb0d635d06226de7071fe0e90"
+    },
+    "TXN": {
+      "source": "https://financialmodelingprep.com/image-stock/TXN.png",
+      "sha256": "78d856c2f203fc930393c0ba17702e1fab70067c129666fe29bb85a6df0d1664"
+    },
+    "U": {
+      "source": "https://www.google.com/s2/favicons?domain=unity.com&sz=128",
+      "sha256": "af6865f30df9f4c5d9e3cea6f76bd5556cb88152e0ebfe46ac6be7476de9fa66"
+    },
+    "UBER": {
+      "source": "https://financialmodelingprep.com/image-stock/UBER.png",
+      "sha256": "2ca8f4fb1548dc9527b61b7c7f48b2f5ff80a407ffc934c969266a3716119f5b"
+    },
+    "UNH": {
+      "source": "https://financialmodelingprep.com/image-stock/UNH.png",
+      "sha256": "d34ad53fbaddc4ba557f88cf9e6ad6b1ce5e0ae3e0d7e3f97b9ff9486b991323"
+    },
+    "UNP": {
+      "source": "https://financialmodelingprep.com/image-stock/UNP.png",
+      "sha256": "7c5e6e66838ffd44b2bb071758485d7387ab4fee11e053141d88d7a57f271f21"
+    },
+    "UPS": {
+      "source": "https://financialmodelingprep.com/image-stock/UPS.png",
+      "sha256": "ade2ddb7bdbb62e4b886a0647a6deb5f02a9e75f833f7211bb23630d673aab96"
+    },
+    "UPST": {
+      "source": "https://financialmodelingprep.com/image-stock/UPST.png",
+      "sha256": "bec93e421bcc08c2da0cbc119b814e253314cc9a9030f782c5254a06037f8c63"
+    },
+    "V": {
+      "source": "https://www.google.com/s2/favicons?domain=visa.com&sz=128",
+      "sha256": "915b09da039c2df8a9d3cc7b4494366689486b02d81fe4dbf9f16a80160b1df6"
+    },
+    "VALO": {
+      "source": "https://financialmodelingprep.com/image-stock/VALO.BA.png",
+      "sha256": "a5e7cd3f17e58f2b12f6b57f8867ab50f30913d41c59235e690b4e00ef41b455"
+    },
+    "VIST": {
+      "source": "https://www.google.com/s2/favicons?domain=vistaenergy.com&sz=64",
+      "sha256": "efcecb6fc2509cd9461a1be0ce43bc5fae6fed99c2763939a932bf9bac56c4be"
+    },
+    "VIXY": {
+      "source": "https://financialmodelingprep.com/image-stock/VIXY.png",
+      "sha256": "08ef8293d5d52a821aca613076693f8833db54200b3e176866d068b9d64cdc73"
+    },
+    "VKTX": {
+      "source": "https://financialmodelingprep.com/image-stock/VKTX.png",
+      "sha256": "b0c4912afcc05f4c1fb8dfb867efea624c8b572be007bfa2c0082f61c54a4109"
+    },
+    "VRT": {
+      "source": "https://financialmodelingprep.com/image-stock/VRT.png",
+      "sha256": "7e628580b7b1603a5030ac8c8f3edeab9b3406d16f0539f39c50af5ddcb2924e"
+    },
+    "VST": {
+      "source": "https://financialmodelingprep.com/image-stock/VST.png",
+      "sha256": "ff76897c834e46513d31b7ec74c584c59b10cf49be56e0fefe6c1c06fb22b4a8"
+    },
+    "WFC": {
+      "source": "https://financialmodelingprep.com/image-stock/WFC.png",
+      "sha256": "70ccd6de2af9f050d8eced14a890411f7515c23e85d5c39f8c487694f776f447"
+    },
+    "WMT": {
+      "source": "https://financialmodelingprep.com/image-stock/WMT.png",
+      "sha256": "e32229b23d924425247e8ec6f9e5baec93bcbf46bb935b2542fb01af1799f332"
+    },
+    "WULF": {
+      "source": "https://financialmodelingprep.com/image-stock/WULF.png",
+      "sha256": "b0c4327651e5abf1116c1e09baff1486881b5d94bc5045b9b1ac083adfadfc20"
+    },
+    "XOM": {
+      "source": "https://financialmodelingprep.com/image-stock/XOM.png",
+      "sha256": "0b1d5fb71de7b018cc54dc117fa26d2e7c679e41d13976d23be5ad1ef18c5ad2"
+    },
+    "YPFD": {
+      "source": "https://financialmodelingprep.com/image-stock/YPFD.BA.png",
+      "sha256": "be90f51bfa707a05fd848727bec90593f37dd674339b99f2f84eaf5dcb070b0b"
+    },
+    "ZS": {
+      "source": "https://financialmodelingprep.com/image-stock/ZS.png",
+      "sha256": "3a458bcd6c359ce3c039da40b851605ffbe6e18b7d72b441fdcb3acb33b45499"
+    }
+  }
+}

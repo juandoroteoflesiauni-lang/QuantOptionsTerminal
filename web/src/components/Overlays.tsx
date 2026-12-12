@@ -1,18 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Search,
-  X,
-  Send,
-  Bell,
-  Keyboard,
-  ArrowRight,
-  CheckCircle2,
-  Sparkles,
-  Layers,
-  TrendingUp,
-} from 'lucide-react';
-import { AR_STOCKS, BONDS_DATA, US_MARKET_DATA, AlertItem, fmtNum } from '../data/marketData';
-import { DeltaPill } from './DesignSystem';
+import { X, Send, Keyboard } from 'lucide-react';
+import { fmtNum } from '../data/marketData';
 
 export interface OrderTicketPreset {
   ticker: string;
@@ -20,6 +8,7 @@ export interface OrderTicketPreset {
   price: number;
   qty: number;
   instrumentLabel: string;
+  chainContract?: { multiplier: number; currency: 'ARS' | 'USD' };
 }
 
 export const OrderTicketDrawer: React.FC<{
@@ -55,10 +44,15 @@ export const OrderTicketDrawer: React.FC<{
 
   if (!open) return null;
 
-  const isOption = ticker.length >= 8 && (ticker.includes('C') || ticker.includes('V'));
-  const multiplier = isOption ? 100 : 1;
-  const grossAmount = price * qty * multiplier;
-  const fees = grossAmount * 0.0058; // 0.58% comisión + derechos BYMA
+  // A planning combo is already the aggregate of all shares and option lots.
+  const isCombo = ticker.startsWith('COMBO-');
+  const contract = preset?.chainContract;
+  const usd = contract?.currency === 'USD';
+  const isOption = !!contract || (!isCombo && ticker.length >= 8 && (ticker.includes('C') || ticker.includes('V')));
+  const multiplier = contract ? contract.multiplier : isOption ? 100 : 1;
+  const validSize = Number.isFinite(multiplier) && multiplier > 0;
+  const grossAmount = validSize ? price * qty * multiplier : NaN;
+  const fees = usd ? NaN : grossAmount * 0.0058; // 0.58% comisión + derechos BYMA
   const totalAmount = side === 'Compra' ? grossAmount + fees : grossAmount - fees;
 
   return (
@@ -76,7 +70,7 @@ export const OrderTicketDrawer: React.FC<{
                   Ticket de Orden Simulada
                 </span>
                 <span className="text-[10px] font-mono-num uppercase px-1.5 py-0.5 rounded bg-[#35280F] text-[#F5B544]">
-                  DMA BYMA
+                  {usd ? 'Opciones EE. UU.' : 'DMA BYMA'}
                 </span>
               </div>
               <div className="text-[11px] text-[var(--text-tertiary)] mt-0.5">{label}</div>
@@ -126,6 +120,7 @@ export const OrderTicketDrawer: React.FC<{
               </label>
               <input
                 value={ticker}
+                readOnly={!!contract}
                 onChange={(e) => setTicker(e.target.value.toUpperCase())}
                 className="w-full px-3 py-2 rounded-[8px] bg-[var(--surface-2)] border border-[var(--border-strong)] font-mono-num font-bold text-[var(--text-primary)]"
               />
@@ -178,10 +173,10 @@ export const OrderTicketDrawer: React.FC<{
           <div>
             <div className="flex justify-between text-[11px] mb-1">
               <span className="font-semibold text-[var(--text-secondary)]">
-                Cantidad ({isOption ? 'Lotes × 100 acc.' : 'Nominales'})
+                Cantidad ({isCombo ? 'Estructuras' : isOption ? 'Lotes × ' + fmtNum(multiplier, 0) + ' acc.' : 'Nominales'})
               </span>
               <span className="font-mono-num text-[var(--text-tertiary)]">
-                Poder de compra: $ 45.200.000
+                {contract ? contract.currency : 'Poder de compra: $ 45.200.000'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -211,8 +206,8 @@ export const OrderTicketDrawer: React.FC<{
           {/* Precio Límite con Stepper */}
           <div>
             <div className="flex justify-between text-[11px] mb-1">
-              <span className="font-semibold text-[var(--text-secondary)]">Precio Límite ($ ARS)</span>
-              <span className="font-mono-num text-[#4BA3FF]">Punta actual: $ {fmtNum(price, 2)}</span>
+              <span className="font-semibold text-[var(--text-secondary)]">Precio Límite ({usd ? 'USD' : '$ ARS'})</span>
+              <span className="font-mono-num text-[#4BA3FF]">Punta actual: {usd ? 'USD' : '$'} {fmtNum(contract ? preset?.price : price, 2)}</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -242,9 +237,10 @@ export const OrderTicketDrawer: React.FC<{
           {/* Desglose de Costos e Impacto */}
           <div className="p-3.5 rounded-[10px] bg-[var(--surface-1)] border border-[var(--border-subtle)] space-y-2 font-mono-num text-[12px]">
             <div className="flex justify-between text-[var(--text-secondary)]">
-              <span>Monto Bruto ({isOption ? `${qty} lotes × 100` : `${qty} vn`})</span>
-              <span>$ {fmtNum(grossAmount, 2)}</span>
+              <span>Monto Bruto ({isCombo ? `${qty} × estructura` : isOption ? `${qty} lotes × ${fmtNum(multiplier, 0)}` : `${qty} vn`})</span>
+              <span>{usd ? 'USD' : '$'} {fmtNum(grossAmount, 2)}</span>
             </div>
+            {usd ? <p className="text-[var(--text-tertiary)] text-[11px]">Importe bruto en USD. Sin aranceles informados.</p> : <>
             <div className="flex justify-between text-[var(--text-tertiary)] text-[11px]">
               <span>Arancel + Derechos BYMA (0,58 %)</span>
               <span>$ {fmtNum(fees, 2)}</span>
@@ -255,6 +251,7 @@ export const OrderTicketDrawer: React.FC<{
                 $ {fmtNum(totalAmount, 2)}
               </span>
             </div>
+            </>}
           </div>
         </div>
 
@@ -262,6 +259,7 @@ export const OrderTicketDrawer: React.FC<{
         <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2">
           <button
             type="button"
+            disabled={!validSize}
             onClick={() => {
               onSubmitOrder({ ticker, side, qty, price, settlement, orderType });
               onClose();
@@ -283,160 +281,6 @@ export const OrderTicketDrawer: React.FC<{
           <p className="text-[10px] text-center text-[var(--text-tertiary)]">
             Simulador de ejecución v1 · Sin ruteo real al mercado · Atajo rápido: tecla N
           </p>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* PALETA DE COMANDOS (CTRL + K) */
-export const CommandPaletteModal: React.FC<{
-  open: boolean;
-  onClose: () => void;
-  onSelectStock: (ticker: string) => void;
-  onNavigate: (page: string) => void;
-  onOpenNewOrder: () => void;
-  onToggleTheme: () => void;
-}> = ({ open, onClose, onSelectStock, onNavigate, onOpenNewOrder, onToggleTheme }) => {
-  const [query, setQuery] = useState('');
-
-  if (!open) return null;
-
-  const q = query.trim().toLowerCase();
-  const matchedStocks = AR_STOCKS.filter(
-    (s) => s.ticker.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
-  ).slice(0, 5);
-
-  const quickPages = [
-    { id: 'inicio', label: 'Ir a Inicio / Resumen General', shortcut: 'G I' },
-    { id: 'opciones', label: 'Ir a Opciones (Cadena Completa y Volatilidad)', shortcut: 'G O' },
-    { id: 'monitoreo', label: 'Ir a Monitoreo en Vivo (Acciones, Bonos, Cauciones)', shortcut: 'G M' },
-    { id: 'macro', label: 'Ir a Macro Argentina (Brecha, Reservas, Inflación)', shortcut: 'G A' },
-    { id: 'eeuu', label: 'Ir a Mercado EE.UU. y CEDEARs', shortcut: 'G U' },
-    { id: 'bonos', label: 'Ir a Curva de Bonos Soberanos', shortcut: 'G B' },
-    { id: 'relaciones', label: 'Ir a Relaciones y Arbitrajes (Z-Score)', shortcut: 'G R' },
-  ].filter((p) => p.label.toLowerCase().includes(q));
-
-  return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-[rgba(13,17,23,0.92)]"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-[16px] bg-[var(--surface-1)] border border-[var(--border-strong)] overflow-hidden"
-        style={{ boxShadow: 'var(--elev-4)' }}
-      >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]">
-          <Search className="w-4 h-4 text-[var(--accent-primary)]" />
-          <input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar ticker (GGAL, YPFD, AL30...), ir a módulo o ejecutar comando..."
-            className="flex-1 bg-transparent text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
-          />
-          <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-[var(--surface-3)] text-[var(--text-tertiary)]">
-            ESC
-          </kbd>
-        </div>
-
-        <div className="max-h-96 overflow-y-auto p-2 space-y-3">
-          {/* Tickers */}
-          {matchedStocks.length > 0 && (
-            <div>
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
-                Especies / Papeles
-              </div>
-              {matchedStocks.map((s) => (
-                <button
-                  key={s.ticker}
-                  type="button"
-                  onClick={() => {
-                    onSelectStock(s.ticker);
-                    onClose();
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] hover:bg-[var(--surface-2)] text-left cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="w-5 h-5 rounded-full inline-flex items-center justify-center text-[9px] font-bold text-white"
-                      style={{ backgroundColor: s.color }}
-                    >
-                      {s.ticker.slice(0, 2)}
-                    </span>
-                    <span className="font-mono-num font-bold text-[13px] text-[var(--text-primary)]">
-                      {s.ticker}
-                    </span>
-                    <span className="text-[12px] text-[var(--text-secondary)]">{s.name}</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-mono-num">
-                    <span className="text-[12px] text-[var(--text-primary)]">$ {fmtNum(s.last, 2)}</span>
-                    <DeltaPill value={s.deltaPct} size="sm" />
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Navegación rápida */}
-          <div>
-            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
-              Páginas y Módulos
-            </div>
-            {quickPages.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  onNavigate(p.id);
-                  onClose();
-                }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] hover:bg-[var(--surface-2)] text-left text-[12px] text-[var(--text-primary)] cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  {p.label}
-                </span>
-                <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-[var(--surface-3)] text-[var(--text-tertiary)]">
-                  {p.shortcut}
-                </kbd>
-              </button>
-            ))}
-          </div>
-
-          {/* Acciones */}
-          <div>
-            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
-              Acciones Directas
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenNewOrder();
-              }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] hover:bg-[var(--surface-2)] text-left text-[12px] text-[#2EDC7E] font-semibold cursor-pointer"
-            >
-              <span>+ Nueva Operación Simulada (Ticket DMA)</span>
-              <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-[var(--surface-3)] text-[var(--text-tertiary)]">
-                N
-              </kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onToggleTheme();
-                onClose();
-              }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] hover:bg-[var(--surface-2)] text-left text-[12px] text-[var(--text-secondary)] cursor-pointer"
-            >
-              <span>Alternar modo de color Dark / Light</span>
-              <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-[var(--surface-3)] text-[var(--text-tertiary)]">
-                T
-              </kbd>
-            </button>
-          </div>
         </div>
       </div>
     </div>

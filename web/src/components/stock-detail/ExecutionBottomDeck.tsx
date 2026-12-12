@@ -26,7 +26,7 @@ export const ExecutionBottomDeck: React.FC<{
     qty: number;
     instrumentLabel: string;
   }) => void;
-  readonly onGoToOptions: (ticker: string) => void;
+  readonly onGoToOptions: (() => void) | undefined;
   readonly stacked?: boolean;
 }> = ({
   deck,
@@ -598,12 +598,14 @@ export const ExecutionBottomDeck: React.FC<{
                   : 'bg-[#1A1A26] text-[#5D637A] cursor-not-allowed'
               }`}
             >
-              Enviar Orden a /posiciones
+              Abrir ticket simulado
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => onGoToOptions(deck.ticker)}
+              disabled={!onGoToOptions}
+              title={onGoToOptions ? 'Ver opciones del instrumento' : 'Sin cobertura de opciones confirmada'}
+              onClick={onGoToOptions}
               className="inline-flex items-center gap-1 px-2.5 py-2 rounded-[8px] bg-[#161622] border border-[#252536] text-[11px] font-semibold text-[#C5CAE0] hover:text-white hover:border-[#3A3A54] transition-colors"
             >
               <Layers className="w-3.5 h-3.5" />

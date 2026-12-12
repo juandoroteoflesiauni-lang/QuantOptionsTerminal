@@ -1,0 +1,2 @@
+# Keep small PNGs available in clean offline checkouts, like the app favicon.
+qot-logo-*.png -filter -diff -merge -text

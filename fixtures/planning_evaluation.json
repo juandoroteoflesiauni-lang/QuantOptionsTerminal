@@ -1,0 +1,251 @@
+{
+  "rankings": [
+    {
+      "rate": 0.048790164169432,
+      "gain": 214.32314618709376,
+      "expiryGain": 222.27749999999997
+    },
+    {
+      "rate": 0.12,
+      "gain": 236.14512909983324,
+      "expiryGain": 222.27749999999997
+    }
+  ],
+  "dates": [
+    {
+      "label": "2026-03-20",
+      "code": "FRONT",
+      "asOf": 1767232800,
+      "iso": "2026-03-20",
+      "elapsed": 30,
+      "expected": "20 mar"
+    },
+    {
+      "label": "2026-03-20 (30 DTE)",
+      "code": "FRONT",
+      "asOf": 1767232800,
+      "iso": "2026-03-20",
+      "elapsed": 17,
+      "expected": "7 mar"
+    },
+    {
+      "label": "2024-03-01",
+      "code": "FRONT",
+      "asOf": 1767232800,
+      "iso": "2024-03-01",
+      "elapsed": 29,
+      "expected": "29 feb"
+    },
+    {
+      "label": "2025-11-04",
+      "code": "FRONT",
+      "asOf": 1767232800,
+      "iso": "2025-11-04",
+      "elapsed": 27,
+      "expected": "1 nov"
+    },
+    {
+      "label": "2 ene",
+      "code": "FRONT",
+      "asOf": 1767232800,
+      "iso": "2026-01-02",
+      "elapsed": 27,
+      "expected": "30 dic"
+    },
+    {
+      "label": "31 dic",
+      "code": "FRONT",
+      "asOf": 1767232800,
+      "iso": "2025-12-31",
+      "elapsed": 30,
+      "expected": "31 dic"
+    },
+    {
+      "label": "20 mar 2026",
+      "code": "FRONT",
+      "asOf": 1767232800,
+      "iso": "2026-03-20",
+      "elapsed": 28,
+      "expected": "18 mar"
+    },
+    {
+      "label": "20 mar",
+      "code": "2025-03-20",
+      "asOf": 1767232800,
+      "iso": "2025-03-20",
+      "elapsed": 25,
+      "expected": "15 mar"
+    }
+  ],
+  "spot": 100,
+  "days": 30,
+  "ratePct": 5,
+  "yieldDec": 0.01,
+  "target": 107,
+  "ivShift": 2,
+  "historical": 0.17,
+  "atm": 0.24,
+  "fixed": [
+    {
+      "name": "bull spread",
+      "legs": [
+        {
+          "type": "Call",
+          "side": "Compra",
+          "qty": 2,
+          "strike": 100,
+          "premium": 8,
+          "iv": 22
+        },
+        {
+          "type": "Call",
+          "side": "Venta",
+          "qty": 2,
+          "strike": 111,
+          "premium": 3.25,
+          "iv": 18
+        }
+      ],
+      "elapsed": 30,
+      "gain": 444.55499999999995,
+      "cash": -950,
+      "commission": 5.444999999999999,
+      "maxGain": 1244.5549999999998,
+      "maxLoss": 955.445,
+      "breakeven": 104.777225,
+      "winsAbove": true,
+      "expectedMoveAbs": 6.3072039698909546,
+      "pop": 0.23549323530132793,
+      "popHist": 0.1630817453047757
+    },
+    {
+      "name": "covered call",
+      "legs": [
+        {
+          "type": "Subyacente",
+          "side": "Compra",
+          "qty": 100,
+          "strike": 97.5,
+          "premium": 97.5,
+          "iv": 0
+        },
+        {
+          "type": "Call",
+          "side": "Venta",
+          "qty": 1,
+          "strike": 110,
+          "premium": 3.9,
+          "iv": 24
+        }
+      ],
+      "elapsed": 30,
+      "gain": 1329.6182000000008,
+      "cash": -9360,
+      "commission": 10.3818,
+      "maxGain": 1629.6182000000008,
+      "maxLoss": 9370.3818,
+      "breakeven": 93.703818,
+      "winsAbove": true,
+      "expectedMoveAbs": 7.453968328052946,
+      "pop": 0.810011974265561,
+      "popHist": 0.9048933139860345
+    },
+    {
+      "name": "long put",
+      "legs": [
+        {
+          "type": "Put",
+          "side": "Compra",
+          "qty": 1,
+          "strike": 105,
+          "premium": 6.3,
+          "iv": 23
+        }
+      ],
+      "elapsed": 30,
+      "gain": -631.5246000000001,
+      "cash": -630,
+      "commission": 1.5246,
+      "maxGain": 9868.4754,
+      "maxLoss": 631.5246000000001,
+      "breakeven": 98.684754,
+      "winsAbove": false,
+      "expectedMoveAbs": 7.167277238512448,
+      "pop": 0.4233340847898943,
+      "popHist": 0.4023438388852172
+    },
+    {
+      "name": "short shares",
+      "legs": [
+        {
+          "type": "Subyacente",
+          "side": "Venta",
+          "qty": 42,
+          "strike": 102,
+          "premium": 102,
+          "iv": 0
+        }
+      ],
+      "elapsed": 30,
+      "gain": -214.14691200000016,
+      "cash": 4284,
+      "commission": 4.146912,
+      "maxGain": 4279.853088,
+      "maxLoss": null,
+      "breakeven": 101.901264,
+      "winsAbove": false,
+      "expectedMoveAbs": 7.453968328052946,
+      "pop": 0.5976118482005414,
+      "popHist": 0.6593939452094024
+    }
+  ],
+  "calendar": {
+    "name": "calendar",
+    "legs": [
+      {
+        "type": "Call",
+        "side": "Venta",
+        "qty": 1,
+        "strike": 100,
+        "premium": 2.9,
+        "iv": 20,
+        "expiryCode": "FRONT",
+        "days": 30
+      },
+      {
+        "type": "Call",
+        "side": "Compra",
+        "qty": 1,
+        "strike": 100,
+        "premium": 5.8,
+        "iv": 23,
+        "expiryCode": "BACK",
+        "days": 75
+      }
+    ],
+    "elapsed": 30,
+    "gain": -141.37861528220856,
+    "cash": -290,
+    "commission": 2.1054,
+    "atSpot": 81.05421374119345,
+    "earlier": -115.93799823068184,
+    "atSpotEarlier": -43.09867561122917
+  },
+  "before": {
+    "name": "put before expiry",
+    "legs": [
+      {
+        "type": "Put",
+        "side": "Compra",
+        "qty": 1,
+        "strike": 105,
+        "premium": 6.3,
+        "iv": 23
+      }
+    ],
+    "elapsed": 15,
+    "cash": -630,
+    "commission": 1.5246,
+    "gain": -508.5976628566981
+  }
+}

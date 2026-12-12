@@ -1,0 +1,461 @@
+{
+  "full": {
+    "entries": [
+      {
+        "kind": "strike",
+        "strike": 95.25,
+        "isAtm": true,
+        "callVolume": 3,
+        "putVolume": 7,
+        "callOi": 0,
+        "putOi": 11,
+        "callPremium": 1875.0,
+        "putPremium": 840.0,
+        "callGex": 155,
+        "putGex": -475,
+        "gex": -320,
+        "vex": 17,
+        "cex": -21
+      },
+      {
+        "kind": "spot",
+        "price": 97.625
+      },
+      {
+        "kind": "flip",
+        "price": 100
+      },
+      {
+        "kind": "strike",
+        "strike": 100,
+        "isAtm": false,
+        "callVolume": 10,
+        "putVolume": 2,
+        "callOi": 21,
+        "putOi": 4,
+        "callPremium": 2450.0,
+        "putPremium": 600.0,
+        "callGex": 140,
+        "putGex": -72,
+        "gex": 68,
+        "vex": -19.5,
+        "cex": 0
+      },
+      {
+        "kind": "strike",
+        "strike": 104.75,
+        "isAtm": false,
+        "callVolume": 1,
+        "putVolume": 8,
+        "callOi": 15,
+        "putOi": 28,
+        "callPremium": 62.5,
+        "putPremium": 5200.0,
+        "callGex": null,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": null
+      }
+    ],
+    "totalCallLots": 14,
+    "totalPutLots": 17,
+    "totalLots": 31,
+    "totalCallOi": 36,
+    "totalPutOi": 43,
+    "totalOi": 79,
+    "totalPremium": 11027.5,
+    "netDeltaEqShares": -60.0,
+    "dominantDirection": "Mayor volumen en Puts",
+    "callSharePct": 45.16129032258065,
+    "putCallRatio": 1.2142857142857142,
+    "peakVolumeStrike": 100,
+    "peakOiStrike": 104.75,
+    "max": {
+      "volume": 10,
+      "oi": 28,
+      "premium": 5200,
+      "gex": 320,
+      "vex": 19.5,
+      "cex": 21
+    },
+    "partial": {
+      "volume": false,
+      "oi": false,
+      "premium": false,
+      "delta": false
+    }
+  },
+  "partial": {
+    "entries": [
+      {
+        "kind": "flip",
+        "price": 60
+      },
+      {
+        "kind": "strike",
+        "strike": 90,
+        "isAtm": false,
+        "callVolume": 5,
+        "putVolume": null,
+        "callOi": null,
+        "putOi": 7,
+        "callPremium": 230.0,
+        "putPremium": null,
+        "callGex": 0,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": -50
+      },
+      {
+        "kind": "strike",
+        "strike": 110,
+        "isAtm": true,
+        "callVolume": 0,
+        "putVolume": 2,
+        "callOi": null,
+        "putOi": 0,
+        "callPremium": 0,
+        "putPremium": null,
+        "callGex": null,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": null
+      },
+      {
+        "kind": "spot",
+        "price": 120
+      }
+    ],
+    "totalCallLots": 5,
+    "totalPutLots": 2,
+    "totalLots": 7,
+    "totalCallOi": null,
+    "totalPutOi": 7,
+    "totalOi": 7,
+    "totalPremium": 230,
+    "netDeltaEqShares": 35,
+    "dominantDirection": "—",
+    "callSharePct": null,
+    "putCallRatio": null,
+    "peakVolumeStrike": null,
+    "peakOiStrike": null,
+    "max": {
+      "volume": 5,
+      "oi": 7,
+      "premium": 230,
+      "gex": null,
+      "vex": null,
+      "cex": 50
+    },
+    "partial": {
+      "volume": true,
+      "oi": true,
+      "premium": true,
+      "delta": true
+    }
+  },
+  "tie": {
+    "entries": [
+      {
+        "kind": "spot",
+        "price": 85
+      },
+      {
+        "kind": "flip",
+        "price": 85
+      },
+      {
+        "kind": "strike",
+        "strike": 90,
+        "isAtm": true,
+        "callVolume": 23,
+        "putVolume": 20,
+        "callOi": 1,
+        "putOi": 1,
+        "callPremium": 23,
+        "putPremium": 20,
+        "callGex": null,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": null
+      },
+      {
+        "kind": "strike",
+        "strike": 100,
+        "isAtm": false,
+        "callVolume": 23,
+        "putVolume": 20,
+        "callOi": 0,
+        "putOi": 2,
+        "callPremium": 23,
+        "putPremium": 20,
+        "callGex": null,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": null
+      }
+    ],
+    "totalCallLots": 46,
+    "totalPutLots": 40,
+    "totalLots": 86,
+    "totalCallOi": 1,
+    "totalPutOi": 3,
+    "totalOi": 4,
+    "totalPremium": 86,
+    "netDeltaEqShares": 3,
+    "dominantDirection": "Volumen equilibrado Calls / Puts",
+    "callSharePct": 53.48837209302326,
+    "putCallRatio": 0.8695652173913043,
+    "peakVolumeStrike": null,
+    "peakOiStrike": null,
+    "max": {
+      "volume": 23,
+      "oi": 2,
+      "premium": 23,
+      "gex": null,
+      "vex": null,
+      "cex": null
+    },
+    "partial": {
+      "volume": false,
+      "oi": false,
+      "premium": false,
+      "delta": false
+    }
+  },
+  "zero": {
+    "entries": [
+      {
+        "kind": "strike",
+        "strike": 95,
+        "isAtm": false,
+        "callVolume": 0,
+        "putVolume": 0,
+        "callOi": 0,
+        "putOi": 0,
+        "callPremium": 0,
+        "putPremium": 0,
+        "callGex": 0,
+        "putGex": 0,
+        "gex": 0,
+        "vex": 0,
+        "cex": 0
+      }
+    ],
+    "totalCallLots": 0,
+    "totalPutLots": 0,
+    "totalLots": 0,
+    "totalCallOi": 0,
+    "totalPutOi": 0,
+    "totalOi": 0,
+    "totalPremium": 0,
+    "netDeltaEqShares": 0,
+    "dominantDirection": "Sin volumen reportado",
+    "callSharePct": null,
+    "putCallRatio": null,
+    "peakVolumeStrike": null,
+    "peakOiStrike": null,
+    "max": {
+      "volume": 0,
+      "oi": 0,
+      "premium": 0,
+      "gex": 0,
+      "vex": 0,
+      "cex": 0
+    },
+    "partial": {
+      "volume": false,
+      "oi": false,
+      "premium": false,
+      "delta": false
+    }
+  },
+  "invalidMultiplier": {
+    "entries": [
+      {
+        "kind": "strike",
+        "strike": 95,
+        "isAtm": true,
+        "callVolume": 4,
+        "putVolume": 1,
+        "callOi": 2,
+        "putOi": 1,
+        "callPremium": null,
+        "putPremium": null,
+        "callGex": null,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": null
+      },
+      {
+        "kind": "spot",
+        "price": 100
+      }
+    ],
+    "totalCallLots": 4,
+    "totalPutLots": 1,
+    "totalLots": 5,
+    "totalCallOi": 2,
+    "totalPutOi": 1,
+    "totalOi": 3,
+    "totalPremium": null,
+    "netDeltaEqShares": null,
+    "dominantDirection": "Mayor volumen en Calls",
+    "callSharePct": 80,
+    "putCallRatio": 0.25,
+    "peakVolumeStrike": 95,
+    "peakOiStrike": 95,
+    "max": {
+      "volume": 4,
+      "oi": 2,
+      "premium": null,
+      "gex": null,
+      "vex": null,
+      "cex": null
+    },
+    "partial": {
+      "volume": false,
+      "oi": false,
+      "premium": false,
+      "delta": false
+    }
+  },
+  "onlyPuts": {
+    "entries": [
+      {
+        "kind": "spot",
+        "price": 100
+      },
+      {
+        "kind": "strike",
+        "strike": 100,
+        "isAtm": true,
+        "callVolume": 0,
+        "putVolume": 3,
+        "callOi": 2,
+        "putOi": 0,
+        "callPremium": 0,
+        "putPremium": 300,
+        "callGex": null,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": null
+      },
+      {
+        "kind": "flip",
+        "price": 102
+      }
+    ],
+    "totalCallLots": 0,
+    "totalPutLots": 3,
+    "totalLots": 3,
+    "totalCallOi": 2,
+    "totalPutOi": 0,
+    "totalOi": 2,
+    "totalPremium": 300,
+    "netDeltaEqShares": -150,
+    "dominantDirection": "Mayor volumen en Puts",
+    "callSharePct": 0,
+    "putCallRatio": null,
+    "peakVolumeStrike": 100,
+    "peakOiStrike": 100,
+    "max": {
+      "volume": 3,
+      "oi": 2,
+      "premium": 300,
+      "gex": null,
+      "vex": null,
+      "cex": null
+    },
+    "partial": {
+      "volume": false,
+      "oi": false,
+      "premium": false,
+      "delta": false
+    }
+  },
+  "missing": {
+    "entries": [
+      {
+        "kind": "strike",
+        "strike": 100,
+        "isAtm": false,
+        "callVolume": null,
+        "putVolume": null,
+        "callOi": null,
+        "putOi": null,
+        "callPremium": null,
+        "putPremium": null,
+        "callGex": null,
+        "putGex": null,
+        "gex": null,
+        "vex": null,
+        "cex": null
+      }
+    ],
+    "totalCallLots": null,
+    "totalPutLots": null,
+    "totalLots": null,
+    "totalCallOi": null,
+    "totalPutOi": null,
+    "totalOi": null,
+    "totalPremium": null,
+    "netDeltaEqShares": null,
+    "dominantDirection": "—",
+    "callSharePct": null,
+    "putCallRatio": null,
+    "peakVolumeStrike": null,
+    "peakOiStrike": null,
+    "max": {
+      "volume": null,
+      "oi": null,
+      "premium": null,
+      "gex": null,
+      "vex": null,
+      "cex": null
+    },
+    "partial": {
+      "volume": false,
+      "oi": false,
+      "premium": false,
+      "delta": false
+    }
+  },
+  "empty": {
+    "entries": [],
+    "totalCallLots": null,
+    "totalPutLots": null,
+    "totalLots": null,
+    "totalCallOi": null,
+    "totalPutOi": null,
+    "totalOi": null,
+    "totalPremium": null,
+    "netDeltaEqShares": null,
+    "dominantDirection": "—",
+    "callSharePct": null,
+    "putCallRatio": null,
+    "peakVolumeStrike": null,
+    "peakOiStrike": null,
+    "max": {
+      "volume": null,
+      "oi": null,
+      "premium": null,
+      "gex": null,
+      "vex": null,
+      "cex": null
+    },
+    "partial": {
+      "volume": false,
+      "oi": false,
+      "premium": false,
+      "delta": false
+    }
+  }
+}

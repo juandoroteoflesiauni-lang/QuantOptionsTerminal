@@ -1,6 +1,8 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { motion } from 'motion/react';
-import { Market, MapGoal, Evaluation, HIST_VOL, atmIv, dateAt, fk, money, pct } from '../engine';
+import { Market, MapGoal, HIST_VOL, atmIv, dateAt, fk, money, pct } from '../engine';
+import type { PlanningEvaluation } from '../planningEvaluation';
+import { projectPlanningPointer, planningPointerValues } from './planningPointer';
 import { MapGeometry, PointerStore } from './mapShared';
 import { MapCrosshair } from './MapTooltip';
 
@@ -26,11 +28,11 @@ export function useMapGeometry(mkt: Market, history: number[], zoom: number): Ma
     const xStrip = 910;
     const xAxis = 994;
     const xToday = L + 0.36 * (xExp - L);
-    const days = Number.isFinite(mkt.days) && mkt.days > 0 ? mkt.days : 1;
+    const days = Number.isFinite(mkt.days) && mkt.days > 0 ? mkt.days : Number.NaN;
     const rawSig = atmIv(days);
-    const sig = Number.isFinite(rawSig) && rawSig > 0 ? rawSig : 0.4;
-    const safeSpot = Number.isFinite(mkt.spot) && mkt.spot > 0 ? mkt.spot : 1;
-    const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+    const sig = Number.isFinite(rawSig) && rawSig > 0 ? rawSig : Number.NaN;
+    const safeSpot = Number.isFinite(mkt.spot) && mkt.spot > 0 ? mkt.spot : Number.NaN;
+    const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : Number.NaN;
     const sT = sig * Math.sqrt(days / 365);
     const half = Math.max(0.05, (2.6 * sT) / safeZoom);
     let yMin = safeSpot * Math.exp(-half);
@@ -39,10 +41,6 @@ export function useMapGeometry(mkt: Market, history: number[], zoom: number): Ma
     if (safeZoom <= 1 && validHist.length > 0) {
       yMin = Math.min(yMin, ...validHist) * 0.98;
       yMax = Math.max(yMax, ...validHist) * 1.02;
-    }
-    if (!(yMax > yMin)) {
-      yMin = safeSpot * 0.85;
-      yMax = safeSpot * 1.15;
     }
     const pToY = (p: number) => B - ((p - yMin) / (yMax - yMin)) * (B - T);
     const yToP = (y: number) => yMin + ((B - y) / (B - T)) * (yMax - yMin);
@@ -64,25 +62,29 @@ const AMBER = '#F59E0B';
 const zoneEase = { duration: 0.18, ease: 'easeOut' as const };
 
 const AxisBadge: React.FC<{ x: number; y: number; text: string; tone: 'amber' | 'spot' }> = ({ x, y, text, tone }) => (
-  <g transform={`translate(${x - 58}, ${y - 10})`} pointerEvents="none">
-    <rect
-      width="58"
-      height="20"
-      rx="5"
-      fill={tone === 'amber' ? AMBER : '#0B0E14'}
-      stroke={tone === 'amber' ? 'none' : 'rgba(255,255,255,0.28)'}
-    />
-    <text
-      x="29"
-      y="14"
-      textAnchor="middle"
-      fill={tone === 'amber' ? '#0B0E14' : '#FFFFFF'}
-      fontSize="11.5"
-      fontWeight="800"
-      className="font-mono-num"
-    >
-      {text}
-    </text>
+  <g transform={`translate(${x}, ${y})`} pointerEvents="none">
+    <g className="max-sm:scale-[1.4]">
+      <rect
+        x="-58"
+        y="-10"
+        width="58"
+        height="20"
+        rx="5"
+        fill={tone === 'amber' ? AMBER : '#0B0E14'}
+        stroke={tone === 'amber' ? 'none' : 'rgba(255,255,255,0.28)'}
+      />
+      <text
+        x="-29"
+        y="4"
+        textAnchor="middle"
+        fill={tone === 'amber' ? '#0B0E14' : '#FFFFFF'}
+        fontSize="11.5"
+        fontWeight="800"
+        className="font-mono-num"
+      >
+        {text}
+      </text>
+    </g>
   </g>
 );
 
@@ -92,7 +94,7 @@ const GoalPin: React.FC<{ x: number; y: number }> = ({ x, y }) => (
     <circle cx={x} cy={y} r="20" fill="none" stroke={AMBER} strokeWidth="1" strokeOpacity="0.22" />
     <circle cx={x} cy={y} r="13" fill={AMBER} fillOpacity="0.14" />
     <circle cx={x} cy={y} r="7" fill="#0B0E14" stroke={AMBER} strokeWidth="2.5" />
-    <circle cx={x} cy={y} r="2.6" fill={AMBER} />
+    <circle data-testid="planning-map-target" cx={x} cy={y} r="2.6" fill={AMBER} />
   </g>
 );
 
@@ -105,159 +107,17 @@ export const VolatilityMapChart: React.FC<{
   targetDate: number;
   showPayoff: boolean;
   layers: MapLayers;
-  ev: Evaluation | null;
+  ev: PlanningEvaluation | null;
+  estimated: boolean;
   units: number;
   store: PointerStore;
   onGoal: (g: MapGoal) => void;
   onTargetDate: (d: number) => void;
 }> = memo(
-  ({ mkt, geo, history, goal, timing, targetDate, showPayoff, layers, ev, units, store, onGoal, onTargetDate }) => {
+  ({ mkt, geo, history, goal, timing, targetDate, showPayoff, layers, ev, estimated, units, store, onGoal, onTargetDate }) => {
     const svgRef = useRef<SVGSVGElement>(null);
-    const goalRef = useRef(goal);
-    goalRef.current = goal;
-    const timingRef = useRef(timing);
-    timingRef.current = timing;
-    const drag = useRef<null | { kind: 'precio' | 'mueve' | 'new' | 'lo' | 'hi'; anchor: number }>(null);
-    const rangeTap = useRef<number | null>(null);
-    const frame = useRef(0);
-    const latest = useRef<{ x: number; y: number } | null>(null);
-    const invCtmRef = useRef<DOMMatrix | null>(null);
-    const ctmFrameRef = useRef(0);
-
-    const refreshCtm = useCallback(() => {
-      const svg = svgRef.current;
-      const ctm = svg?.getScreenCTM();
-      invCtmRef.current = ctm ? ctm.inverse() : null;
-    }, []);
-
-    useEffect(() => {
-      refreshCtm();
-      const svg = svgRef.current;
-      if (!svg) return;
-      const scheduleCtm = () => {
-        if (ctmFrameRef.current) return;
-        ctmFrameRef.current = requestAnimationFrame(() => {
-          ctmFrameRef.current = 0;
-          refreshCtm();
-        });
-      };
-      const resizeObserver = new ResizeObserver(scheduleCtm);
-      resizeObserver.observe(svg);
-      window.addEventListener('scroll', scheduleCtm, { passive: true });
-      window.addEventListener('resize', scheduleCtm, { passive: true });
-      return () => {
-        resizeObserver.disconnect();
-        window.removeEventListener('scroll', scheduleCtm);
-        window.removeEventListener('resize', scheduleCtm);
-        if (ctmFrameRef.current) cancelAnimationFrame(ctmFrameRef.current);
-      };
-    }, [refreshCtm]);
-
-    useEffect(
-      () => () => {
-        cancelAnimationFrame(frame.current);
-        cancelAnimationFrame(ctmFrameRef.current);
-      },
-      [],
-    );
-
     const { L, T, B, xToday, xExp, xStrip, xAxis, yMin, yMax, pToY, dayToX } = geo;
     const sigma = atmIv(mkt.days);
-
-    /* ------------------------------ Interacción ------------------------------ */
-    // La matriz se cachea en un ref (ResizeObserver/scroll) para no forzar layout
-    // en cada pointermove del SVG.
-    const toSvg = (cx: number, cy: number) => {
-      let inv = invCtmRef.current;
-      if (inv === null) {
-        refreshCtm();
-        inv = invCtmRef.current;
-      }
-      return inv ? new DOMPoint(cx, cy).matrixTransform(inv) : null;
-    };
-    const snapStep = mkt.market === 'US' || mkt.spot < 1000 ? (mkt.spot < 50 ? 0.5 : 1) : 10;
-    const priceAt = (y: number) =>
-      Math.round(Math.max(yMin, Math.min(yMax, geo.yToP(Math.max(T, Math.min(B, y))))) / snapStep) * snapStep;
-    const dayAt = (x: number) =>
-      Math.max(1, Math.min(mkt.days, Math.round(geo.xToDay(Math.max(xToday, Math.min(xExp, x))))));
-
-    const apply = (x: number, y: number) => {
-      const d = drag.current;
-      if (!d) return;
-      const g = goalRef.current;
-      const price = priceAt(y);
-      if (d.kind === 'precio') {
-        onGoal({ ...g, price });
-        if (timingRef.current === 'antes') onTargetDate(dayAt(x));
-      } else if (d.kind === 'mueve') {
-        onGoal({ ...g, move: Math.max(snapStep, Math.abs(price - mkt.spot)) });
-      } else if (d.kind === 'new') {
-        onGoal({ ...g, range: [Math.min(d.anchor, price), Math.max(d.anchor, price)] });
-      } else if (d.kind === 'lo' && g.range) {
-        onGoal({ ...g, range: [Math.min(price, g.range[1] - snapStep), g.range[1]] });
-      } else if (d.kind === 'hi' && g.range) {
-        onGoal({ ...g, range: [g.range[0], Math.max(price, g.range[0] + snapStep)] });
-      }
-    };
-
-    // Un update de estado por frame durante el arrastre (60/120 FPS sin encolar trabajo)
-    const schedule = (x: number, y: number) => {
-      latest.current = { x, y };
-      if (frame.current) return;
-      frame.current = requestAnimationFrame(() => {
-        frame.current = 0;
-        if (latest.current) apply(latest.current.x, latest.current.y);
-      });
-    };
-
-    const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-      const p = toSvg(e.clientX, e.clientY);
-      if (!p || p.x < xToday - 2 || p.y < T || p.y > B) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const g = goalRef.current;
-      const price = priceAt(p.y);
-      drag.current = null;
-      if (g.mode === 'precio') drag.current = { kind: 'precio', anchor: price };
-      else if (g.mode === 'mueve') drag.current = { kind: 'mueve', anchor: price };
-      else {
-        if (g.range && g.range[1] > g.range[0]) {
-          if (Math.abs(pToY(g.range[0]) - p.y) < 12) drag.current = { kind: 'lo', anchor: price };
-          else if (Math.abs(pToY(g.range[1]) - p.y) < 12) drag.current = { kind: 'hi', anchor: price };
-        }
-        if (!drag.current) {
-          const a = rangeTap.current ?? price;
-          rangeTap.current = null;
-          drag.current = { kind: 'new', anchor: a };
-        }
-      }
-      apply(p.x, p.y);
-    };
-
-    const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-      const p = toSvg(e.clientX, e.clientY);
-      if (!p) return;
-      if (drag.current) schedule(p.x, p.y);
-      if (p.x >= xToday && p.x <= xStrip && p.y >= T && p.y <= B) {
-        store.set({
-          x: p.x,
-          y: p.y,
-          price: geo.yToP(p.y),
-          elapsed: timing === 'vto' ? mkt.days : dayAt(p.x),
-        });
-      } else store.set(null);
-    };
-
-    const onPointerUp = () => {
-      const d = drag.current;
-      drag.current = null;
-      if (d?.kind === 'new') {
-        const g = goalRef.current;
-        // Un toque suelto marca el primer borde; el siguiente toque cierra el rango
-        if (!g.range || g.range[1] - g.range[0] < mkt.step / 4) rangeTap.current = d.anchor;
-      }
-    };
-
-    /* ------------------------------ Derivados ------------------------------ */
     const marketReady =
       Number.isFinite(mkt.spot) &&
       mkt.spot > 0 &&
@@ -269,6 +129,142 @@ export const VolatilityMapChart: React.FC<{
       Number.isFinite(yMin) &&
       Number.isFinite(yMax) &&
       yMax > yMin;
+
+    /* ------------------------------ Interacción ------------------------------ */
+    const drag = useRef<null | {
+      pointerId: number;
+      kind: 'precio' | 'mueve' | 'new' | 'lo' | 'hi';
+      anchor: number;
+    }>(null);
+    const frame = useRef(0);
+    const latest = useRef<{ x: number; y: number } | null>(null);
+    const moved = useRef(false);
+
+    // Read the *current* matrix and containing block together. Ancestor scrolling,
+    // opening a panel or browser zoom can translate the SVG without resizing it.
+    const sample = (clientX: number, clientY: number) => {
+      const svg = svgRef.current;
+      const matrix = svg?.getScreenCTM();
+      const bounds = svg?.parentElement?.getBoundingClientRect();
+      const p = matrix && bounds && projectPlanningPointer(clientX, clientY, matrix, bounds);
+      const values = p && planningPointerValues(
+        geo.yToP(Math.max(T, Math.min(B, p.y))),
+        geo.xToDay(Math.max(xToday, Math.min(xExp, p.x))),
+        mkt.market, mkt.spot, mkt.days, goal.mode === 'precio' && timing === 'antes',
+      );
+      if (!p || !values) {
+        store.set(null);
+        return null;
+      }
+      const inside = p.x >= L && p.x <= xStrip && p.y >= T && p.y <= B;
+      // Historical points have no forward horizon. Keep the crosshair but skip pricing.
+      store.set(inside ? { ...p, price: values.price, elapsed: p.x < xToday ? 0 : values.elapsed } : null);
+      return { ...p, ...values };
+    };
+
+    const apply = ({ price, elapsed, step }: NonNullable<ReturnType<typeof sample>>, final = false) => {
+      const d = drag.current;
+      if (!d) return;
+      if (d.kind === 'precio') {
+        if (final || goal.price !== price) onGoal({ ...goal, price });
+        if (timing === 'antes' && (final || targetDate !== elapsed)) onTargetDate(elapsed);
+      } else if (d.kind === 'mueve') {
+        const move = Math.max(step, Math.abs(price - mkt.spot));
+        if (final || goal.move !== move) onGoal({ ...goal, move });
+      } else {
+        const lo = d.kind === 'lo' ? Math.min(price, d.anchor - step) : d.kind === 'hi' ? d.anchor : Math.min(d.anchor, price);
+        const hi = d.kind === 'hi' ? Math.max(price, d.anchor + step) : d.kind === 'lo' ? d.anchor : Math.max(d.anchor, price);
+        if (final || goal.range?.[0] !== lo || goal.range[1] !== hi) onGoal({ ...goal, range: [lo, hi] });
+      }
+    };
+
+    // Coalesce moves before measuring. A resize alone must never move the goal.
+    const flush = useRef<() => void>(() => {});
+    useLayoutEffect(() => {
+      flush.current = () => {
+        const client = latest.current;
+        const point = client && sample(client.x, client.y);
+        if (point && moved.current) apply(point);
+        moved.current = false;
+      };
+    });
+    const schedule = useCallback(() => {
+      if (!latest.current || frame.current) return;
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        flush.current();
+      });
+    }, []);
+    const cancelFrame = useCallback(() => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      moved.current = false;
+    }, []);
+    const clearPointer = useCallback(() => {
+      cancelFrame();
+      latest.current = null;
+      drag.current = null;
+      store.set(null);
+    }, [cancelFrame, store]);
+
+    useLayoutEffect(() => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const observer = new ResizeObserver(schedule);
+      observer.observe(svg);
+      window.addEventListener('scroll', schedule, { passive: true, capture: true });
+      window.addEventListener('resize', schedule, { passive: true });
+      return () => {
+        observer.disconnect();
+        window.removeEventListener('scroll', schedule, true);
+        window.removeEventListener('resize', schedule);
+        clearPointer();
+      };
+    }, [marketReady, clearPointer, schedule]);
+    useLayoutEffect(schedule, [schedule, geo, goal.mode, timing]);
+
+    const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+      if (e.button !== 0 || drag.current) return;
+      cancelFrame();
+      latest.current = { x: e.clientX, y: e.clientY };
+      const p = sample(e.clientX, e.clientY);
+      if (!p || p.x < xToday || p.x > xStrip || p.y < T || p.y > B) return;
+      const { pointerId } = e;
+      e.currentTarget.setPointerCapture(pointerId);
+      const range = goal.range;
+      if (goal.mode !== 'rango') {
+        drag.current = { pointerId, kind: goal.mode, anchor: p.price };
+      } else if (range && range[1] > range[0] && Math.abs(pToY(range[0]) - p.y) < 12) {
+        drag.current = { pointerId, kind: 'lo', anchor: range[1] };
+      } else if (range && range[1] > range[0] && Math.abs(pToY(range[1]) - p.y) < 12) {
+        drag.current = { pointerId, kind: 'hi', anchor: range[0] };
+      } else {
+        // A one-tap range is itself the pending anchor, scoped to this scenario.
+        const anchor = range && range[0] === range[1] ? range[0] : p.price;
+        drag.current = { pointerId, kind: 'new', anchor };
+      }
+      apply(p);
+    };
+
+    const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+      if (drag.current && drag.current.pointerId !== e.pointerId) return;
+      latest.current = { x: e.clientX, y: e.clientY };
+      moved.current = drag.current !== null;
+      schedule();
+    };
+
+    const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+      if (drag.current?.pointerId !== e.pointerId) return;
+      // Pointerup may arrive before the pending move frame, at a different position.
+      cancelFrame();
+      latest.current = { x: e.clientX, y: e.clientY };
+      const p = sample(e.clientX, e.clientY);
+      if (p) apply(p, true);
+      drag.current = null;
+      if (e.pointerType === 'touch') clearPointer();
+    };
+
+    /* ------------------------------ Derivados ------------------------------ */
 
     const ticks = useMemo(() => {
       if (!marketReady) return [];
@@ -358,33 +354,33 @@ export const VolatilityMapChart: React.FC<{
       const biggest = (zs: { lo: number; hi: number }[]) =>
         [...zs].sort((a, b) => b.hi - b.lo - (a.hi - a.lo))[0];
 
-      // Dónde se alcanza la ganancia máxima
-      let gainText = 'Ganás sin techo';
+      // At expiration a linear payoff can turn only at a strike. Never quote a
+      // sampled grid point as an exact threshold or a pre-expiry estimate as a cap.
+      let gainText = estimated ? 'Ganancia estimada' : 'Ganás sin techo';
       let peak: number | null = null;
-      if (ev.maxGain != null) {
-        const lim = ev.maxGain * 0.995;
-        let lo = Infinity;
-        let hi = -Infinity;
-        for (let i = 0; i <= 300; i++) {
-          const p = yMin + ((yMax - yMin) * i) / 300;
-          if (ev.pnl(p) >= lim) {
-            lo = Math.min(lo, p);
-            hi = Math.max(hi, p);
+      if (ev.maxGain != null && Number.isFinite(ev.maxGain)) {
+        const base = money(ev.maxGain * units);
+        gainText = estimated ? `Ganancia estimada · ${base}` : `Ganás hasta ${base}`;
+        if (!estimated) {
+          const strikes = mkt.strikes;
+          const atPeak = (price: number) => Math.abs(ev.pnl(price) - Number(ev.maxGain)) <= 1e-7;
+          const highs = strikes.filter(atPeak);
+          const first = highs[0], last = highs[highs.length - 1];
+          if (first !== undefined && last !== undefined) {
+            const upper = strikes[strikes.length - 1];
+            if (upper !== undefined && last === upper && atPeak(upper + mkt.step)) gainText += ` desde ${fk(first)}`;
+            else if (atPeak(0)) gainText += ` hasta ${fk(last)}`;
+            else if (first === last) {
+              gainText += ` en ${fk(first)}`;
+              if (first >= yMin && first <= yMax) peak = first;
+            }
           }
-        }
-        const base = `Ganás hasta ${money(ev.maxGain * units)}`;
-        const r10 = (v: number) => fk(Math.round(v / 10) * 10);
-        if (!isFinite(lo)) gainText = base;
-        else if (lo <= yMin + 1) gainText = `${base} abajo de ${r10(hi)}`;
-        else if (hi >= yMax - 1) gainText = `${base} arriba de ${r10(lo)}`;
-        else {
-          gainText = `${base} en ${r10((lo + hi) / 2)}`;
-          if (hi - lo < (yMax - yMin) * 0.05) peak = (lo + hi) / 2;
         }
       }
       const paid = ev.commission - ev.cash;
       const lossText =
-        ev.maxLoss == null
+        estimated ? ev.maxLoss == null ? 'Pérdida sin cota estimada' : `Pérdida estimada · ${money(ev.maxLoss * units)}`
+        : ev.maxLoss == null
           ? 'La pérdida no tiene techo'
           : ev.cash < 0 && Math.abs(ev.maxLoss - paid) < paid * 0.02
           ? `Perdés los ${money(ev.maxLoss * units)} que pagaste`
@@ -399,7 +395,7 @@ export const VolatilityMapChart: React.FC<{
         peak,
         bes: ev.breakevens.filter((b) => b > yMin && b < yMax),
       };
-    }, [ev, units, yMin, yMax]);
+    }, [ev, units, yMin, yMax, estimated, mkt]);
 
     const showZones = showPayoff && payoff != null;
 
@@ -422,7 +418,7 @@ export const VolatilityMapChart: React.FC<{
       for (let i = 1; i < sorted.length; i++) {
         const curr = sorted[i];
         const prev = sorted[i - 1];
-        if (curr && prev && curr.y - prev.y < 22) sorted[i] = { ...curr, y: prev.y + 22 };
+        if (curr && prev && curr.y - prev.y < 30) sorted[i] = { ...curr, y: prev.y + 30 };
       }
       return sorted;
     }, [marketReady, goal, mkt.spot, pToY]);
@@ -441,15 +437,17 @@ export const VolatilityMapChart: React.FC<{
     return (
       <svg
         ref={svgRef}
+        data-testid="planning-map-svg"
         viewBox={`0 0 ${geo.W} ${geo.H}`}
         className="w-full h-auto select-none touch-none"
         style={{ cursor: 'crosshair' }}
-        onPointerEnter={refreshCtm}
+        onPointerEnter={onPointerMove}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onPointerLeave={() => store.set(null)}
+        onPointerCancel={e => { if (drag.current?.pointerId === e.pointerId) clearPointer(); }}
+        onLostPointerCapture={e => { if (drag.current?.pointerId === e.pointerId) clearPointer(); }}
+        onPointerLeave={() => { if (!drag.current) clearPointer(); }}
       >
         <defs>
           <pattern id="vm-grid" width="14" height="14" patternUnits="userSpaceOnUse">
@@ -480,7 +478,7 @@ export const VolatilityMapChart: React.FC<{
           <g key={v}>
             <line x1={L} y1={pToY(v)} x2={xStrip} y2={pToY(v)} stroke="rgba(255,255,255,0.05)" />
             {!tickHidden(v) && (
-              <text x={xAxis} y={pToY(v) + 4} textAnchor="end" fill="#6B7280" fontSize="11" className="font-mono-num">
+              <text x={xAxis} y={pToY(v) + 4} textAnchor="end" fill="#9CA3AF" fontSize="11" className="font-mono-num max-sm:text-[18px]">
                 {fk(v)}
               </text>
             )}
@@ -633,6 +631,7 @@ export const VolatilityMapChart: React.FC<{
             transition={zoneEase}
             fill="#34D399"
             fontSize="12.5"
+            className="max-sm:text-[20px]"
             fontWeight="700"
             stroke="#0B0E14"
             strokeWidth="4"
@@ -651,6 +650,7 @@ export const VolatilityMapChart: React.FC<{
             transition={zoneEase}
             fill="#FF6B78"
             fontSize="12.5"
+            className="max-sm:text-[20px]"
             fontWeight="700"
             stroke="#0B0E14"
             strokeWidth="4"
@@ -664,22 +664,26 @@ export const VolatilityMapChart: React.FC<{
         {showZones &&
           payoff!.bes.map((b, i) => (
             <motion.g key={`bp-${i}`} initial={false} animate={{ y: pToY(b) - 10 }} transition={zoneEase} pointerEvents="none">
-              <rect x={xToday + 8} y="0" width="98" height="20" rx="10" fill="#0B0E14" stroke="rgba(245,158,11,0.7)" />
-              <text x={xToday + 57} y="14" textAnchor="middle" fill={AMBER} fontSize="11" fontWeight="700" className="font-mono-num">
-                Empate ${fk(Math.round(b))}
-              </text>
+              <g transform={`translate(${xToday + 8}, 10)`}>
+                <g className="max-sm:scale-[1.65]">
+                  <rect y="-10" width="122" height="20" rx="10" fill="#0B0E14" stroke="rgba(245,158,11,0.7)" />
+                  <text x="61" y="4" textAnchor="middle" fill={AMBER} fontSize="11" fontWeight="700" className="font-mono-num">
+                    Empate ${fk(b)}
+                  </text>
+                </g>
+              </g>
             </motion.g>
           ))}
         {showZones && layers.cone && ev && (
-          <text x={xExp - 8} y={B - 8} textAnchor="end" fill="#FFFFFF" fontSize="11" fontWeight="700" pointerEvents="none">
-            {pct(ev.pop)} de ganar
+          <text x={xExp - 8} y={B - 8} textAnchor="end" fill="#FFFFFF" fontSize="11" className="max-sm:text-[19px]" fontWeight="700" pointerEvents="none">
+            {pct(ev.pop, 1)} de ganar
           </text>
         )}
 
         {/* Marcadores del objetivo */}
         {goal.mode === 'precio' && goal.price != null && (
           <>
-            <text x={pinX - 14} y={pToY(goal.price) - 14} textAnchor="end" fill="#FFFFFF" fontSize="11" fontWeight="700" pointerEvents="none">
+            <text x={pinX - 14} y={pToY(goal.price) - 14} textAnchor="end" fill="#FFFFFF" fontSize="11" className="max-sm:text-[19px]" fontWeight="700" pointerEvents="none">
               Tu objetivo{timing === 'antes' ? ` · ${dateAt(mkt, targetDate)}` : ''}
             </text>
             <GoalPin x={pinX} y={pToY(goal.price)} />
@@ -687,7 +691,7 @@ export const VolatilityMapChart: React.FC<{
         )}
         {goal.mode === 'mueve' && goal.move != null && (
           <>
-            <text x={xExp - 14} y={pToY(mkt.spot + goal.move) - 14} textAnchor="end" fill="#FFFFFF" fontSize="11" fontWeight="700" pointerEvents="none">
+            <text x={xExp - 14} y={pToY(mkt.spot + goal.move) - 14} textAnchor="end" fill="#FFFFFF" fontSize="11" className="max-sm:text-[19px]" fontWeight="700" pointerEvents="none">
               Tu movida
             </text>
             <GoalPin x={xExp} y={pToY(mkt.spot + goal.move)} />
@@ -708,7 +712,7 @@ export const VolatilityMapChart: React.FC<{
                   fillOpacity="0.85"
                 />
                 <rect x={xToday} y={pToY(goal.range[1])} width={xExp - xToday} height={Math.max(0, pToY(goal.range[0]) - pToY(goal.range[1]))} fill={AMBER} fillOpacity="0.05" pointerEvents="none" />
-                <text x={xExp - 14} y={pToY(goal.range[1]) - 10} textAnchor="end" fill="#FFFFFF" fontSize="11" fontWeight="700" pointerEvents="none">
+                <text x={xExp - 14} y={pToY(goal.range[1]) - 10} textAnchor="end" fill="#FFFFFF" fontSize="11" className="max-sm:text-[19px]" fontWeight="700" pointerEvents="none">
                   Tu rango
                 </text>
               </>
@@ -728,14 +732,16 @@ export const VolatilityMapChart: React.FC<{
         <MapCrosshair store={store} geo={geo} />
 
         {/* Eje de tiempo */}
-        <text x={xToday} y={B + 22} textAnchor="middle" fill="#9CA3AF" fontSize="11">
+        <text x={xToday} y={B + 22} textAnchor="middle" fill="#9CA3AF" fontSize="11" className="max-sm:text-[19px]">
           hoy
         </text>
-        <g transform={`translate(${xExp - 48}, ${B + 9})`}>
-          <rect width="96" height="22" rx="6" fill="#F3F4F6" />
-          <text x="48" y="15" textAnchor="middle" fill="#0B0E14" fontSize="11.5" fontWeight="700">
-            {mkt.expiryLabel} · {mkt.days} d
-          </text>
+        <g transform={`translate(${xExp}, ${B + 20})`}>
+          <g className="max-sm:scale-[1.65]">
+            <rect x="-56" y="-11" width="112" height="22" rx="6" fill="#F3F4F6" />
+            <text y="4" textAnchor="middle" fill="#0B0E14" fontSize="11.5" fontWeight="700">
+              {mkt.expiryLabel} · {mkt.days} d
+            </text>
+          </g>
         </g>
       </svg>
     );

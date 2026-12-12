@@ -1,797 +1,400 @@
-import type { AmericanIvStatus } from '../../../../src/core/options/ivContract.js';
-import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { Crosshair, X } from 'lucide-react';
 import { normalizeOptionContractKey } from '../../../../src/core/atomicQuoteStore';
+import type { AmericanIvStatus } from '../../../../src/core/options/ivContract';
 import { setVisibleMarketSymbols, useAtomicOptionQuote } from '../../api/useMarketLiveStream';
 import { fmtNum } from '../../data/marketData';
 import { ImperativePriceCell } from '../ImperativePriceCell';
-import {
-  type EnrichedChainRow,
-  type InlineAxisMarker,
-  safeAnalyticalBsmGamma,
-} from './optionsDerived';
+import { type EnrichedChainRow, type InlineAxisMarker, safeAnalyticalBsmGamma } from './optionsDerived';
+import { chainSideMeasures, percentOfSpot, type ChainBand, type ChainMode } from './chainReading';
 
-export type OptionChainColMode = 'completa' | 'griegas' | 'valortiempo' | 'liquidez';
-
-type ChainVirtualEntry =
-  | { readonly kind: 'marker'; readonly key: string; readonly marker: InlineAxisMarker }
-  | { readonly kind: 'row'; readonly key: string; readonly item: EnrichedChainRow };
-
-const IV_STATUS_LABEL: Partial<Record<AmericanIvStatus, readonly [string, string]>> = {
-  BELOW_INTRINSIC: ['< INTR', 'Prima por debajo de la cota americana'],
-  ABOVE_UPPER_BOUND: ['> MAX', 'Prima por encima de la cota superior americana'],
-  UNIDENTIFIABLE_AMERICAN_IV: ['N/I', 'La prima no identifica una IV americana única'],
-  SOLVER_FAILURE: ['ERR', 'La inversión americana no convergió'],
-  INVALID_INPUT: ['ERR', 'Cotización o parámetros inválidos'],
-  STALE_INPUT: ['STALE', 'Cotización desactualizada'],
-};
-
-function ivCell(iv: number, status?: AmericanIvStatus) {
-  if (Number.isFinite(iv)) return `${fmtNum(iv, 1)}%`;
-  const label = status === undefined ? undefined : IV_STATUS_LABEL[status];
-  return label ? <span title={label[1]} className="inline-flex w-14 justify-end whitespace-nowrap text-[9px] tabular-nums">
-    — <span className="ml-1">{label[0]}</span>
-  </span> : '—';
-}
-
-const HEADER_GRID_CLASSES: Readonly<Record<OptionChainColMode, string>> = {
-  completa:
-    'grid grid-cols-[minmax(58px,0.8fr)_minmax(56px,0.8fr)_minmax(66px,0.9fr)_minmax(66px,0.9fr)_minmax(60px,0.8fr)_minmax(86px,1.15fr)_minmax(86px,1.15fr)_minmax(64px,0.8fr)_94px_minmax(64px,0.8fr)_minmax(86px,1.15fr)_minmax(86px,1.15fr)_minmax(60px,0.8fr)_minmax(66px,0.9fr)_minmax(66px,0.9fr)_minmax(56px,0.8fr)_minmax(58px,0.8fr)]',
-  griegas: 'grid grid-cols-[repeat(5,minmax(78px,1fr))_94px_repeat(5,minmax(78px,1fr))]',
-  valortiempo: 'grid grid-cols-[repeat(5,minmax(78px,1fr))_94px_repeat(5,minmax(78px,1fr))]',
-  liquidez: 'grid grid-cols-[repeat(5,minmax(78px,1fr))_94px_repeat(5,minmax(78px,1fr))]',
-};
-
-const MARKER_GRID_CLASS = 'grid grid-cols-[minmax(0,1fr)_94px_minmax(0,1fr)]';
-
-const MIN_WIDTH_CLASSES: Readonly<Record<OptionChainColMode, string>> = {
-  completa: 'min-w-[1160px]',
-  griegas: 'min-w-[920px]',
-  valortiempo: 'min-w-[920px]',
-  liquidez: 'min-w-[920px]',
-};
-
-const ROW_HEIGHT_PX_BY_DENSITY: Readonly<Record<'densa' | 'normal' | 'comoda', number>> = {
-  densa: 28,
-  normal: 34,
-  comoda: 42,
-};
-
-function resolvePriceOrFallback(live: number | null | undefined, fallback: number): number {
-  return typeof live === 'number' && Number.isFinite(live) && live > 0 ? live : fallback;
-}
-
-const HoldingsCell: React.FC<{ readonly holdings: number; readonly ticker: string }> = ({
-  holdings,
-  ticker,
-}) => (
-  <div
-    title={holdings !== 0 ? `${ticker}: tenencia neta ${holdings > 0 ? '+' : ''}${holdings} lotes` : `${ticker}: sin tenencia`}
-    className={`flex h-full items-center justify-center px-2 font-mono-num tabular-nums text-[11.5px] ${
-      holdings > 0
-        ? 'text-[#22C55E] font-semibold'
-        : holdings < 0
-          ? 'text-[#EF4444] font-semibold'
-          : 'text-[#374151]'
-    }`}
-  >
-    {holdings > 0 ? `+${fmtNum(holdings, 0)}` : holdings < 0 ? fmtNum(holdings, 0) : ''}
-  </div>
-);
-
-const VarCell: React.FC<{ readonly valPct: number }> = ({ valPct }) => {
-  if (!Number.isFinite(valPct)) {
-    return (
-      <div className="flex h-full items-center justify-end px-2 font-mono-num tabular-nums text-[11.5px] text-[#6B7280]">
-        —
-      </div>
-    );
-  }
-  const cls = valPct > 0 ? 'text-[#22C55E]' : valPct < 0 ? 'text-[#EF4444]' : 'text-[#6B7280]';
-  return (
-    <div className={`flex h-full items-center justify-end px-2 font-mono-num tabular-nums text-[11.5px] ${cls}`}>
-      {valPct > 0 ? '+' : ''}
-      {fmtNum(valPct, 1)}%
-    </div>
-  );
-};
-
-const TheoCell: React.FC<{ readonly theo: number; readonly ask: number }> = ({ theo, ask }) => {
-  const isCheap =
-    Number.isFinite(ask) && ask > 0 && Number.isFinite(theo) && theo > 0 && ask < theo * 0.98;
-  return (
-    <div
-      className={`flex h-full items-center justify-end px-2 font-mono-num tabular-nums text-[12px] ${
-        !Number.isFinite(theo) || theo < 0
-          ? 'text-[#6B7280]'
-          : isCheap
-            ? 'text-[#4ADE80]'
-            : 'text-[#9CA3AF]'
-      }`}
-    >
-      {Number.isFinite(theo) && theo >= 0 ? fmtNum(theo, 2) : '—'}
-    </div>
-  );
-};
-
-const BidAskCell: React.FC<{
-  readonly strike: number;
-  readonly optType: 'Call' | 'Put';
-  readonly isBid: boolean;
-  readonly px: number;
-  readonly size: number;
-  readonly ticker: string;
-}> = ({ strike, optType, isBid, px, size, ticker }) => {
-  const cellRef = useRef<HTMLDivElement | null>(null);
-  const hasPx = Number.isFinite(px) && px > 0;
-  const hasSize = Number.isFinite(size) && size >= 0;
-  const actionSide: 'Compra' | 'Venta' = isBid ? 'Venta' : 'Compra';
-  const contractSym = normalizeOptionContractKey(ticker);
-  const handleMutate = useCallback(
-    (nextVal: number, formatted: string) => {
-      const el = cellRef.current;
-      if (el === null) return;
-      if (Number.isFinite(nextVal) && nextVal > 0) {
-        el.dataset['px'] = String(nextVal);
-        el.dataset['quoteId'] = `${String(strike)}:${optType}:${actionSide}`;
-        el.dataset['strike'] = String(strike);
-        el.dataset['optType'] = optType;
-        el.dataset['side'] = actionSide;
-        el.dataset['ticker'] = ticker;
-        el.title = `${ticker} · Click para ${actionSide.toLowerCase()} a ${formatted} (Shift+Click envía a Armado a mano)`;
-      } else {
-        delete el.dataset['px'];
-        delete el.dataset['quoteId'];
-      }
-    },
-    [actionSide, optType, strike, ticker],
-  );
-  return (
-    <div
-      ref={cellRef}
-      data-quote-id={hasPx ? `${String(strike)}:${optType}:${actionSide}` : undefined}
-      data-strike={hasPx ? String(strike) : undefined}
-      data-opt-type={hasPx ? optType : undefined}
-      data-side={hasPx ? actionSide : undefined}
-      data-px={hasPx ? String(px) : undefined}
-      data-ticker={hasPx ? ticker : undefined}
-      title={
-        hasPx
-          ? `${ticker} · Click para ${actionSide.toLowerCase()} a ${fmtNum(px, 2)} (Shift+Click envía a Armado a mano)`
-          : `${ticker} · Sin punta`
-      }
-      className={`flex h-full items-center justify-end px-2 font-mono-num tabular-nums text-[12px] ${
-        hasPx ? 'hover:bg-[#16161F] cursor-pointer' : ''
-      }`}
-    >
-      <span className="inline-flex items-center justify-end gap-1">
-        <ImperativePriceCell
-          cellKey={`OPT:${contractSym}:${isBid ? 'BID' : 'ASK'}`}
-          symbol={contractSym}
-          field={isBid ? 'bid' : 'ask'}
-          pulseTier="table"
-          value={hasPx ? px : Number.NaN}
-          decimals={2}
-          className="h-5 w-[56px] shrink-0 rounded-[4px] px-0.5"
-          textClassName={
-            hasPx
-              ? isBid
-                ? 'w-full text-left text-[#22C55E] font-medium'
-                : 'w-full text-left text-[#EF4444] font-medium'
-              : 'w-full text-left text-[#6B7280]'
-          }
-          onMutate={handleMutate}
-        />
-        <span className="w-9 shrink-0 truncate text-left text-[10.5px] tabular-nums text-[#6B7280]">
-          {hasPx && hasSize ? `×${fmtNum(size, 0)}` : '—'}
-        </span>
-      </span>
-    </div>
-  );
-};
-
-const OptionChainVirtualRow = memo(function OptionChainVirtualRow({
-  item,
-  colMode,
-  displaySpot,
-  daysToExpiry,
-  effectiveRateDec,
-}: {
-  readonly item: EnrichedChainRow;
-  readonly colMode: OptionChainColMode;
-  readonly displaySpot: number;
-  readonly daysToExpiry: number;
-  readonly effectiveRateDec: number;
-}) {
-  const { row } = item;
-  const callContractSym = normalizeOptionContractKey(row.callTicker);
-  const putContractSym = normalizeOptionContractKey(row.putTicker);
-  const liveCall = useAtomicOptionQuote(row.callTicker, 250);
-  const livePut = useAtomicOptionQuote(row.putTicker, 250);
-
-  const callBook = liveCall?.quoteQuality === 'VALID_TWO_SIDED' ? liveCall : null;
-  const callBid = resolvePriceOrFallback(callBook?.bid, row.callBid);
-  const callAsk = resolvePriceOrFallback(callBook?.ask, row.callAsk);
-  const callLast = resolvePriceOrFallback(liveCall?.last, row.callLast);
-  const callBidSize = callBook?.bidSize ?? item.callBidSize;
-  const callAskSize = callBook?.askSize ?? item.callAskSize;
-  const putBook = livePut?.quoteQuality === 'VALID_TWO_SIDED' ? livePut : null;
-  const putBid = resolvePriceOrFallback(putBook?.bid, row.putBid);
-  const putAsk = resolvePriceOrFallback(putBook?.ask, row.putAsk);
-  const putLast = resolvePriceOrFallback(livePut?.last, row.putLast);
-  const putBidSize = putBook?.bidSize ?? item.putBidSize;
-  const putAskSize = putBook?.askSize ?? item.putAskSize;
-
-  const spotValid = Number.isFinite(displaySpot) && displaySpot > 0;
-  const callGammaSafe = Number.isFinite(row.callGamma)
-    ? row.callGamma
-    : row.callIvStatus !== undefined ? Number.NaN : safeAnalyticalBsmGamma(displaySpot, row.strike, row.callIV, daysToExpiry, effectiveRateDec);
-  const putGammaSafe = Number.isFinite(row.putGamma)
-    ? row.putGamma
-    : row.putIvStatus !== undefined ? Number.NaN : safeAnalyticalBsmGamma(displaySpot, row.strike, row.putIV, daysToExpiry, effectiveRateDec);
-  const callOiRatio =
-    Number.isFinite(row.callOpenInterest) && row.callOpenInterest > 0
-      ? (row.callVolumeLots / row.callOpenInterest) * 100
-      : Number.NaN;
-  const putOiRatio =
-    Number.isFinite(row.putOpenInterest) && row.putOpenInterest > 0
-      ? (row.putVolumeLots / row.putOpenInterest) * 100
-      : Number.NaN;
-
-  return (
-    <div
-      className={`${HEADER_GRID_CLASSES[colMode]} h-full w-full items-center border-b border-[#1C1C24] bg-[#0A0A0D] hover:bg-[#13131A] text-right font-mono-num tabular-nums text-[12px]`}
-    >
-      {/* CALL SIDE */}
-      {colMode === 'completa' && (
-        <>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {fmtNum(row.callDelta, 2)}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {ivCell(row.callIV, row.callIvStatus)}
-          </div>
-          <TheoCell theo={item.callTheoreticalPrice} ask={callAsk} />
-          <ImperativePriceCell
-            cellKey={`OPT:${callContractSym}:LAST:completa`}
-            symbol={callContractSym}
-            field="last"
-            pulseTier="table"
-            value={Number.isFinite(callLast) ? callLast : Number.NaN}
-            decimals={2}
-            title={row.callTicker}
-            className="w-full h-full px-2 rounded-[4px]"
-            textClassName="w-[7ch] max-w-full text-left text-[#E5E7EB]"
-          />
-          <VarCell valPct={item.callChangePct} />
-          <BidAskCell
-            strike={row.strike}
-            optType="Call"
-            isBid
-            px={callBid}
-            size={callBidSize}
-            ticker={row.callTicker}
-          />
-          <BidAskCell
-            strike={row.strike}
-            optType="Call"
-            isBid={false}
-            px={callAsk}
-            size={callAskSize}
-            ticker={row.callTicker}
-          />
-          <HoldingsCell holdings={item.callHoldings} ticker={row.callTicker} />
-        </>
-      )}
-
-      {colMode === 'griegas' && (
-        <>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {fmtNum(callGammaSafe, 5)}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#EF4444]">
-            {Number.isFinite(row.callTheta) ? `-${fmtNum(Math.abs(row.callTheta), 2)}` : '—'}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {Number.isFinite(row.callVega) ? fmtNum(row.callVega, 2) : '—'}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {ivCell(row.callIV, row.callIvStatus)}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#E5E7EB]">
-            {fmtNum(row.callDelta, 2)}
-          </div>
-        </>
-      )}
-
-      {colMode === 'valortiempo' && (
-        <>
-          <TheoCell theo={item.callTheoreticalPrice} ask={callAsk} />
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {spotValid ? fmtNum(Math.max(0, displaySpot - row.strike), 2) : '—'}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#E5E7EB]">
-            {Number.isFinite(row.callTimeValue) ? fmtNum(row.callTimeValue, 2) : '—'}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {Number.isFinite(row.callTimeValuePct) ? `${fmtNum(row.callTimeValuePct, 2)}%` : '—'}
-          </div>
-          <ImperativePriceCell
-            cellKey={`OPT:${callContractSym}:LAST:valortiempo`}
-            symbol={callContractSym}
-            field="last"
-            pulseTier="table"
-            value={Number.isFinite(callLast) ? callLast : Number.NaN}
-            decimals={2}
-            title={row.callTicker}
-            className="w-full h-full px-2 rounded-[4px]"
-            textClassName="w-[7ch] max-w-full text-left text-[#E5E7EB]"
-          />
-        </>
-      )}
-
-      {colMode === 'liquidez' && (
-        <>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {Number.isFinite(callOiRatio) ? `${fmtNum(callOiRatio, 1)}%` : '—'}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {fmtNum(row.callOpenInterest, 0)}
-          </div>
-          <div title={row.callTicker} className="flex h-full items-center justify-end px-2 text-[#E5E7EB]">
-            {fmtNum(row.callVolumeLots, 0)}
-          </div>
-          <BidAskCell
-            strike={row.strike}
-            optType="Call"
-            isBid
-            px={callBid}
-            size={callBidSize}
-            ticker={row.callTicker}
-          />
-          <BidAskCell
-            strike={row.strike}
-            optType="Call"
-            isBid={false}
-            px={callAsk}
-            size={callAskSize}
-            ticker={row.callTicker}
-          />
-        </>
-      )}
-
-      {/* BASE CENTRAL */}
-      <div
-        title={`Call: ${row.callTicker} · Put: ${row.putTicker}`}
-        className="flex h-full flex-col items-center justify-center border-x border-[#1C1C24] bg-[#111116] px-2 leading-none"
-      >
-        <span className="font-bold text-[#F3F4F6] text-[12px]">
-          {fmtNum(row.strike, row.strike % 1 === 0 ? 0 : 2)}
-        </span>
-        <span className="mt-0.5 text-[9.5px] font-normal text-[#6B7280]">
-          {Number.isFinite(row.distancePct)
-            ? `${row.distancePct > 0 ? '+' : ''}${fmtNum(row.distancePct, 1)}%`
-            : '—'}
-        </span>
-      </div>
-
-      {/* PUT SIDE */}
-      {colMode === 'completa' && (
-        <>
-          <HoldingsCell holdings={item.putHoldings} ticker={row.putTicker} />
-          <BidAskCell
-            strike={row.strike}
-            optType="Put"
-            isBid
-            px={putBid}
-            size={putBidSize}
-            ticker={row.putTicker}
-          />
-          <BidAskCell
-            strike={row.strike}
-            optType="Put"
-            isBid={false}
-            px={putAsk}
-            size={putAskSize}
-            ticker={row.putTicker}
-          />
-          <VarCell valPct={item.putChangePct} />
-          <ImperativePriceCell
-            cellKey={`OPT:${putContractSym}:LAST:completa`}
-            symbol={putContractSym}
-            field="last"
-            pulseTier="table"
-            value={Number.isFinite(putLast) ? putLast : Number.NaN}
-            decimals={2}
-            title={row.putTicker}
-            className="w-full h-full px-2 rounded-[4px]"
-            textClassName="w-[7ch] max-w-full text-left text-[#E5E7EB]"
-          />
-          <TheoCell theo={item.putTheoreticalPrice} ask={putAsk} />
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {ivCell(row.putIV, row.putIvStatus)}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {fmtNum(row.putDelta, 2)}
-          </div>
-        </>
-      )}
-
-      {colMode === 'griegas' && (
-        <>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#E5E7EB]">
-            {fmtNum(row.putDelta, 2)}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {ivCell(row.putIV, row.putIvStatus)}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {Number.isFinite(row.putVega) ? fmtNum(row.putVega, 2) : '—'}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#EF4444]">
-            {Number.isFinite(row.putTheta) ? `-${fmtNum(Math.abs(row.putTheta), 2)}` : '—'}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {fmtNum(putGammaSafe, 5)}
-          </div>
-        </>
-      )}
-
-      {colMode === 'valortiempo' && (
-        <>
-          <ImperativePriceCell
-            cellKey={`OPT:${putContractSym}:LAST:valortiempo`}
-            symbol={putContractSym}
-            field="last"
-            pulseTier="table"
-            value={Number.isFinite(putLast) ? putLast : Number.NaN}
-            decimals={2}
-            title={row.putTicker}
-            className="w-full h-full px-2 rounded-[4px]"
-            textClassName="w-[7ch] max-w-full text-left text-[#E5E7EB]"
-          />
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {Number.isFinite(row.putTimeValuePct) ? `${fmtNum(row.putTimeValuePct, 2)}%` : '—'}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#E5E7EB]">
-            {Number.isFinite(row.putTimeValue) ? fmtNum(row.putTimeValue, 2) : '—'}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {spotValid ? fmtNum(Math.max(0, row.strike - displaySpot), 2) : '—'}
-          </div>
-          <TheoCell theo={item.putTheoreticalPrice} ask={putAsk} />
-        </>
-      )}
-
-      {colMode === 'liquidez' && (
-        <>
-          <BidAskCell
-            strike={row.strike}
-            optType="Put"
-            isBid
-            px={putBid}
-            size={putBidSize}
-            ticker={row.putTicker}
-          />
-          <BidAskCell
-            strike={row.strike}
-            optType="Put"
-            isBid={false}
-            px={putAsk}
-            size={putAskSize}
-            ticker={row.putTicker}
-          />
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#E5E7EB]">
-            {fmtNum(row.putVolumeLots, 0)}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {fmtNum(row.putOpenInterest, 0)}
-          </div>
-          <div title={row.putTicker} className="flex h-full items-center justify-end px-2 text-[#9CA3AF]">
-            {Number.isFinite(putOiRatio) ? `${fmtNum(putOiRatio, 1)}%` : '—'}
-          </div>
-        </>
-      )}
-    </div>
-  );
-});
+type Type = 'Call' | 'Put';
+type Entry =
+  | { kind: 'marker'; key: string; marker: InlineAxisMarker }
+  | { kind: 'row'; key: string; item: EnrichedChainRow };
 
 export interface VirtualizedOptionChainTableProps {
   readonly filteredRows: readonly EnrichedChainRow[];
   readonly beforeFirst: readonly InlineAxisMarker[];
   readonly afterIndex: ReadonlyMap<number, readonly InlineAxisMarker[]>;
-  readonly colMode: OptionChainColMode;
+  readonly colMode: ChainMode;
   readonly density: 'densa' | 'normal' | 'comoda';
-  readonly sigmaMultiplier: 1 | 1.5 | 2;
   readonly displaySpot: number;
   readonly daysToExpiry: number;
   readonly effectiveRateDec: number;
+  readonly band: ChainBand;
+  readonly canFilter: boolean;
+  readonly atm: number;
+  readonly leader: string;
+  readonly total: number;
+  readonly expiry: string;
+  readonly instrument: string;
+  readonly currency: string;
+  readonly ticket: boolean;
   readonly onQuoteClick: (
-    e: React.MouseEvent,
-    item: EnrichedChainRow,
-    optType: 'Call' | 'Put',
-    side: 'Compra' | 'Venta',
-    price: number,
-    ticker: string,
+    e: MouseEvent, item: EnrichedChainRow, type: Type, side: 'Compra' | 'Venta', price: number, ticker: string,
   ) => void;
 }
 
-export const VirtualizedOptionChainTable: React.FC<VirtualizedOptionChainTableProps> = memo(
-  function VirtualizedOptionChainTable({
-    filteredRows,
-    beforeFirst,
-    afterIndex,
-    colMode,
-    density,
-    sigmaMultiplier,
-    displaySpot,
-    daysToExpiry,
-    effectiveRateDec,
-    onQuoteClick,
-  }) {
-    const parentRef = useRef<HTMLDivElement | null>(null);
-    const onQuoteClickRef = useRef(onQuoteClick);
-    onQuoteClickRef.current = onQuoteClick;
+type RowProps = Pick<VirtualizedOptionChainTableProps,
+  'displaySpot' | 'daysToExpiry' | 'effectiveRateDec' | 'colMode' | 'ticket'> & {
+    item: EnrichedChainRow;
+    isAtm: boolean;
+  };
 
-    const { entries, rowsByStrike } = useMemo(() => {
-      const list: ChainVirtualEntry[] = [];
-      const map = new Map<number, EnrichedChainRow>();
-      for (const m of beforeFirst) {
-        list.push({ kind: 'marker', key: `marker:${m.id}`, marker: m });
-      }
-      for (let idx = 0; idx < filteredRows.length; idx += 1) {
-        const item = filteredRows[idx]!;
-        map.set(item.row.strike, item);
-        list.push({ kind: 'row', key: `row:${item.row.callTicker}:${item.row.putTicker}:${String(item.row.strike)}`, item });
-        const trailing = afterIndex.get(idx);
-        if (trailing !== undefined) {
-          for (const m of trailing) {
-            list.push({ kind: 'marker', key: `marker:${m.id}`, marker: m });
-          }
-        }
-      }
-      return { entries: list, rowsByStrike: map };
-    }, [afterIndex, beforeFirst, filteredRows]);
+const ivReason: Partial<Record<AmericanIvStatus, string>> = {
+  BELOW_INTRINSIC: 'Prima por debajo de la cota americana',
+  ABOVE_UPPER_BOUND: 'Prima por encima de la cota superior americana',
+  UNIDENTIFIABLE_AMERICAN_IV: 'La prima no identifica una IV americana única',
+  SOLVER_FAILURE: 'La inversión americana no convergió',
+  INVALID_INPUT: 'Cotización o parámetros inválidos',
+  STALE_INPUT: 'Cotización desactualizada',
+};
 
-    const rowsByStrikeRef = useRef(rowsByStrike);
-    rowsByStrikeRef.current = rowsByStrike;
+// Label, full name, decimal places. Both the header and row use the same column list.
+const fields = {
+  Holdings: ['Ten.', 'Tenencia neta · lotes', 0],
+  Last: ['Último', 'Última operación', 2],
+  Mark: ['Marca', 'Precio de referencia', 2],
+  Change: ['Var. %', 'Variación', 1],
+  Bid: ['Compra', 'Precio comprador · bid', 2],
+  BidSize: ['Cant.', 'Tamaño de compra', 0],
+  Ask: ['Venta', 'Precio vendedor · ask', 2],
+  AskSize: ['Cant.', 'Tamaño de venta', 0],
+  Theo: ['Teórico', 'Precio teórico', 2],
+  IV: ['IV %', 'Volatilidad implícita', 1],
+  Delta: ['Delta', 'Delta', 2],
+  Gamma: ['Gamma', 'Gamma', 5],
+  Vega: ['Vega', 'Vega · por 1 pp de IV', 2],
+  Theta: ['Theta / d', 'Theta diario', 2],
+  Intrinsic: ['Intrínseco', 'Valor intrínseco', 2],
+  TimeValue: ['Tiempo', 'Valor tiempo', 2],
+  TimeValuePct: ['% spot', 'Tiempo / spot', 2],
+  Rotation: ['Rotación', 'Rotación de OI', 1],
+  OI: ['Int. abierto', 'Interés abierto', 0],
+  Volume: ['Lotes hoy', 'Volumen · lotes', 0],
+} as const;
+type Field = keyof typeof fields;
+const columns: Record<ChainMode, Record<Type, readonly Field[]>> = {
+  completa: {
+    Call: ['Holdings','Delta','IV','Theo','Last','Change','Bid','Ask'],
+    Put: ['Bid','Ask','Change','Last','Theo','IV','Delta','Holdings'],
+  },
+  griegas: {
+    Call: ['Gamma','Vega','Theta','IV','Delta'],
+    Put: ['Delta','IV','Theta','Vega','Gamma'],
+  },
+  liquidez: {
+    Call: ['Rotation','OI','Volume','Bid','Ask'],
+    Put: ['Bid','Ask','Volume','OI','Rotation'],
+  },
+  valortiempo: {
+    Call: ['Theo','Last','TimeValuePct','Intrinsic','TimeValue'],
+    Put: ['TimeValue','Intrinsic','TimeValuePct','Last','Theo'],
+  },
+};
+const groups: readonly [string, readonly Field[]][] = [
+  ['Mercado', ['Bid','BidSize','Ask','AskSize','Last','Mark','Change','Holdings']],
+  ['Actividad', ['Volume','OI','Rotation']],
+  ['Sensibilidad', ['IV','Delta','Gamma','Theta','Vega']],
+  ['Valoración', ['Theo','Intrinsic','TimeValue','TimeValuePct']],
+];
+const strikeLabel = (n: number) => fmtNum(n, Number.isInteger(n) ? 0 : 2);
+function formatted(field: Field, n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  const percent = field === 'IV' || field === 'Change' || field === 'Rotation' || field === 'TimeValuePct';
+  const signed = field === 'Change' || field === 'Holdings' || field === 'Theta';
+  return (signed && n > 0 ? '+' : '') + fmtNum(n, fields[field][2]) + (percent ? '%' : '');
+}
 
-    const rowHeightPx = ROW_HEIGHT_PX_BY_DENSITY[density];
+function useSide({ item, displaySpot, daysToExpiry, effectiveRateDec }: RowProps, type: Type) {
+  const { row } = item;
+  const key = type === 'Call' ? 'call' : 'put';
+  const present = item[`${key}Present`];
+  const ticker = present ? row[`${key}Ticker`] : '';
+  const live = useAtomicOptionQuote(ticker, 250);
+  const symbol = normalizeOptionContractKey(ticker);
+  const book = live?.quoteQuality === 'VALID_TWO_SIDED' ? live : null;
+  const iv = row[`${key}IV`];
+  const status = row[`${key}IvStatus`];
+  const rawGamma = row[`${key}Gamma`];
+  const estimate = present && !Number.isFinite(rawGamma) && status === undefined &&
+    daysToExpiry > 0 && Number.isFinite(daysToExpiry) && Number.isFinite(effectiveRateDec);
+  const lots = row[`${key}VolumeLots`];
+  const oi = row[`${key}OpenInterest`];
+  const { intrinsic, rotation } = chainSideMeasures(type, displaySpot, row.strike, lots, oi);
+  const values: Record<Field, number> = {
+    Holdings: item[`${key}Holdings`],
+    Bid: book ? book.bid ?? NaN : row[`${key}Bid`],
+    Ask: book ? book.ask ?? NaN : row[`${key}Ask`],
+    BidSize: book ? book.bidSize ?? NaN : item[`${key}BidSize`],
+    AskSize: book ? book.askSize ?? NaN : item[`${key}AskSize`],
+    Last: live?.last ?? item[`${key}TradeLast`],
+    Mark: item[`${key}Mark`],
+    Change: item[`${key}ChangePct`],
+    Theo: item[`${key}TheoreticalPrice`],
+    IV: iv,
+    Delta: row[`${key}Delta`],
+    Gamma: estimate ? safeAnalyticalBsmGamma(displaySpot, row.strike, iv, daysToExpiry, effectiveRateDec) : rawGamma,
+    Theta: row[`${key}Theta`],
+    Vega: row[`${key}Vega`],
+    Intrinsic: intrinsic,
+    TimeValue: row[`${key}TimeValue`],
+    TimeValuePct: percentOfSpot(row[`${key}TimeValue`], displaySpot),
+    Rotation: rotation,
+    OI: oi >= 0 ? oi : NaN,
+    Volume: lots >= 0 ? lots : NaN,
+  };
+  const reason = !Number.isFinite(iv) && status ? ivReason[status] : undefined;
+  return { type, key, ticker, symbol, values, reason, present, estimate, strike: row.strike };
+}
+type Reading = ReturnType<typeof useSide>;
 
-    const rowVirtualizer = useVirtualizer({
-      count: entries.length,
-      getScrollElement: () => parentRef.current,
-      estimateSize: () => rowHeightPx,
-      overscan: 6,
-      getItemKey: (index) => entries[index]?.key ?? index,
+function Quote({ side, field, ticket }: { side: Reading; field: 'Bid' | 'Ask'; ticket: boolean }) {
+  const { values, type, strike, symbol, ticker } = side;
+  const button = useRef<HTMLButtonElement>(null);
+  const isBid = field === 'Bid';
+  const action = isBid ? 'Venta' : 'Compra';
+  const id = strike + ':' + type + ':' + action;
+  const px = values[field];
+  const size = isBid ? values.BidSize : values.AskSize;
+  const available = Number.isFinite(px) && px > 0;
+  const label = (ticket ? 'Operar' : 'Agregar pata') + ' · ' + action + ' · ' + type + ' ' + ticker;
+  // Keep the delegated action on the exact price painted by the live cell registry.
+  const mutate = useCallback((next: number) => {
+    const el = button.current;
+    if (!el) return;
+    el.disabled = !Number.isFinite(next) || next <= 0;
+    if (el.disabled) {
+      delete el.dataset['px'];
+      delete el.dataset['quoteId'];
+    } else {
+      el.dataset['px'] = String(next);
+      el.dataset['quoteId'] = id;
+    }
+  }, [id]);
+  return <button type="button" ref={button} className="oc-quote" data-col={field}
+    title={label} aria-label={label + ' · ' + formatted(field, px)} disabled={!available}
+    data-quote-id={available ? id : undefined} data-px={available ? px : undefined}
+    data-strike={strike} data-opt-type={type} data-side={action} data-ticker={ticker}>
+    <ImperativePriceCell cellKey={'OPT:' + symbol + ':' + field.toUpperCase()} symbol={symbol}
+      field={isBid ? 'bid' : 'ask'} pulseTier="table" value={available ? px : NaN} decimals={2}
+      onMutate={mutate} />
+    <small>{available && Number.isFinite(size) && size >= 0 ? '×' + fmtNum(size, 0) : '—'}</small>
+  </button>;
+}
+
+function Half({ type, data }: { type: Type; data: RowProps }) {
+  const side = useSide(data, type);
+  return <div className={'oc-half oc-' + side.key}>
+    {columns[data.colMode][type].map(field => {
+      if (!side.present) return <span key={field} data-col={field} title="Sin contrato">—</span>;
+      if (field === 'Bid' || field === 'Ask') return <Quote key={field} side={side} field={field} ticket={data.ticket} />;
+      const value = side.values[field];
+      const highlight = field === 'Holdings' || field === 'Change' || field === 'Theta';
+      const cheap = field === 'Theo' && side.values.Ask > 0 && side.values.Ask < value * 0.98;
+      return <span key={field} data-col={field}
+        data-tone={cheap || (highlight && value > 0) ? 'up' : highlight && value < 0 ? 'down' : undefined}
+        title={field === 'IV' && side.reason ? side.reason : side.ticker + ' · ' + fields[field][1] + ' ' + formatted(field, value)}>
+        {field === 'Last' ? <ImperativePriceCell cellKey={'OPT:' + side.symbol + ':LAST:' + data.colMode}
+          symbol={side.symbol} field="last" pulseTier="table" value={value} decimals={2} />
+          : formatted(field, value)}
+      </span>;
+    })}
+  </div>;
+}
+
+const ChainRow = memo(function ChainRow(props: RowProps) {
+  const { row } = props.item;
+  const distance = percentOfSpot(row.strike - props.displaySpot, props.displaySpot);
+  return <div className="oc-grid oc-row" data-testid="chain-row" data-strike={row.strike} data-atm={props.isAtm}>
+    <Half type="Call" data={props} />
+    <button type="button" data-testid="chain-base" className="oc-base" data-open-strike={row.strike}
+      aria-label={'Detalle de base ' + strikeLabel(row.strike) + (props.isAtm ? ' ATM' : '')} aria-haspopup="dialog">
+      <b>{strikeLabel(row.strike)}</b>
+      <small>{props.isAtm && 'ATM '}{Number.isFinite(distance)
+        ? (distance > 0 ? '+' : '') + fmtNum(distance, 1) + '%' : '—'}</small>
+    </button>
+    <Half type="Put" data={props} />
+  </div>;
+});
+
+function BaseDetail({ data, currency, expiry, instrument, close }: {
+  data: RowProps; currency: string; expiry: string; instrument: string; close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const call = useSide(data, 'Call');
+  const put = useSide(data, 'Put');
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    node?.showModal();
+    return () => node?.close();
+  }, []);
+  const metric = (side: Reading, field: Field) => {
+    const value = side.present ? side.values[field] : NaN;
+    return <td data-field={side.key + field} data-value={Number.isFinite(value) ? value : ''}>
+      {formatted(field, value)}
+      {side.present && field === 'IV' && side.reason && <small>{side.reason}</small>}
+      {field === 'Gamma' && side.estimate && Number.isFinite(value) && <small>Estimación BSM</small>}
+    </td>;
+  };
+  return <dialog ref={dialog} data-testid="chain-detail" className="oc-detail" aria-labelledby="oc-detail-title"
+    onClose={close}>
+    <header className="oc-between">
+      <div><h3 id="oc-detail-title">Base {strikeLabel(call.strike)}{data.isAtm && ' · ATM'}</h3>
+        <small>{instrument} · {expiry} · {currency}</small></div>
+      <button type="button" aria-label="Cerrar detalle" onClick={() => dialog.current?.close()}><X size={18} /></button>
+    </header>
+    <table>
+      <thead><tr><th>Contrato</th><th className="oc-call">Call<small>{call.ticker || 'Sin contrato'}</small></th>
+        <th className="oc-put">Put<small>{put.ticker || 'Sin contrato'}</small></th></tr></thead>
+      {groups.map(([label, keys]) => <tbody key={label}>
+        <tr><th className="oc-group" colSpan={3}>{label}</th></tr>
+        {keys.map(key => <tr key={key}><th scope="row">{fields[key][1]}</th>
+          {metric(call, key)}{metric(put, key)}</tr>)}
+      </tbody>)}
+    </table>
+  </dialog>;
+}
+
+function Head({ mode, type }: { mode: ChainMode; type: Type }) {
+  return <div className={'oc-half oc-' + type.toLowerCase()}>
+    {columns[mode][type].map(field => <span key={field} data-col={field} title={fields[field][1]}>{fields[field][0]}</span>)}
+  </div>;
+}
+
+const heights = { densa: 37, normal: 42, comoda: 48 };
+const markerHeight = 23;
+export const VirtualizedOptionChainTable = memo(function VirtualizedOptionChainTable({
+  filteredRows, beforeFirst, afterIndex, colMode, density, displaySpot, daysToExpiry, effectiveRateDec,
+  onQuoteClick, band, canFilter, atm, leader, total, expiry, instrument, currency, ticket,
+}: VirtualizedOptionChainTableProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const { entries, byStrike } = useMemo(() => {
+    const list: Entry[] = [];
+    const map = new Map<number, EnrichedChainRow>();
+    const add = (marker: InlineAxisMarker) => list.push({ kind: 'marker', key: marker.id, marker });
+    beforeFirst.forEach(add);
+    filteredRows.forEach((item, i) => {
+      const { row } = item;
+      map.set(row.strike, item);
+      list.push({ kind: 'row', key: [row.callTicker, row.putTicker, row.strike].join(':'), item });
+      afterIndex.get(i)?.forEach(add);
     });
+    return { entries: list, byStrike: map };
+  }, [beforeFirst, afterIndex, filteredRows]);
 
-    const handleDelegatedClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-      const cell = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-quote-id]');
-      if (!cell) return;
-      const strike = Number(cell.dataset['strike']);
-      const px = Number(cell.dataset['px']);
-      const optTicker = cell.dataset['ticker'] ?? '';
-      const optType = cell.dataset['optType'] === 'Put' ? 'Put' : 'Call';
-      const side = cell.dataset['side'] === 'Compra' ? 'Compra' : 'Venta';
-      const item = rowsByStrikeRef.current.get(strike);
-      if (item === undefined || !Number.isFinite(px) || px <= 0 || optTicker === '') return;
-      onQuoteClickRef.current(e, item, optType, side, px, optTicker);
-    }, []);
+  const height = heights[density];
+  const virtual = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => viewport.current,
+    estimateSize: i => entries[i]?.kind === 'marker' ? markerHeight : height,
+    overscan: 6,
+    getItemKey: i => entries[i]?.key ?? i,
+  });
+  const items = virtual.getVirtualItems();
+  const consumer = 'option-chain:' + instrument + ':' + expiry;
+  useEffect(() => {
+    const visible: string[] = [];
+    for (const { index } of items) {
+      const entry = entries[index];
+      if (entry?.kind !== 'row') continue;
+      const { row, callPresent, putPresent } = entry.item;
+      if (callPresent) visible.push(normalizeOptionContractKey(row.callTicker));
+      if (putPresent) visible.push(normalizeOptionContractKey(row.putTicker));
+    }
+    setVisibleMarketSymbols(visible, consumer);
+  }, [consumer, entries, items]);
+  useEffect(() => () => setVisibleMarketSymbols([], consumer), [consumer]);
 
-    const virtualItems = rowVirtualizer.getVirtualItems();
-    const totalHeight = rowVirtualizer.getTotalSize();
-
-    useEffect(() => {
-      const visibleSyms: string[] = [];
-      for (let i = 0; i < virtualItems.length; i += 1) {
-        const vr = virtualItems[i];
-        if (vr === undefined) continue;
-        const entry = entries[vr.index];
-        if (entry === undefined || entry.kind !== 'row') continue;
-        const callKey = normalizeOptionContractKey(entry.item.row.callTicker);
-        const putKey = normalizeOptionContractKey(entry.item.row.putTicker);
-        if (callKey !== '') visibleSyms.push(callKey);
-        if (putKey !== '') visibleSyms.push(putKey);
+  const center = useCallback(() => {
+    const node = viewport.current;
+    if (!node || !Number.isFinite(atm)) return;
+    const starts: number[] = [];
+    let offset = 0;
+    for (const entry of entries) {
+      starts.push(offset);
+      if (entry.kind === 'row' && entry.item.row.strike === atm) {
+        const available = node.clientHeight - (head.current?.offsetHeight ?? 0);
+        // Keep the first quote fully visible below the sticky column labels.
+        const target = offset - (available - height) / 2;
+        node.scrollTop = starts.reduce((best, top) => Math.abs(top - target) < Math.abs(best - target) ? top : best, 0);
+        return;
       }
-      setVisibleMarketSymbols(visibleSyms, 'option-chain');
-    }, [entries, virtualItems]);
+      offset += entry.kind === 'marker' ? markerHeight : height;
+    }
+  }, [atm, entries, height]);
+  // Recenter on opening or a band change, never on each incoming quote.
+  const centered = useRef<ChainBand | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!Number.isFinite(atm)) { centered.current = undefined; return; }
+    if (centered.current === band) return;
+    center();
+    centered.current = band;
+  }, [atm, band, center]);
 
-    useEffect(() => {
-      return () => {
-        setVisibleMarketSymbols([], 'option-chain');
-      };
-    }, []);
-
-    return (
-      <div
-        ref={parentRef}
-        className="perf-table-viewport max-h-[66vh] overflow-auto bg-[#0A0A0D]"
-      >
-        <div className={MIN_WIDTH_CLASSES[colMode]}>
-          {/* Encabezado fijo de 2 niveles */}
-          <div className="sticky top-0 z-20 bg-[#0D0D12]">
-            <div
-              className={`${MARKER_GRID_CLASS} border-b border-[#1C1C24] text-[10.5px] font-bold uppercase tracking-[0.08em]`}
-            >
-              <div
-                style={{ backgroundColor: 'rgba(229, 199, 107, 0.08)', color: '#E5C76B' }}
-                className="py-1.5 px-3 text-center"
-              >
-                CALL
-              </div>
-              <div className="py-1.5 px-3 text-center bg-[#111116] text-[#9CA3AF] border-x border-[#1C1C24]">
-                BASE
-              </div>
-              <div
-                style={{ backgroundColor: 'rgba(183, 148, 244, 0.08)', color: '#B794F4' }}
-                className="py-1.5 px-3 text-center"
-              >
-                PUT
-              </div>
-            </div>
-
-            <div
-              className={`${HEADER_GRID_CLASSES[colMode]} border-b border-[#1C1C24] bg-[#0D0D12] text-right text-[10.5px] font-medium text-[#6B7280]`}
-            >
-              {colMode === 'completa' && (
-                <>
-                  <div className="py-2 px-2">Delta Δ</div>
-                  <div className="py-2 px-2">VI %</div>
-                  <div className="py-2 px-2">teórico</div>
-                  <div className="py-2 px-2">últ.</div>
-                  <div className="py-2 px-2">var%</div>
-                  <div className="py-2 px-2">compra</div>
-                  <div className="py-2 px-2">venta</div>
-                  <div className="py-2 px-2 text-center">tenencia</div>
-                </>
-              )}
-              {colMode === 'griegas' && (
-                <>
-                  <div className="py-2 px-2">Gamma Γ</div>
-                  <div className="py-2 px-2">Theta Θ (d)</div>
-                  <div className="py-2 px-2">Vega ν</div>
-                  <div className="py-2 px-2">VI %</div>
-                  <div className="py-2 px-2">Delta Δ</div>
-                </>
-              )}
-              {colMode === 'valortiempo' && (
-                <>
-                  <div className="py-2 px-2">teórico</div>
-                  <div className="py-2 px-2">Val. Intrínseco</div>
-                  <div className="py-2 px-2">Val. Tiempo $</div>
-                  <div className="py-2 px-2">Tasa % s/Spot</div>
-                  <div className="py-2 px-2">últ.</div>
-                </>
-              )}
-              {colMode === 'liquidez' && (
-                <>
-                  <div className="py-2 px-2">Rotación OI</div>
-                  <div className="py-2 px-2">Int. Abierto</div>
-                  <div className="py-2 px-2">Lotes Hoy</div>
-                  <div className="py-2 px-2">compra</div>
-                  <div className="py-2 px-2">venta</div>
-                </>
-              )}
-
-              <div className="py-2 px-3 text-center bg-[#111116] text-[#9CA3AF] border-x border-[#1C1C24]">
-                BASE
-              </div>
-
-              {colMode === 'completa' && (
-                <>
-                  <div className="py-2 px-2 text-center">tenencia</div>
-                  <div className="py-2 px-2">compra</div>
-                  <div className="py-2 px-2">venta</div>
-                  <div className="py-2 px-2">var%</div>
-                  <div className="py-2 px-2">últ.</div>
-                  <div className="py-2 px-2">teórico</div>
-                  <div className="py-2 px-2">VI %</div>
-                  <div className="py-2 px-2">Delta Δ</div>
-                </>
-              )}
-              {colMode === 'griegas' && (
-                <>
-                  <div className="py-2 px-2">Delta Δ</div>
-                  <div className="py-2 px-2">VI %</div>
-                  <div className="py-2 px-2">Vega ν</div>
-                  <div className="py-2 px-2">Theta Θ (d)</div>
-                  <div className="py-2 px-2">Gamma Γ</div>
-                </>
-              )}
-              {colMode === 'valortiempo' && (
-                <>
-                  <div className="py-2 px-2">últ.</div>
-                  <div className="py-2 px-2">Tasa % s/Spot</div>
-                  <div className="py-2 px-2">Val. Tiempo $</div>
-                  <div className="py-2 px-2">Val. Intrínseco</div>
-                  <div className="py-2 px-2">teórico</div>
-                </>
-              )}
-              {colMode === 'liquidez' && (
-                <>
-                  <div className="py-2 px-2">compra</div>
-                  <div className="py-2 px-2">venta</div>
-                  <div className="py-2 px-2">Lotes Hoy</div>
-                  <div className="py-2 px-2">Int. Abierto</div>
-                  <div className="py-2 px-2">Rotación OI</div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Cuerpo virtualizado con altura fija estricta */}
-          {filteredRows.length === 0 ? (
-            <div className="py-6 text-center text-[12px] text-[#6B7280]">
-              Ninguna base dentro de la banda ±{sigmaMultiplier}σ seleccionada. Desactivá el filtro o ampliá a ±2σ.
-            </div>
-          ) : (
-            <div
-              onClick={handleDelegatedClick}
-              className="relative w-full"
-              style={{ height: `${String(totalHeight)}px` }}
-            >
-              {virtualItems.map((virtualRow) => {
-                const entry = entries[virtualRow.index];
-                if (entry === undefined) return null;
-                return (
-                  <div
-                    key={virtualRow.key}
-                    className="perf-virtual-row absolute left-0 top-0 w-full"
-                    style={{
-                      height: `${String(rowHeightPx)}px`,
-                      transform: `translateY(${String(virtualRow.start)}px)`,
-                    }}
-                  >
-                    {entry.kind === 'marker' ? (
-                      <div className={`${MARKER_GRID_CLASS} h-full items-center bg-[#0A0A0D]`}>
-                        <div className="flex items-center">
-                          <div
-                            className={
-                              entry.marker.kind === 'spot'
-                                ? 'h-[1px] w-full bg-[#38BDF8]/35'
-                                : 'h-[1px] w-full bg-[#1C1C24]'
-                            }
-                          />
-                        </div>
-                        <div className="flex h-full items-center justify-center bg-[#111116] border-x border-[#1C1C24] px-1">
-                          <span
-                            title={entry.marker.tooltip}
-                            className={
-                              entry.marker.kind === 'spot'
-                                ? 'inline-block rounded-full bg-[#38BDF8] text-[#08080D] font-bold font-mono-num text-[10px] px-2 py-0.5 leading-tight'
-                                : 'inline-block rounded-full bg-[#1E1E2B] text-[#9CA3AF] font-mono-num text-[9.5px] font-semibold px-2 py-0.5 leading-tight'
-                            }
-                          >
-                            {entry.marker.label}
-                          </span>
-                        </div>
-                        <div className="flex items-center">
-                          <div
-                            className={
-                              entry.marker.kind === 'spot'
-                                ? 'h-[1px] w-full bg-[#38BDF8]/35'
-                                : 'h-[1px] w-full bg-[#1C1C24]'
-                            }
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <OptionChainVirtualRow
-                        item={entry.item}
-                        colMode={colMode}
-                        displaySpot={displaySpot}
-                        daysToExpiry={daysToExpiry}
-                        effectiveRateDec={effectiveRateDec}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+  const activate = (e: MouseEvent<HTMLDivElement>) => {
+    const cell = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (!cell || cell.disabled) return;
+    const base = cell.dataset['openStrike'];
+    if (base !== undefined) { setSelected(Number(base)); return; }
+    if (!cell.dataset['quoteId']) return;
+    const { strike, px, optType, side, ticker } = cell.dataset;
+    const item = byStrike.get(Number(strike));
+    const price = Number(px);
+    if (!item || !ticker || !Number.isFinite(price) || price <= 0 ||
+      (side !== 'Compra' && side !== 'Venta') || (optType !== 'Call' && optType !== 'Put')) return;
+    if (ticker !== (optType === 'Call' ? item.row.callTicker : item.row.putTicker)) return;
+    onQuoteClick(e, item, optType, side, price, ticker);
+  };
+  const detail = selected === null ? undefined : byStrike.get(selected);
+  const shared = { colMode, displaySpot, daysToExpiry, effectiveRateDec, ticket };
+  return <div className="oc-table" data-mode={colMode}>
+    <div className="oc-context oc-between">
+      <span>{leader}</span>
+      <span>{filteredRows.length} de {total} bases · {currency}</span>
+      <button type="button" data-testid="chain-center" disabled={!Number.isFinite(atm)} onClick={center}>
+        <Crosshair size={14} aria-hidden="true" /> Centrar ATM
+      </button>
+    </div>
+    {band !== null && !canFilter &&
+      <p className="oc-notice" role="status">Sin banda calculable para esta fecha. Se muestran todas las bases.</p>}
+    <div data-testid="chain-viewport" ref={viewport} className="oc-scroll perf-table-viewport"
+      tabIndex={0} role="region" aria-label={'Cadena de opciones del ' + expiry}>
+      <div ref={head} className="oc-sticky">
+        <div className="oc-grid oc-title">
+          <b className="oc-call">Calls</b><span>Base</span><b className="oc-put">Puts</b>
+        </div>
+        <div className="oc-grid oc-head">
+          <Head mode={colMode} type="Call" /><span>vs. spot</span><Head mode={colMode} type="Put" />
         </div>
       </div>
-    );
-  },
-);
+      {!entries.length ? <p role="status" className="oc-blank">Sin bases en esta banda. Elegí Todas o ampliá el rango.</p> :
+        <div onClick={activate} style={{ height: virtual.getTotalSize(), position: 'relative' }}>
+          {items.map(v => {
+            const entry = entries[v.index];
+            if (!entry) return null;
+            return <div key={v.key} className="perf-virtual-row oc-virtual"
+              style={{ height: v.size, transform: 'translateY(' + v.start + 'px)' }}>
+              {entry.kind === 'marker' ?
+                <div className="oc-marker" data-testid={'chain-' + entry.marker.kind} title={entry.marker.tooltip}>
+                  <span>{entry.marker.kind === 'spot' ? 'Spot' : entry.marker.label} {fmtNum(entry.marker.thresholdValue)}</span>
+                </div>
+                : <ChainRow {...shared} item={entry.item} isAtm={entry.item.row.strike === atm} />}
+            </div>;
+          })}
+        </div>}
+    </div>
+    <footer className="oc-between">
+      <span>Seleccioná una base para comparar todos los datos del call y el put.</span>
+      {(colMode === 'completa' || colMode === 'liquidez') &&
+        <span>Compra · vendés al bid &nbsp; / &nbsp; Venta · comprás al ask</span>}
+    </footer>
+    {detail && <BaseDetail data={{ ...shared, item: detail, isAtm: selected === atm }}
+      instrument={instrument} expiry={expiry} currency={currency} close={() => setSelected(null)} />}
+  </div>;
+});

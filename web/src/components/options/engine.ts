@@ -6,6 +6,7 @@ import {
 } from '../../../../src/core/options/american';
 import { greeksBsm, priceBsm } from '../../../../src/core/options/blackScholes';
 import { normCdf } from '../../../../src/core/options/math';
+import { getMarketParts } from '../../../../src/core/sessions';
 import type { OptionGreeksResult } from '../../../../src/core/options/types';
 import {
   buildVolSlice,
@@ -168,23 +169,39 @@ export function resolveDefaultExerciseStyle(
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] as const;
 
-function parseExpiry(label: string): Date {
-  const parts = label.trim().split(' ');
-  const dd = parts[0] ?? '1';
-  const mon = parts[1] ?? 'dic';
-  const now = new Date();
-  const idx = MONTHS.indexOf(mon.toLowerCase() as (typeof MONTHS)[number]);
-  const m = idx >= 0 ? idx : now.getMonth();
-  let d = new Date(now.getFullYear(), m, Number(dd) || 1);
-  if (d.getTime() < now.getTime() - 86400000) d = new Date(now.getFullYear() + 1, m, Number(dd) || 1);
-  return d;
+// Expiries are civil dates. UTC midnight is only the storage convention for date arithmetic.
+function parseExpiry(label: string, code: string, asOfUtcSec: number): Date {
+  const isoPattern = /^(\d{4})-(\d{2})-(\d{2})(?=$|\s|T)/;
+  const iso = isoPattern.exec(label.trim()) ?? isoPattern.exec(code.trim());
+  let year: number;
+  let month: number;
+  let day: number;
+  if (iso) {
+    year = Number(iso[1]);
+    month = Number(iso[2]) - 1;
+    day = Number(iso[3]);
+  } else {
+    const legacy = /^(\d{1,2})\s+([a-z]{3})(?:\s+(\d{4}))?(?=$|\s)/.exec(label.trim().toLowerCase());
+    if (!legacy) return new Date(Number.NaN);
+    day = Number(legacy[1]);
+    month = MONTHS.findIndex(value => value === legacy[2]);
+    if (legacy[3]) year = Number(legacy[3]);
+    else {
+      const today = getMarketParts(asOfUtcSec, 'EQUITY');
+      const passed = month + 1 < today.month || (month + 1 === today.month && day < today.day);
+      year = today.year + (passed ? 1 : 0);
+    }
+  }
+  const date = new Date(Date.UTC(year, month, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day
+    ? date : new Date(Number.NaN);
 }
 
 /** Fecha corta ("18 dic") a `elapsed` días desde hoy. */
 export function dateAt(mkt: Market, elapsed: number): string {
   const d = new Date(mkt.expiryDate.getTime() - (mkt.days - elapsed) * 86400000);
-  const monLabel = MONTHS[d.getMonth()] ?? 'ene';
-  return `${d.getDate()} ${monLabel}`;
+  if (!Number.isFinite(d.getTime())) return '—';
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
 export function makeMarket(
@@ -196,6 +213,7 @@ export function makeMarket(
   expiryCode = '—',
   strikesOverride?: readonly number[],
   marketOverride?: 'US' | 'AR',
+  asOfUtcSec = Math.floor(Date.now() / 1000),
 ): Market {
   const isUs = isUsOptionsTicker(ticker, marketOverride);
   const market: 'US' | 'AR' = isUs ? 'US' : 'AR';
@@ -215,7 +233,7 @@ export function makeMarket(
       codePrefix,
       step: 0,
       strikes: [],
-      expiryDate: parseExpiry(expiryLabel),
+      expiryDate: parseExpiry(expiryLabel, expiryCode, asOfUtcSec),
     };
   }
   const cleanOverride = [...new Set((strikesOverride ?? []).filter((k) => Number.isFinite(k) && k > 0))].sort(
@@ -245,7 +263,7 @@ export function makeMarket(
       codePrefix,
       step,
       strikes: cleanOverride,
-      expiryDate: parseExpiry(expiryLabel),
+      expiryDate: parseExpiry(expiryLabel, expiryCode, asOfUtcSec),
     };
   }
 
@@ -269,7 +287,7 @@ export function makeMarket(
     codePrefix,
     step,
     strikes,
-    expiryDate: parseExpiry(expiryLabel),
+    expiryDate: parseExpiry(expiryLabel, expiryCode, asOfUtcSec),
   };
 }
 
@@ -788,14 +806,14 @@ export interface Evaluation {
   pnlAt: (S: number, elapsed: number) => number;
 }
 
-export function makePnlAt(mkt: Market, legs: PricedLeg[], commission: number) {
+export function makePnlAt(mkt: Market, legs: PricedLeg[], commission: number, valueAt = legValue) {
   return (S: number, elapsed: number) => {
     let v = -commission;
     for (const l of legs) {
       if (!Number.isFinite(l.premium)) return Number.NaN;
       const baseDays = l.days !== undefined && Number.isFinite(l.days) && l.days > 0 ? l.days : mkt.days;
       const dl = Math.max(0, baseDays - elapsed);
-      v += l.side * l.ratio * LOT * (legValue(mkt, l, S, dl) - l.premium);
+      v += l.side * l.ratio * LOT * (valueAt(mkt, l, S, dl) - l.premium);
     }
     return v;
   };
@@ -812,7 +830,9 @@ export function probAbove(mkt: Market, p: number, elapsed: number, sigma: number
 }
 
 /** Evalúa una estrategia (1 unidad) en el horizonte `elapsed` días desde hoy. */
-export function evaluate(mkt: Market, strategy: Strategy, target: number, elapsed = mkt.days): Evaluation {
+export function evaluate(
+  mkt: Market, strategy: Strategy, target: number, elapsed = mkt.days, valueAt = legValue,
+): Evaluation {
   const legs = priceLegs(mkt, strategy.legs);
   const allPriced = legs.every((l) => Number.isFinite(l.premium));
   const commission = allPriced
@@ -843,7 +863,7 @@ export function evaluate(mkt: Market, strategy: Strategy, target: number, elapse
       bidAskPctOfMid <= DEFAULT_MAX_BID_ASK_PCT_OF_MID + 1e-9);
   const eligibleForAutoRanking = allPriced && meetsDebitFloor && meetsLiveLiquidity;
 
-  const pnlAt = makePnlAt(mkt, legs, commission);
+  const pnlAt = makePnlAt(mkt, legs, commission, valueAt);
   const pnl = (S: number) => pnlAt(S, horizon);
 
   if (!Number.isFinite(mkt.spot) || mkt.spot <= 0 || !allPriced) {
@@ -868,21 +888,56 @@ export function evaluate(mkt: Market, strategy: Strategy, target: number, elapse
     };
   }
 
+  const evalDivYield =
+    mkt.dividendYield !== undefined
+      ? mkt.dividendYield
+      : Number.isFinite(LIVE_DIVIDEND_YIELD)
+        ? LIVE_DIVIDEND_YIELD
+        : 0;
+
+  return {
+    strategy,
+    legs,
+    cash,
+    commission,
+    ...projectOptionPayoff(mkt.spot, horizon, pnl, atmIv(mkt.days), mkt.rate - evalDivYield, HIST_VOL),
+    gainAtTarget: pnl(target),
+    daysLeft,
+    bidAskPctOfMid,
+    liquiditySemaphore,
+    eligibleForAutoRanking,
+    pnl,
+    pnlAt,
+  };
+}
+
+/**
+ * Numerical projection used by the map when an option still has time value.
+ * Pricing and volatility inputs belong to the caller, including edited positions.
+ */
+export function projectOptionPayoff(
+  spot: number,
+  horizon: number,
+  pnl: (price: number) => number,
+  volatility: number,
+  drift: number,
+  historicalVolatility: number,
+): Pick<Evaluation, 'maxGain' | 'maxLoss' | 'zones' | 'breakevens' | 'pop' | 'popHist'> {
   let maxG = -Infinity;
   let minL = Infinity;
   for (let i = 0; i <= 600; i++) {
-    const v = pnl(mkt.spot * (0.2 + i * 0.004));
+    const v = pnl(spot * (0.2 + i * 0.004));
     if (v > maxG) maxG = v;
     if (v < minL) minL = v;
   }
-  const far1 = pnl(mkt.spot * 3);
-  const far2 = pnl(mkt.spot * 4);
+  const far1 = pnl(spot * 3);
+  const far2 = pnl(spot * 4);
   const slope = far2 - far1;
   const maxGain = slope > 1 ? null : Math.max(maxG, far2);
   const maxLoss = slope < -1 ? null : Math.max(0, -Math.min(minL, far2));
 
-  const lo0 = mkt.spot * 0.4;
-  const hi0 = mkt.spot * 1.8;
+  const lo0 = spot * 0.4;
+  const hi0 = spot * 1.8;
   const N = 700;
   const zones: Zone[] = [];
   const breakevens: number[] = [];
@@ -908,7 +963,7 @@ export function evaluate(mkt: Market, strategy: Strategy, target: number, elapse
 
   const prob = (sigma: number, drift: number) => {
     if (!Number.isFinite(sigma) || sigma <= 0 || !Number.isFinite(drift)) return Number.NaN;
-    if (horizon <= 0) return pnl(mkt.spot) > 0 ? 1 : 0;
+    if (horizon <= 0) return pnl(spot) > 0 ? 1 : 0;
     const t = horizon / 365;
     const sd = sigma * Math.sqrt(t);
     const mu = (drift - (sigma * sigma) / 2) * t;
@@ -917,36 +972,15 @@ export function evaluate(mkt: Market, strategy: Strategy, target: number, elapse
     for (let z = -4.5; z <= 4.5; z += 0.03) {
       const f = Math.exp((-z * z) / 2);
       tot += f;
-      if (pnl(mkt.spot * Math.exp(mu + sd * z)) > 0) w += f;
+      if (pnl(spot * Math.exp(mu + sd * z)) > 0) w += f;
     }
     return tot > 0 ? w / tot : Number.NaN;
   };
 
-  const evalDivYield =
-    mkt.dividendYield !== undefined
-      ? mkt.dividendYield
-      : Number.isFinite(LIVE_DIVIDEND_YIELD)
-        ? LIVE_DIVIDEND_YIELD
-        : 0;
-
   return {
-    strategy,
-    legs,
-    cash,
-    commission,
-    maxGain,
-    maxLoss,
-    zones,
-    breakevens,
-    pop: prob(atmIv(mkt.days), mkt.rate - evalDivYield),
-    popHist: prob(HIST_VOL, 0),
-    gainAtTarget: pnl(target),
-    daysLeft,
-    bidAskPctOfMid,
-    liquiditySemaphore,
-    eligibleForAutoRanking,
-    pnl,
-    pnlAt,
+    maxGain, maxLoss, zones, breakevens,
+    pop: prob(volatility, drift),
+    popHist: prob(historicalVolatility, 0),
   };
 }
 
@@ -1156,6 +1190,61 @@ export function candidatesForGoal(mkt: Market, g: MapGoal): Strategy[] {
   if (g.mode === 'rango') return [...butterflies(mkt), ...condors(mkt)];
   if (g.mode === 'mueve') return longVol(mkt);
   return generateCandidates(mkt, g.price ?? mkt.spot);
+}
+
+/**
+ * Each candidate visits the same price grid. Reuse just the model value of a
+ * contract on that grid, never the side-specific execution premium or the P&L.
+ * The cache lives only for this synchronous ranking, even if a caller retains
+ * a candidate's pnlAt function for later inspection.
+ */
+export function evaluatePlanningCandidates(mkt: Market, goal: MapGoal, elapsed: number): Evaluation[] {
+  const strategies = candidatesForGoal(mkt, goal);
+  const target = goalCenter(mkt, goal);
+  const remaining = mkt.days - elapsed;
+  if (!(remaining > 0)) return strategies.map(strategy => {
+    const ev = evaluate(mkt, strategy, target, elapsed);
+    if (remaining !== 0 || ev.legs.some(leg => leg.days !== undefined && leg.days !== elapsed)) return ev;
+    // For common expiry, the entire payoff is affine between strikes. Include
+    // S=0 (especially for puts) and use the exact call exposure on the right.
+    const vertices = [ev.pnl(0), ...ev.legs.map(leg => ev.pnl(leg.K))];
+    if (!vertices.every(Number.isFinite)) return ev;
+    const slope = ev.legs.reduce((n, leg) => n + (leg.type === 'C' ? leg.side * leg.ratio : 0), 0);
+    const gain = Math.max(...vertices);
+    const loss = Math.max(0, -Math.min(...vertices));
+    return {
+      ...ev,
+      maxGain: slope > 0 ? null : ev.maxGain === null ? gain : Math.max(gain, ev.maxGain),
+      maxLoss: slope < 0 ? null : ev.maxLoss === null ? loss : Math.max(loss, ev.maxLoss),
+    };
+  });
+
+  const contracts = new Map<string, Map<number, number>>();
+  let grids: Map<PricedLeg, Map<number, number>> | undefined = new Map();
+  const valueAt: typeof legValue = (market, leg, price, daysLeft) => {
+    if (!grids || daysLeft !== remaining || !(leg.iv > 0) || !Number.isFinite(leg.iv)) {
+      return legValue(market, leg, price, daysLeft);
+    }
+    let grid = grids.get(leg);
+    if (!grid) {
+      const key = JSON.stringify([leg.expiryCode ?? market.expiryCode, leg.type, leg.K, leg.iv]);
+      grid = contracts.get(key);
+      if (!grid) {
+        grid = new Map();
+        contracts.set(key, grid);
+      }
+      grids.set(leg, grid);
+    }
+    const cached = grid.get(price);
+    if (cached !== undefined) return cached;
+    const value = legValue(market, leg, price, daysLeft);
+    grid.set(price, value);
+    return value;
+  };
+  const evaluated = strategies.map(strategy => evaluate(mkt, strategy, target, elapsed, valueAt));
+  grids = undefined;
+  contracts.clear();
+  return evaluated;
 }
 
 export interface Sized {

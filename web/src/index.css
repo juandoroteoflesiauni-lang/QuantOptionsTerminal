@@ -205,9 +205,6 @@
     color: var(--qot-on-selected);
     background: var(--qot-selected);
   }
-  .qot-app-chart[data-immersive="true"] :is(.qot-market-header, .qot-main-nav) {
-    display: none;
-  }
   :is(.qot-market-header, .qot-main-nav) {
     border-color: var(--qot-grid);
   }

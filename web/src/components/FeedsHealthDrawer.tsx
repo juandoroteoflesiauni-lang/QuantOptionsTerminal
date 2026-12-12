@@ -1,3 +1,4 @@
+import { formatMarketTime } from '../presentation/marketTime';
 import React, { useEffect, useRef } from 'react';
 import { X, RefreshCw, Activity } from 'lucide-react';
 import {
@@ -28,7 +29,7 @@ function formatCount(value: number | null): string {
 
 function formatUtcSec(value: number | null): string {
   if (value === null || !Number.isFinite(value) || value <= 0) return '—';
-  return new Date(value * 1_000).toLocaleTimeString('es-AR', { hour12: false });
+  return formatMarketTime(value);
 }
 
 /** Host REST del entorno Primary conectado (p. ej. `api.eco.xoms.com.ar`); sin protocolo ni credenciales. */

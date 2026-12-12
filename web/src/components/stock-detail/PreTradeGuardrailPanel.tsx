@@ -1,3 +1,4 @@
+import { formatMarketDateTime } from '../../presentation/marketTime';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -426,7 +427,7 @@ export const PreTradeGuardrailPanel: React.FC<PreTradeGuardrailPanelProps> = ({
             <span>
               Feed L2: {vm.walkTheBook.feedState ?? '—'} · Sin ejecución automática habilitada
             </span>
-            <span>UTC evaluación: {vm.asOfUtcLabel}</span>
+            <span>Evaluación: {formatMarketDateTime(snapshot?.asOfUtcSec)}</span>
           </div>
         </div>
       )}
