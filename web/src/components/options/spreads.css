@@ -1,4 +1,4 @@
-.spread-page {
+.options-compact {
   --sp-line: #75d7ff;
   --sp-second: #d1a2ff;
   --sp-third: #ffc665;
@@ -9,43 +9,43 @@
   gap: 12px;
   color: var(--qot-fg);
 }
-[data-theme=light] .spread-page {
+[data-theme=light] .options-compact {
   --sp-line: #00699a;
   --sp-second: #8544b5;
   --sp-third: #a55d00;
   --sp-up: #047443;
   --sp-down: #b62131;
 }
-.spread-page > .qot-module-panel { min-height: 0; padding: 10px 14px; gap: 7px; border-radius: 12px; }
-.spread-page > .qot-module-panel > div { gap: 8px; }
-.spread-page > .qot-module-panel > div:first-child > div { min-width: 0; flex-wrap: wrap; gap: 12px; }
-.spread-page .spread-status { display: flex; flex-wrap: wrap; }
+.options-compact > .qot-module-panel { min-height: 0; padding: 10px 14px; gap: 7px; border-radius: 12px; }
+.options-compact > .qot-module-panel > div { gap: 8px; }
+.options-compact > .qot-module-panel > div:first-child > div { min-width: 0; flex-wrap: wrap; gap: 12px; }
+.options-compact .options-status { display: flex; flex-wrap: wrap; }
 .spread-section h2 { color: var(--qot-fg); }
-[data-theme=light] .spread-page > .qot-module-panel {
+[data-theme=light] .options-compact > .qot-module-panel {
   background: var(--qot-panel); border-color: var(--qot-line);
 }
-[data-theme=light] .spread-page > .qot-module-panel > div { border-color: var(--qot-line); }
-[data-theme=light] .spread-page > .qot-module-panel :is([class*="text-[#787B86]"], [class*="text-[#6D7282]"],
+[data-theme=light] .options-compact > .qot-module-panel > div { border-color: var(--qot-line); }
+[data-theme=light] .options-compact > .qot-module-panel :is([class*="text-[#787B86]"], [class*="text-[#6D7282]"],
   [class*="text-[#D1D4DC]"], [class*="text-[#9CA3AF]"]) { color: var(--qot-muted); }
-[data-theme=light] .spread-page > .qot-module-panel :is([class*="text-[#FFFFFF]"], [class*="text-[#EAB308]"]) { color: var(--qot-fg); }
-[data-theme=light] .spread-page > .qot-module-panel > div:nth-child(2) > span.rounded-full,
-[data-theme=light] .spread-page .spread-switch { color: var(--qot-fg); background: var(--qot-raised); border-color: var(--qot-line); }
-[data-theme=light] .spread-page > .qot-module-panel > div:nth-child(2) > span.qot-selected,
-[data-theme=light] .spread-page .spread-switch button[aria-pressed=true], [data-theme=light] .sp-primary {
+[data-theme=light] .options-compact > .qot-module-panel :is([class*="text-[#FFFFFF]"], [class*="text-[#EAB308]"]) { color: var(--qot-fg); }
+[data-theme=light] .options-compact > .qot-module-panel > div:nth-child(2) > span.rounded-full,
+[data-theme=light] .options-compact .spread-switch { color: var(--qot-fg); background: var(--qot-raised); border-color: var(--qot-line); }
+[data-theme=light] .options-compact > .qot-module-panel > div:nth-child(2) > span.qot-selected,
+[data-theme=light] .options-compact .spread-switch button[aria-pressed=true], [data-theme=light] .sp-primary {
   color: var(--qot-fg); background: var(--qot-panel); border-color: var(--qot-control-border);
 }
-[data-theme=light] .spread-page .spread-switch button[aria-pressed=false] { color: var(--qot-muted); }
+[data-theme=light] .options-compact .spread-switch button[aria-pressed=false] { color: var(--qot-muted); }
 [data-theme=light] .spread-section > div:first-child span.text-emerald-300 { color: var(--sp-up); }
 [data-theme=light] .spread-section > div:first-child span.text-cyan-300 { color: var(--sp-line); }
 [data-theme=light] .spread-section > div:first-child span.text-rose-300 { color: var(--sp-down); }
-[data-theme=light] .spread-page > .qot-module-panel .absolute.z-40,
-[data-theme=light] .spread-page > .qot-module-panel .absolute.z-40 > div:first-child { background: var(--qot-panel); }
-[data-theme=light] .spread-page > .qot-module-panel .absolute.z-40 button { background: var(--qot-bg); color: var(--qot-fg); }
-[data-theme=light] .spread-page > .qot-module-panel .absolute.z-40 button:hover { background: var(--qot-raised); }
+[data-theme=light] .options-compact > .qot-module-panel .absolute.z-40,
+[data-theme=light] .options-compact > .qot-module-panel .absolute.z-40 > div:first-child { background: var(--qot-panel); }
+[data-theme=light] .options-compact > .qot-module-panel .absolute.z-40 button { background: var(--qot-bg); color: var(--qot-fg); }
+[data-theme=light] .options-compact > .qot-module-panel .absolute.z-40 button:hover { background: var(--qot-raised); }
 .spread-section { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); container-type: inline-size; }
-.spread-page .spread-switch { border-radius: 10px; }
-.spread-page .spread-switch button { border-radius: 7px; }
-.spread-page .spread-switch button[aria-pressed=true], .sp-primary {
+.options-compact .spread-switch { border-radius: 10px; }
+.options-compact .spread-switch button { border-radius: 7px; }
+.options-compact .spread-switch button[aria-pressed=true], .sp-primary {
   color: var(--qot-on-selected); background: var(--qot-selected);
 }
 .sp-panel {
@@ -160,15 +160,15 @@
   .sp-detail > summary span { display: block; margin-left: 15px; }
 }
 @media (max-width: 800px) {
-  .spread-page > .qot-module-panel { padding: 9px; }
-  .spread-page > .qot-module-panel .absolute.z-40 { right: auto; left: 0; max-width: calc(100vw - 40px); }
-  .spread-page > .qot-module-panel > div:first-child > div { gap: 6px; margin-left: 0; }
-  .spread-page .spread-status { gap: 6px; font-size: 11px; }
+  .options-compact > .qot-module-panel { padding: 9px; }
+  .options-compact > .qot-module-panel .absolute.z-40 { right: auto; left: 0; max-width: calc(100vw - 40px); }
+  .options-compact > .qot-module-panel > div:first-child > div { gap: 6px; margin-left: 0; }
+  .options-compact .options-status { gap: 6px; font-size: 11px; }
 }
 @media (max-width: 600px) {
-  [data-spreads] .qot-main-nav[data-collapsed=true] { display: none; }
-  [data-spreads] .qot-main-nav[data-collapsed=false] {
+  [data-compact-options] .qot-main-nav[data-collapsed=true] { display: none; }
+  [data-compact-options] .qot-main-nav[data-collapsed=false] {
     position: fixed; inset: 50px auto 0 0; z-index: 45; overflow-y: auto; background: var(--qot-panel);
   }
-  [data-spreads] #qot-main { padding: 8px; }
+  [data-compact-options] #qot-main { padding: 8px; }
 }

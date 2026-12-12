@@ -52,7 +52,8 @@ import {
   parseOptionsUnderlyingKey,
 } from '../data/optionsUnderlying';
 import { presentMetric } from '../presentation/metricViewModel';
-import { buildOptionsExposureViewModel, buildOptionsFlowViewModel, buildStructureRiskViewModel } from '../presentation/optionsViewModels';
+import { buildStructureRiskViewModel } from '../presentation/optionsViewModels';
+import { FLOW_FEED_LABELS, FlowWorkspace } from './options/FlowWorkspace';
 import { formatMarketTime } from '../presentation/marketTime';
 import { LiveClockBadge } from './common/LiveClockBadge';
 import {
@@ -124,12 +125,10 @@ import {
   type VerticalSpreadPricingMode,
 } from '../../../src/core/options/verticalSpreads';
 import {
-  type BidirectionalFlowRow,
   type BuilderLeg,
   type EnrichedChainRow,
   type StrategyFamilyId,
   type VisualPayoffCardData,
-  buildBidirectionalFlow,
   buildEnrichedChainForExpiry,
   buildLiveStrategyCardsAndRows,
   computeBuilderAnalytics,
@@ -630,14 +629,6 @@ type SpreadLadderEntry =
       readonly label: string;
     };
 
-type FlowTableEntry =
-  | {
-      readonly kind: 'row';
-      readonly key: string;
-      readonly row: BidirectionalFlowRow;
-    }
-  | { readonly kind: 'zeroGamma'; readonly key: string; readonly spot: number };
-
 
 function buildDetailedSpreadMatrix(
   rows: readonly OptionChainRow[],
@@ -951,11 +942,6 @@ export const OptionsModule: React.FC<{
     readonly token: string;
     readonly mode: SpreadExecutionMode;
   } | null>(null);
-
-  // Estado del Módulo 3: Flujo
-  const [flowUnit, setFlowUnit] = useState<'lotes' | '$'>('lotes');
-  const [flowPeriod, setFlowPeriod] = useState<'hoy' | 'anterior' | 'vencimiento'>('hoy');
-  const [exposureMetric, setExposureMetric] = useState<'GEX' | 'VEX' | 'CEX'>('GEX');
 
   // Estado de Cadena Completa y Armado a Mano
   const [expandedExpiries, setExpandedExpiries] = useState<Record<string, boolean>>({});
@@ -1783,53 +1769,14 @@ export const OptionsModule: React.FC<{
     return classifyDealerGammaRegimeFromSummary({
       spot: displaySpot,
       netGex: expSum.netGex,
-      callWallStrike: expSum.callWallStrike ?? (expSum.gexStatus === undefined ? activeQuantEngines?.flowAdjustedGex?.callWallStrike : undefined) ?? Number.NaN,
-      putWallStrike: expSum.putWallStrike ?? (expSum.gexStatus === undefined ? activeQuantEngines?.flowAdjustedGex?.putWallStrike : undefined) ?? Number.NaN,
+      callWallStrike: expSum.callWallStrike ?? (activeSubView !== 'flujo' && expSum.gexStatus === undefined ? activeQuantEngines?.flowAdjustedGex?.callWallStrike : undefined) ?? Number.NaN,
+      putWallStrike: expSum.putWallStrike ?? (activeSubView !== 'flujo' && expSum.gexStatus === undefined ? activeQuantEngines?.flowAdjustedGex?.putWallStrike : undefined) ?? Number.NaN,
       gammaFlipSpot: expSum.gammaFlipSpot ?? Number.NaN,
       gammaFlipStatus: flipStatus,
       usableContracts,
       usableOpenInterest,
     });
-  }, [activeExposureSummary, displaySpot, activeQuantEngines?.flowAdjustedGex]);
-
-  const arExposure = !isUsMarket ? activeExposureSummary : null;
-  const gexStatus = arExposure?.gexStatus;
-  const displayNetGex = gexStatus === undefined ? dealerGammaReport.netGex : arExposure?.netGex ?? Number.NaN;
-  const gexStatusLabel =
-    gexStatus === 'VALID_IAMC_ANEXO_B' ? 'Nominales IAMC'
-      : gexStatus === 'VALID_CONTRACT_OI' ? 'OI contractual observado'
-      : gexStatus === 'UNAVAILABLE_MISSING_OI' ? 'Sin OI verificable'
-      : gexStatus === 'INVALID_DATA_OR_MODEL' ? 'OI inválido o modelo no evaluable'
-      : gexStatus === 'PARTIAL_COVERAGE'
-        ? `${arExposure?.trace?.directOiInputs ?? 0}/${arExposure?.trace?.oiUniverseInputs ?? '—'} contratos · parcial`
-        : gexStatus === 'ESTIMATED_PROXY_OPT_IN' ? 'Proxy opt-in' : '';
-
-  const exposureByStrikeMap = useMemo(() => {
-    const map = new Map<
-      number,
-      {
-        readonly callGex: number | null;
-        readonly putGex: number | null;
-        readonly netGex: number | null;
-        readonly callOi: number | null;
-        readonly putOi: number | null;
-        readonly vex: number | null;
-        readonly cex: number | null;
-      }
-    >();
-    for (const s of activeExposureSummary?.byStrike ?? []) {
-      map.set(s.strike, {
-        callGex: s.callGex,
-        putGex: s.putGex,
-        netGex: s.netGex,
-        callOi: s.callOi,
-        putOi: s.putOi,
-        vex: s.vex ?? s.netVannaExposure ?? null,
-        cex: s.cex ?? s.netCharmExposure ?? null,
-      });
-    }
-    return map;
-  }, [activeExposureSummary?.byStrike]);
+  }, [activeSubView, activeExposureSummary, displaySpot, activeQuantEngines?.flowAdjustedGex]);
 
   const focusedStrategyCard = useMemo(() => {
     if (visiblePayoffCards.length === 0) return null;
@@ -1840,99 +1787,7 @@ export const OptionsModule: React.FC<{
     return visiblePayoffCards[0] ?? null;
   }, [visiblePayoffCards, selectedStrategyInspectorId]);
 
-  const activeTickAggression = useMemo(() => {
-    type AgresionTicksShape = {
-      readonly askPct: number | null;
-      readonly bidPct: number | null;
-      readonly neutralPct: number | null;
-      readonly netBiasPct: number | null;
-      readonly direction: 'COMPRADOR' | 'VENDEDOR' | 'EQUILIBRADO';
-      readonly label: string;
-      readonly totalNotional: number | null;
-      readonly classifiedContracts: number | null;
-      readonly method: 'LEE_READY_BBO' | 'TICK_VARIATION_EOD';
-    };
-    const qeExt = activeQuantEngines as
-      | (NonNullable<typeof activeQuantEngines> & {
-          readonly agresionTicks?: AgresionTicksShape | null;
-        })
-      | null;
-    if (qeExt?.agresionTicks) return qeExt.agresionTicks;
-    const flowExt = qeExt?.orderFlowArs as
-      | (NonNullable<NonNullable<typeof activeQuantEngines>['orderFlowArs']> & {
-          readonly agresionTicks?: AgresionTicksShape | null;
-        })
-      | null
-      | undefined;
-    if (flowExt?.agresionTicks) return flowExt.agresionTicks;
-    const rawUsSnap = usSnapshot;
-    const usTe = rawUsSnap?.terminalEngines as
-      | (NonNullable<NonNullable<typeof rawUsSnap>['terminalEngines']> & {
-          readonly agresionTicks?: AgresionTicksShape | null;
-        })
-      | null
-      | undefined;
-    return usTe?.agresionTicks ?? null;
-  }, [activeQuantEngines, usSnapshot, upperUnderlying]);
-
-  const flowSummary = useMemo(
-    () => activeSubView === 'flujo'
-      ? buildBidirectionalFlow(safeActiveRows, displaySpot, flowUnit, {
-        market: underlyingMeta.market,
-        contractMultiplier,
-      }) : null,
-    [activeSubView, safeActiveRows, displaySpot, flowUnit, underlyingMeta.market, contractMultiplier]
-  );
-
-  // Pieza 49.1: ventana virtual del flujo por base (marcador Zero Gamma incluido como entrada).
-  const flowTableScrollRef = useRef<HTMLDivElement | null>(null);
-  const flowEntries = useMemo<readonly FlowTableEntry[]>(() => {
-    if (flowSummary === null) return [];
-    const list: FlowTableEntry[] = [];
-    const zg = dealerGammaReport.zeroGammaSpot;
-    for (let i = 0; i < flowSummary.rows.length; i += 1) {
-      const row = flowSummary.rows[i];
-      if (row === undefined) continue;
-      const prevRow = i > 0 ? flowSummary.rows[i - 1] : undefined;
-      if (
-        Number.isFinite(zg) &&
-        prevRow !== undefined &&
-        Math.min(prevRow.strikeNum, row.strikeNum) < zg &&
-        Math.max(prevRow.strikeNum, row.strikeNum) >= zg
-      ) {
-        list.push({ kind: 'zeroGamma', key: `flow-zg-${String(row.strikeNum)}`, spot: zg });
-      }
-      list.push({ kind: 'row', key: `flow-${String(row.strikeNum)}`, row });
-    }
-    return list;
-  }, [flowSummary, dealerGammaReport.zeroGammaSpot]);
-
-  // Pieza 50: resumen Vanna (VEX) / Charm (CEX) de dealers del vencimiento activo.
-  const exposureSummaryView = liveOptions?.exposureSummary ?? null;
-  const optionsMarket = isUsMarket ? 'US' : 'AR';
-  const rootOptionEvidence = {
-    source: isUsMarket ? 'Opciones US' : 'Opciones BYMA',
-    asOfUtcSec: liveOptions?.asOfUtcSec,
-    sourceStatus: liveOptions?.feedStatus,
-    expiryCode: liveOptions?.primaryLiquidExpiryCode,
-  };
   const selectedExpiryCode = activeExpiry?.id;
-  const exposureView = activeSubView === 'flujo' ? buildOptionsExposureViewModel({
-    netGex: displayNetGex, gammaFlipSpot: dealerGammaReport.zeroGammaSpot,
-    netVex: exposureSummaryView?.netVex, netCex: exposureSummaryView?.netCex,
-  }, {
-    ...rootOptionEvidence, market: optionsMarket,
-    sourceStatus: gexStatus ?? rootOptionEvidence.sourceStatus,
-    expiryCode: selectedExpiryCode && liveOptions?.exposureSummaryByExpiry?.[selectedExpiryCode] === activeExposureSummary
-      ? selectedExpiryCode : rootOptionEvidence.expiryCode,
-  }, rootOptionEvidence) : null;
-  const flowView = activeSubView === 'flujo' && activeQuantEngines ? buildOptionsFlowViewModel(activeQuantEngines, {
-    ...rootOptionEvidence, market: optionsMarket,
-    expiryCode: selectedExpiryCode && liveOptionsExt?.quantEnginesByExpiry?.[selectedExpiryCode] === activeQuantEngines
-      ? selectedExpiryCode : rootOptionEvidence.expiryCode,
-  }) : null;
-  const vannaRegimeView = exposureSummaryView?.vannaRegime ?? null;
-  const charmPinStrikeView = exposureSummaryView?.charmPinStrike ?? null;
 
   const builderExerciseStyle = useMemo(
     () => resolveDefaultExerciseStyle(upperUnderlying, underlyingMeta.market),
@@ -2419,7 +2274,9 @@ export const OptionsModule: React.FC<{
     </section>
   );
   return (
-    <div className={activeSubView === 'planificacion' ? 'plan-page animate-module' : activeSubView === 'spreads' ? 'spread-page animate-module' : 'space-y-5 animate-module'}>
+    <div className={activeSubView === 'planificacion' ? 'plan-page animate-module'
+      : activeSubView === 'spreads' || activeSubView === 'flujo'
+        ? 'options-compact animate-module' : 'space-y-5 animate-module'}>
       {/* =====================================================================
           1. HEADER DEL ACTIVO SUBYACENTE Y DATOS CLAVE
           ===================================================================== */}
@@ -2475,20 +2332,22 @@ export const OptionsModule: React.FC<{
                   <Bell className="w-3.5 h-3.5" />
                 </button>
 
-                <div className="spread-status hidden md:flex items-center gap-2 text-[12px] text-[#9CA3AF]">
+                <div className="options-status hidden md:flex items-center gap-2 text-[12px] text-[#9CA3AF]">
                   <span
                     className={`w-2 h-2 rounded-full ${
                       liveOptions?.feedStatus === 'LIVE' ? 'bg-[#22C55E]' : 'border border-[#9CA3AF]'
                     }`}
                   />
                   <span className="underline decoration-dotted underline-offset-4 text-[#D1D4DC]">
-                    {activeSubView === 'spreads' && liveOptions?.feedStatus === 'EOD_CIERRE'
+                    {activeSubView === 'flujo' && liveOptions
+                      ? FLOW_FEED_LABELS[liveOptions.feedStatus]
+                      : activeSubView === 'spreads' && liveOptions?.feedStatus === 'EOD_CIERRE'
                       ? 'Datos de cierre'
                       : <>{liveMarket.marketStateLabel} ({liveOptions?.feedStatus ?? liveMarket.feedStatus})</>}
                   </span>
                   <span className="font-mono-num text-[#6D7282]">{syncTimeLabel}</span>
                   <OptionsHeaderClock market={underlyingMeta.market} symbol={upperUnderlying} />
-                  {(isUsMarket || activeSubView !== 'spreads') && (
+                  {(isUsMarket || (activeSubView !== 'spreads' && activeSubView !== 'flujo')) && (
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
                         usOptionsFeedBadge === 'TRADIER LIVE + ORATS'
@@ -3198,627 +3057,26 @@ export const OptionsModule: React.FC<{
       {/* =====================================================================
           4. MÓDULO 3: FLUJO DE DINERO EN OPCIONES
           ===================================================================== */}
-      {activeSubView === 'flujo' && flowSummary !== null && (
-        <div className="space-y-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[24px] font-extrabold text-[#FFFFFF] tracking-tight">Flujo</h2>
-              <HelpTooltip
-                title="Volumen, Gamma Exposure y Régimen de Dealers"
-                text="Analiza el volumen operado por base, Pin/Max Pain y la exposición gamma de los dealers (Call Wall, Put Wall y Zero Gamma)."
-              />
-            </div>
-            <p className="text-[13px] text-[#9CA3AF]">
-              Volumen operado, Pin y niveles GEX en cada base de {upperUnderlying} ({activeExpiry?.label ?? '—'}).
-            </p>
-          </div>
-
-          {/* Pieza 46: Régimen de Dealers (Long Gamma / Short Gamma) + Call Wall / Put Wall / Zero Gamma */}
-          <div
-            className={`rounded-[12px] border p-4 space-y-3 ${
-              dealerGammaReport.regime === 'LONG_GAMMA'
-                ? 'bg-emerald-950/25 border-emerald-500/45'
-                : dealerGammaReport.regime === 'SHORT_GAMMA'
-                  ? 'bg-rose-950/25 border-rose-500/45'
-                  : 'bg-[#12141A] border-[#232733]'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full border font-mono-num text-[11px] font-extrabold tracking-wide ${
-                      dealerGammaReport.regime === 'LONG_GAMMA'
-                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
-                        : dealerGammaReport.regime === 'SHORT_GAMMA'
-                          ? 'border-rose-400/60 bg-rose-500/20 text-rose-300'
-                          : 'border-[#33394A] bg-[#0B0E14] text-[#9CA3AF]'
-                    }`}
-                  >
-                    {dealerGammaReport.regime === 'LONG_GAMMA'
-                      ? 'LONG GAMMA (Net GEX > 0)'
-                      : dealerGammaReport.regime === 'SHORT_GAMMA'
-                        ? 'SHORT GAMMA (Net GEX < 0)'
-                        : dealerGammaReport.regime === 'NEUTRAL'
-                          ? 'GAMMA NEUTRAL'
-                          : 'RÉGIMEN GEX —'}
-                  </span>
-                  <span className="text-[13px] font-bold text-[#FFFFFF]">
-                    {dealerGammaReport.behaviorLabel}
-                  </span>
-                </div>
-                <p
-                  className={`text-[12px] ${
-                    dealerGammaReport.creditStrategySignal === 'GREEN_LIGHT'
-                      ? 'text-emerald-300'
-                      : dealerGammaReport.creditStrategySignal === 'CAUTION_SHORT_WINGS'
-                        ? 'text-rose-300'
-                        : 'text-[#9CA3AF]'
-                  }`}
-                >
-                  {dealerGammaReport.strategyGuidance}
-                </p>
-              </div>
-              {Number.isFinite(dealerGammaReport.distanceToZeroGammaPct) && (
-                <div className="text-right font-mono-num text-[11.5px] text-[#D1D4DC]">
-                  <div>
-                    Spot vs Zero Gamma:{' '}
-                    <strong className="text-[#FFFFFF]">
-                      {dealerGammaReport.spotVsZeroGamma === 'ABOVE_ZERO_GAMMA'
-                        ? 'Sobre Flip'
-                        : dealerGammaReport.spotVsZeroGamma === 'BELOW_ZERO_GAMMA'
-                          ? 'Debajo Flip'
-                          : 'En Flip'}
-                    </strong>
-                  </div>
-                  <div className="text-[#9CA3AF]">
-                    Distancia: {dealerGammaReport.distanceToZeroGammaPct >= 0 ? '+' : ''}
-                    {fmtNum(dealerGammaReport.distanceToZeroGammaPct, 2)}%
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-[#1E222D]/80 font-mono-num tabular-nums">
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#787B86]">
-                  {gexStatus === 'ESTIMATED_PROXY_OPT_IN'
-                    ? 'GEX PROXY (1% SPOT)'
-                    : gexStatus === 'PARTIAL_COVERAGE'
-                      ? 'GEX PARCIAL (1% SPOT)'
-                      : 'NET GEX (1% SPOT)'}
-                </div>
-                <div
-                  className={`text-[15px] font-extrabold ${
-                    exposureView?.netGex.sign === 'positive' ? 'text-emerald-400'
-                      : exposureView?.netGex.sign === 'negative' ? 'text-rose-400' : 'text-[#787B86]'
-                  }`}
-                >
-                  <span title={exposureView?.netGex.tooltip}>{exposureView?.netGex.text}</span>
-                </div>
-                {!isUsMarket && (
-                  <div className="min-h-8 text-[10px] leading-4 text-[#9CA3AF]">
-                    <div>{gexStatusLabel}</div>
-                    <div>Signo dealer teórico</div>
-                  </div>
-                )}
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#787B86]">
-                  {`CALL WALL (CW)${!isUsMarket && gexStatus === 'PARTIAL_COVERAGE' ? ' · PARCIAL' : !isUsMarket && gexStatus === 'ESTIMATED_PROXY_OPT_IN' ? ' · PROXY' : ''}`}
-                </div>
-                <div className="text-[15px] font-extrabold text-[#EAB308]">
-                  {Number.isFinite(dealerGammaReport.callWallStrike)
-                    ? formatStrike(dealerGammaReport.callWallStrike)
-                    : '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#787B86]">
-                  {`PUT WALL (PW)${!isUsMarket && gexStatus === 'PARTIAL_COVERAGE' ? ' · PARCIAL' : !isUsMarket && gexStatus === 'ESTIMATED_PROXY_OPT_IN' ? ' · PROXY' : ''}`}
-                </div>
-                <div className="text-[15px] font-extrabold text-[#C084FC]">
-                  {Number.isFinite(dealerGammaReport.putWallStrike)
-                    ? formatStrike(dealerGammaReport.putWallStrike)
-                    : '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#787B86]">
-                  {`ZERO GAMMA (FLIP)${!isUsMarket && gexStatus === 'PARTIAL_COVERAGE' ? ' · PARCIAL' : !isUsMarket && gexStatus === 'ESTIMATED_PROXY_OPT_IN' ? ' · PROXY' : ''}`}
-                </div>
-                <div className="text-[15px] font-extrabold text-[#38BDF8]">
-                  <span title={exposureView?.gammaFlip.tooltip}>{exposureView?.gammaFlip.text}</span>
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#787B86]">GEX/CHARM PIN</div>
-                <div className="text-[15px] font-extrabold text-[#D1D4DC]">
-                  {activeQuantEngines?.gexCharmPin?.gexCharmPinStrike != null &&
-                  Number.isFinite(activeQuantEngines.gexCharmPin.gexCharmPinStrike)
-                    ? formatStrike(activeQuantEngines.gexCharmPin.gexCharmPinStrike)
-                    : '—'}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Pieza 50: Vanna (VEX) / Charm (CEX) de dealers y Charm Pin por base */}
-          <div className="rounded-[12px] bg-[#101218] border border-[#232733] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono-num tabular-nums">
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">{exposureView?.netVex.definition.label}</div>
-              <div
-                className={`text-[15px] font-extrabold ${
-                  exposureView?.netVex.sign === 'positive' ? 'text-emerald-400'
-                    : exposureView?.netVex.sign === 'negative' ? 'text-rose-400' : 'text-[#787B86]'
-                }`}
-              >
-                <span title={exposureView?.netVex.tooltip}>{exposureView?.netVex.text}</span>
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">RÉGIMEN VANNA</div>
-              <div className="mt-1">
-                <span
-                  className={`inline-flex px-2 py-0.5 rounded-full border text-[11px] font-bold ${
-                    vannaRegimeView === 'SUPPORTIVE_ON_IV_DROP'
-                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/40'
-                      : vannaRegimeView === 'PRESSURE_ON_IV_DROP'
-                        ? 'bg-rose-500/10 text-rose-400 border-rose-500/40'
-                        : 'bg-[#16161D] text-[#9CA3AF] border-[#252532]'
-                  }`}
-                >
-                  {vannaRegimeView === 'SUPPORTIVE_ON_IV_DROP'
-                    ? 'Soporte si cae IV'
-                    : vannaRegimeView === 'PRESSURE_ON_IV_DROP'
-                      ? 'Presión si cae IV'
-                      : 'Neutral'}
-                </span>
-              </div>
-              <div className="text-[10px] text-[#9CA3AF]">Re-hedging dealers ante ΔIV &lt; 0</div>
-            </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">{exposureView?.netCex.definition.label}</div>
-              <div
-                className={`text-[15px] font-extrabold ${
-                  exposureView?.netCex.sign === 'positive' ? 'text-emerald-400'
-                    : exposureView?.netCex.sign === 'negative' ? 'text-rose-400' : 'text-[#787B86]'
-                }`}
-              >
-                <span title={exposureView?.netCex.tooltip}>{exposureView?.netCex.text}</span>
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">CHARM PIN</div>
-              <div className="text-[15px] font-extrabold text-[#C084FC]">
-                {charmPinStrikeView !== null && Number.isFinite(charmPinStrikeView)
-                  ? formatStrike(charmPinStrikeView)
-                  : '—'}
-              </div>
-              <div className="text-[10px] text-[#9CA3AF]">Máx |Net CEX| por base</div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-2">
-              <div className="flex items-center gap-1.5 text-[13px] text-[#D1D4DC] font-medium">
-                <span>Balance de actividad Calls vs. Puts</span>
-                <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
-              </div>
-              <div className="text-[22px] font-extrabold text-[#FFFFFF] tracking-tight">
-                {flowSummary.dominantDirection}
-              </div>
-              <div className="text-[13px] text-[#9CA3AF]">
-                {Number.isFinite(flowSummary.netDeltaEqShares)
-                  ? `Delta neto ponderado por volumen: ${flowSummary.netDeltaEqShares >= 0 ? '+' : ''}${fmtNum(flowSummary.netDeltaEqShares, 0)} acc. equivalentes`
-                  : 'Delta equivalente ponderado: —'}
-              </div>
-            </div>
-
-            <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-2">
-              <div className="flex items-center gap-1.5 text-[13px] text-[#D1D4DC] font-medium">
-                <span>Relación Put / Call &amp; Gama de Bases</span>
-                <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
-              </div>
-              <div className="text-[22px] font-extrabold text-[#FFFFFF] tracking-tight">
-                Ratio P/C: {Number.isFinite(flowSummary.putCallRatio) ? fmtNum(flowSummary.putCallRatio, 2) : '—'}
-              </div>
-              <div className="text-[13px] text-[#9CA3AF]">
-                Calls: {fmtNum(flowSummary.totalCallLots, 0)} lotes · Puts: {fmtNum(flowSummary.totalPutLots, 0)} lotes
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-4">
-            <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#FFFFFF]">
-              <span>Rueda completa ({activeExpiry?.label ?? '—'})</span>
-              <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div>
-                <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#787B86]">
-                  LOTES OPERADOS
-                </div>
-                <div className="font-mono-num text-[18px] font-extrabold text-[#FFFFFF] mt-0.5">
-                  {flowSummary.totalLots > 0 ? fmtNum(flowSummary.totalLots, 0) : '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#787B86]">
-                  {isUsMarket ? 'EN USD (PRIMAS)' : 'EN PESOS (PRIMAS)'}
-                </div>
-                <div className="font-mono-num text-[18px] font-extrabold text-[#FFFFFF] mt-0.5">
-                  {Number.isFinite(flowSummary.totalTurnoverM) && flowSummary.totalTurnoverM > 0
-                    ? fmtMoneyCompact(flowSummary.totalTurnoverM)
-                    : '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#787B86]">
-                  AGRESIÓN TICKS
-                </div>
-                {activeTickAggression && activeTickAggression.netBiasPct != null && Number.isFinite(activeTickAggression.netBiasPct) ? (
-                  <>
-                    <div
-                      className={`font-mono-num text-[15px] font-extrabold mt-0.5 ${
-                        activeTickAggression.direction === 'COMPRADOR'
-                          ? 'text-[#22C55E]'
-                          : activeTickAggression.direction === 'VENDEDOR'
-                            ? 'text-[#F23645]'
-                            : 'text-[#F5B544]'
-                      }`}
-                    >
-                      {activeTickAggression.label}
-                    </div>
-                    <div className="text-[10.5px] font-mono-num text-[#9CA3AF]">
-                      Ask {fmtNum(activeTickAggression.askPct, 0)}% · Bid {fmtNum(activeTickAggression.bidPct, 0)}% ({activeTickAggression.method === 'LEE_READY_BBO' ? 'Flujo aprox. (Snapshot)' : 'Flujo aprox. (Cierre EOD)'}){' '}
-                      <span
-                        title="Print sintético del snapshot de cadena (último trade + BBO), no cinta OPRA tick a tick. TICK_TAPE solo cuando haya cinta real activa."
-                        className="ml-1 rounded border border-[#2A2E39] bg-[#1E222D] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-[#9CA3AF]"
-                      >
-                        {activeTickAggression.method === 'LEE_READY_BBO' ? 'SNAPSHOT' : 'EOD'}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="font-mono-num text-[18px] font-extrabold text-[#787B86] mt-0.5">
-                    —
-                  </div>
-                )}
-              </div>
-              <div>
-                <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#787B86]">
-                  PARTICIPACIÓN CALLS
-                </div>
-                <div className="font-mono-num text-[18px] font-extrabold text-[#22C55E] mt-0.5">
-                  {Number.isFinite(flowSummary.callSharePct) ? `${fmtNum(flowSummary.callSharePct, 0)}%` : '—'}
-                </div>
-              </div>
-            </div>
-
-            {Number.isFinite(flowSummary.callSharePct) && (
-              <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-[#232733]">
-                <div style={{ width: `${flowSummary.callSharePct}%` }} className="h-full bg-[#EAB308]" />
-                <div style={{ width: `${100 - flowSummary.callSharePct}%` }} className="h-full bg-[#A855F7]" />
-              </div>
-            )}
-
-            {activeQuantEngines && flowView && (
-              <div className="pt-3 border-t border-[#1E222D] grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11.5px] font-mono-num">
-                <div>
-                  <div className="text-[10px] uppercase text-[#787B86]">{flowView.netPremium.definition.label} · Snapshot</div>
-                  <div
-                    className={`font-bold text-[14px] ${
-                      flowView.netPremium.sign === 'positive' ? 'text-[#22C55E]'
-                        : flowView.netPremium.sign === 'negative' ? 'text-[#F23645]' : 'text-[#9CA3AF]'
-                    }`}
-                  >
-                    <span title={flowView.netPremium.tooltip}>{flowView.netPremium.text}</span>
-                  </div>
-                </div>
-                {flowView.usdEquivalent && (
-                  <div>
-                    <div className="text-[10px] uppercase text-[#787B86]">{flowView.usdEquivalent.definition.label}</div>
-                    <div className="font-bold text-[14px] text-[#38BDF8]" title={flowView.usdEquivalent.tooltip}>
-                      {flowView.usdEquivalent.text}
-                    </div>
-                  </div>
-                )}
-                <div>
-                  <div className="text-[10px] uppercase text-[#787B86]">GEX/CHARM PIN &amp; WALLS</div>
-                  <div className="font-bold text-[14px] text-[#C084FC]">
-                    {activeQuantEngines.gexCharmPin?.gexCharmPinStrike != null
-                      ? `Pin $${fmtNum(activeQuantEngines.gexCharmPin.gexCharmPinStrike, 1)}`
-                      : '—'}
-                  </div>
-                  <div className="text-[10px] text-[#9CA3AF]">
-                    CW: {activeQuantEngines.flowAdjustedGex?.callWallStrike ?? '—'} · PW:{' '}
-                    {activeQuantEngines.flowAdjustedGex?.putWallStrike ?? '—'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase text-[#787B86]">ANOMALÍAS MAD VOL/OI</div>
-                  <div className="font-bold text-[14px] text-[#EAB308]">
-                    <span title={flowView.anomalyCount.tooltip}>{flowView.anomalyCount.text}</span>
-                  </div>
-                  <div className="text-[10px] text-[#9CA3AF] truncate">
-                    {activeQuantEngines.volOiAnomalies?.anomalies?.[0]
-                      ? `${activeQuantEngines.volOiAnomalies.anomalies[0].contractType.toUpperCase()} ${activeQuantEngines.volOiAnomalies.anomalies[0].strike ?? ''} (z=${fmtNum(activeQuantEngines.volOiAnomalies.anomalies[0].madLogScore, 1)})`
-                      : flowView.anomalyCount.status === 'available' ? 'Sin outliers MAD' : '—'}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-[12px] bg-[#101218] border border-[#232733] overflow-hidden">
-            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#232733]">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#FFFFFF]">
-                  <span>Por base</span>
-                  <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
-                </div>
-
-                <div className="flex items-center gap-1 border-l border-[#232733] pl-3">
-                  <span className="p-1.5 rounded bg-[#1E2330] text-[#FFFFFF]">
-                    <AlignLeft className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1 border-l border-[#232733] pl-3 text-[12.5px]">
-                  <button
-                    type="button"
-                    onClick={() => setFlowUnit('lotes')}
-                    className={`px-3 py-1 rounded-full font-bold cursor-pointer ${
-                      flowUnit === 'lotes' ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
-                    }`}
-                  >
-                    lotes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFlowUnit('$')}
-                    className={`px-3 py-1 rounded-full font-bold cursor-pointer ${
-                      flowUnit === '$' ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
-                    }`}
-                  >
-                    $
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1 border-l border-[#232733] pl-3 text-[12.5px]">
-                  {(['GEX', 'VEX', 'CEX'] as const).map((metric) => (
-                    <button
-                      key={metric}
-                      type="button"
-                      title={
-                        metric === 'GEX'
-                          ? 'Net GEX por base (USD por 1% Spot)'
-                          : metric === 'VEX'
-                            ? 'Vanna Exposure por base (USD delta por +1% IV)'
-                            : 'Charm Exposure por base (USD delta por día)'
-                      }
-                      onClick={() => setExposureMetric(metric)}
-                      className={`px-3 py-1 rounded-full font-bold cursor-pointer ${
-                        exposureMetric === metric
-                          ? 'bg-[#EAECEF] text-[#0B0E14]'
-                          : 'text-[#9CA3AF] hover:text-white'
-                      }`}
-                    >
-                      {metric === 'VEX' ? 'VEX (Vanna)' : metric === 'CEX' ? 'CEX (Charm)' : metric}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {(['hoy', 'anterior', 'vencimiento'] as const).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setFlowPeriod(p)}
-                    className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-bold cursor-pointer transition-colors ${
-                      flowPeriod === p ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div ref={flowTableScrollRef} className="perf-table-viewport max-h-[68vh] overflow-auto">
-              <div className="grid grid-cols-12 border-b border-[#232733] text-[11px] font-bold uppercase tracking-wider text-center sticky top-0 z-20 bg-[#0A0A0D]">
-                <div className="col-span-4 py-2.5 bg-[#2B2819] text-[#EAB308]">CALL</div>
-                <div className="col-span-4 py-2.5 bg-[#161922] text-[#9CA3AF]">{`BASE · WALLS / ${exposureMetric}`}</div>
-                <div className="col-span-4 py-2.5 bg-[#261D30] text-[#C084FC]">PUT</div>
-              </div>
-
-              {isActiveChainCorrupt ? (
-                <div className="p-3">
-                  <ChainIntegrityBanner
-                    context={`Flujo ${canonicalUnderlyingKey}`}
-                    medianStrike={activeChainIntegrity.medianStrike}
-                    spot={displaySpot}
-                    ratio={activeChainIntegrity.ratio}
-                  />
-                </div>
-              ) : flowSummary.rows.length === 0 ? (
-                <div className="py-8 text-center text-[#787B86] font-mono-num text-[12px]">
-                  Sin flujo operado reportado para {upperUnderlying}.
-                </div>
-              ) : (
-                <VirtualizedRows
-                  scrollRef={flowTableScrollRef}
-                  items={flowEntries}
-                  getKey={(entry) => entry.key}
-                  estimateSize={(_, entry) => (entry.kind === 'row' ? 46 : 26)}
-                  overscan={10}
-                  className="font-mono-num text-[12px]"
-                >
-                  {(entry) => {
-                    if (entry.kind === 'zeroGamma') {
-                      return (
-                        <div className="flex items-center justify-center gap-2 py-1 bg-cyan-950/35 border-y border-cyan-500/45 text-[10.5px] font-bold text-[#38BDF8]">
-                          <span>ZERO GAMMA (Gamma Flip)</span>
-                          <span className="px-1.5 py-0.2 rounded bg-[#0B0E14] border border-cyan-500/40 text-[#FFFFFF]">
-                            {formatStrike(entry.spot)}
-                          </span>
-                        </div>
-                      );
-                    }
-                    const r = entry.row;
-                  const gexRow = exposureByStrikeMap.get(r.strikeNum);
-                  const metricVal =
-                    exposureMetric === 'GEX'
-                      ? (gexRow?.netGex ?? null)
-                      : exposureMetric === 'VEX'
-                        ? (gexRow?.vex ?? null)
-                        : (gexRow?.cex ?? null);
-                  const isCallWall =
-                    Number.isFinite(dealerGammaReport.callWallStrike) &&
-                    Math.abs(r.strikeNum - dealerGammaReport.callWallStrike) < 1e-6;
-                  const isPutWall =
-                    Number.isFinite(dealerGammaReport.putWallStrike) &&
-                    Math.abs(r.strikeNum - dealerGammaReport.putWallStrike) < 1e-6;
-                  const pinK = activeQuantEngines?.gexCharmPin?.gexCharmPinStrike ?? null;
-                  const isPinStrike =
-                    pinK !== null && Number.isFinite(pinK) && Math.abs(r.strikeNum - pinK) < 1e-6;
-                  const isCharmPinStrike =
-                    charmPinStrikeView !== null &&
-                    Number.isFinite(charmPinStrikeView) &&
-                    Math.abs(r.strikeNum - charmPinStrikeView) < 1e-6;
-                  const metricLabel =
-                    metricVal !== null && Number.isFinite(metricVal)
-                      ? `${metricVal >= 0 ? '+' : '-'}${
-                          Math.abs(metricVal) >= 1e6
-                            ? `${fmtNum(Math.abs(metricVal) / 1e6, 1)}M`
-                            : Math.abs(metricVal) >= 1e3
-                              ? `${fmtNum(Math.abs(metricVal) / 1e3, 0)}K`
-                              : fmtNum(Math.abs(metricVal), 0)
-                        }`
-                      : null;
-
-                  return (
-                    <div
-                      className={`grid grid-cols-12 items-center min-h-9 py-1 border-b border-[#1A1E29] ${
-                        r.isAtm ? 'bg-[#1E222E]' : 'hover:bg-[#151922]'
-                      }`}
-                    >
-                        <div className="col-span-4 flex items-center h-full px-3 gap-2">
-                          <span
-                            className={`w-14 text-right font-bold shrink-0 ${
-                              r.callNetDir === 'pos' ? 'text-[#EAB308]' : 'text-[#6D7282]'
-                            }`}
-                          >
-                            {r.callNetLabel}
-                          </span>
-                          <div className="flex-1 h-5 flex items-center justify-start relative">
-                            {r.callTotalPct > 0 && (
-                              <div
-                                style={{ width: `${r.callTotalPct}%` }}
-                                className="h-5 rounded-[3px] bg-[#5E5438] relative overflow-hidden flex items-center"
-                              >
-                                {r.callNetHighlightPct > 0 && (
-                                  <div
-                                    style={{ width: `${Math.min(100, r.callNetHighlightPct)}%` }}
-                                    className="h-full bg-[#EAB308]"
-                                  />
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div
-                          className={`col-span-4 h-full px-2 flex flex-wrap items-center justify-center gap-1.5 font-bold text-[#FFFFFF] border-x border-[#232733] ${
-                            r.isAtm ? 'bg-[#2B3040]' : 'bg-[#181B24]'
-                          }`}
-                        >
-                          <span>{r.base}</span>
-                          {isCallWall && (
-                            <span
-                              title="Call Wall (Mayor GEX / OI Call)"
-                              className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-400/50 text-[9.5px] font-bold text-[#EAB308]"
-                            >
-                              CW
-                            </span>
-                          )}
-                          {isPutWall && (
-                            <span
-                              title="Put Wall (Mayor GEX / OI Put)"
-                              className="px-1.5 py-0.2 rounded bg-purple-500/20 border border-purple-400/50 text-[9.5px] font-bold text-[#C084FC]"
-                            >
-                              PW
-                            </span>
-                          )}
-                          {isPinStrike && (
-                            <span
-                              title="GEX/Charm Pin"
-                              className="px-1.5 py-0.2 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9.5px] font-bold text-[#38BDF8]"
-                            >
-                              PIN
-                            </span>
-                          )}
-                          {isCharmPinStrike && (
-                            <span
-                              title="Charm Pin (máx |Net CEX| por base)"
-                              className="px-1.5 py-0.2 rounded bg-purple-500/20 border border-purple-400/50 text-[9.5px] font-bold text-[#C084FC]"
-                            >
-                              CPIN
-                            </span>
-                          )}
-                          {metricLabel !== null && (
-                            <span
-                              title={
-                                exposureMetric === 'GEX'
-                                  ? 'Net GEX por base (USD por 1% Spot)'
-                                  : exposureMetric === 'VEX'
-                                    ? 'Vanna Exposure por base (USD delta por +1% IV)'
-                                    : 'Charm Exposure por base (USD delta por día)'
-                              }
-                              className={`text-[9.5px] font-semibold tabular-nums ${
-                                (metricVal ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                              }`}
-                            >
-                              {exposureMetric} {metricLabel}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="col-span-4 flex items-center justify-end h-full px-3 gap-2">
-                          <div className="flex-1 h-5 flex items-center justify-end relative">
-                            {r.putTotalPct > 0 && (
-                              <div
-                                style={{ width: `${r.putTotalPct}%` }}
-                                className="h-5 rounded-[3px] bg-[#564D65] relative overflow-hidden flex items-center justify-end"
-                              >
-                                {r.putNetHighlightPct > 0 && (
-                                  <div
-                                    style={{ width: `${Math.min(100, r.putNetHighlightPct)}%` }}
-                                    className="h-full bg-[#A855F7]"
-                                  />
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          <span
-                            className={`w-14 text-left font-bold shrink-0 ${
-                              r.putNetDir === 'neg' ? 'text-[#C084FC]' : 'text-[#6D7282]'
-                            }`}
-                          >
-                            {r.putNetLabel}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  }}
-                </VirtualizedRows>
-              )}
-            </div>
-          </div>
-        </div>
+      {activeSubView === 'flujo' && (
+        <FlowWorkspace
+          key={canonicalUnderlyingKey + ':' + selectedExpiryCode}
+          market={isUsMarket ? 'US' : 'AR'}
+          expiryCode={selectedExpiryCode}
+          expiryLabel={activeExpiry?.label}
+          options={liveOptions}
+          rows={safeActiveRows}
+          spot={displaySpot}
+          gamma={dealerGammaReport}
+          usEngines={isUsMarket && usSnapshot?.symbol === upperUnderlying ? usSnapshot.terminalEngines : null}
+          integrityWarning={isActiveChainCorrupt && (
+            <ChainIntegrityBanner
+              context={`Flujo ${canonicalUnderlyingKey}`}
+              medianStrike={activeChainIntegrity.medianStrike}
+              spot={displaySpot}
+              ratio={activeChainIntegrity.ratio}
+            />
+          )}
+        />
       )}
 
       {/* =====================================================================

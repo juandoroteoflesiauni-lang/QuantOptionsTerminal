@@ -762,7 +762,7 @@ export default function App() {
         isChartFirstStockDetail ? 'qot-terminal qot-app-chart' : 'min-h-screen'
       } flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]`}
       data-immersive={isChartFirstStockDetail}
-      data-spreads={activePage === 'opciones' && optionsSubView === 'spreads' || undefined}
+      data-compact-options={activePage === 'opciones' && (optionsSubView === 'spreads' || optionsSubView === 'flujo') || undefined}
       data-planning={activePage === 'opciones' && optionsSubView === 'planificacion' || undefined}
     >
       <CompanyLogoFilters />
@@ -816,7 +816,7 @@ export default function App() {
           >
             {/* Cabecera contextual de ruta (oculta en modo Chart-First) */}
             {!isChartFirstStockDetail && (
-              <div className={activePage === 'opciones' && optionsSubView === 'spreads'
+              <div className={activePage === 'opciones' && (optionsSubView === 'spreads' || optionsSubView === 'flujo')
                 ? 'sr-only' : 'flex flex-wrap items-center justify-between gap-2 pb-1'}>
                 <div>
                   <div className="flex items-center gap-2 text-[11px] font-mono-num text-[var(--text-tertiary)]">

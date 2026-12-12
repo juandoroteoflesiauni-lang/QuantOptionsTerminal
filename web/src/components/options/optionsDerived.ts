@@ -9,7 +9,6 @@ import type {
 import {
   type OptionChainRow,
   type OptionExpiryGroup,
-  fmtMoneyCompact,
   fmtNum,
 } from '../../data/marketData';
 import { normCdf } from '../../../../src/core/options/math';
@@ -134,37 +133,6 @@ export interface SpreadLadderRow {
   p4: number;
   spotMarkerAfter?: string;
   sigmaMarkerAfter?: string;
-}
-
-export interface BidirectionalFlowRow {
-  base: string;
-  strikeNum: number;
-  isAtm: boolean;
-  callNetLabel: string;
-  callNetDir: 'pos' | 'neg' | 'none';
-  callTotalPct: number;
-  callNetHighlightPct: number;
-  putNetLabel: string;
-  putNetDir: 'pos' | 'neg' | 'none';
-  putTotalPct: number;
-  putNetHighlightPct: number;
-}
-
-export interface FlowSummary {
-  rows: BidirectionalFlowRow[];
-  totalCallLots: number;
-  totalPutLots: number;
-  totalLots: number;
-  totalTurnoverM: number;
-  callSharePct: number;
-  putCallRatio: number;
-  netDeltaEqShares: number;
-  dominantDirection: string;
-}
-
-export interface FlowCurrencyOptions {
-  readonly market: 'AR' | 'US';
-  readonly contractMultiplier: number;
 }
 
 export interface GreekComponentRow {
@@ -664,154 +632,6 @@ export function buildSpreadLadder(
     };
     return out;
   });
-}
-
-export function buildBidirectionalFlow(
-  rows: readonly OptionChainRow[],
-  spot: number,
-  unit: 'lotes' | '$',
-  currencyOptions: FlowCurrencyOptions
-): FlowSummary {
-  const multiplier =
-    Number.isFinite(currencyOptions.contractMultiplier) && currencyOptions.contractMultiplier > 0
-      ? currencyOptions.contractMultiplier
-      : Number.NaN;
-  if (!Number.isFinite(multiplier) || multiplier <= 0) {
-    return {
-      rows: [],
-      totalCallLots: 0,
-      totalPutLots: 0,
-      totalLots: 0,
-      totalTurnoverM: Number.NaN,
-      callSharePct: Number.NaN,
-      putCallRatio: Number.NaN,
-      netDeltaEqShares: Number.NaN,
-      dominantDirection: '—',
-    };
-  }
-  if (rows.length === 0) {
-    return {
-      rows: [],
-      totalCallLots: 0,
-      totalPutLots: 0,
-      totalLots: 0,
-      totalTurnoverM: 0,
-      callSharePct: Number.NaN,
-      putCallRatio: Number.NaN,
-      netDeltaEqShares: Number.NaN,
-      dominantDirection: '—',
-    };
-  }
-
-  const sorted = [...rows].sort((a, b) => a.strike - b.strike);
-  let totalCallLots = 0;
-  let totalPutLots = 0;
-  let totalTurnover = 0;
-  let netDeltaEqShares = 0;
-  let hasDelta = false;
-
-  const pickRefPx = (last: number, bid: number, ask: number): number => {
-    if (Number.isFinite(last) && last > 0) return last;
-    if (Number.isFinite(bid) && bid > 0 && Number.isFinite(ask) && ask > 0) return (bid + ask) / 2;
-    if (Number.isFinite(ask) && ask > 0) return ask;
-    if (Number.isFinite(bid) && bid > 0) return bid;
-    return 0;
-  };
-
-  const perStrike = sorted.map((r) => {
-    const cLots = Number.isFinite(r.callVolumeLots) ? Math.max(0, r.callVolumeLots) : 0;
-    const pLots = Number.isFinite(r.putVolumeLots) ? Math.max(0, r.putVolumeLots) : 0;
-    const cPx = pickRefPx(r.callLast, r.callBid, r.callAsk);
-    const pPx = pickRefPx(r.putLast, r.putBid, r.putAsk);
-    const cVal = cLots * multiplier * cPx;
-    const pVal = pLots * multiplier * pPx;
-
-    totalCallLots += cLots;
-    totalPutLots += pLots;
-    totalTurnover += cVal + pVal;
-
-    if (Number.isFinite(r.callDelta)) {
-      netDeltaEqShares += cLots * multiplier * r.callDelta;
-      hasDelta = true;
-    }
-    if (Number.isFinite(r.putDelta)) {
-      netDeltaEqShares += pLots * multiplier * r.putDelta;
-      hasDelta = true;
-    }
-
-    return {
-      strike: r.strike,
-      cMetric: unit === 'lotes' ? cLots : cVal / 1_000_000,
-      pMetric: unit === 'lotes' ? pLots : pVal / 1_000_000,
-      cOi: Number.isFinite(r.callOpenInterest) ? r.callOpenInterest : 0,
-      pOi: Number.isFinite(r.putOpenInterest) ? r.putOpenInterest : 0,
-    };
-  });
-
-  const maxMetric = Math.max(...perStrike.flatMap((x) => [x.cMetric, x.pMetric]), 1);
-  let atmStrike = Number.NaN;
-  if (Number.isFinite(spot) && spot > 0) {
-    let minD = Infinity;
-    for (const r of sorted) {
-      const d = Math.abs(r.strike - spot);
-      if (d < minD) {
-        minD = d;
-        atmStrike = r.strike;
-      }
-    }
-  }
-
-  const flowRows: BidirectionalFlowRow[] = perStrike.map((item) => {
-    const cPct = item.cMetric > 0 ? Math.min(100, Math.max(2, (item.cMetric / maxMetric) * 100)) : 0;
-    const pPct = item.pMetric > 0 ? Math.min(100, Math.max(2, (item.pMetric / maxMetric) * 100)) : 0;
-    return {
-      base: fk(item.strike),
-      strikeNum: item.strike,
-      isAtm: Number.isFinite(atmStrike) && item.strike === atmStrike,
-      callNetLabel:
-        item.cMetric <= 0
-          ? '—'
-          : unit === 'lotes'
-            ? fmtNum(item.cMetric, 0)
-            : fmtMoneyCompact(item.cMetric),
-      callNetDir: item.cMetric > 0 ? 'pos' : 'none',
-      callTotalPct: cPct,
-      callNetHighlightPct: item.cMetric > 0 ? Math.round(cPct * 0.45) : 0,
-      putNetLabel:
-        item.pMetric <= 0
-          ? '—'
-          : unit === 'lotes'
-            ? fmtNum(item.pMetric, 0)
-            : fmtMoneyCompact(item.pMetric),
-      putNetDir: item.pMetric > 0 ? 'neg' : 'none',
-      putTotalPct: pPct,
-      putNetHighlightPct: item.pMetric > 0 ? Math.round(pPct * 0.45) : 0,
-    };
-  });
-
-  const totalLots = totalCallLots + totalPutLots;
-  const callSharePct = totalLots > 0 ? (totalCallLots / totalLots) * 100 : Number.NaN;
-  const putCallRatio = totalCallLots > 0 ? totalPutLots / totalCallLots : Number.NaN;
-  const dominantDirection =
-    totalLots === 0
-      ? 'Sin volumen reportado'
-      : totalCallLots > totalPutLots * 1.15
-        ? 'Mayor volumen en Calls'
-        : totalPutLots > totalCallLots * 1.15
-          ? 'Mayor volumen en Puts'
-          : 'Volumen equilibrado Calls / Puts';
-
-  return {
-    rows: flowRows,
-    totalCallLots,
-    totalPutLots,
-    totalLots,
-    totalTurnoverM: totalTurnover / 1_000_000,
-    callSharePct,
-    putCallRatio,
-    netDeltaEqShares: hasDelta ? netDeltaEqShares : Number.NaN,
-    dominantDirection,
-  };
 }
 
 export function legBsValue(
