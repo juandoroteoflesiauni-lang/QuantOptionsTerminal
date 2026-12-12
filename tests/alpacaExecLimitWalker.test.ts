@@ -338,6 +338,7 @@ describe('Alpaca LimitWalker', () => {
     await run.update('canceled');
     await vi.advanceTimersByTimeAsync(0);
     await run.service.cancelActiveOrder(order.orderId);
+    await expect(run.service.setSessionEnv('PAPER')).rejects.toMatchObject({ code: 'EXECUTION_BUSY' });
     const child = run.submit.mock.calls[1]?.[1];
     expect(child).toBeDefined();
     await run.update('new', { ...child, id: 'physical-2', filled_qty: '0' });

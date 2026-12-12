@@ -326,7 +326,7 @@ export class ExecutionService {
 
   private hasPendingOperations(): boolean {
     return this.inFlight.size > 0 || this.killTask !== undefined || this.pendingByClientId.size > 0
-      || this.walkerOperations().length > 0;
+      || this.walkerOperations().length > 0 || this.successors.size > 0;
   }
 
   private walkerOperations(): Promise<void>[] {
