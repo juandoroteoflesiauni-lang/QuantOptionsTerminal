@@ -1,4 +1,5 @@
 /// <reference lib="es2021.string" />
+import type { ExecWsEventDto } from '../../../../src/core/execution/types.js';
 import { formatMicrosToDecimal, gcdPositiveInts, parseDecimalToMicros, roundToTickMicros } from '../../../../src/core/execution/decimalMicros.js';
 import { formatOccSymbol, parseOccSymbol } from '../../../../src/core/execution/occ.js';
 import type { ComboPositionViewDto, LegIntentInput, LegSide, LimitWalkerConfigDto, RuleMode, StrategyType } from '../../../../src/core/execution/types.js';
@@ -246,4 +247,61 @@ export function semiAutoPreviewAction(preview: ExecPreview | null, now: number, 
   return seconds > 0
     ? { kind: 'submit', label: 'Ejecutar Cierre Precargado', seconds } as const
     : { kind: 'renew', label: 'Renovar Preview & Ejecutar', seconds: 0 } as const;
+}
+
+type WalkerTick = Extract<ExecWsEventDto, { type: 'walker_tick' }>;
+export function walkerView(tick: WalkerTick, now: number) {
+  const start = parseDecimalToMicros(tick.startPriceAbs ?? '');
+  const current = parseDecimalToMicros(tick.currentLimitPriceAbs);
+  const cap = parseDecimalToMicros(tick.hardPriceCapAbs ?? '');
+  const progress = start === null || current === null || cap === null ? null : cap === start
+    ? tick.status === 'MAX_CAP_REACHED' ? 100 : 0
+    : Math.max(0, Math.min(100, 100 * Number(current - start) / Number(cap - start)));
+  return { progress, status: tick.status ?? EMPTY_VALUE, start: formatExecValue(tick.startPriceAbs),
+    current: formatExecValue(tick.currentLimitPriceAbs), cap: formatExecValue(tick.hardPriceCapAbs),
+    countdown: formatExecValue(previewSeconds(tick.nextStepAtUtcMs, now), ' s'),
+    fills: formatExecValue(tick.filledQty) + ' / ' + formatExecValue(tick.totalQty) };
+}
+
+export interface JournalRow {
+  readonly order_id: string;
+  readonly strategy_id?: string | null;
+  readonly raw_legs_json?: string | null;
+  readonly context_json?: string | null;
+  readonly submitted_at_utc_ms?: number | null;
+  readonly action?: string | null;
+  readonly qty?: number | null;
+  readonly mid_at_click_signed?: string | null;
+  readonly natural_at_click_signed?: string | null;
+  readonly avg_fill_price_signed?: string | null;
+  readonly slippage_vs_mid_usd?: string | null;
+  readonly slippage_vs_mid_bps?: string | null;
+  readonly walker_steps?: number | null;
+}
+function jsonValue(raw?: string | null): unknown {
+  try { return raw == null ? null : JSON.parse(raw) as unknown; } catch { return null; }
+}
+const journalTime = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York',
+  dateStyle: 'short', timeStyle: 'medium' });
+const contextFields = [['Spot', 'spot'], ['Zero-Gamma', 'zeroGamma'], ['Put Wall', 'putWall'],
+  ['Call Wall', 'callWall'], ['SMA 200', 'sma200_1h'], ['DR-1 VRP', 'dr1VrpSpreadPts'], ['Régimen v2-2', 'v22VrpRegime']] as const;
+export function journalView(row: JournalRow) {
+  const legs = jsonValue(row.raw_legs_json);
+  const symbols: string[] = Array.isArray(legs) ? legs.flatMap((leg: unknown) =>
+    typeof leg === 'object' && leg !== null && 'symbol' in leg && typeof leg.symbol === 'string' ? [leg.symbol] : []) : [];
+  const underlying = parseOccSymbol(symbols[0] ?? '')?.underlying ?? '';
+  const snapshot = jsonValue(row.context_json);
+  const context = contextFields.map(([label, key]) => {
+    const value: unknown = typeof snapshot === 'object' && snapshot !== null ? (snapshot as Record<string, unknown>)[key] : null;
+    return [label, key === 'v22VrpRegime' ? typeof value === 'string' && value !== '' ? value : EMPTY_VALUE
+      : formatExecValue(typeof value === 'number' || typeof value === 'string' ? value : null)] as const;
+  });
+  const sign = parseDecimalToMicros(row.slippage_vs_mid_usd ?? '');
+  const time = row.submitted_at_utc_ms;
+  return { underlying, strategy: [row.strategy_id, ...symbols].filter(Boolean).join(' · ') || EMPTY_VALUE, context,
+    date: time == null || !Number.isFinite(new Date(time).getTime()) ? EMPTY_VALUE : journalTime.format(time),
+    action: row.action ?? EMPTY_VALUE, qty: formatExecValue(row.qty), mid: formatExecValue(row.mid_at_click_signed),
+    natural: formatExecValue(row.natural_at_click_signed), fill: formatExecValue(row.avg_fill_price_signed),
+    usd: formatExecValue(row.slippage_vs_mid_usd), bps: formatExecValue(row.slippage_vs_mid_bps),
+    steps: formatExecValue(row.walker_steps), tone: sign === null || sign === 0n ? 'neutral' : sign > 0n ? 'improvement' : 'concession' };
 }

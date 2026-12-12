@@ -7,6 +7,7 @@ import {
   setFloatingPosition, useAlpacaExec,
 } from '../../data/alpacaExecStore';
 import { AlpacaMlegTicketBuilder, ExecPreviewPanel, action, critical, panel } from './AlpacaMlegTicketBuilder';
+import { ActiveWalkersPanel } from './ActiveWalkersPanel';
 import { SyntheticRulesPanel } from './SyntheticRulesPanel';
 import { clampFloatingWindowPosition, formatExecValue, totalNaturalPnl } from './alpacaExecViewModel';
 
@@ -121,6 +122,9 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
   const kill = <button type="button" className={critical} disabled={env === null || busy === 'kill'}
     onClick={() => { void killAlpacaOrders(); }}>KILL</button>;
 
+  const walking = Object.values(walkers).filter(tick => tick.nextStepAtUtcMs !== null || tick.status === 'FALLBACK_CANCELING' || tick.status === 'WALKING');
+  const latest = walking.reduce<(typeof walking)[number] | undefined>((last, tick) =>
+    last === undefined || tick.occurredAtUtcMs >= last.occurredAtUtcMs ? tick : last, undefined);
   if (mode === 'MINIMIZED') {
     return <aside ref={element} style={style} className={panel + ' fixed z-[80] grid w-max max-w-[calc(100vw-8px)] gap-1 rounded-2xl p-2 shadow-xl'}
       aria-label="Alpaca Quick Desk minimizado">
@@ -128,7 +132,9 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
         <AlpacaEnvironmentBadge env={env} />
         <MiniMetric label="P&L Natural">{formatExecValue(totalNaturalPnl(positions?.combos ?? null))}</MiniMetric>
         <MiniMetric label="Combos">{positions?.combos.length ?? '—'}</MiniMetric>
-        <MiniMetric label="Walkers">{env === null ? '—' : Object.keys(walkers).length}</MiniMetric>
+        {latest !== undefined && <MiniMetric label={'WALKER ' + String(walking.length)}>
+          · paso {latest.step} · ${formatExecValue(latest.currentLimitPriceAbs)}
+        </MiniMetric>}
         <button type="button" className={action} onClick={() => { setTab('ticket'); clearExecPreview(); openAlpacaTicket(); }}>+ Ticket</button>
         <button type="button" className={action} onClick={() => { setFloatingMode('EXPANDED'); }}>Expandir</button>
         {kill}
@@ -156,6 +162,7 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
       </div>
       <div className="min-h-0 space-y-3 overflow-auto px-3 pb-3">
         <ExecFeedback />
+        <ActiveWalkersPanel />
         {tab === 'ticket' && (preview !== null && preview.action !== 'OPEN' ? <ExecPreviewPanel /> : <AlpacaMlegTicketBuilder />)}
         {tab === 'rules' && ruleCombo !== null && <SyntheticRulesPanel strategyId={ruleCombo} />}
         {tab === 'positions' && <>

@@ -11,6 +11,8 @@ import {
   AlpacaMlegTicketBuilder, action, control, critical, panel, useAlpacaComboQuote,
 } from './AlpacaMlegTicketBuilder';
 import { AlpacaActiveOrders, AlpacaEnvironmentBadge, ComboCloseControls, ExecFeedback } from './AlpacaFloatingExecWindow';
+import { ActiveWalkersPanel } from './ActiveWalkersPanel';
+import { ExecutionJournalPanel } from './ExecutionJournalPanel';
 import { SyntheticRulesPanel } from './SyntheticRulesPanel';
 import { comboDte, formatExecValue, shortStrikeDistance } from './alpacaExecViewModel';
 
@@ -209,12 +211,17 @@ export function AlpacaExecutionModule() {
           </div>}
       </section>
       <SyntheticRulesPanel />
+      <ExecutionJournalPanel changeEnv={requested => {
+        if (requested === env) return;
+        if (requested === 'LIVE') setConfirmLive(true);
+        else void changeAlpacaMode('PAPER');
+      }} />
       <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
         <section className={panel + ' min-w-0 space-y-3 p-3'} aria-label="Constructor de órdenes">
           <h2 className="font-semibold">Constructor Multi-Leg</h2>
           <AlpacaMlegTicketBuilder showPreview={floating !== 'EXPANDED'} />
         </section>
-        <div className={panel + ' min-w-0 p-3'}><AlpacaActiveOrders /></div>
+        <div className={panel + ' min-w-0 p-3'}><ActiveWalkersPanel /><AlpacaActiveOrders /></div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <section className={panel + ' grid gap-2 p-3 text-[12px]'}>

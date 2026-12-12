@@ -47,6 +47,7 @@ export interface ExecState {
   readonly account: ExecAccount | null;
   readonly positions: ExecPositions | null;
   readonly orders: readonly ExecOrder[] | null;
+  readonly journalRevision: number;
   readonly walkers: Readonly<Record<string, Walker>>;
   readonly rules: readonly ExecRule[] | null;
   readonly ruleTriggers: readonly RuleTrigger[];
@@ -69,7 +70,7 @@ function freshDraft(underlying = '', contextSnapshot: ExecutionContextSnapshot |
 }
 const INITIAL: ExecState = {
   env: null, account: null, positions: null, orders: null, walkers: {}, rest: 'idle', ws: 'offline', health: null,
-  rules: null, ruleTriggers: [], windowMode: 'CLOSED', ticketRequest: 0, position: { x: 24, y: 72 }, draftTicket: freshDraft(), preview: null,
+  journalRevision: 0, rules: null, ruleTriggers: [], windowMode: 'CLOSED', ticketRequest: 0, position: { x: 24, y: 72 }, draftTicket: freshDraft(), preview: null,
   busy: null, error: null, notice: null,
 };
 
@@ -116,6 +117,7 @@ let consumers = 0;
 let attempts = 0;
 let eventRevision = 0;
 let rulesRevision = 0;
+let journalTimer: ReturnType<typeof setTimeout> | undefined;
 let ruleRequest = 0;
 const seenRuleEvents = new Set<string>();
 let killInFlight = false;
@@ -171,6 +173,14 @@ function queueRefresh(delay = 120): void {
   refreshTimer = setTimeout(() => { refreshTimer = null; void refreshAlpacaExec(); }, delay);
 }
 
+function refreshJournalSoon(): void {
+  if (journalTimer !== undefined) return;
+  journalTimer = setTimeout(() => {
+    journalTimer = undefined;
+    update({ journalRevision: state.journalRevision + 1 });
+  }, 300);
+}
+
 function receive(raw: unknown): void {
   if (typeof raw !== 'string') return;
   let event: EventWithNotice;
@@ -181,7 +191,7 @@ function receive(raw: unknown): void {
     adoptEnv(event.env);
     if (event.isKillSwitchActive) operation++;
     update({ health: event, ...(event.isKillSwitchActive
-      ? { preview: null, busy: null, ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia activo.') } : {}) });
+      ? { preview: null, busy: null, walkers: {}, ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia activo.') } : {}) });
     if (event.ruleNotice !== undefined) {
       if (event.ruleNotice.code === 'RULE_ACTION_FAILED') {
         const notice = event.ruleNotice;
@@ -190,7 +200,7 @@ function receive(raw: unknown): void {
       }
       void refreshSyntheticRules().catch(() => undefined);
     }
-    if (changed) queueRefresh();
+    if (changed) { queueRefresh(); refreshJournalSoon(); }
     return;
   }
   if (event.env !== state.env) return;
@@ -200,20 +210,29 @@ function receive(raw: unknown): void {
       combo.strategyId === event.combo.strategyId ? event.combo : combo) } });
   } else if (event.type === 'order_update') {
     eventRevision++;
+    refreshJournalSoon();
     const isTerminal = ['filled', 'canceled', 'expired', 'rejected', 'done_for_day'].includes(event.status.toLowerCase());
     const remaining = { orderId: event.orderId, status: event.status, filled_qty: String(event.filledQty) };
     const previous = state.orders;
+    const tick = state.walkers[event.orderId];
+    if (isTerminal) update({
+      walkers: Object.fromEntries(Object.entries(state.walkers).filter(([id]) => id !== event.orderId)),
+    });
+    else if (tick !== undefined) update({ walkers: { ...state.walkers, [event.orderId]: { ...tick,
+      filledQty: Math.max(tick.filledQty ?? 0, event.filledQty),
+    } } });
     if (previous !== null) {
       const matches = previous.some(order => order.orderId === event.orderId);
       update({
         orders: isTerminal ? previous.filter(order => order.orderId !== event.orderId) : matches
           ? previous.map(order => order.orderId === event.orderId ? { ...order, ...remaining } : order) : [...previous, remaining],
-        ...(isTerminal ? { walkers: Object.fromEntries(Object.entries(state.walkers).filter(([id]) => id !== event.orderId)) } : {}),
       });
     }
     queueRefresh();
   } else if (event.type === 'walker_tick') {
-    update({ walkers: { ...state.walkers, [event.orderId]: event } });
+    if (event.status === 'FILLED' || event.status === 'CANCELED' || event.status === 'FAILED') {
+      update({ walkers: Object.fromEntries(Object.entries(state.walkers).filter(([id]) => id !== event.orderId)) });
+    } else update({ walkers: { ...state.walkers, [event.orderId]: event } });
   } else if (event.type === 'rule_triggered') {
     const id = event.env + '/' + event.ruleId + '/' + String(event.occurredAtUtcMs);
     if (seenRuleEvents.has(id)) return;
@@ -260,7 +279,7 @@ function connect(): void {
   next.onclose = () => {
     if (socket !== next) return;
     socket = null;
-    update({ ws: 'offline', health: null, ruleTriggers: invalidatedRuleTriggers('Se perdió la sesión de eventos de ejecución.'),
+    update({ ws: 'offline', health: null, walkers: {}, ruleTriggers: invalidatedRuleTriggers('Se perdió la sesión de eventos de ejecución.'),
       ...(isRulePreviewOpen() ? { preview: null } : {}) });
     queueRefresh();
     scheduleReconnect();
@@ -379,7 +398,7 @@ export function changeAlpacaMode(env: EnvMode, confirmPhrase?: string): Promise<
   return perform('session', () => alpacaExecClient.setMode(env, confirmPhrase), result => {
     adoptEnv(result.env);
     update({ health: { type: 'system_health', env: result.env, occurredAtUtcMs: Date.now(), isSynchronized: false,
-      isLiveArmed: result.isLiveArmed, isKillSwitchActive: result.isKillSwitchActive }, preview: null,
+      isLiveArmed: result.isLiveArmed, isKillSwitchActive: result.isKillSwitchActive }, preview: null, walkers: {},
       ruleTriggers: invalidatedRuleTriggers('La sesión de ejecución cambió.') });
     queueRefresh();
   });
@@ -411,7 +430,7 @@ export async function killAlpacaOrders(): Promise<void> {
   if (killInFlight || env === null) return;
   killInFlight = true;
   operation++;
-  update({ preview: null, notice: null, busy: 'kill', error: null,
+  update({ preview: null, notice: null, busy: 'kill', error: null, walkers: {},
     ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia solicitado.') });
   try {
     await verifyAlpacaEnvironment(env);
