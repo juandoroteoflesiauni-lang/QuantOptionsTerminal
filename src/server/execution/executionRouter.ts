@@ -222,7 +222,11 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
     }
     if (method === 'DELETE' && id !== undefined && operation === undefined) {
       if (resource === 'orders' && id !== 'active') { await service.cancelActiveOrder(key(id)); send(res, 204); return; }
-      if (resource === 'rules') { service.deleteRule(key(id)); send(res, 204); return; }
+      if (resource === 'rules') {
+        const env = url.searchParams.get('env');
+        service.deleteRule(key(id), env === null ? undefined : choice(env, ['PAPER', 'LIVE']));
+        send(res, 204); return;
+      }
     }
     const expected = path === 'rules' ? 'GET, POST'
       : ['account','positions/grouped','quotes/combo','orders/active','journal'].includes(path) ? 'GET'

@@ -471,7 +471,7 @@ export async function mutateSyntheticRule(env: EnvMode, mutation: RuleMutation):
     await alpacaExecClient.createRule(env, 'rule-' + env + '-' + crypto.randomUUID(), mutation.fields);
   } else if (mutation.kind === 'update') {
     await alpacaExecClient.updateRule(env, mutation.id, mutation.fields);
-  } else await alpacaExecClient.deleteRule(mutation.id);
+  } else await alpacaExecClient.deleteRule(mutation.id, env);
   if (state.env !== env || revision !== rulesRevision) return;
   // A failed refresh does not turn a committed write into a retryable mutation.
   ++ruleRequest;

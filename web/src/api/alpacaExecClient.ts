@@ -153,7 +153,8 @@ export const alpacaExecClient = {
     write<ExecRule>('rules', 'POST', { ...fields, env, ruleId }),
   updateRule: (env: EnvMode, ruleId: string, fields: Partial<ExecRuleFields>) =>
     write<ExecRule>('rules/' + encodeURIComponent(ruleId), 'PATCH', { ...fields, env }),
-  deleteRule: (ruleId: string) => write<void>('rules/' + encodeURIComponent(ruleId), 'DELETE'),
+  deleteRule: (ruleId: string, env: EnvMode) =>
+    write<void>('rules/' + encodeURIComponent(ruleId) + '?' + new URLSearchParams({ env }), 'DELETE'),
   submit: (previewToken: string, confirmEnv: EnvMode, idempotencyKey?: string) =>
     write<{ readonly orderId: string; readonly status: string }>('submit', 'POST', { previewToken, confirmEnv, idempotencyKey }),
   metadata: (strategyId: string, patch: { readonly label?: string | null; readonly entryNetPriceSigned?: string | null }) =>

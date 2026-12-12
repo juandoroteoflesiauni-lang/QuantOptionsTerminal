@@ -43,6 +43,7 @@ type SubmitResult = {
 };
 type BrokerUpdate = { readonly row: BrokerRecord; readonly event: string; readonly timestamp: number };
 type PendingSuccessor = {
+  readonly orderId: string;
   readonly env: EnvMode;
   readonly updates: BrokerUpdate[];
   accept: (row: BrokerRecord) => boolean;
@@ -804,7 +805,7 @@ export class ExecutionService {
     const key = childClientId ?? predecessorId;
     const broker = this.opts.broker;
     const pending: PendingSuccessor = {
-      env, updates: [], waiting: false,
+      env, orderId, updates: [], waiting: false,
       accept: row => {
         const child = requiredText(row['id']);
         if (child === predecessorId || (remainder === undefined && row['replaces'] !== predecessorId)
@@ -1049,7 +1050,8 @@ export class ExecutionService {
     const local = this.opts.journal.getOrderByBrokerId(env, id);
     if (terminal.has(status.toUpperCase())) {
       this.unwantedChildren.delete(id);
-      if (local?.active_alpaca_order_id === id && terminal.has(local.status) && !this.successors.has(id)) {
+      if (local?.active_alpaca_order_id === id && terminal.has(local.status)
+          && ![...this.successors.values()].some(pending => pending.orderId === local.order_id)) {
         this.cancelRequested.delete(local.order_id);
       }
       return;
@@ -1105,7 +1107,10 @@ export class ExecutionService {
     if (busy !== undefined) await busy;
     this.checkSession(session);
     const row = this.opts.journal.getOrder(env, orderId);
-    if (row !== undefined && terminal.has(row.status)) return;
+    if (row !== undefined && terminal.has(row.status)) {
+      if ([...this.successors.values()].some(pending => pending.orderId === orderId)) this.cancelRequested.add(orderId);
+      return;
+    }
     if (row !== undefined) this.cancelRequested.add(orderId);
     const alpacaId = row?.active_alpaca_order_id;
     if (typeof alpacaId !== 'string') {
@@ -1236,7 +1241,11 @@ export class ExecutionService {
     }
     return this.getRule(rule.ruleId);
   }
-  public deleteRule(ruleId: string): void {
+  public deleteRule(ruleId: string, expectedEnv?: EnvMode): void {
+    if (expectedEnv !== undefined ? expectedEnv !== this.env
+      : this.opts.journal.getRule(this.env === 'PAPER' ? 'LIVE' : 'PAPER', ruleId) !== undefined) {
+      throw new ExecutionError(409, 'EXECUTION_ENV_MISMATCH');
+    }
     if (!this.opts.journal.deleteRule(this.env, ruleId)) throw new ExecutionError(404, 'RULE_NOT_FOUND');
   }
   public getJournal(limit: number, offset: number) {
