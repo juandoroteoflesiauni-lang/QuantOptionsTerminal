@@ -155,7 +155,11 @@ export type ExecWsEventDto = ExecEventBase & (
       readonly status: string; readonly filledQty: number; readonly avgFillPriceSigned: DecimalString | null }
   | { readonly type: 'walker_tick'; readonly orderId: string; readonly step: number;
       readonly currentLimitPriceAbs: DecimalString; readonly nextStepAtUtcMs: number | null;
-      readonly deferredReason: string | null }
+      readonly deferredReason: string | null;
+      readonly status?: 'INIT' | 'SUBMITTED' | 'WORKING' | 'WALKING' | 'PARTIALLY_FILLED' | 'FALLBACK_CANCELING'
+        | 'FILLED' | 'MAX_CAP_REACHED' | 'CANCELED' | 'FAILED';
+      readonly priceType?: PriceType; readonly startPriceAbs?: DecimalString; readonly hardPriceCapAbs?: DecimalString;
+      readonly filledQty?: number; readonly totalQty?: number }
   | { readonly type: 'combo_pnl_tick'; readonly combo: ComboPositionViewDto }
   | { readonly type: 'rule_triggered'; readonly ruleId: string; readonly strategyId: string;
       readonly branch: 'TP' | 'SL' | 'STRUCTURAL'; readonly preview: DryRunPreviewResponseDto | null }

@@ -37,12 +37,13 @@ export interface JournalOrder {
   readonly naturalAtClickSigned: string;
   readonly initialLimitSigned: string;
   readonly legs: readonly LegIntentInput[];
+  readonly contextSnapshot?: ExecutionContextSnapshot | null;
 }
 
 export type RuleBranch = 'TP' | 'SL' | 'STRUCTURAL';
 export interface JournalFill {
   readonly alpacaOrderId: string;
-  /** Cumulative fill quantity for this physical broker ID, excluding inherited fills from other IDs. */
+  /** Broker cumulative quantity. Accepted PATCH successors can share the predecessor's cumulative stream. */
   readonly filledQty: number;
   readonly avgFillPriceSigned: string;
   readonly occurredAtUtcMs: number;
@@ -65,6 +66,8 @@ interface OrderRow {
   readonly action: OrderAction;
   readonly status: string;
   readonly active_alpaca_order_id: string | null;
+  readonly active_client_order_id: string | null;
+  readonly client_order_id: string;
   readonly walker_steps: number;
   readonly qty: number;
   readonly filled_qty: number;
@@ -168,9 +171,10 @@ function divide(numerator: bigint, denominator: bigint): bigint {
   return roundToTickMicros(numerator, denominator, 'NEAREST_HALF_EVEN') / denominator;
 }
 
-function terminalStatus(status: string): 'CANCELED' | 'EXPIRED' | 'REJECTED' | null {
+function terminalStatus(status: string): 'CANCELED' | 'EXPIRED' | 'REJECTED' | 'DONE_FOR_DAY' | null {
   const normalized = status.toUpperCase();
-  return normalized === 'CANCELED' || normalized === 'EXPIRED' || normalized === 'REJECTED' ? normalized : null;
+  return normalized === 'CANCELED' || normalized === 'EXPIRED' || normalized === 'REJECTED' || normalized === 'DONE_FOR_DAY'
+    ? normalized : null;
 }
 
 function reduceRatio(top: bigint, bottom: bigint): [bigint, bigint] {
@@ -197,7 +201,19 @@ export class JournalStore {
         if (journal?.['journal_mode'] !== 'wal') throw new Error('SQLITE_WAL_UNAVAILABLE');
       }
       this.db.exec('PRAGMA synchronous = NORMAL;');
-      this.transaction(() => { this.db.exec(SCHEMA); });
+      this.transaction(() => {
+        this.db.exec(SCHEMA);
+        const migrations = [
+          ['exec_orders', 'active_client_order_id'],
+          ['exec_order_events', 'fill_stream_id'],
+        ] as const;
+        for (const [table, column] of migrations) {
+          if (!this.db.prepare('PRAGMA table_info(' + table + ')').all().some(row => row['name'] === column)) {
+            this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' TEXT');
+          }
+        }
+        this.db.exec('CREATE INDEX IF NOT EXISTS exec_fill_stream ON exec_order_events(order_id, fill_stream_id, filled_qty)');
+      });
     } catch (error) {
       this.db.close();
       throw error;
@@ -264,10 +280,11 @@ export class JournalStore {
         'INSERT INTO exec_orders(order_id,env,strategy_id,action,root_alpaca_order_id,active_alpaca_order_id,',
         'client_order_id,qty,submitted_at_utc_ms,updated_at_utc_ms,mid_at_click_signed,natural_at_click_signed,',
         'initial_limit_signed,final_limit_signed,status,raw_legs_json,context_json)',
-        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT context_json FROM exec_strategies WHERE env=? AND strategy_id=?))',
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,(SELECT context_json FROM exec_strategies WHERE env=? AND strategy_id=?)))',
       ].join(' ')).run(input.orderId, input.env, input.strategyId, input.action, input.alpacaOrderId, input.alpacaOrderId,
         input.clientOrderId, integer(input.qty, 1), t, t, wire(input.midAtClickSigned), wire(input.naturalAtClickSigned),
-        initialLimit, initialLimit, 'SUBMITTED', JSON.stringify(input.legs), input.env, input.strategyId);
+        initialLimit, initialLimit, 'SUBMITTED', JSON.stringify(input.legs),
+        input.contextSnapshot == null ? null : JSON.stringify(input.contextSnapshot), input.env, input.strategyId);
       this.insertEvent(input.orderId, { eventType: 'submitted', alpacaOrderId: input.alpacaOrderId, occurredAtUtcMs: t });
     });
   }
@@ -276,6 +293,31 @@ export class JournalStore {
     const row = this.db.prepare('SELECT * FROM exec_orders WHERE order_id=?').get(orderId) as unknown as OrderRow | undefined;
     if (row === undefined) throw new Error('JOURNAL_ORDER_NOT_FOUND');
     return row;
+  }
+
+  public getOrder(env: EnvMode, orderId: string): OrderRow | undefined {
+    return this.db.prepare('SELECT * FROM exec_orders WHERE env=? AND order_id=?').get(env, orderId) as unknown as OrderRow | undefined;
+  }
+
+  public getOrderByBrokerId(env: EnvMode, brokerId: string): OrderRow | undefined {
+    const id = this.brokerOwner(env, brokerId);
+    return typeof id === 'string' ? this.getOrder(env, id) : undefined;
+  }
+
+  public getFillStreamQty(orderId: string, brokerId: string): number {
+    const stream = this.getFillStream(orderId, brokerId);
+    const row = this.db.prepare([
+      'SELECT MAX(filled_qty) AS qty FROM exec_order_events WHERE order_id=? AND applied_fill=1',
+      'AND (fill_stream_id=? OR (fill_stream_id IS NULL AND alpaca_order_id=?))',
+    ].join(' ')).get(orderId, stream, stream);
+    return Number(row?.['qty'] ?? 0);
+  }
+
+  private getFillStream(orderId: string, brokerId: string): string {
+    const found = this.db.prepare([
+      "SELECT fill_stream_id FROM exec_order_events WHERE order_id=? AND alpaca_order_id=? AND event_type IN ('submitted','replaced')",
+    ].join(' ')).get(orderId, brokerId)?.['fill_stream_id'];
+    return typeof found === 'string' ? found : brokerId;
   }
 
   private brokerOwner(env: EnvMode, brokerId: string) {
@@ -289,13 +331,13 @@ export class JournalStore {
     if (brokerId === '' || this.brokerOwner(env, brokerId) !== undefined) throw new Error('DUPLICATE_BROKER_ORDER_ID');
   }
 
-  private insertEvent(orderId: string, event: JournalOrderEvent, appliedFill = false): void {
+  private insertEvent(orderId: string, event: JournalOrderEvent, appliedFill = false, fillStream?: string): void {
     this.db.prepare([
       'INSERT INTO exec_order_events(order_id,alpaca_order_id,event_type,alpaca_status,limit_price_signed,',
-      'filled_qty,avg_fill_price_signed,occurred_at_utc_ms,applied_fill) VALUES(?,?,?,?,?,?,?,?,?)',
+      'filled_qty,avg_fill_price_signed,occurred_at_utc_ms,applied_fill,fill_stream_id) VALUES(?,?,?,?,?,?,?,?,?,?)',
     ].join(' ')).run(orderId, event.alpacaOrderId ?? null, event.eventType, event.status ?? null,
       wire(event.limitSigned ?? null), event.filledQty == null ? null : integer(event.filledQty),
-      wire(event.avgFillPriceSigned ?? null), integer(event.occurredAtUtcMs), Number(appliedFill));
+      wire(event.avgFillPriceSigned ?? null), integer(event.occurredAtUtcMs), Number(appliedFill), fillStream ?? null);
   }
 
   public appendOrderEvent(orderId: string, event: JournalOrderEvent): void {
@@ -317,26 +359,43 @@ export class JournalStore {
     });
   }
 
+  public recordSuccessorConflict(orderId: string, details: Omit<JournalOrderEvent, 'eventType'>): void {
+    this.transaction(() => {
+      this.requireOrder(orderId);
+      this.insertEvent(orderId, { ...details, eventType: 'successor_conflict' });
+    });
+  }
+
   public listOrderEvents(orderId: string) {
     return this.db.prepare('SELECT * FROM exec_order_events WHERE order_id=? ORDER BY event_seq').all(orderId);
   }
 
   public replaceOrderChain(orderId: string, newAlpacaOrderId: string, newLimitSigned: string, stepCount: number,
-    occurredAtUtcMs?: number): void {
+    occurredAtUtcMs?: number, successor?: {
+      readonly predecessorId: string; readonly clientId: string | null;
+      readonly canceledRemainderQty?: number; readonly inheritFills?: boolean;
+    }): void {
     this.transaction(() => {
       const order = this.requireOrder(orderId);
       if (order.active_alpaca_order_id === newAlpacaOrderId && order.walker_steps === stepCount) return;
+      const remainder = successor?.canceledRemainderQty;
       if (integer(stepCount, 1) <= order.walker_steps || order.filled_qty === order.qty
-          || terminalStatus(order.status) !== null) throw new Error('INVALID_ORDER_REPLACEMENT');
+          || (successor !== undefined && successor.predecessorId !== order.active_alpaca_order_id)
+          || (remainder === undefined ? terminalStatus(order.status) !== null
+            : order.status !== 'CANCELED' || integer(remainder, 1) !== order.qty - order.filled_qty)) {
+        throw new Error('INVALID_ORDER_REPLACEMENT');
+      }
       this.requireNewBrokerId(order.env, newAlpacaOrderId);
-      const t = occurredAtUtcMs === undefined ? order.updated_at_utc_ms : integer(occurredAtUtcMs, order.updated_at_utc_ms);
+      const t = occurredAtUtcMs === undefined ? order.updated_at_utc_ms : Math.max(integer(occurredAtUtcMs), order.updated_at_utc_ms);
+      const stream = successor?.inheritFills === true ? this.getFillStream(orderId, successor.predecessorId) : undefined;
+      const status = remainder === undefined ? order.status : order.filled_qty === 0 ? 'SUBMITTED' : 'PARTIALLY_FILLED';
       const limit = wire(newLimitSigned);
       this.db.prepare([
         'UPDATE exec_orders SET root_alpaca_order_id=COALESCE(root_alpaca_order_id,?),active_alpaca_order_id=?,',
-        'final_limit_signed=?,walker_steps=?,updated_at_utc_ms=? WHERE order_id=?',
-      ].join(' ')).run(newAlpacaOrderId, newAlpacaOrderId, limit, stepCount, t, orderId);
+        'final_limit_signed=?,walker_steps=?,updated_at_utc_ms=?,status=?,active_client_order_id=? WHERE order_id=?',
+      ].join(' ')).run(newAlpacaOrderId, newAlpacaOrderId, limit, stepCount, t, status, successor?.clientId ?? null, orderId);
       this.insertEvent(orderId, { eventType: 'replaced', alpacaOrderId: newAlpacaOrderId,
-        limitSigned: limit, occurredAtUtcMs: t });
+        limitSigned: limit, occurredAtUtcMs: t }, false, stream);
     });
   }
 
@@ -344,10 +403,12 @@ export class JournalStore {
     return this.transaction(() => {
       const order = this.requireOrder(orderId);
       if (this.brokerOwner(order.env, fill.alpacaOrderId) !== orderId) throw new Error('UNKNOWN_BROKER_ORDER_ID');
+      const stream = this.getFillStream(orderId, fill.alpacaOrderId);
       const prior = this.db.prepare([
         'SELECT filled_qty, avg_fill_price_signed, occurred_at_utc_ms FROM exec_order_events',
-        'WHERE order_id=? AND alpaca_order_id=? AND applied_fill=1 ORDER BY filled_qty DESC,event_seq DESC LIMIT 1',
-      ].join(' ')).get(orderId, fill.alpacaOrderId) as {
+        'WHERE order_id=? AND (fill_stream_id=? OR (fill_stream_id IS NULL AND alpaca_order_id=?))',
+        'AND applied_fill=1 ORDER BY filled_qty DESC,event_seq DESC LIMIT 1',
+      ].join(' ')).get(orderId, stream, stream) as {
         filled_qty: number; avg_fill_price_signed: string; occurred_at_utc_ms: number;
       } | undefined;
       const legFilled = integer(fill.filledQty, 1);
@@ -356,12 +417,13 @@ export class JournalStore {
       if (deltaQty <= 0) {
         if (prior === undefined || deltaQty === 0 || brokerTime >= prior.occurred_at_utc_ms) return false;
         const duplicate = this.db.prepare([
-          'SELECT 1 FROM exec_order_events WHERE order_id=? AND alpaca_order_id=? AND applied_fill=1 AND filled_qty=?',
-        ].join(' ')).get(orderId, fill.alpacaOrderId, legFilled);
+          'SELECT 1 FROM exec_order_events WHERE order_id=? AND (fill_stream_id=? OR (fill_stream_id IS NULL AND alpaca_order_id=?))',
+          'AND applied_fill=1 AND filled_qty=?',
+        ].join(' ')).get(orderId, stream, stream, legFilled);
         if (duplicate !== undefined) return false;
         this.insertEvent(orderId, { eventType: 'partial_fill', alpacaOrderId: fill.alpacaOrderId,
           status: 'PARTIALLY_FILLED', filledQty: legFilled, avgFillPriceSigned: fill.avgFillPriceSigned,
-          occurredAtUtcMs: brokerTime }, true);
+          occurredAtUtcMs: brokerTime }, true, stream);
         this.replayStrategyFills(order.env, order.strategy_id);
         return true;
       }
@@ -387,7 +449,7 @@ export class JournalStore {
       ].join(' ')).run(filled, formatMicrosToDecimal(avg), formatMicrosToDecimal(slippage),
         bp, status, t, String(executionCash), orderId);
       this.insertEvent(orderId, { eventType: status === 'FILLED' ? 'filled' : 'partial_fill', alpacaOrderId: fill.alpacaOrderId,
-        status, filledQty: legFilled, avgFillPriceSigned: fill.avgFillPriceSigned, occurredAtUtcMs: brokerTime }, true);
+        status, filledQty: legFilled, avgFillPriceSigned: fill.avgFillPriceSigned, occurredAtUtcMs: brokerTime }, true, stream);
       if (typeof strategyHistory === 'number' && brokerTime <= strategyHistory) {
         this.replayStrategyFills(order.env, order.strategy_id);
       } else {
@@ -405,23 +467,23 @@ export class JournalStore {
       'closed_at_utc_ms=NULL,exit_price_signed=NULL,realized_pnl_usd=NULL WHERE env=? AND strategy_id=?',
     ].join(' ')).run(env, strategyId);
     const events = this.db.prepare([
-      'SELECT o.action,e.order_id,e.alpaca_order_id,e.filled_qty,e.avg_fill_price_signed,e.occurred_at_utc_ms',
+      'SELECT o.action,coalesce(e.fill_stream_id,e.alpaca_order_id) AS fill_stream,e.filled_qty,e.avg_fill_price_signed,e.occurred_at_utc_ms',
       'FROM exec_order_events e JOIN exec_orders o USING(order_id) WHERE o.env=? AND o.strategy_id=? AND e.applied_fill=1',
       'ORDER BY e.occurred_at_utc_ms, CASE o.action WHEN \'OPEN\' THEN 0 ELSE 1 END, e.filled_qty, e.event_seq',
     ].join(' ')).all(env, strategyId) as unknown as readonly {
-      readonly action: OrderAction; readonly order_id: string; readonly alpaca_order_id: string;
+      readonly action: OrderAction; readonly fill_stream: string;
       readonly filled_qty: number; readonly avg_fill_price_signed: string; readonly occurred_at_utc_ms: number;
     }[];
     const previousById = new Map<string, { qty: number; notional: bigint }>();
     for (const event of events) {
       const qty = event.filled_qty;
       const notional = micros(event.avg_fill_price_signed) * BigInt(qty);
-      const previous = previousById.get(event.alpaca_order_id);
+      const previous = previousById.get(event.fill_stream);
       const delta = qty - (previous?.qty ?? 0);
       if (delta <= 0) continue;
       const cash = ((previous?.notional ?? 0n) - notional) * 100n;
       this.applyStrategyFill({ env, strategy_id: strategyId, action: event.action }, delta, cash, event.occurred_at_utc_ms);
-      previousById.set(event.alpaca_order_id, { qty, notional });
+      previousById.set(event.fill_stream, { qty, notional });
     }
   }
 
@@ -535,6 +597,13 @@ export class JournalStore {
     let bpsDenominator = 1n;
     let fills = 0;
     let bpsCount = 0;
+    let completed = 0;
+    let steps = 0n;
+    let atOrBetter = 0n;
+    let completedUsd = 0n;
+    let completedBpsNumerator = 0n;
+    let completedBpsDenominator = 1n;
+    let completedBpsCount = 0;
     for (const row of rows) {
       if (count >= offset && entries.length < limit) entries.push(row);
       count++;
@@ -543,6 +612,17 @@ export class JournalStore {
       totalUsd += slippage;
       fills++;
       const mid = micros(row.mid_at_click_signed);
+      if (row.status === 'FILLED') {
+        completed++;
+        completedUsd += slippage;
+        steps += BigInt(row.walker_steps);
+        if (slippage >= 0n) atOrBetter++;
+        if (mid !== 0n) {
+          [completedBpsNumerator, completedBpsDenominator] = addRatio(completedBpsNumerator, completedBpsDenominator,
+            slippage * 100_000_000n, (mid < 0n ? -mid : mid) * BigInt(row.filled_qty));
+          completedBpsCount++;
+        }
+      }
       if (mid !== 0n) {
         [bpsNumerator, bpsDenominator] = addRatio(bpsNumerator, bpsDenominator, slippage * 100_000_000n,
           (mid < 0n ? -mid : mid) * BigInt(row.filled_qty));
@@ -550,6 +630,11 @@ export class JournalStore {
       }
     }
     return { entries, total: count, metrics: { ordersWithFills: fills, slippageTotalUsd: formatMicrosToDecimal(totalUsd),
-      slippageMeanBps: bpsCount === 0 ? null : formatMicrosToDecimal(divide(bpsNumerator, bpsDenominator * BigInt(bpsCount))) } };
+      slippageMeanBps: bpsCount === 0 ? null : formatMicrosToDecimal(divide(bpsNumerator, bpsDenominator * BigInt(bpsCount))),
+      totalFilledOrders: completed, netSlippageVsMidUsd: formatMicrosToDecimal(completedUsd),
+      meanSlippageBps: completedBpsCount === 0 ? null
+        : formatMicrosToDecimal(divide(completedBpsNumerator, completedBpsDenominator * BigInt(completedBpsCount))),
+      avgWalkerSteps: completed === 0 ? null : Number(steps) / completed,
+      pctFilledAtOrBetterThanMid: completed === 0 ? null : Number(atOrBetter) * 100 / completed } };
   }
 }

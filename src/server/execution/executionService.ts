@@ -15,6 +15,8 @@ import { loadAlpacaConfig, requireAlpacaProfile } from './alpacaConfig.js';
 import { AlpacaPricingService, createMarketRuntimeOpraQuoteProvider } from './alpacaPricingService.js';
 import type { OpraQuoteProvider } from './alpacaPricingService.js';
 import { JournalStore } from './journalStore.js';
+import { LimitWalker, prepareWalker } from './limitWalker.js';
+import type { WalkerClock, WalkerPlan } from './limitWalker.js';
 import { TRADIER_LIVE_TOKEN_ENV_NAMES, TRADIER_PROD_REST_BASE, TRADIER_WS_BASE } from '../tradierAdapter.js';
 
 export class ExecutionError extends Error {
@@ -22,7 +24,7 @@ export class ExecutionError extends Error {
 }
 
 type Broker = Pick<AlpacaBrokerClient, 'getAccount' | 'listPositions' | 'listOpenOrders' | 'getOrderByClientOrderId'
-  | 'submitMlegOrder' | 'cancelOrder' | 'cancelAllOrders' | 'subscribeTradeUpdates'>;
+  | 'submitMlegOrder' | 'replaceOrder' | 'cancelOrder' | 'cancelAllOrders' | 'subscribeTradeUpdates'>;
 type Pricing = Pick<AlpacaPricingService, 'priceCombo'>;
 type PriceResult = Awaited<ReturnType<Pricing['priceCombo']>>;
 type Health = Extract<ExecWsEventDto, { type: 'system_health' }>;
@@ -32,12 +34,20 @@ type SubmitResult = {
   readonly orderId: string; readonly alpacaOrderId: string; readonly clientOrderId: string;
   readonly walkerId: string | null; readonly status: string;
 };
+type BrokerUpdate = { readonly row: BrokerRecord; readonly event: string; readonly timestamp: number };
+type PendingSuccessor = {
+  readonly env: EnvMode;
+  readonly updates: BrokerUpdate[];
+  accept: (row: BrokerRecord) => boolean;
+  waiting: boolean;
+};
 type PreviewEntry = {
   readonly session: Session; readonly intent: OrderIntentRequestDto; readonly expires: number;
   readonly intentSha256: string; readonly orderId: string; readonly order: AlpacaMlegOrder;
   readonly strategyId: string; readonly mid: string; readonly natural: string;
   sent: boolean; rejected?: boolean; pending?: Promise<SubmitResult>; result?: SubmitResult; idempotencyKey?: string;
-  readonly earlyUpdates: { row: BrokerRecord; event: string; timestamp: number }[];
+  readonly earlyUpdates: BrokerUpdate[];
+  readonly walker?: WalkerPlan;
 };
 type CloseRequest = {
   readonly closePct: 50 | 100; readonly priceMode: 'MID' | 'NATURAL';
@@ -50,6 +60,8 @@ export interface ExecutionServiceOptions {
   readonly pricing: Pricing;
   readonly journal: JournalStore;
   readonly nowMs?: () => number;
+  readonly scheduleWalker?: WalkerClock['schedule'];
+  readonly walkerTickMicros?: bigint;
   readonly closeJournal?: boolean;
 }
 
@@ -58,6 +70,7 @@ const SUBMIT_CACHE_MS = 10 * 60_000;
 const et = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 const strategies = new Set(['BULL_PUT_CREDIT', 'BEAR_CALL_CREDIT', 'BULL_CALL_DEBIT', 'BEAR_PUT_DEBIT', 'IRON_CONDOR', 'CUSTOM_DEFINED']);
 const terminal = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'DONE_FOR_DAY']);
+const transitional = new Set(['accepted', 'pending_new', 'pending_cancel', 'pending_replace']);
 const submitted = new Set(['new', 'accepted', 'pending_new', 'accepted_for_bidding', 'partially_filled',
   'filled', 'canceled', 'expired', 'rejected', 'pending_cancel', 'pending_replace', 'done_for_day', 'replaced']);
 
@@ -168,6 +181,10 @@ export class ExecutionService {
   private readonly orderIndex = new Map<string, { orderId: string; strategyId: string; alpacaId: string }>();
   private readonly inFlight = new Set<Promise<SubmitResult>>();
   private readonly pendingByClientId = new Map<string, PreviewEntry>();
+  private readonly walkers = new Map<string, LimitWalker>();
+  private readonly successors = new Map<string, PendingSuccessor>();
+  private readonly cancelRequested = new Set<string>();
+  private readonly unwantedChildren = new Set<string>();
   private submitTail: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
   private killTask: Promise<{ readonly env: EnvMode; readonly results: readonly BrokerRecord[] }> | undefined;
@@ -219,14 +236,20 @@ export class ExecutionService {
     this.stopUpdates?.();
     this.stopUpdates = undefined;
     this.listeners.clear();
+    const walkerOperations = this.walkerOperations();
     this.stopAll(this.walkerRegistry);
     this.stopAll(this.watcherRegistry);
-    await Promise.allSettled([...this.inFlight, ...(this.killTask === undefined ? [] : [this.killTask])]);
+    await Promise.allSettled([...this.inFlight, ...walkerOperations, ...(this.killTask === undefined ? [] : [this.killTask])]);
     if (this.opts.closeJournal) this.opts.journal.close();
   }
 
   private hasPendingOperations(): boolean {
-    return this.inFlight.size > 0 || this.killTask !== undefined || this.pendingByClientId.size > 0;
+    return this.inFlight.size > 0 || this.killTask !== undefined || this.pendingByClientId.size > 0
+      || this.walkerOperations().length > 0;
+  }
+
+  private walkerOperations(): Promise<void>[] {
+    return [...this.walkers.values()].flatMap(walker => walker.busy === undefined ? [] : [walker.busy]);
   }
 
   public async setSessionEnv(env: EnvMode, options: { readonly confirmPhrase?: string } = {}): Promise<Health> {
@@ -256,6 +279,9 @@ export class ExecutionService {
     this.kill = false;
     this.synchronized = false;
     this.orderIndex.clear();
+    this.successors.clear();
+    this.cancelRequested.clear();
+    this.unwantedChildren.clear();
     this.start();
     const result = this.health();
     this.publish(result);
@@ -433,13 +459,36 @@ export class ExecutionService {
     }
   }
 
-  private buildPreview(session: Session, intent: OrderIntentRequestDto, account: BrokerRecord,
+  private evaluateWalker(intent: OrderIntentRequestDto, walker: WalkerPlan | undefined, account: BrokerRecord,
+    positions: readonly BrokerRecord[], quote: PriceResult) {
+    if (walker === undefined) return this.evaluate(intent, account, positions, quote);
+    const direction = walker.priceType === 'DEBIT' ? 1n : -1n;
+    const capDistance = (walker.hardCap - walker.start) * direction;
+    const distance = capDistance < walker.maxConcession ? capDistance : walker.maxConcession;
+    const worst = walker.start + direction * (distance / walker.step) * walker.step;
+    return this.evaluate({ ...intent, limitPriceAbs: formatMicrosToDecimal(worst) }, account, positions, quote);
+  }
+
+  private buildPreview(session: Session, requested: OrderIntentRequestDto, account: BrokerRecord,
     positions: readonly BrokerRecord[], quote: PriceResult): Preview {
     const errors: string[] = [];
     if (!quote.pricing.ok) errors.push(quote.pricing.reason);
+    let intent = requested;
+    let walker: WalkerPlan | undefined;
+    if (requested.walkerConfig?.enabled && quote.pricing.ok) {
+      try {
+        walker = prepareWalker(requested.walkerConfig, requested.priceType, requested.limitPriceAbs, -quote.pricing.midSigned,
+          this.opts.walkerTickMicros);
+        intent = { ...requested, limitPriceAbs: formatMicrosToDecimal(walker.start) };
+      } catch { errors.push('INVALID_LIMIT_WALKER'); }
+    }
     if (intent.legs.some(leg => parseOccSymbol(leg.symbol)?.underlying !== intent.underlying)) errors.push('UNDERLYING_MISMATCH');
     const risk = this.evaluate(intent, account, positions, quote);
     if (!risk.ok) errors.push(risk.reason);
+    if (risk.ok && walker !== undefined) {
+      const worstRisk = this.evaluateWalker(intent, walker, account, positions, quote);
+      if (!worstRisk.ok) errors.push(worstRisk.reason);
+    }
     const orderId = randomBytes(8).toString('hex');
     const strategyId = intent.strategyId ?? 's-' + orderId;
     const resolvedLegs = risk.ok ? risk.resolvedLegs.map((leg, index) => {
@@ -465,7 +514,7 @@ export class ExecutionService {
       expiresAtUtcMs = now + PREVIEW_TTL_MS;
       this.previews.set(previewToken, { session, intent, order, expires: expiresAtUtcMs, intentSha256: sha(intent),
         orderId, strategyId, mid: formatMicrosToDecimal(-quote.pricing.midSigned),
-        natural: formatMicrosToDecimal(-quote.pricing.naturalSigned), sent: false, earlyUpdates: [] });
+        natural: formatMicrosToDecimal(-quote.pricing.naturalSigned), sent: false, earlyUpdates: [], ...(walker === undefined ? {} : { walker }) });
     }
     return { env: session.env, action: intent.action, strategyId, resolvedLegs, qty: intent.qty,
       priceType: intent.priceType, limitPriceAbs: intent.limitPriceAbs, signedAlpacaLimit: order?.limit_price ?? null,
@@ -559,7 +608,8 @@ export class ExecutionService {
       if (this.kill || this.now() > p.expires) throw new ExecutionError(409, 'INVALID_OR_EXPIRED_PREVIEW');
       this.checkIntentEnv(session, env);
       const liveRisk = this.evaluate(intent, account, positions, quote);
-      if (!quote.pricing.ok || !liveRisk.ok || liveRisk.resolvedLegs.some((leg, i) => leg.positionIntent !== order.legs[i]?.position_intent)) {
+      const worstRisk = p.walker === undefined ? liveRisk : this.evaluateWalker(intent, p.walker, account, positions, quote);
+      if (!quote.pricing.ok || !liveRisk.ok || !worstRisk.ok || liveRisk.resolvedLegs.some((leg, i) => leg.positionIntent !== order.legs[i]?.position_intent)) {
         throw new ExecutionError(409, 'PREVIEW_RISK_CHANGED');
       }
       const symbols = new Set(order.legs.map(leg => leg.symbol));
@@ -613,18 +663,159 @@ export class ExecutionService {
     if (!this.orderIndex.has(order.client_order_id)) {
       this.opts.journal.registerOrder({ env, orderId, strategyId, alpacaOrderId, clientOrderId: order.client_order_id,
         action: intent.action, qty: intent.qty, submittedAtUtcMs: this.now(), midAtClickSigned: p.mid,
-        naturalAtClickSigned: p.natural, initialLimitSigned: initial, legs: intent.legs });
+        naturalAtClickSigned: p.natural, initialLimitSigned: initial, legs: intent.legs,
+        ...(intent.contextSnapshot === undefined ? {} : { contextSnapshot: intent.contextSnapshot }) });
       this.orderIndex.set(order.client_order_id, { orderId, strategyId, alpacaId: alpacaOrderId });
     }
-    const result = { orderId, alpacaOrderId, clientOrderId: order.client_order_id, walkerId: null, status };
+    if (p.walker !== undefined && !this.kill && !this.walkers.has(orderId)) this.startWalker(p, alpacaOrderId, p.walker);
+    const result = { orderId, alpacaOrderId, clientOrderId: order.client_order_id, walkerId: p.walker === undefined ? null : orderId, status };
+    this.applyBrokerOrder(env, response, status, this.responseTime(response, p.earlyUpdates), order.client_order_id);
     for (const update of p.earlyUpdates) this.applyBrokerOrder(env, update.row, update.event, update.timestamp);
     p.earlyUpdates.length = 0;
-    const rawOccurred = response['filled_at'] ?? response['updated_at'];
-    const occurred = typeof rawOccurred === 'string' ? Date.parse(rawOccurred) : Number.NaN;
-    this.applyBrokerOrder(env, response, status, Number.isFinite(occurred) ? occurred : this.now(), order.client_order_id);
     this.pendingByClientId.delete(order.client_order_id);
     p.result = result;
     return result;
+  }
+
+  private startWalker(p: PreviewEntry, id: string, plan: WalkerPlan): void {
+    const { orderId, intent, session } = p;
+    const { env } = session;
+    const clock: WalkerClock = { now: this.now, schedule: this.opts.scheduleWalker ?? ((callback, delay) => {
+      const timer = setTimeout(callback, delay);
+      timer.unref();
+      return () => { clearTimeout(timer); };
+    }) };
+    const walker: LimitWalker = new LimitWalker(id, intent.qty, plan, clock, {
+      synchronized: () => !this.kill && this.sameSession(session) && this.synchronized && (env !== 'LIVE' || this.armed),
+      replace: (previous, limit, step) => this.advanceWalker(p, walker, previous, limit, step),
+      cancel: previous => this.opts.broker.cancelOrder(env, previous),
+      reconcile: async previous => {
+        const row = this.opts.journal.getOrder(env, orderId);
+        if (row === undefined || row.active_alpaca_order_id !== previous) return;
+        const resolved = await this.opts.broker.getOrderByClientOrderId(env, row.active_client_order_id ?? row.client_order_id);
+        if (!this.sameSession(session) || resolved['id'] !== previous) return;
+        this.applyBrokerOrder(env, resolved, this.brokerState(resolved, ''), this.orderTime(resolved));
+      },
+      resubmit: (previous, qty, limit, step) => this.advanceWalker(p, walker, previous, limit, step, qty),
+      tick: fields => {
+        this.reportWalkerTick({ ...fields, env, orderId });
+        if (walker.isFinished() && walker.busy === undefined) remove();
+      },
+      idle: () => { if (walker.isFinished() && walker.busy === undefined) remove(); },
+    });
+    const remove = () => { this.walkers.delete(orderId); this.walkerRegistry.delete(orderId); };
+    this.walkers.set(orderId, walker);
+    this.walkerRegistry.set(orderId, () => {
+      walker.stop();
+      if (walker.busy === undefined) remove();
+    });
+    // The initial POST is performed by executePreview so the existing idempotency guard covers it.
+    walker.start();
+  }
+
+  private async advanceWalker(p: PreviewEntry, walker: LimitWalker, predecessorId: string,
+    limit: string, step: number, remainder?: number): Promise<void> {
+    const { orderId, order, session } = p;
+    const { env } = session;
+    const suffix = '_w' + String(step);
+    // Keep the original preview identity in the bounded client ID across resubmissions.
+    const childClientId = remainder === undefined ? undefined : 'qot_' + env + '_' + orderId + suffix;
+    const key = childClientId ?? predecessorId;
+    const broker = this.opts.broker;
+    const pending: PendingSuccessor = {
+      env, updates: [], waiting: false,
+      accept: row => {
+        const child = requiredText(row['id']);
+        if (child === predecessorId || (remainder === undefined && row['replaces'] !== predecessorId)
+            || (childClientId !== undefined && row['client_order_id'] !== childClientId)) {
+          throw new ExecutionError(502, 'INVALID_WALKER_SUCCESSOR');
+        }
+        const journal = this.opts.journal;
+        const local = journal.getOrder(env, orderId);
+        if (local === undefined) throw new ExecutionError(502, 'UNKNOWN_WALKER_ORDER');
+        const status = this.brokerState(row, 'submitted');
+        const reportedLimit = optionalPrice(row['limit_price']);
+        if (local.filled_qty === local.qty || remainder !== undefined && (local.qty - local.filled_qty !== remainder
+            || row['qty'] != null && brokerQty(row['qty']) !== remainder)
+            || remainder === undefined && terminal.has(local.status) || reportedLimit !== null && reportedLimit !== limit) {
+          journal.recordSuccessorConflict(orderId, { alpacaOrderId: child, status, limitSigned: reportedLimit,
+            filledQty: row['filled_qty'] == null ? null : brokerQty(row['filled_qty']),
+            avgFillPriceSigned: optionalPrice(row['filled_avg_price']), occurredAtUtcMs: this.orderTime(row) });
+          this.successors.delete(key);
+          if (!terminal.has(status.toUpperCase())) this.unwantedChildren.add(child);
+          return false;
+        }
+        const clientId = typeof row['client_order_id'] === 'string' ? row['client_order_id'] : childClientId ?? null;
+        const inheritFills = remainder === undefined && (
+          row['qty'] === undefined || brokerQty(row['qty']) !== local.qty - local.filled_qty
+          || journal.getFillStreamQty(orderId, predecessorId) === 0);
+        journal.replaceOrderChain(orderId, child, limit, step, this.now(), { predecessorId, clientId, inheritFills,
+          ...(remainder === undefined ? {} : { canceledRemainderQty: remainder }) });
+        this.successors.delete(key);
+        walker.adopt(child, limit, step);
+        this.applyBrokerOrder(env, row, remainder === undefined && !terminal.has(status.toUpperCase()) ? 'pending_replace' : status,
+          this.responseTime(row, pending.updates));
+        for (const update of pending.updates) {
+          this.applyBrokerOrder(env, update.row, update.event, update.timestamp);
+        }
+        return true;
+      },
+    };
+    this.successors.set(key, pending);
+    try {
+      let child: BrokerRecord;
+      if (childClientId === undefined) {
+        try {
+          child = await broker.replaceOrder(env, predecessorId, { limit_price: limit });
+        } catch (error) {
+          if (error instanceof AlpacaHttpError && error.statusCode >= 400 && error.statusCode < 500
+              && error.statusCode !== 408 && error.statusCode !== 429) throw error;
+          const observed = pending.updates.at(-1)?.row ?? await broker.listOpenOrders(env).then(
+            rows => rows.find(row => row['replaces'] === predecessorId), () => undefined);
+          if (observed === undefined) throw error;
+          child = observed;
+          if (pending.updates.length === 0) pending.updates.push({
+            row: child, event: this.brokerState(child, 'submitted'), timestamp: this.orderTime(child),
+          });
+        }
+      } else {
+        try {
+          child = await broker.submitMlegOrder(env, { ...order, qty: String(remainder), limit_price: limit, client_order_id: childClientId });
+        } catch {
+          child = pending.updates.at(-1)?.row ?? await this.recoverOrder(env, childClientId);
+        }
+      }
+      if (!pending.accept(child)) {
+        await this.cancelObserved(env, child, this.brokerState(child, ''));
+        throw new ExecutionError(409, 'WALKER_SUCCESSOR_CONFLICT');
+      }
+    } catch (error) {
+      const rejected = error instanceof AlpacaHttpError && error.statusCode >= 400 && error.statusCode < 500
+        && ![408, 409, 429].includes(error.statusCode) && (childClientId === undefined || error.statusCode !== 422);
+      if (rejected) this.successors.delete(key);
+      else if (this.successors.get(key) === pending) pending.waiting = true;
+      throw error;
+    }
+  }
+
+  private brokerState(row: BrokerRecord, event: string): string {
+    if (event === 'fill') return 'filled';
+    if (event === 'order_cancel_rejected' || event === 'order_replace_rejected' || terminal.has(event.toUpperCase())) return event;
+    const status = typeof row['status'] === 'string' ? row['status'] : undefined;
+    if (status !== undefined && transitional.has(status)) return status;
+    if (event === 'partial_fill') return 'partially_filled';
+    return submitted.has(event) ? event : status ?? event;
+  }
+
+  private orderTime(row: BrokerRecord): number {
+    const raw = row['updated_at'] ?? row['filled_at'];
+    const timestamp = typeof raw === 'string' ? Date.parse(raw) : NaN;
+    return Number.isFinite(timestamp) ? timestamp : this.now();
+  }
+
+  private responseTime(row: BrokerRecord, updates: readonly BrokerUpdate[]): number {
+    // A POST/PATCH response cannot supersede a WS update buffered while that request was in flight.
+    return updates.reduce((timestamp, update) => Math.min(timestamp, update.timestamp), this.orderTime(row));
   }
 
   private async recoverOrder(env: EnvMode, clientId: string): Promise<BrokerRecord> {
@@ -633,13 +824,14 @@ export class ExecutionService {
   }
 
   private findOrder(env: EnvMode, brokerId: string, clientId: string | undefined) {
+    const order = this.opts.journal.getOrderByBrokerId(env, brokerId);
+    if (order !== undefined) return { orderId: order.order_id, strategyId: order.strategy_id, alpacaId: order.active_alpaca_order_id };
     if (clientId !== undefined) {
       const found = this.orderIndex.get(clientId);
-      if (found !== undefined) return found;
+      if (found?.alpacaId === brokerId) return found;
     }
     for (const row of this.journalOrders(env)) {
-      if (row['active_alpaca_order_id'] !== brokerId && row['root_alpaca_order_id'] !== brokerId
-          && (clientId === undefined || row['client_order_id'] !== clientId)) continue;
+      if (row['active_alpaca_order_id'] !== brokerId && row['root_alpaca_order_id'] !== brokerId) continue;
       const orderId = row['order_id']; const strategyId = row['strategy_id']; const active = row['active_alpaca_order_id'];
       if (typeof orderId === 'string' && typeof strategyId === 'string' && typeof active === 'string') {
         return { orderId, strategyId, alpacaId: active };
@@ -654,6 +846,15 @@ export class ExecutionService {
     const clientId = suppliedId ?? (typeof row['client_order_id'] === 'string' ? row['client_order_id'] : undefined);
     const local = this.findOrder(env, alpacaId, clientId);
     if (local === undefined) {
+      const predecessor = typeof row['replaces'] === 'string' ? row['replaces'] : undefined;
+      const successor = (clientId === undefined ? undefined : this.successors.get(clientId))
+        ?? (predecessor === undefined ? undefined : this.successors.get(predecessor));
+      if (successor?.env === env) {
+        if (successor.updates.length >= 1_000) throw new ExecutionError(502, 'BROKER_UPDATES_OVERFLOW');
+        successor.updates.push({ row, event, timestamp });
+        if (successor.waiting) successor.accept(row);
+        return;
+      }
       const pending = clientId === undefined ? undefined : this.pendingByClientId.get(clientId);
       if (pending !== undefined && pending.session.env === env) {
         if (pending.earlyUpdates.length >= 1_000) throw new ExecutionError(502, 'BROKER_UPDATES_OVERFLOW');
@@ -661,19 +862,21 @@ export class ExecutionService {
       }
       return;
     }
-    const priorOrder = [...this.journalOrders(env)].find(item => item['order_id'] === local.orderId);
-    const priorFilled = priorOrder?.['filled_qty'];
-    const priorStatus = priorOrder?.['status'];
-    const qty = row['filled_qty'] === undefined ? 0 : brokerQty(row['filled_qty']);
+    const walker = this.walkers.get(local.orderId);
+    const priorOrder = this.opts.journal.getOrder(env, local.orderId);
+    const priorFilled = priorOrder?.filled_qty;
+    const priorStatus = priorOrder?.status;
+    const qty = row['filled_qty'] == null ? null : brokerQty(row['filled_qty']);
     const avg = optionalPrice(row['filled_avg_price']);
     const openQty = row['qty'] === undefined ? null : brokerQty(row['qty']);
-    if (qty > 0 && avg !== null) {
+    if (qty !== null && qty > 0 && avg !== null) {
       this.opts.journal.recordFill(local.orderId, { alpacaOrderId: alpacaId, filledQty: qty,
         avgFillPriceSigned: avg, occurredAtUtcMs: timestamp });
     }
     const replacement = row['replaced_by'];
-    if (event === 'replaced' && typeof replacement === 'string' && replacement !== local.alpacaId
-        && alpacaId === local.alpacaId && (openQty === null || qty < openQty)) {
+    if (walker === undefined && !this.successors.has(alpacaId)
+        && event === 'replaced' && typeof replacement === 'string' && replacement !== local.alpacaId
+        && alpacaId === local.alpacaId && (openQty === null || (qty ?? 0) < openQty)) {
       const steps = priorOrder?.['walker_steps'];
       const limit = optionalPrice(row['limit_price']);
       if (typeof steps === 'number' && limit !== null) {
@@ -681,19 +884,28 @@ export class ExecutionService {
         if (clientId !== undefined) this.orderIndex.set(clientId, { ...local, alpacaId: replacement });
       }
     }
-    if (terminal.has(event.toUpperCase()) && event.toUpperCase() !== 'FILLED') {
-      this.opts.journal.appendOrderEvent(local.orderId, { alpacaOrderId: alpacaId, eventType: event, occurredAtUtcMs: timestamp });
+    const brokerStatus = this.brokerState(row, event);
+    if (brokerStatus === 'canceled' && walker?.waitingForCancel && alpacaId === walker.currentBrokerId
+        && (qty === null || qty !== this.opts.journal.getFillStreamQty(local.orderId, alpacaId))) return;
+    if (terminal.has(brokerStatus.toUpperCase()) && brokerStatus !== 'filled') {
+      this.opts.journal.appendOrderEvent(local.orderId, { alpacaOrderId: alpacaId, eventType: brokerStatus, occurredAtUtcMs: timestamp });
     }
-    const updated = [...this.journalOrders(env)].find(item => item['order_id'] === local.orderId);
+    const updated = this.opts.journal.getOrder(env, local.orderId);
+    if (walker !== undefined && updated !== undefined) {
+      const observed = updated.status === 'CANCELED' && walker.waitingForCancel ? 'canceled' : brokerStatus;
+      walker.observe(alpacaId, observed, timestamp, updated.filled_qty);
+    }
     const state = updated?.['status'];
     const done = typeof state === 'string' && terminal.has(state);
     const alreadyDone = typeof priorStatus === 'string' && terminal.has(priorStatus);
     if (alreadyDone && priorFilled === updated?.['filled_qty'] && priorStatus === state) return;
-    if (typeof priorFilled === 'number' && priorFilled > qty && alpacaId === local.alpacaId && !done
+    if (alpacaId !== updated?.active_alpaca_order_id && priorFilled === updated?.filled_qty) return;
+    if (walker === undefined && typeof priorFilled === 'number' && priorFilled > (qty ?? 0) && alpacaId === local.alpacaId && !done
         && event !== 'replaced') return;
     this.publish({ type: 'order_update', env, occurredAtUtcMs: timestamp, orderId: local.orderId,
-      strategyId: local.strategyId, status: done ? state.toLowerCase() : event,
-      filledQty: typeof updated?.['filled_qty'] === 'number' ? updated['filled_qty'] : qty,
+      strategyId: local.strategyId, status: walker?.waitingForCancel === true && brokerStatus !== 'filled'
+        ? 'fallback_canceling' : done ? state.toLowerCase() : event,
+      filledQty: updated?.filled_qty ?? qty ?? 0,
       avgFillPriceSigned: optionalPrice(updated?.['avg_fill_price_signed']) });
   }
 
@@ -701,39 +913,62 @@ export class ExecutionService {
     const session = this.session();
     if (event.type === 'health') {
       this.synchronized = event.synchronized;
+      if (this.synchronized) for (const walker of this.walkers.values()) walker.resume();
       if (event.state === 'AUTH_FAILED' && event.env === 'LIVE') this.armed = false;
       this.publish(this.health());
     } else if (event.type === 'snapshot') {
-      const seen = new Set(event.openOrders.map(order => order['client_order_id']));
+      this.synchronized = false;
+      const seen = new Set(event.openOrders.map(order => order['id']));
       for (const order of event.openOrders) {
-        const status = typeof order['status'] === 'string' ? order['status'] : 'new';
-        this.applyBrokerOrder(event.env, order, status, this.now());
-        if (this.kill && !terminal.has(status.toUpperCase())) await this.cancelAfterKill(event.env, order);
+        const status = this.brokerState(order, 'submitted');
+        this.applyBrokerOrder(event.env, order, status, this.orderTime(order));
+        await this.cancelObserved(event.env, order, status);
       }
       for (const local of this.journalOrders(event.env)) {
-        const clientId = local['client_order_id'];
+        const clientId = local['active_client_order_id'] ?? local['client_order_id'];
         const status = local['status'];
-        if (typeof clientId !== 'string' || typeof status !== 'string' || seen.has(clientId) || terminal.has(status)) continue;
+        const orderId = local['order_id'];
+        const awaitingCancel = typeof orderId === 'string' && this.walkers.get(orderId)?.waitingForCancel === true;
+        if (typeof clientId !== 'string' || typeof status !== 'string' || seen.has(local['active_alpaca_order_id'])
+            || terminal.has(status) && !awaitingCancel) continue;
         try {
           const order = await this.opts.broker.getOrderByClientOrderId(event.env, clientId);
           if (!this.sameSession(session)) return;
-          const state = typeof order['status'] === 'string' ? order['status'] : 'new';
+          const state = this.brokerState(order, 'submitted');
           const rawTime = order['filled_at'] ?? order['updated_at'];
           const brokerTime = typeof rawTime === 'string' ? Date.parse(rawTime) : Number.NaN;
           this.applyBrokerOrder(event.env, order, state, Number.isFinite(brokerTime) ? brokerTime : this.now(), clientId);
-          if (this.kill && !terminal.has(state.toUpperCase())) await this.cancelAfterKill(event.env, order);
+          await this.cancelObserved(event.env, order, state);
         } catch (error) {
           if (!(error instanceof AlpacaHttpError) || error.statusCode !== 404) throw error;
         }
       }
     } else {
+      if (!event.synchronized) this.synchronized = false;
       const order = asRecord(event.data['order']);
       const type = event.data['event'];
       if (order === undefined || typeof type !== 'string') return;
       const raw = event.data['timestamp'];
       const parsed = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
       this.applyBrokerOrder(event.env, order, type, Number.isFinite(parsed) ? parsed : this.now());
-      if (this.kill && !terminal.has(type.toUpperCase())) await this.cancelAfterKill(event.env, order);
+      await this.cancelObserved(event.env, order, this.brokerState(order, type));
+    }
+  }
+
+  private async cancelObserved(env: EnvMode, order: BrokerRecord, status: string): Promise<void> {
+    const id = order['id'];
+    if (typeof id !== 'string') return;
+    const local = this.opts.journal.getOrderByBrokerId(env, id);
+    if (terminal.has(status.toUpperCase())) {
+      this.unwantedChildren.delete(id);
+      if (local?.active_alpaca_order_id === id && terminal.has(local.status) && !this.successors.has(id)) {
+        this.cancelRequested.delete(local.order_id);
+      }
+      return;
+    }
+    if (this.kill || this.unwantedChildren.has(id) || local?.active_alpaca_order_id === id
+        && this.cancelRequested.has(local.order_id) && (status === 'new' || status === 'partially_filled')) {
+      await this.cancelAfterKill(env, order);
     }
   }
 
@@ -774,17 +1009,22 @@ export class ExecutionService {
 
   public async cancelActiveOrder(orderId: string): Promise<void> {
     const env = this.env;
-    const row = [...this.journalOrders(env)].find(item => item['order_id'] === orderId);
-    const alpacaId = row?.['active_alpaca_order_id'];
+    const session = this.session();
+    const busy = this.walkers.get(orderId)?.busy;
+    const stop = this.walkerRegistry.get(orderId);
+    this.walkerRegistry.delete(orderId);
+    stop?.();
+    if (busy !== undefined) await busy;
+    this.checkSession(session);
+    const row = this.opts.journal.getOrder(env, orderId);
+    if (row !== undefined && terminal.has(row.status)) return;
+    if (row !== undefined) this.cancelRequested.add(orderId);
+    const alpacaId = row?.active_alpaca_order_id;
     if (typeof alpacaId !== 'string') {
-      const session = this.session();
       const orders = await this.opts.broker.listOpenOrders(env);
       this.checkSession(session);
       if (!orders.some(item => item['id'] === orderId)) throw new ExecutionError(404, 'ACTIVE_ORDER_NOT_FOUND');
     }
-    const stop = this.walkerRegistry.get(orderId);
-    this.walkerRegistry.delete(orderId);
-    stop?.();
     await this.opts.broker.cancelOrder(env, typeof alpacaId === 'string' ? alpacaId : orderId);
   }
 
@@ -805,7 +1045,7 @@ export class ExecutionService {
     this.stopAll(this.walkerRegistry);
     this.stopAll(this.watcherRegistry);
     this.publish(this.health());
-    const inFlight = [...this.inFlight];
+    const inFlight = [...this.inFlight, ...this.walkerOperations()];
     const sweep = this.opts.broker.cancelAllOrders(env);
     const task = (inFlight.length === 0 ? sweep : Promise.allSettled([sweep, ...inFlight])
       .then(() => this.opts.broker.cancelAllOrders(env)))
