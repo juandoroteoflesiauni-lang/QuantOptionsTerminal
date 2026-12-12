@@ -1,0 +1,142 @@
+{
+  "ar": [
+    {
+      "date": "2026-03-20",
+      "spot": 5000,
+      "days": 18,
+      "metrics": {
+        "atmIvPct": 48.0,
+        "rvPct": 41.0,
+        "vrpPp": 7.0
+      },
+      "upper": 5562.41015083238,
+      "lower": 4494.454619866337,
+      "putWing": {
+        "strike": 4800,
+        "iv": 49.16
+      },
+      "pointCount": 17,
+      "otmCalls": 9,
+      "otmPuts": 9,
+      "cost": 156.46,
+      "bearPut": [
+        {
+          "type": "Put",
+          "side": "Venta",
+          "strike": 4800,
+          "qty": 1
+        },
+        {
+          "type": "Put",
+          "side": "Compra",
+          "strike": 5000,
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "date": "2026-04-17",
+      "spot": 5000,
+      "days": 46,
+      "metrics": {
+        "atmIvPct": 50.5,
+        "rvPct": 41.0,
+        "vrpPp": 9.5
+      },
+      "upper": 5981.758674907136,
+      "lower": 4179.372883241251,
+      "putWing": {
+        "strike": 4800,
+        "iv": 51.66
+      },
+      "pointCount": 17,
+      "otmCalls": 9,
+      "otmPuts": 9,
+      "cost": 183.98,
+      "bearPut": [
+        {
+          "type": "Put",
+          "side": "Venta",
+          "strike": 4800,
+          "qty": 1
+        },
+        {
+          "type": "Put",
+          "side": "Compra",
+          "strike": 5000,
+          "qty": 1
+        }
+      ]
+    }
+  ],
+  "us": [
+    {
+      "date": "2026-03-20",
+      "spot": 620,
+      "days": 18,
+      "metrics": {
+        "atmIvPct": 22.0,
+        "rvPct": 22.0,
+        "vrpPp": 0.0
+      },
+      "upper": 651.0424646199698,
+      "lower": 590.4376763263577,
+      "putWing": {
+        "strike": 610,
+        "iv": 22.42924037460978
+      },
+      "pointCount": 17,
+      "otmCalls": 9,
+      "otmPuts": 9,
+      "cost": 7.85,
+      "bearPut": [
+        {
+          "type": "Put",
+          "side": "Venta",
+          "strike": 610,
+          "qty": 1
+        },
+        {
+          "type": "Put",
+          "side": "Compra",
+          "strike": 620,
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "date": "2026-04-17",
+      "spot": 620,
+      "days": 46,
+      "metrics": {
+        "atmIvPct": 18.5,
+        "rvPct": 22.0,
+        "vrpPp": -3.5
+      },
+      "upper": 662.0857654953583,
+      "lower": 580.5894342289631,
+      "putWing": {
+        "strike": 610,
+        "iv": 18.92924037460978
+      },
+      "pointCount": 17,
+      "otmCalls": 9,
+      "otmPuts": 9,
+      "cost": 9.03,
+      "bearPut": [
+        {
+          "type": "Put",
+          "side": "Venta",
+          "strike": 610,
+          "qty": 1
+        },
+        {
+          "type": "Put",
+          "side": "Compra",
+          "strike": 620,
+          "qty": 1
+        }
+      ]
+    }
+  ]
+}

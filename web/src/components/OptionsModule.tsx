@@ -84,7 +84,6 @@ import {
   fk,
   makeMarket,
   ncdf,
-  priceLegs,
   resolveDefaultExerciseStyle,
 } from './options/engine';
 
@@ -2168,8 +2167,9 @@ export const OptionsModule: React.FC<{
     </section>
   );
   return (
-    <div data-chain={activeSubView === 'cadena' || undefined} className={activeSubView === 'planificacion' ? 'plan-page animate-module'
-      : activeSubView === 'spreads' || activeSubView === 'flujo' || activeSubView === 'cadena'
+    <div data-volatility={activeSubView === 'volatilidad' || undefined}
+      data-chain={activeSubView === 'cadena' || undefined} className={activeSubView === 'planificacion' ? 'plan-page animate-module'
+      : activeSubView === 'spreads' || activeSubView === 'flujo' || activeSubView === 'cadena' || activeSubView === 'volatilidad'
         ? 'options-compact animate-module' : 'space-y-5 animate-module'}>
       {/* =====================================================================
           1. HEADER DEL ACTIVO SUBYACENTE Y DATOS CLAVE
@@ -2233,7 +2233,7 @@ export const OptionsModule: React.FC<{
                     }`}
                   />
                   <span className="underline decoration-dotted underline-offset-4 text-[#D1D4DC]">
-                    {(activeSubView === 'flujo' || activeSubView === 'cadena') && liveOptions
+                    {(activeSubView === 'flujo' || activeSubView === 'cadena' || activeSubView === 'volatilidad') && liveOptions
                       ? FLOW_FEED_LABELS[liveOptions.feedStatus]
                       : activeSubView === 'spreads' && liveOptions?.feedStatus === 'EOD_CIERRE'
                       ? 'Datos de cierre'
@@ -2241,7 +2241,7 @@ export const OptionsModule: React.FC<{
                   </span>
                   <span className="font-mono-num text-[#6D7282]">{syncTimeLabel}</span>
                   <OptionsHeaderClock market={underlyingMeta.market} symbol={upperUnderlying} />
-                  {(isUsMarket || (activeSubView !== 'spreads' && activeSubView !== 'flujo' && activeSubView !== 'cadena')) && (
+                  {(isUsMarket || activeSubView === 'planificacion') && (
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
                         usOptionsFeedBadge === 'TRADIER LIVE + ORATS'
@@ -2412,7 +2412,7 @@ export const OptionsModule: React.FC<{
               )}
             </div>
 
-            <div>
+            <div hidden={activeSubView === 'volatilidad'}>
               <div className="text-[10px] font-mono-num uppercase tracking-wider text-[#787B86]">
                 IV ATM
               </div>
@@ -2574,7 +2574,7 @@ export const OptionsModule: React.FC<{
             })}
           </div>
           <span className="text-[11px] font-mono-num text-[#787B86] hidden lg:inline">
-            {Number.isFinite(headerOneSigmaAbs) && Number.isFinite(headerOneSigmaPct) && activeExpiry
+            {activeSubView === 'volatilidad' ? null : Number.isFinite(headerOneSigmaAbs) && Number.isFinite(headerOneSigmaPct) && activeExpiry
               ? `1σ hoy = $${formatSigma(headerOneSigmaAbs)} (±${fmtNum(headerOneSigmaPct, 1)}% al ${activeExpiry.label})`
               : '1σ hoy = —'}
           </span>
@@ -3016,7 +3016,11 @@ export const OptionsModule: React.FC<{
 
       {/* Volatilidad */}
       <AnimatePresence mode="wait">
-        {activeSubView === 'volatilidad' && (
+        {activeSubView === 'volatilidad' && isActiveChainCorrupt && (
+          <ChainIntegrityBanner context={canonicalUnderlyingKey} medianStrike={activeChainIntegrity.medianStrike}
+            spot={displaySpot} ratio={activeChainIntegrity.ratio} />
+        )}
+        {activeSubView === 'volatilidad' && !isActiveChainCorrupt && (
           <motion.div
             key={activeSubView}
             initial={{ opacity: 0, y: 8 }}
@@ -3047,12 +3051,18 @@ export const OptionsModule: React.FC<{
                     onSelectExpiry={handleSelectExpiry}
                     effectiveTlrPct={effectiveTlrPct}
                     liveOptions={liveOptions}
-                    activeQuantEngines={activeQuantEngines}
                     activeVolSuite={activeVolSuite}
                     usSnapshot={usSnapshot}
                     usVolSurface={usVolSurface.surface}
-                    onSendToBuilder={(builderLegs) => {
-                      loadIntoBuilder(priceLegs(labMarket, builderLegs), 1);
+                    market={isUsMarket ? 'US' : 'BYMA'}
+                    loading={isActiveExpiryLoading}
+                    surfaceStatus={usVolSurface.status}
+                    onSendToBuilder={(selection, name) => {
+                      if (!selection.length || !activeExpiry || isActiveChainCorrupt) return;
+                      offer(selection.map(({ leg, row, price }) => ({
+                        ...legFromRow(row, leg.type === 'C' ? 'Call' : 'Put', leg.side > 0 ? 'Compra' : 'Venta', leg.ratio),
+                        premium: price, expiryCode: activeExpiry.id, days: activeExpiry.daysToExpiry,
+                      })), name);
                     }}
                   />
                 </React.Suspense>

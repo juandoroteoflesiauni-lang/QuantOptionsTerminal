@@ -228,7 +228,7 @@ export default function App() {
   const [monitorPanel, setMonitorPanel] = useState<MonitorSubPanel>('acciones');
   const [optionsSubView, setOptionsSubView] = useState<OptionsSubView>('planificacion');
   const compactOptions = activePage === 'opciones' &&
-    (optionsSubView === 'spreads' || optionsSubView === 'flujo' || optionsSubView === 'cadena');
+    (optionsSubView === 'spreads' || optionsSubView === 'flujo' || optionsSubView === 'cadena' || optionsSubView === 'volatilidad');
   const planningSession = useRef<PlanningBook>({});
   const [selectedTicker, setSelectedTicker] = useState<string>('AR:GGAL');
   const [selectedOptionsUnderlying, setSelectedOptionsUnderlying] = useState<string>('GGAL');
