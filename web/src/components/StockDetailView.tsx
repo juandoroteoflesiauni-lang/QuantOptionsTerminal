@@ -3896,6 +3896,11 @@ const PanoramicPriceChart: React.FC<{
     });
   }, [timeframe]);
 
+  // Al cambiar de símbolo, temporalidad o hidratar barras nuevas, reactiva el autoescalado Y.
+  useEffect(() => {
+    chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+  }, [ticker, timeframe, bundle.barsAvailable]);
+
   useEffect(() => {
     bandsPrimitiveRef.current?.patchState({ v22Overlay: bundle.barsAvailable ? v22Overlay : null });
   }, [bundle.barsAvailable, v22Overlay]);
@@ -3928,6 +3933,7 @@ const PanoramicPriceChart: React.FC<{
     };
 
     if (transition.updateMode === 'CLEAR' || !bundle.barsAvailable || bundle.bars.length === 0) {
+      initialViewportKeyRef.current = null;
       candles.setData([]);
       emaRefs.current.forEach((series) => series.setData([]));
       vwapRef.current?.setData([]);

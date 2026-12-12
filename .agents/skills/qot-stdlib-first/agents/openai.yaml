@@ -1,0 +1,7 @@
+interface:
+  display_name: "QOT Stdlib-First Oracle"
+  short_description: "Build independent Python stdlib reference fixtures before NumPy"
+  default_prompt: "Use $qot-stdlib-first to implement the independent pure-Python reference oracle and reproducible LF fixture before vectorization."
+
+policy:
+  allow_implicit_invocation: true

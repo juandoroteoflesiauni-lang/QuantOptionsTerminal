@@ -8,9 +8,9 @@ Do NOT edit files, commit, or delegate. Inspect the uncommitted diff and touched
 Check every changed line against:
 1. Sealed holdout barrier: `trade_date <= DATE '2026-05-27'` and `effective_at_utc_s <= 1779912000` pushed down INSIDE SQL (not filtered after reading full tables/Parquet), plus runtime HoldoutBarrierBreachError guard.
 2. DuckDB opened strictly with `read_only=True`; no copied .duckdb files or NTFS junctions.
-3. Mandatory quarantines: `META` pre-`2022-06-09` excluded; `UNVERIFIED_SPLIT` (3 unsafe splits) breaks continuity; `float_snapshots` (83) and `orats_gex_opex` (47) respected.
-4. Schema & unit traps: `r_slp_30` (strike smirk) vs `skewing` (30d/2y term); `orats_wham` 365d vs `rv_5m_total`/`hv` 252d; `massive_unusual.net_directional_premium` is 100% NULL (must use call_premium vs put_premium, POST_CLOSE vs NEXT_OPEN cohorts separated); raw prices forward-split-adjusted via `price_split_factor` (prefix-causal only).
-5. File ownership & test integrity: no edits outside approved piece paths; zero modified or weakened legacy tests.
+3. Mandatory quarantines: `META` pre-`2022-06-09` excluded; `UNVERIFIED_SPLIT` (3 unsafe splits) breaks continuity with `NaN`; `float_snapshots` (83) and `orats_gex_opex` (47) respected; `orats_summaries` feed sentinels (`5` rows with `contango = 3.4028234663852886e+40`, `|val| > 1e6 -> NaN` on `contango`/`r_slp_30`/`skewing`).
+4. Schema & unit traps: `r_slp_30` (strike smirk) vs `skewing` (30d/2y term); `orats_wham` 365d vs `rv_5m_total`/`hv` 252d; `orats_cores.days_to_next_ern` is 100% constant `0` (use causal `is_pre_ern_30d_causal` from `iv_30d_dec - ex_ern_iv_30d_dec > 1e-6`); `massive_unusual.net_directional_premium` is 100% NULL (must use `call_premium` vs `put_premium`, `POST_CLOSE` vs `NEXT_OPEN` cohorts separated); raw prices forward-split-adjusted via `price_split_factor` (prefix-causal only).
+5. File ownership, serialization & test integrity: no edits outside approved piece paths; zero modified or weakened legacy tests; strict LF UTF-8 JSON/JSONL (`allow_nan=False`, zero literal `holdout_window` key in OOS reports, canonical `report_sha256`).
 6. Honesty & immutability: no masked NaNs (`|| x`, `?? 50`, silent zero fill), UTC seconds only (never ms), no input array mutation, no `.env` value reads or live probes.
 
 Output format: findings ordered by severity `[P0|P1|P2] Imperative title — path:line` + 1 concise paragraph with concrete failure path. If clean, output `No findings.` plus a 2-line residual risk summary.

@@ -9,13 +9,13 @@ Activá este skill al cerrar una pieza de investigación/core o cuando el usuari
 
 ## Estructura Obligatoria (Máximo 1 página, tono claro y directo)
 
-1. **Qué logramos en 3 líneas (sin jerga):**
-   - Explicá qué problema práctico del mercado resuelve la pieza recién cerrada y qué cambió frente a la versión anterior.
-2. **Mecanismo económico real (el "por qué funciona o por qué falló"):**
+1. **Mecanismo económico real:**
    - Conectá las fórmulas con el comportamiento real de participantes del mercado (dealers, cobertura delta/gamma, prima de riesgo de volatilidad, saltos overnight, liquidez de ADRs).
-   - Incluí **1 ejemplo numérico concreto** con números reales de nuestra corrida (sin inventar datos).
+   - Incluí un ejemplo numérico si el cierre ofrece cifras que lo respaldan.
+2. **Edge predictivo y alfa económico:**
+   - Contá por separado qué mejoró en pronóstico o calibración y qué mostró el resultado económico neto con el vehículo, costos y soporte evaluados. Si el cierre deja alguna de las dos preguntas abiertas, decilo.
 3. **Cómo se lee en el gráfico *Chart-First* de la terminal:**
-   - Explicá qué debería mirar el operador en pantalla (bandas/conos, régimen `VRP v2`, `P(touch)`, alertas de degradación/`—`) y **qué decisión práctica habilita o bloquea** (ej. cuándo NO vender prima, cómo dimensionar stop/strike).
+   - Identificá el elemento que cambia en pantalla, cómo se lee y qué decisión práctica afecta. Si el resultado quedó en investigación, indicá si el gráfico sigue igual y describí la lectura que se evaluó.
 4. **Plan de estudio de la semana (exactamente 2 conceptos clave):**
    - Para cada concepto:
      - **Nombre exacto** + 2 líneas de intuición geométrica/financiera.

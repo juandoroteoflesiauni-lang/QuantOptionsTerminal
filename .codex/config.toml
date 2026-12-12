@@ -1,0 +1,7 @@
+# Project-scoped Codex configuration for QuantOptionsTerminal (zero secrets)
+# Inherited by main sessions and read-only custom subagents in .codex/agents/*.toml
+
+[mcp_servers.qot_pit_duckdb]
+command = 'C:\Users\flesi\AppData\Local\Programs\Python\Python312\python.exe'
+args = ['C:\dev\QuantOptionsTerminal\tools\qot_pit_query.py', '--mcp']
+startup_timeout_sec = 30

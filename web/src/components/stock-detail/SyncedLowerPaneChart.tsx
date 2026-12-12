@@ -297,6 +297,10 @@ export const SyncedLowerPaneChart: React.FC<{
     });
   }, [timeframe]);
 
+  useEffect(() => {
+    chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+  }, [ticker, timeframe, mode, bundle.barsAvailable]);
+
   // Alimentar datos manteniendo índice lógico 1:1 con Chart 1 mediante whitespace items
   useEffect(() => {
     const chart = chartRef.current;

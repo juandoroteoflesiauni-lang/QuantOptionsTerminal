@@ -298,14 +298,10 @@ function attachProjection(priceToCoordinate: (price: number) => number | null) {
 }
 
 describe('v2-2 projection on PanoramicBandsPrimitive', () => {
-  it('draws both bands, all seven distinct labels and the barrier with no autoscale contribution', () => {
-    const width = 800;
-    const height = 160;
-    const { primitive, context, draw, requestUpdate } = attachProjection(price => {
-      if (price < 94) return height + 7;
-      if (price > 107) return -20;
-      return 80 - (price - 100) / 2;
-    });
+  it('draws right-margin bands, all eight in-range horizontal levels without diagonals, and zero autoscale contribution', () => {
+    const width = 900;
+    const height = 280;
+    const { primitive, context, draw, requestUpdate } = attachProjection(price => 165 - (price - 100) * 14);
     const snapshot = bundle(valid, post.forecasts);
     const overlay = buildV22ChartOverlay(snapshot, '2D');
     expect(primitive.autoscaleInfo()).toBeNull();
@@ -319,36 +315,54 @@ describe('v2-2 projection on PanoramicBandsPrimitive', () => {
     for (const [i, q] of post.forecasts[2].gauss.entries()) {
       const label = labels[i];
       if (label === undefined || q.price === null) throw new Error('Missing GAUSS reference price');
-      expect(text).toEqual(expect.arrayContaining([expect.stringContaining(`${label} $${q.price.toFixed(2)}`)]));
+      expect(text).toContain(`${label} $${q.price.toFixed(2)}`);
     }
     expect(text).toContain(`v2-2 2D +1σ BGK ${pct(post.forecasts[2].bgk)} ($104.75)`);
-    expect(text).toContain('v2-2 2D · VRP v2 · ELEVATED_VRP');
-    expect(text).toContain(`Vol. an. ${pct(post.forecasts[2].annualizedVol)} / Sigma H ${pct(post.forecasts[2].horizonSigma)}`);
+    expect(text).toContain(
+      `v2-2 2D · VRP v2 · ELEVATED_VRP · Vol ${pct(post.forecasts[2].annualizedVol)} / σ ${pct(post.forecasts[2].horizonSigma)}`,
+    );
     expect(context.setLineDash).toHaveBeenCalledWith([1, 3]);
     expect(context.setLineDash).toHaveBeenCalledWith([6, 3]);
 
-    const [outer, inner] = context.fillRect.mock.calls;
-    expect(outer?.[0]).toBeGreaterThan(width / 2);
-    expect(outer?.[1]).toBe(0);
-    expect(outer?.[3]).toBe(height);
-    expect(inner?.[1]).toBeGreaterThan(0);
-    expect(inner?.[3]).toBeLessThan(height);
-    const baselines = context.fillText.mock.calls.slice(0, 8).map(([, x, y, maxWidth]) => {
+    // Every stroked segment must be strictly horizontal (no diagonal spider-web lines).
+    expect(context.moveTo.mock.calls.length).toBe(8);
+    expect(context.lineTo.mock.calls.length).toBe(8);
+    for (let i = 0; i < context.moveTo.mock.calls.length; i += 1) {
+      const [x1, y1] = context.moveTo.mock.calls[i] ?? [];
+      const [x2, y2] = context.lineTo.mock.calls[i] ?? [];
+      expect(y1).toBe(y2);
+      expect(x1).toBeGreaterThan(width / 2);
+      expect(x2).toBeLessThan(width);
+    }
+
+    // Both probability bands sit in the slim right-margin corridor (<= 84 px wide) and never span full height.
+    const bandRects = context.fillRect.mock.calls.filter(([, , w, h]) => w >= 18 && w <= 84 && h > 17);
+    expect(bandRects).toHaveLength(2);
+    for (const [x, y, w, h] of bandRects) {
+      expect(x).toBeGreaterThan(width * 0.8);
+      expect(y).toBeGreaterThan(0);
+      expect(h).toBeLessThan(height);
+      expect(x + w).toBeLessThanOrEqual(width);
+    }
+
+    // Header pill renders first at top-right below y=24; the 8 visible level pills stack cleanly below without overlap.
+    const levelCalls = context.fillText.mock.calls.slice(1);
+    expect(levelCalls).toHaveLength(8);
+    const baselines = levelCalls.map(([, x, y, maxWidth]) => {
       expect(x).toBeGreaterThan(width / 2);
       expect(x + maxWidth).toBeLessThanOrEqual(width);
       return y;
     });
-    expect(baselines).toHaveLength(8);
     for (const [i, y] of baselines.entries()) {
-      expect(y).toBeGreaterThanOrEqual(44);
+      expect(y).toBeGreaterThanOrEqual(54);
       expect(y).toBeLessThan(height);
-      if (i > 0) expect(y - (baselines[i - 1] ?? NaN)).toBeGreaterThanOrEqual(14);
+      if (i > 0) expect(y - (baselines[i - 1] ?? NaN)).toBeGreaterThanOrEqual(15);
     }
 
     primitive.patchState({ v22Overlay: buildV22ChartOverlay(snapshot, '5D') });
     context.fillText.mockClear();
-    draw();
-    expect(context.fillText.mock.calls.some(([text]) => text.startsWith('v2-2 5D +1σ BGK'))).toBe(true);
+    draw(width, height);
+    expect(context.fillText.mock.calls.some(([label]) => label.startsWith('v2-2 5D ·'))).toBe(true);
     expect(primitive.autoscaleInfo()).toBeNull();
     primitive.patchState({ v22Overlay: null });
     expect(primitive.paneViews()).toHaveLength(0);
@@ -356,15 +370,58 @@ describe('v2-2 projection on PanoramicBandsPrimitive', () => {
     expect(requestUpdate).toHaveBeenCalledTimes(3);
   });
 
+  it('avoids full-height curtains and diagonal lines on tight intraday zooms, collapsing off-screen levels into ↑/↓ chips', () => {
+    const width = 340;
+    const height = 220;
+    const { primitive, context, draw } = attachProjection(price => {
+      if (price < 98.5) return height + 40;
+      if (price > 101.5) return -35;
+      return 110 - (price - 100) * 30;
+    });
+    const snapshot = bundle(valid, post.forecasts);
+    primitive.patchState({ v22Overlay: buildV22ChartOverlay(snapshot, '2D') });
+    draw(width, height);
+
+    // No wide full-height curtain rectangle over candles (only <= 4px vertical range spine may span full height).
+    const fullHeightWideCurtains = context.fillRect.mock.calls.filter(([, y, w, h]) => y === 0 && h === height && w > 4);
+    expect(fullHeightWideCurtains).toHaveLength(0);
+
+    // Only in-view levels draw strictly horizontal guide rays inside the compact right lane (leaving left >60% open).
+    expect(context.moveTo.mock.calls.length).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < context.moveTo.mock.calls.length; i += 1) {
+      const [x1, y1] = context.moveTo.mock.calls[i] ?? [];
+      const [x2, y2] = context.lineTo.mock.calls[i] ?? [];
+      expect(y1).toBe(y2);
+      expect(y1).toBeGreaterThanOrEqual(0);
+      expect(y1).toBeLessThanOrEqual(height);
+      expect(x1).toBeGreaterThan(width * 0.6);
+      expect(x2).toBeLessThanOrEqual(width);
+    }
+
+    // Off-screen levels above and below collapse to at most one compact ↑ chip and one ↓ chip, while p50 remains visible.
+    const text = context.fillText.mock.calls.map(([label]) => label);
+    expect(text.filter(label => label.startsWith('↑ '))).toHaveLength(1);
+    expect(text.filter(label => label.startsWith('↓ '))).toHaveLength(1);
+    expect(text.some(label => label.startsWith('↑ ') && label.includes('$104.75'))).toBe(true);
+    expect(text.some(label => label.startsWith('p50 $'))).toBe(true);
+    expect(text.filter(label => /^p(?:05|10|25|75|90|95) \$/.test(label))).toHaveLength(0);
+    for (const [, x, y, maxWidth] of context.fillText.mock.calls) {
+      expect(x).toBeGreaterThanOrEqual(6);
+      expect(x + maxWidth).toBeLessThanOrEqual(width);
+      expect(y).toBeGreaterThanOrEqual(24);
+      expect(y).toBeLessThan(height);
+    }
+  });
+
   it('skips nonfinite coordinates and keeps a valid barrier with an honest missing probability', () => {
-    const { primitive, context, draw } = attachProjection(price => price < 99 ? NaN : 72);
+    const { primitive, context, draw } = attachProjection(price => price < 99 ? NaN : 96);
     const snapshot = bundle(valid, post.forecasts);
     const h2 = { ...snapshot.h2, bgk_zero_eod_p_touch: NaN };
     primitive.patchState({ v22Overlay: buildV22ChartOverlay({ ...snapshot, h2 }, '2D') });
-    draw();
+    draw(900, 240);
     const text = context.fillText.mock.calls.map(([label]) => label);
     expect(text).toContain('v2-2 2D +1σ BGK — ($104.75)');
-    expect(text.some(label => label.startsWith('p05 '))).toBe(false);
+    expect(text.some(label => label.includes('p05'))).toBe(false);
     expect(text.join(' ')).not.toMatch(/\b(?:NaN|Infinity)\b/);
     for (const args of [...context.fillRect.mock.calls, ...context.moveTo.mock.calls, ...context.lineTo.mock.calls]) {
       expect(args.every(Number.isFinite)).toBe(true);
