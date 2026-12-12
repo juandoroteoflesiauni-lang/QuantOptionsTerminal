@@ -287,7 +287,7 @@ export const HomeDashboard: React.FC<{
       </div>
 
       {/* Panel de Acciones Expandido a Ancho Completo (Panel Líder + Resto del Panel) */}
-      <div className="rounded-[10px] bg-[#131722] border border-[#232733] p-5 space-y-5">
+      <div className="qot-module-panel rounded-[10px] bg-[#131722] border border-[#232733] p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <h3 className="text-[15px] font-bold text-[#FFFFFF] tracking-tight">

@@ -63,13 +63,29 @@ export function computeClippedBandLabelY(
 }
 
 const V22_LEVEL_STYLE = {
-  p05: { alpha: 0.8, dash: [] },
-  p10: { alpha: 0.55, dash: [4, 4] },
-  p25: { alpha: 0.7, dash: [] },
-  p50: { alpha: 0.9, dash: [1, 3] },
-  p75: { alpha: 0.7, dash: [] },
-  p90: { alpha: 0.55, dash: [4, 4] },
-  p95: { alpha: 0.8, dash: [] },
+  p05: { alpha: 0.62, dash: [] },
+  p10: { alpha: 0.42, dash: [4, 4] },
+  p25: { alpha: 0.56, dash: [] },
+  p50: { alpha: 0.78, dash: [1, 3] },
+  p75: { alpha: 0.56, dash: [] },
+  p90: { alpha: 0.42, dash: [4, 4] },
+  p95: { alpha: 0.62, dash: [] },
+};
+
+const V22_BAND_STYLE = [
+  { low: 'p05', high: 'p95', fillAlpha: 0.045, spineAlpha: 0.28, spineWidth: 2 },
+  { low: 'p25', high: 'p75', fillAlpha: 0.085, spineAlpha: 0.45, spineWidth: 4 },
+] as const;
+
+const V22_LABEL_PRIORITY: Readonly<Record<string, number>> = {
+  BGK: 0,
+  p50: 1,
+  p25: 2,
+  p75: 3,
+  p05: 4,
+  p95: 5,
+  p10: 6,
+  p90: 7,
 };
 
 function drawV22Projection(
@@ -89,8 +105,11 @@ function drawV22Projection(
       if (price === null) return [];
       const y = project(price);
       return y === null ? [] : [{
+        kind: 'quantile' as const,
         label,
+        price,
         text: `${label} $${price.toFixed(2)}`,
+        shortText: `${label} $${price.toFixed(2)}`,
         y,
         color: overlay.regimeColor,
         lineWidth: 1,
@@ -101,89 +120,259 @@ function drawV22Projection(
     const barrierPrice = overlay.barrierPrice;
     const barrierY = project(barrierPrice);
     const barrier = barrierPrice !== null && barrierY !== null ? {
+      kind: 'barrier' as const,
+      label: 'BGK',
+      price: barrierPrice,
       text: `v2-2 ${overlay.horizon}D +1σ BGK ${pct(overlay.pTouch)} ($${barrierPrice.toFixed(2)})`,
+      shortText: `+1σ BGK ${pct(overlay.pTouch)} ($${barrierPrice.toFixed(2)})`,
       y: barrierY,
       color: '#FDE68A',
-      lineWidth: 2,
-      alpha: 1,
+      lineWidth: 1.5,
+      alpha: 0.92,
       dash: [6, 3],
     } : null;
     const levels = barrier === null ? quantiles : [barrier, ...quantiles];
     if (levels.length === 0) return;
 
-    const right = width - 6;
-    const left = Math.max(6, right - Math.min(380, Math.max(280, width * 0.38)));
-    const boxWidth = right - left;
-    const lineEnd = left + boxWidth * 0.36;
-    const labelX = lineEnd + 6;
+    const right = width - 4;
+    const ribbonWidth = Math.min(84, Math.max(18, Math.round(width * 0.11)));
+    const ribbonLeft = Math.max(4, right - ribbonWidth);
+    const rawGuideWidth = Math.min(
+      240,
+      Math.max(76, Math.round(width * (width < 520 ? 0.34 : 0.28))),
+    );
+    const guideWidth = Math.min(rawGuideWidth, Math.max(32, right - 6));
+    const zoneLeft = Math.max(6, right - guideWidth);
     const clipY = (y: number) => Math.max(0, Math.min(height, y));
 
     context.save();
+    context.font = "10px 'Geist Mono', ui-monospace, SFMono-Regular, monospace";
+
+    const fitText = (candidates: readonly string[], maxTextWidth: number): string => {
+      for (const candidate of candidates) {
+        if (context.measureText(candidate).width <= maxTextWidth) return candidate;
+      }
+      return candidates[candidates.length - 1] ?? '';
+    };
+
+    const drawPill = (
+      x: number,
+      top: number,
+      pillWidth: number,
+      pillHeight: number,
+      accentColor: string,
+      text: string,
+      textColor: string,
+      textMaxWidth: number,
+    ): void => {
+      if (pillWidth <= 6 || textMaxWidth <= 0) return;
+      context.globalAlpha = 0.88;
+      context.fillStyle = '#0B0E17';
+      context.fillRect(x, top, pillWidth, pillHeight);
+      context.globalAlpha = 0.22;
+      context.fillStyle = '#94A3B8';
+      context.fillRect(x, top, pillWidth, 1);
+      context.fillRect(x, top + pillHeight - 1, pillWidth, 1);
+      context.globalAlpha = 0.95;
+      context.fillStyle = accentColor;
+      context.fillRect(x, top, 2, pillHeight);
+      context.globalAlpha = 1;
+      context.fillStyle = textColor;
+      context.fillText(text, x + 6, top + pillHeight - 4, textMaxWidth);
+    };
+
+    // 1. Banda de probabilidad esbelta en el margen derecho + riel vertical (sin cortina completa al hacer zoom).
     context.fillStyle = overlay.regimeColor;
-    for (const [low, high, alpha] of [['p05', 'p95', 0.09], ['p25', 'p75', 0.16]] as const) {
-      const lowY = quantiles.find(point => point.label === low)?.y;
-      const highY = quantiles.find(point => point.label === high)?.y;
+    for (const spec of V22_BAND_STYLE) {
+      const lowY = quantiles.find(point => point.label === spec.low)?.y;
+      const highY = quantiles.find(point => point.label === spec.high)?.y;
       if (lowY === undefined || highY === undefined) continue;
-      const top = clipY(Math.min(lowY, highY));
-      const bottom = clipY(Math.max(lowY, highY));
+      const rawTop = Math.min(lowY, highY);
+      const rawBottom = Math.max(lowY, highY);
+      const top = clipY(rawTop);
+      const bottom = clipY(rawBottom);
       if (bottom <= top) continue;
-      context.globalAlpha = alpha;
-      context.fillRect(left, top, boxWidth, bottom - top);
+      const fullySpansViewport = rawTop < 0 && rawBottom > height;
+      if (!fullySpansViewport) {
+        context.globalAlpha = spec.fillAlpha;
+        context.fillRect(ribbonLeft, top, ribbonWidth, bottom - top);
+      }
+      context.globalAlpha = spec.spineAlpha;
+      context.fillRect(right - spec.spineWidth, top, spec.spineWidth, bottom - top);
     }
 
-    const firstBaseline = 44;
-    const lastBaseline = height - 4;
-    const spacing = 14;
-    const capacity = Math.max(0, Math.floor((lastBaseline - firstBaseline) / spacing) + 1);
-    const labels = levels.slice(0, capacity).sort((a, b) => a.y - b.y);
-    const labelBaselines = new Map<(typeof levels)[number], number>();
-    let minBaseline = firstBaseline;
-    labels.forEach((level, index) => {
-      const maxBaseline = lastBaseline - (labels.length - index - 1) * spacing;
-      const baseline = Math.min(maxBaseline, Math.max(minBaseline, level.y + 3));
-      labelBaselines.set(level, baseline);
-      minBaseline = baseline + spacing;
-    });
-
+    // 2. Separar estrictamente niveles visibles de niveles fuera de pantalla (cero conectores diagonales).
+    const aboveLevels: (typeof levels)[number][] = [];
+    const belowLevels: (typeof levels)[number][] = [];
+    const visibleLevels: (typeof levels)[number][] = [];
     for (const level of levels) {
-      const baseline = labelBaselines.get(level);
-      const y = clipY(level.y);
-      const visible = y === level.y;
+      if (level.y < 0) aboveLevels.push(level);
+      else if (level.y > height) belowLevels.push(level);
+      else visibleLevels.push(level);
+    }
+
+    const lineRight = Math.max(zoneLeft, right - 4);
+    for (const level of visibleLevels) {
       context.globalAlpha = level.alpha;
       context.strokeStyle = level.color;
       context.lineWidth = level.lineWidth;
       context.setLineDash(level.dash);
       context.beginPath();
-      if (visible) {
-        context.moveTo(left, y);
-        context.lineTo(right, y);
-      }
-      if (baseline !== undefined) {
-        context.moveTo(lineEnd, y);
-        context.lineTo(labelX - 2, baseline - 3);
-      }
+      context.moveTo(zoneLeft, level.y);
+      context.lineTo(lineRight, level.y);
       context.stroke();
     }
 
-    context.globalAlpha = 1;
-    context.font = "10px 'Geist Mono', ui-monospace, SFMono-Regular, monospace";
-    for (const [level, baseline] of labelBaselines) {
-      const direction = level.y < 0 ? ' ↑' : level.y > height ? ' ↓' : '';
-      const text = level.text + direction;
-      const maxWidth = right - labelX;
-      if (maxWidth <= 0) continue;
-      context.fillStyle = '#10131E';
-      context.fillRect(labelX - 2, baseline - 10, Math.min(maxWidth, context.measureText(text).width) + 4, 13);
-      context.fillStyle = level.color;
-      context.fillText(text, labelX, baseline, maxWidth);
+    // 3. Cabecera compacta de una línea debajo de la fila superior (evita colisión con CALL WALL / AVWAP parcial).
+    const headerTop = height >= 110 ? 24 : 4;
+    const headerHeight = 17;
+    const maxHeaderWidth = Math.max(40, Math.min(370, width - 16));
+    const headerText = fitText(
+      [
+        `v2-2 ${overlay.horizon}D · VRP v2 · ${overlay.regime} · Vol ${pct(overlay.annualizedVol)} / σ ${pct(overlay.horizonSigma)}`,
+        `v2-2 ${overlay.horizon}D · ${overlay.regime} · σ ${pct(overlay.horizonSigma)} (${pct(overlay.annualizedVol)})`,
+        `v2-2 ${overlay.horizon}D · σ ${pct(overlay.horizonSigma)}`,
+      ],
+      Math.max(24, maxHeaderWidth - 12),
+    );
+    const headerTextW = Math.min(maxHeaderWidth - 12, context.measureText(headerText).width);
+    const headerBoxW = Math.min(maxHeaderWidth, Math.ceil(headerTextW) + 12);
+    const headerX = Math.max(6, right - 6 - headerBoxW);
+    drawPill(
+      headerX,
+      headerTop,
+      headerBoxW,
+      headerHeight,
+      overlay.regimeColor,
+      headerText,
+      '#E2E8F0',
+      Math.max(1, headerBoxW - 10),
+    );
+
+    // 4. Como máximo 1 chip resumen arriba (↑) y 1 abajo (↓) para niveles fuera del viewport.
+    const buildOffscreenSummary = (
+      group: readonly (typeof levels)[number][],
+      arrow: '↑' | '↓',
+      maxTextW: number,
+    ): { text: string; accent: string } | null => {
+      if (group.length === 0) return null;
+      const groupBarrier = group.find(item => item.kind === 'barrier') ?? null;
+      const groupQuantiles = group
+        .filter(item => item.kind === 'quantile')
+        .sort((a, b) => a.price - b.price);
+      const firstQ = groupQuantiles[0] ?? null;
+      const lastQ = groupQuantiles[groupQuantiles.length - 1] ?? null;
+      const quantPart =
+        firstQ === null
+          ? null
+          : groupQuantiles.length === 1 || lastQ === null
+            ? `${firstQ.label} $${firstQ.price.toFixed(2)}`
+            : `${firstQ.label}–${lastQ.label} $${firstQ.price.toFixed(2)}–$${lastQ.price.toFixed(2)}`;
+      const candidates: string[] = [];
+      if (groupBarrier !== null && quantPart !== null) {
+        candidates.push(
+          `${arrow} +1σ BGK ${pct(overlay.pTouch)} ($${groupBarrier.price.toFixed(2)}) · ${quantPart}`,
+          `${arrow} +1σ $${groupBarrier.price.toFixed(2)} · ${quantPart}`,
+          `${arrow} +1σ $${groupBarrier.price.toFixed(2)} · +${groupQuantiles.length}`,
+        );
+      } else if (groupBarrier !== null) {
+        candidates.push(
+          `${arrow} +1σ BGK ${pct(overlay.pTouch)} ($${groupBarrier.price.toFixed(2)})`,
+          `${arrow} +1σ $${groupBarrier.price.toFixed(2)}`,
+        );
+      } else if (quantPart !== null) {
+        candidates.push(
+          `${arrow} ${quantPart}`,
+          `${arrow} ${groupQuantiles.length} niveles`,
+        );
+      }
+      if (candidates.length === 0) return null;
+      return {
+        text: fitText(candidates, maxTextW),
+        accent: groupBarrier !== null ? '#FDE68A' : overlay.regimeColor,
+      };
+    };
+
+    const chipHeight = 15;
+    const maxChipWidth = Math.max(40, Math.min(340, width - 16));
+    const aboveSummary = buildOffscreenSummary(aboveLevels, '↑', Math.max(24, maxChipWidth - 12));
+    const aboveChipTop = headerTop + headerHeight + 3;
+    const drawAboveChip = aboveSummary !== null && aboveChipTop + chipHeight <= height - 4;
+    if (drawAboveChip) {
+      const chipTextW = Math.min(maxChipWidth - 12, context.measureText(aboveSummary.text).width);
+      const chipW = Math.min(maxChipWidth, Math.ceil(chipTextW) + 12);
+      const chipX = Math.max(6, right - 6 - chipW);
+      drawPill(
+        chipX,
+        aboveChipTop,
+        chipW,
+        chipHeight,
+        aboveSummary.accent,
+        aboveSummary.text,
+        aboveSummary.accent,
+        Math.max(1, chipW - 10),
+      );
     }
 
-    context.fillStyle = '#10131E';
-    context.fillRect(left, 3, boxWidth, 29);
-    context.fillStyle = overlay.regimeColor;
-    context.fillText(`v2-2 ${overlay.horizon}D · VRP v2 · ${overlay.regime}`, left + 4, 14, boxWidth - 8);
-    context.fillStyle = '#CBD5E1';
-    context.fillText(`Vol. an. ${pct(overlay.annualizedVol)} / Sigma H ${pct(overlay.horizonSigma)}`, left + 4, 27, boxWidth - 8);
+    const belowSummary = buildOffscreenSummary(belowLevels, '↓', Math.max(24, maxChipWidth - 12));
+    const belowChipTop = height - chipHeight - 4;
+    const drawBelowChip =
+      belowSummary !== null &&
+      belowChipTop >= (drawAboveChip ? aboveChipTop + chipHeight + 3 : headerTop + headerHeight + 3);
+    if (drawBelowChip) {
+      const chipTextW = Math.min(maxChipWidth - 12, context.measureText(belowSummary.text).width);
+      const chipW = Math.min(maxChipWidth, Math.ceil(chipTextW) + 12);
+      const chipX = Math.max(6, right - 6 - chipW);
+      drawPill(
+        chipX,
+        belowChipTop,
+        chipW,
+        chipHeight,
+        belowSummary.accent,
+        belowSummary.text,
+        belowSummary.accent,
+        Math.max(1, chipW - 10),
+      );
+    }
+
+    // 5. Etiquetas limpias solo para niveles visibles, apiladas sin solapamiento dentro del corredor.
+    const pillHeight = 14;
+    const spacing = 15;
+    const firstBaseline = (drawAboveChip ? aboveChipTop + chipHeight : headerTop + headerHeight) + 13;
+    const lastBaseline = drawBelowChip ? belowChipTop - 6 : height - 6;
+    const capacity = lastBaseline >= firstBaseline
+      ? Math.floor((lastBaseline - firstBaseline) / spacing) + 1
+      : 0;
+    const selectedVisible = [...visibleLevels]
+      .sort((a, b) => (V22_LABEL_PRIORITY[a.label] ?? 99) - (V22_LABEL_PRIORITY[b.label] ?? 99))
+      .slice(0, capacity)
+      .sort((a, b) => a.y - b.y);
+
+    let minBaseline = firstBaseline;
+    selectedVisible.forEach((level, index) => {
+      const maxBaseline = lastBaseline - (selectedVisible.length - index - 1) * spacing;
+      const baseline = Math.min(maxBaseline, Math.max(minBaseline, level.y + 3));
+      minBaseline = baseline + spacing;
+      const maxPillWidth = Math.max(40, right - 6 - zoneLeft);
+      const labelText = fitText(
+        level.kind === 'barrier' ? [level.text, level.shortText] : [level.text],
+        Math.max(24, maxPillWidth - 10),
+      );
+      const textW = Math.min(maxPillWidth - 10, context.measureText(labelText).width);
+      const pillW = Math.min(maxPillWidth, Math.ceil(textW) + 10);
+      const pillX = Math.max(6, Math.min(zoneLeft, right - 6 - pillW));
+      drawPill(
+        pillX,
+        baseline - 10,
+        pillW,
+        pillHeight,
+        level.color,
+        labelText,
+        level.color,
+        Math.max(1, pillW - 10),
+      );
+    });
+
     context.restore();
   });
 }
@@ -302,7 +491,11 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       return this.cachedViews;
     }
 
-    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${String(v22Overlay !== null)}`;
+    const v22Sig =
+      v22Overlay === null
+        ? 'none'
+        : `${String(v22Overlay.horizon)}|${v22Overlay.regime}|${v22Overlay.status}|${String(v22Overlay.barrierPrice)}|${String(v22Overlay.pTouch)}|${String(v22Overlay.annualizedVol)}|${String(v22Overlay.horizonSigma)}|${v22Overlay.quantiles.map(q => String(q.price)).join(',')}`;
+    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${v22Sig}`;
     if (this.cachedViews.length === 1 && this.cachedSignature === sig) {
       return this.cachedViews;
     }

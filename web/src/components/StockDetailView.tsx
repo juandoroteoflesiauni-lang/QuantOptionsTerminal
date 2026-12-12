@@ -1,3 +1,5 @@
+import { Maximize, Minimize } from 'lucide-react';
+import { connectChartTheme } from './stock-detail/terminalChartTheme';
 import { resolveMaPresetForTimeframe, overrideMaPreset, serializeMovingAverages, type MaPreset } from '../../../src/core/movingAverages';
 import { createMaChartRuntime, type MaChartRuntime } from './stock-detail/movingAverageRuntime';
 import { PanoramicBandsPrimitive } from './stock-detail/PanoramicBandsPrimitive';
@@ -27,7 +29,6 @@ import { calendarDteEt } from '../../../src/core/options/zeroDteFixes';
 import type { LogicalRange } from 'lightweight-charts';
 import {
   CandlestickSeries,
-  ColorType,
   CrosshairMode,
   LineSeries,
   LineStyle,
@@ -520,6 +521,7 @@ export const StockDetailView: React.FC<{
   onSelectTicker: (t: string) => void;
   onGoToOptions: (t: string) => void;
   onBackToMonitor: () => void;
+  onShowNavigation?: () => void;
   onOpenOrderTicket: (preset: {
     ticker: string;
     side: 'Compra' | 'Venta';
@@ -532,6 +534,7 @@ export const StockDetailView: React.FC<{
   onSelectTicker,
   onGoToOptions,
   onBackToMonitor,
+  onShowNavigation,
   onOpenOrderTicket,
 }) => {
   const tickerRaw = ticker.trim().toUpperCase() || 'GGAL';
@@ -2044,9 +2047,20 @@ export const StockDetailView: React.FC<{
   const rawLocalSymbol = tickerRaw.replace(/^(?:AR|US):/, '');
   const dualAdr = dualAdrSymbol(rawLocalSymbol);
   const canToggleAdrMode = dualAdr !== null;
-  const [chartFirst, setChartFirst] = useState<ChartFirstWorkspaceState>(() =>
-    createDefaultChartFirstState(),
-  );
+  const [chartFirst, setChartFirst] = useState<ChartFirstWorkspaceState>(() => {
+    const initial = createDefaultChartFirstState();
+    return { ...initial, hudCollapsed: typeof window !== 'undefined' && window.matchMedia('(max-width: 699px)').matches };
+  });
+  const [deckOpen, setDeckOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === workspaceRef.current);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+  const [deckSize, setDeckSize] = useState(1);
   const topbarDropdownsRef = useRef<HTMLDivElement | null>(null);
   const rightDockShellRef = useRef<HTMLDivElement | null>(null);
   const hudPillsRef = useRef<HTMLDivElement | null>(null);
@@ -2175,6 +2189,7 @@ export const StockDetailView: React.FC<{
     const onChartFirstKeyDown = (event: KeyboardEvent): void => {
       if (selectorOpen) return;
       const target = event.target as HTMLElement | null;
+      if (target?.closest('.qot-feeds-dialog')) return;
       const tag = target?.tagName;
       const isEditableTarget =
         tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable === true;
@@ -2184,15 +2199,22 @@ export const StockDetailView: React.FC<{
         ctrlKey: event.ctrlKey,
         metaKey: event.metaKey,
         altKey: event.altKey,
-        isEditableTarget,
+        isEditableTarget: isEditableTarget && !(
+          event.key === 'Escape' && target?.closest('.qot-execution-deck, .qot-context, .qot-floating-indicators')
+        ),
       });
       if (action === null) return;
       event.preventDefault();
       if (action.kind === 'ESCAPE') {
-        setChartFirst((prev) => closeChartFirstTransientOverlays(prev));
+        setChartFirst((prev) => ({
+          ...closeChartFirstTransientOverlays(prev), dockOpen: false, subPaneOpen: false,
+        }));
+        setDeckOpen(false);
       } else if (action.kind === 'PRESET') {
         setChartFirst((prev) => applyChartFirstPreset(prev, action.preset));
+        setDeckOpen(action.preset === 'exec');
       } else if (action.kind === 'TOGGLE_SUBPANE') {
+        setDeckOpen(false);
         setChartFirst((prev) => ({ ...prev, subPaneOpen: !prev.subPaneOpen }));
       } else if (action.kind === 'TOGGLE_DOCK_TAB') {
         setChartFirst((prev) => toggleChartFirstDockTab(prev, action.tab));
@@ -2253,43 +2275,86 @@ export const StockDetailView: React.FC<{
   );
 
   const dockTabTitleMap: Readonly<Record<ChartFirstDockTab, string>> = {
-    ticket: 'Ticket & Puntas L1',
+    ticket: 'Puntas y control previo',
     dr7: 'Confluencia DR-7',
     instit: 'Institucional & GEX',
     dr1: 'Volatilidad DR-1',
   };
 
-  return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#090B12] text-[#F0F2FA]">
-      {/* 1) TOPBAR COMPACTA CHART-FIRST (44px) */}
-      <header className="relative z-30 flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-[#222940] bg-[#10131E] px-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={onBackToMonitor}
-            title="Volver al Monitor"
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-[#222940] bg-[#151928] px-2 text-[11px] font-semibold text-[#9CA3AF] transition-colors hover:border-[#343F63] hover:text-white cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Monitor</span>
-          </button>
+  const snapshotFeed = isArMarket ? stockDetail?.feedStatus : usSnap?.feedMode;
+  const snapshotAsOf = isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec;
+  const snapshotTime = snapshotAsOf != null && Number.isSafeInteger(snapshotAsOf) && snapshotAsOf > 0 && snapshotAsOf <= 4_102_444_800
+    ? new Date(snapshotAsOf * 1_000).toISOString().slice(11, 19) + ' UTC' : '—';
+  const netGamma = isArMarket ? arOptions?.exposureSummary?.netGex : usSnap?.exposureSummary?.netGex;
+  const gamma = netGamma != null && Number.isFinite(netGamma)
+    ? netGamma > 0 ? 'Gamma+' : netGamma < 0 ? 'Gamma−' : 'Neutro' : '—';
+  const vrpRegime = activeDr1Snapshot?.vrpDual.spreadRegime;
+  const ivRvRegime = vrpRegime === 'RICH_IV' ? 'Elevado' : vrpRegime === 'FAIR_IV' ? 'Neutro'
+    : vrpRegime === 'CHEAP_IV' ? 'Comprimido' : '—';
+  const guardrail = isArMarket ? stockDetail?.preTradeGuardrail : null;
+  const riskStatus = guardrail?.overallStatus;
+  const riskLabel = riskStatus === 'BLOCKED' ? 'Límite' : riskStatus === 'CAUTION' ? 'Cautela'
+    : riskStatus === 'CLEAR' ? 'Dentro de límites' : '—';
+  const feedLabel = snapshotFeed === 'EOD_CIERRE' ? 'Cierre EOD' : snapshotFeed === 'DIFERIDO_20M' ? 'Diferido'
+    : snapshotFeed === 'PARTIAL' ? 'Parcial' : snapshotFeed === 'LIVE' ? 'En vivo' : '—';
 
+  return (
+    <div ref={workspaceRef} className="qot-workspace qot-terminal relative flex h-full min-h-0 w-full flex-col overflow-hidden">
+      <section aria-label="Gráfico de precios" className="qot-chart-plot">
+        <PanoramicPriceChart
+          ticker={currentStockKey}
+          market={contextInfo.market}
+          providerSymbol={cleanTicker}
+          bundle={chartBundle}
+          maPreset={maPreset}
+          timeframe={effectiveChartTimeframe}
+          overlays={overlays}
+          showAvwapBands={showAvwapBands}
+          sessionLevelsEnabled={sessionLevelsEnabled}
+          openingRange={openingRange}
+          proximityMode={proximityMode}
+          dailyAtr14={isArMarket ? stockDetail?.institutionalEngines?.atr14 : usSnap?.terminalEngines?.atr14d}
+          dailyAtrAsOf={isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec}
+          autoAnchorEnabled={autoAnchorEnabled}
+          currencySymbol={contextInfo.currencySymbol}
+          keyLevels={keyLevels}
+          vpHorizon={vpHorizon}
+          showVpNodes={showVpNodes}
+          v22Overlay={v22Overlay}
+          intradayTriggersEnabled={intradayTriggersEnabled}
+          vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
+          highlightedLevel={highlightedLevel}
+          isQuantAvwapMode={isQuantAvwapMode}
+          quantAvwapCurves={quantAvwapCurves}
+          quantFocusedAnchorId={institutionalAvwapVm.focusedBands.focusedAnchorId}
+          quantBandsVisible={institutionalAvwapVm.focusedBands.visible}
+          quantCurveEnabled={quantCurveEnabled}
+          institutionalAvwapPriceLines={quantInstitutionalPriceLines}
+          onAnchorCandleClick={handleAnchorCandleClick}
+          onLogicalRangeSync={handleMainRangeSync}
+          onCrosshairTimeSync={handleMainCrosshairSync}
+          externalLogicalRangeRef={mainLogicalRef}
+          externalCrosshairTimeRef={mainCrosshairRef}
+          getLogicalRangeRef={getMainLogicalRangeRef}
+        />
+      </section>
+      <header aria-label="Estado del instrumento" className="qot-summary relative z-30">
           {/* Asset Badge + Precio en vivo */}
-          <div className="flex shrink-0 items-center gap-2 border-r border-[#222940] pr-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setSelectorOpen(true)}
-              title={`${contextInfo.name} · Selector unificado (Ctrl+K o /)`}
-              className="group flex items-center gap-1.5 rounded-[6px] border border-transparent px-1.5 py-0.5 transition-colors hover:border-[#303957] hover:bg-[#151928] cursor-pointer"
+              aria-label="Cambiar símbolo" title={`${contextInfo.name} · Selector unificado (Ctrl+K o /)`}
+              className="qot-control"
             >
               <CompanyLogo ticker={cleanTicker} name={contextInfo.name} size="sm" />
-              <span className="font-mono-num text-[13px] font-extrabold tracking-tight text-white">
+              <span className="qot-summary-symbol font-mono-num">
                 {cleanTicker}
               </span>
-              <span className="hidden md:inline rounded border border-[#222940] bg-[#151928] px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#9CA3AF]">
+              <span className="qot-status">
                 {currentBadge}
               </span>
-              <Keyboard className="h-3 w-3 text-[#6D7282] transition-colors group-hover:text-[#8B7CF6]" />
+              <Keyboard className="h-3 w-3 text-[var(--qot-muted)] transition-colors group-hover:text-[var(--qot-accent)]" />
             </button>
             {canToggleAdrMode && (
               <button
@@ -2307,7 +2372,8 @@ export const StockDetailView: React.FC<{
             )}
             <div className="flex items-baseline gap-1.5 font-mono-num tabular-nums">
               <span
-                className="rounded px-1 text-[13px] font-bold text-white"
+                className="qot-summary-price rounded px-1"
+                data-available={Number.isFinite(contextInfo.spot)}
                 style={{
                   backgroundColor:
                     liveHeaderFlash === null
@@ -2317,13 +2383,13 @@ export const StockDetailView: React.FC<{
                         : 'rgba(239,68,68,0.18)',
                 }}
               >
-                {Number.isFinite(contextInfo.spot) ? fmtNum(contextInfo.spot, 2) : '—'}
+                {Number.isFinite(contextInfo.spot) ? `${contextInfo.currencySymbol} ${fmtNum(contextInfo.spot, 2)}` : '—'}
               </span>
               <span
                 className={`text-[11px] font-semibold ${
-                  contextInfo.changePct != null && contextInfo.changePct >= 0
-                    ? 'text-[#00D285]'
-                    : 'text-[#FF4D6A]'
+                  contextInfo.changePct === null ? 'qot-value-missing'
+                    : contextInfo.changePct > 0 ? 'qot-price-up'
+                      : contextInfo.changePct < 0 ? 'qot-price-down' : ''
                 }`}
               >
                 {contextInfo.changePct != null
@@ -2338,18 +2404,34 @@ export const StockDetailView: React.FC<{
             </div>
           </div>
 
+
+        <span className="qot-status">Régimen <strong className={gamma === '—' ? 'qot-value-missing' : gamma === 'Gamma+' ? 'qot-value-gamma-pos' : gamma === 'Gamma−' ? 'qot-value-gamma-neg' : undefined}>{gamma}</strong></span>
+        <span className="qot-status">IV–RV <strong className={ivRvRegime === '—' ? 'qot-value-missing' : vrpRegime === 'RICH_IV' ? 'qot-value-vrp-elevated' : vrpRegime === 'CHEAP_IV' ? 'qot-value-vrp-compressed' : undefined}>{ivRvRegime}</strong></span>
+        <span className="qot-status" title={guardrail?.reasonCodes.join(', ')}>Riesgo <strong className={riskLabel === '—' ? 'qot-value-missing' : riskStatus === 'BLOCKED' ? 'qot-value-risk' : riskStatus === 'CAUTION' ? 'qot-value-alert' : undefined}>{riskLabel}</strong></span>
+        <span className="qot-status">Datos <strong className={feedLabel === '—' ? 'qot-value-missing' : snapshotFeed !== 'LIVE' ? 'qot-value-alert' : undefined}>{feedLabel}</strong></span>
+        <span className="qot-status">Snapshot <strong data-numeric>{snapshotTime}</strong></span>
+      </header>
+      <div role="group" aria-label="Controles del gráfico" className="qot-toolbar relative z-30">
+        <div className="qot-toolbar-group">
+          <button
+            type="button"
+            onClick={onBackToMonitor}
+            title="Volver al Monitor" aria-label="Volver al Monitor"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-[var(--qot-line)] bg-[var(--qot-raised)] px-2 text-[11px] font-semibold text-[var(--qot-muted)] transition-colors hover:border-[#343F63] hover:text-[var(--qot-fg)] cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Monitor</span>
+          </button>
+
           {/* Selector de Temporalidades */}
-          <div className="flex shrink-0 items-center gap-0.5 border-r border-[#222940] pr-2">
+          <div className="qot-toolbar-group qot-timeframes" role="group" aria-label="Temporalidad">
             {CHART_TIMEFRAMES.map((tf) => (
               <button
                 key={tf.id}
                 type="button"
                 onClick={() => setTimeframe(tf.id)}
-                className={`rounded-[5px] px-1.5 py-1 font-mono-num text-[11px] font-semibold transition-colors cursor-pointer ${
-                  timeframe === tf.id
-                    ? 'bg-[#8B7CF6] text-white'
-                    : 'text-[#94A3B8] hover:bg-[#151928] hover:text-white'
-                }`}
+                aria-pressed={timeframe === tf.id}
+                className="qot-control font-mono-num"
               >
                 {tf.label}
               </button>
@@ -2357,27 +2439,23 @@ export const StockDetailView: React.FC<{
           </div>
 
           {/* 4 Menús Desplegables de Overlays */}
-          <div ref={topbarDropdownsRef} className="flex items-center gap-1.5">
+          <div ref={topbarDropdownsRef} className="qot-toolbar-group" role="group" aria-label="Capas del gráfico">
             {/* Dropdown 1: Medias */}
             <div className="relative">
               <button
                 type="button"
                 aria-expanded={chartFirst.openDropdown === 'medias'}
                 onClick={() => toggleDropdown('medias')}
-                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
-                  chartFirst.openDropdown === 'medias'
-                    ? 'border-[#8B7CF6] bg-[#151928] text-white'
-                    : 'border-[#222940] bg-[#151928] text-[#E2E8F0] hover:border-[#3D4B73]'
-                }`}
+                className="qot-control"
               >
                 <span>Medias</span>
-                <span className="font-mono-num text-[10px] text-[#8B7CF6]">{dropdownCounts.medias}</span>
-                <ChevronDown className="h-3 w-3 text-[#94A3B8]" />
+                <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">{dropdownCounts.medias}</span>
+                <ChevronDown className="h-3 w-3 text-[var(--qot-muted)]" />
               </button>
               {chartFirst.openDropdown === 'medias' && (
-                <div className="absolute left-0 top-full z-50 mt-1.5 w-60 rounded-[10px] border border-[#222940] bg-[#10131E] p-2.5 shadow-2xl space-y-2">
-                  <div className="flex items-center justify-between border-b border-[#222940] pb-1.5">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-60 rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-panel)] p-2.5 shadow-2xl space-y-2">
+                  <div className="flex items-center justify-between border-b border-[var(--qot-line)] pb-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--qot-muted)]">
                       Medias Móviles
                     </span>
                     <ToolbarChip
@@ -2388,7 +2466,7 @@ export const StockDetailView: React.FC<{
                   </div>
                   {maPreset.fastSelectable && (
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-[#94A3B8]">Rápidas 9/21</span>
+                      <span className="text-[11px] text-[var(--qot-muted)]">Rápidas 9/21</span>
                       <select
                         aria-label="Tipo de medias rápidas"
                         value={maPreset.fastType}
@@ -2418,7 +2496,7 @@ export const StockDetailView: React.FC<{
                     ))}
                   </div>
                   {maPreset.mtfAvailable && !isArMarket && (
-                    <div className="border-t border-[#222940] pt-1.5">
+                    <div className="border-t border-[var(--qot-line)] pt-1.5">
                       <ToolbarChip
                         active={maPreset.mtfEma20}
                         label="5m EMA20"
@@ -2437,20 +2515,16 @@ export const StockDetailView: React.FC<{
                 type="button"
                 aria-expanded={chartFirst.openDropdown === 'vwap'}
                 onClick={() => toggleDropdown('vwap')}
-                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
-                  chartFirst.openDropdown === 'vwap'
-                    ? 'border-[#8B7CF6] bg-[#151928] text-white'
-                    : 'border-[#222940] bg-[#151928] text-[#E2E8F0] hover:border-[#3D4B73]'
-                }`}
+                className="qot-control"
               >
                 <span>VWAP / VP</span>
-                <span className="font-mono-num text-[10px] text-[#8B7CF6]">{dropdownCounts.vwap}</span>
-                <ChevronDown className="h-3 w-3 text-[#94A3B8]" />
+                <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">{dropdownCounts.vwap}</span>
+                <ChevronDown className="h-3 w-3 text-[var(--qot-muted)]" />
               </button>
               {chartFirst.openDropdown === 'vwap' && (
-                <div className="absolute left-0 top-full z-50 mt-1.5 w-[340px] max-w-[90vw] rounded-[10px] border border-[#222940] bg-[#10131E] p-3 shadow-2xl space-y-2.5">
-                  <div className="flex items-center justify-between border-b border-[#222940] pb-1.5">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-[340px] max-w-[90vw] rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-panel)] p-3 shadow-2xl space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-[var(--qot-line)] pb-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--qot-muted)]">
                       Volumen, AVWAP y Sesión
                     </span>
                     <span className="font-mono-num tabular-nums text-[10px] text-[#7C8398]">
@@ -2566,7 +2640,7 @@ export const StockDetailView: React.FC<{
                             }}
                             className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
                               isFocused
-                                ? 'border-[#8B7CF6] bg-[#1A172B] text-white'
+                                ? 'border-[#8B7CF6] bg-[#1A172B] text-[var(--qot-fg)]'
                                 : curveOn
                                   ? 'border-[#2E3446] bg-[#14141F] text-[#CBD0E4]'
                                   : 'border-[#1D1D29] bg-[#111118] text-[#525870] opacity-60'
@@ -2603,7 +2677,7 @@ export const StockDetailView: React.FC<{
                             title={tooltip}
                             className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
                               enabled
-                                ? 'border-[#2E3446] bg-[#14141F] text-white'
+                                ? 'border-[#2E3446] bg-[#14141F] text-[var(--qot-fg)]'
                                 : 'border-[#1D1D29] bg-[#111118] text-[#525870]'
                             } ${line.inRange ? '' : 'opacity-60'}`}
                           >
@@ -2619,7 +2693,7 @@ export const StockDetailView: React.FC<{
                   )}
 
                   {/* Volume Profile & Session */}
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[#222940] pt-2">
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--qot-line)] pt-2">
                     <ToolbarChip
                       active={overlays.volumeProfile}
                       label={`POC/VAH/VAL · ${vpWindowTag}`}
@@ -2648,7 +2722,7 @@ export const StockDetailView: React.FC<{
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[#222940] pt-2">
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--qot-line)] pt-2">
                     <ToolbarChip
                       active={sessionLevelsEnabled}
                       label="Sesión"
@@ -2689,20 +2763,16 @@ export const StockDetailView: React.FC<{
                 type="button"
                 aria-expanded={chartFirst.openDropdown === 'opts'}
                 onClick={() => toggleDropdown('opts')}
-                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
-                  chartFirst.openDropdown === 'opts'
-                    ? 'border-[#8B7CF6] bg-[#151928] text-white'
-                    : 'border-[#222940] bg-[#151928] text-[#E2E8F0] hover:border-[#3D4B73]'
-                }`}
+                className="qot-control"
               >
                 <span className="hidden sm:inline">Opciones &amp; Liq</span>
                 <span className="sm:hidden">Opc</span>
-                <span className="font-mono-num text-[10px] text-[#8B7CF6]">{dropdownCounts.opts}</span>
-                <ChevronDown className="h-3 w-3 text-[#94A3B8]" />
+                <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">{dropdownCounts.opts}</span>
+                <ChevronDown className="h-3 w-3 text-[var(--qot-muted)]" />
               </button>
               {chartFirst.openDropdown === 'opts' && (
-                <div className="absolute left-0 top-full z-50 mt-1.5 w-72 rounded-[10px] border border-[#222940] bg-[#10131E] p-2.5 shadow-2xl space-y-2.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] border-b border-[#222940] pb-1.5">
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-72 rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-panel)] p-2.5 shadow-2xl space-y-2.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--qot-muted)] border-b border-[var(--qot-line)] pb-1.5">
                     Estructura de Opciones y Liquidez
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -2721,8 +2791,8 @@ export const StockDetailView: React.FC<{
                       />
                     )}
                   </div>
-                  <div className="border-t border-[#222940] pt-2">{v22HorizonControl}</div>
-                  <div className="space-y-1 border-t border-[#222940] pt-2">
+                  <div className="border-t border-[var(--qot-line)] pt-2">{v22HorizonControl}</div>
+                  <div className="space-y-1 border-t border-[var(--qot-line)] pt-2">
                     <div className="text-[10px] text-[#787B86]">Resaltar nivel en gráfico</div>
                     <div className="flex flex-wrap gap-1">
                       {keyLevelEntries.map((level) => (
@@ -2739,8 +2809,8 @@ export const StockDetailView: React.FC<{
                           }
                           className={`rounded-full border px-2 py-0.5 font-mono-num tabular-nums text-[10px] transition-colors cursor-pointer ${
                             highlightedLevel === level.id
-                              ? 'border-[#8B7CF6] bg-[#8B7CF6]/20 text-white'
-                              : 'border-[#232733] bg-[#0A0A0D] text-[#9CA3AF] hover:border-[#384468] hover:text-white'
+                              ? 'qot-selected border-[#8B7CF6] bg-[#8B7CF6]/20 text-[var(--qot-fg)]'
+                              : 'border-[#232733] bg-[#0A0A0D] text-[var(--qot-muted)] hover:border-[#384468] hover:text-[var(--qot-fg)]'
                           }`}
                         >
                           {level.label}: {level.value !== null ? fmtNum(level.value, 2) : '—'}
@@ -2758,11 +2828,7 @@ export const StockDetailView: React.FC<{
                 type="button"
                 aria-expanded={chartFirst.openDropdown === 'quant'}
                 onClick={() => toggleDropdown('quant')}
-                className={`flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
-                  chartFirst.openDropdown === 'quant'
-                    ? 'border-[#8B7CF6] bg-[#8B7CF6]/25 text-white'
-                    : 'border-[#8B7CF6]/45 bg-[#8B7CF6]/15 text-[#DDD6FE] hover:border-[#8B7CF6]'
-                }`}
+                className="qot-control"
               >
                 <span className="hidden md:inline">Quant Overlays</span>
                 <span className="md:hidden">Quant</span>
@@ -2770,41 +2836,41 @@ export const StockDetailView: React.FC<{
                 <ChevronDown className="h-3 w-3 text-[#C4B5FD]" />
               </button>
               {chartFirst.openDropdown === 'quant' && (
-                <div className="absolute right-0 top-full z-50 mt-1.5 w-64 rounded-[10px] border border-[#222940] bg-[#10131E] p-2.5 shadow-2xl space-y-2 text-[11px]">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] border-b border-[#222940] pb-1.5">
+                <div className="absolute right-0 top-full z-50 mt-1.5 w-64 rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-panel)] p-2.5 shadow-2xl space-y-2 text-[11px]">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--qot-muted)] border-b border-[var(--qot-line)] pb-1.5">
                     Capas Cuantitativas PIT
                   </div>
                   <button
                     type="button"
                     onClick={() => openDockTab('dr7')}
-                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[var(--qot-fg)] hover:bg-[var(--qot-raised)] cursor-pointer"
                   >
                     <span>Confluencia DR-7 (8 Familias)</span>
-                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">S</span>
+                    <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">S</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openDockTab('instit')}
-                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[var(--qot-fg)] hover:bg-[var(--qot-raised)] cursor-pointer"
                   >
                     <span>AVWAP Institucional &amp; GEX</span>
-                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">I</span>
+                    <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">I</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openDockTab('dr1')}
-                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[var(--qot-fg)] hover:bg-[var(--qot-raised)] cursor-pointer"
                   >
                     <span>Conos Causales &amp; VRP DR-1</span>
-                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">C</span>
+                    <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">C</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openDockTab('ticket')}
-                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-[#151928] cursor-pointer"
+                    className="flex w-full items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[var(--qot-fg)] hover:bg-[var(--qot-raised)] cursor-pointer"
                   >
-                    <span>Puntas L1/L2 &amp; Quick Ticket</span>
-                    <span className="font-mono-num text-[10px] text-[#8B7CF6]">T</span>
+                    <span>Puntas y control previo</span>
+                    <span className="font-mono-num text-[10px] text-[var(--qot-accent)]">T</span>
                   </button>
                 </div>
               )}
@@ -2813,8 +2879,8 @@ export const StockDetailView: React.FC<{
         </div>
 
         {/* Right: Presets + Live Clock + Opciones + Debug Modal */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="hidden lg:flex items-center rounded-[6px] border border-[#222940] bg-[#090B12] p-0.5 text-[11px]">
+        <div className="qot-toolbar-group">
+          <div className="qot-toolbar-group" role="group" aria-label="Modos del espacio de trabajo">
             {(
               [
                 { id: 'focus', label: 'Enfoque', keyHint: 'F' },
@@ -2826,12 +2892,12 @@ export const StockDetailView: React.FC<{
                 key={preset.id}
                 type="button"
                 title={`Modo ${preset.label} (Atajo: ${preset.keyHint})`}
-                onClick={() => setChartFirst((prev) => applyChartFirstPreset(prev, preset.id))}
-                className={`rounded-[5px] px-2 py-0.5 transition-colors cursor-pointer ${
-                  chartFirst.activePreset === preset.id
-                    ? 'bg-[#151928] font-semibold text-white'
-                    : 'text-[#94A3B8] hover:text-white'
-                }`}
+                onClick={() => {
+                  setChartFirst((prev) => applyChartFirstPreset(prev, preset.id));
+                  setDeckOpen(preset.id === 'exec');
+                }}
+                aria-pressed={chartFirst.activePreset === preset.id}
+                className="qot-control"
               >
                 {preset.label}{' '}
                 <span className="font-mono-num text-[9px] text-[#64748B]">{preset.keyHint}</span>
@@ -2845,16 +2911,35 @@ export const StockDetailView: React.FC<{
             type="button"
             disabled={!optionsEnabled}
             onClick={() => onGoToOptions(cleanTicker)}
+            aria-label="Ir a Opciones"
             title={optionsEnabled ? 'Ir a Opciones' : 'Opciones habilitadas solo para US Stocks y GGAL'}
             className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-bold transition-colors ${
               optionsEnabled
-                ? 'bg-[#8B7CF6] text-white hover:bg-[#7A6AE8] cursor-pointer'
+                ? 'qot-primary bg-[#8B7CF6] text-[var(--qot-fg)] hover:bg-[#7A6AE8] cursor-pointer'
                 : 'cursor-not-allowed bg-[#16161D] text-[#525870]'
             }`}
           >
             <Zap className="h-3 w-3" />
             <span className="hidden sm:inline">Opciones</span>
           </button>
+          <button
+            type="button"
+            className="qot-control"
+            aria-label={onShowNavigation ? 'Mostrar navegación' : isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            title={onShowNavigation ? 'Mostrar navegación' : isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            onClick={() => {
+              if (onShowNavigation) return onShowNavigation();
+              const workspace = workspaceRef.current;
+              if (!workspace) return;
+              setFullscreenError(false);
+              const transition = document.fullscreenElement === workspace
+                ? document.exitFullscreen() : workspace.requestFullscreen();
+              void transition.catch(() => setFullscreenError(true));
+            }}
+          >
+            {onShowNavigation || isFullscreen ? <Minimize aria-hidden="true" className="h-3.5 w-3.5" /> : <Maximize aria-hidden="true" className="h-3.5 w-3.5" />}
+          </button>
+          {fullscreenError && <span role="status" className="qot-status">Pantalla completa no disponible</span>}
           <button
             type="button"
             title="Payload Técnico PIT JSON (Shift+D)"
@@ -2868,61 +2953,20 @@ export const StockDetailView: React.FC<{
             }
             className={`inline-flex h-7 items-center justify-center rounded-[6px] border px-2 font-mono-num text-[11px] font-semibold transition-colors cursor-pointer ${
               chartFirst.debugModalOpen
-                ? 'border-[#8B7CF6] bg-[#8B7CF6]/20 text-white'
-                : 'border-[#222940] bg-[#151928] text-[#94A3B8] hover:border-[#8B7CF6] hover:text-[#C4B5FD]'
+                ? 'qot-selected border-[#8B7CF6] bg-[#8B7CF6]/20 text-[var(--qot-fg)]'
+                : 'border-[var(--qot-line)] bg-[var(--qot-raised)] text-[var(--qot-muted)] hover:border-[#8B7CF6] hover:text-[#C4B5FD]'
             }`}
           >
             <Code2 className="h-3.5 w-3.5" />
           </button>
         </div>
-      </header>
-
-      {/* 2) WORKSPACE FULLSCREEN: COLUMNA GRÁFICO + DOCK DERECHO RETRÁCTIL */}
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
-        {/* COLUMNA CENTRAL: GRÁFICO 100% + SUB-PANE PLEGABLE */}
-        <div className="relative flex flex-1 min-w-0 min-h-0 flex-col bg-[#090B12]">
-          <div className="relative flex-1 min-h-0 w-full overflow-hidden">
-            <PanoramicPriceChart
-              ticker={currentStockKey}
-              market={contextInfo.market}
-              providerSymbol={cleanTicker}
-              bundle={chartBundle}
-              maPreset={maPreset}
-              timeframe={effectiveChartTimeframe}
-              overlays={overlays}
-              showAvwapBands={showAvwapBands}
-              sessionLevelsEnabled={sessionLevelsEnabled}
-              openingRange={openingRange}
-              proximityMode={proximityMode}
-              dailyAtr14={isArMarket ? stockDetail?.institutionalEngines?.atr14 : usSnap?.terminalEngines?.atr14d}
-              dailyAtrAsOf={isArMarket ? stockDetail?.asOfUtcSec : usSnap?.asOfUtcSec}
-              autoAnchorEnabled={autoAnchorEnabled}
-              currencySymbol={contextInfo.currencySymbol}
-              keyLevels={keyLevels}
-              vpHorizon={vpHorizon}
-              showVpNodes={showVpNodes}
-              v22Overlay={v22Overlay}
-              intradayTriggersEnabled={intradayTriggersEnabled}
-              vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
-              highlightedLevel={highlightedLevel}
-              isQuantAvwapMode={isQuantAvwapMode}
-              quantAvwapCurves={quantAvwapCurves}
-              quantFocusedAnchorId={institutionalAvwapVm.focusedBands.focusedAnchorId}
-              quantBandsVisible={institutionalAvwapVm.focusedBands.visible}
-              quantCurveEnabled={quantCurveEnabled}
-              institutionalAvwapPriceLines={quantInstitutionalPriceLines}
-              onAnchorCandleClick={handleAnchorCandleClick}
-              onLogicalRangeSync={handleMainRangeSync}
-              onCrosshairTimeSync={handleMainCrosshairSync}
-              externalLogicalRangeRef={mainLogicalRef}
-              externalCrosshairTimeRef={mainCrosshairRef}
-              getLogicalRangeRef={getMainLogicalRangeRef}
-            />
-
+      </div>
+      <div className="qot-chart-body">
+        <div className="qot-chart-column">
             {/* HUD FLOTANTE PLEGABLE (SUPERIOR IZQUIERDA · DATOS REALES, CERO BLUR/PULSE) */}
             <div
               ref={hudPillsRef}
-              className="absolute left-2.5 top-2 z-20 max-w-[calc(100%-120px)] rounded-[8px] border border-[#222940] bg-[#10131E]/92 shadow-xl"
+              className="qot-chart-hud qot-shell-panel absolute left-2.5 top-2 z-20 rounded border"
             >
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1 font-mono-num tabular-nums text-[10.5px]">
                 <button
@@ -2931,8 +2975,9 @@ export const StockDetailView: React.FC<{
                     setChartFirst((prev) => ({ ...prev, hudCollapsed: !prev.hudCollapsed }))
                   }
                   aria-expanded={!chartFirst.hudCollapsed}
+                  aria-label="Resumen del gráfico"
                   title={chartFirst.hudCollapsed ? 'Expandir HUD' : 'Colapsar HUD'}
-                  className="text-[#94A3B8] hover:text-white cursor-pointer"
+                  className="text-[var(--qot-muted)] hover:text-[var(--qot-fg)] cursor-pointer"
                 >
                   <ChevronDown
                     className={`h-3.5 w-3.5 transition-transform ${
@@ -2940,35 +2985,35 @@ export const StockDetailView: React.FC<{
                     }`}
                   />
                 </button>
-                <span className="font-semibold text-white">
+                <span className="font-semibold text-[var(--qot-fg)]">
                   {cleanTicker}{' '}
-                  <span className="text-[#8B7CF6]">{effectiveChartTimeframe}</span>
+                  <span className="text-[var(--qot-accent)]">{effectiveChartTimeframe}</span>
                 </span>
-                <span className="text-[#94A3B8]">
+                <span className="text-[var(--qot-muted)]">
                   Mín{' '}
-                  <span className="text-[#E2E8F0]">
+                  <span className="text-[var(--qot-fg)]">
                     {contextInfo.dayLow !== null ? fmtNum(contextInfo.dayLow, 2) : '—'}
                   </span>{' '}
                   · Máx{' '}
-                  <span className="text-[#E2E8F0]">
+                  <span className="text-[var(--qot-fg)]">
                     {contextInfo.dayHigh !== null ? fmtNum(contextInfo.dayHigh, 2) : '—'}
                   </span>
                   {rangePct !== null ? ` (${fmtNum(rangePct, 0)}%)` : ''}
                 </span>
-                <span className="hidden md:inline text-[#94A3B8]">
-                  Oper. <span className="text-[#E2E8F0]">{contextInfo.volumeCompact}</span>
+                <span className="hidden md:inline text-[var(--qot-muted)]">
+                  Oper. <span className="text-[var(--qot-fg)]">{contextInfo.volumeCompact}</span>
                   {contextInfo.volRelative !== null
                     ? ` · Rel ${fmtNum(contextInfo.volRelative, 2)}x`
                     : ''}
                 </span>
                 {contextInfo.nbboBid !== null || contextInfo.nbboAsk !== null ? (
-                  <span className="hidden lg:inline text-[#94A3B8]">
+                  <span className="hidden lg:inline text-[var(--qot-muted)]">
                     BID{' '}
-                    <span className="font-semibold text-[#00D285]">
+                    <span className="font-semibold text-[var(--qot-price-up)]">
                       {contextInfo.nbboBid !== null ? fmtNum(contextInfo.nbboBid, 2) : '—'}
                     </span>{' '}
                     ASK{' '}
-                    <span className="font-semibold text-[#FF4D6A]">
+                    <span className="font-semibold text-[var(--qot-price-down)]">
                       {contextInfo.nbboAsk !== null ? fmtNum(contextInfo.nbboAsk, 2) : '—'}
                     </span>
                     {contextInfo.nbboSpreadPct !== null
@@ -2976,28 +3021,28 @@ export const StockDetailView: React.FC<{
                       : ''}
                   </span>
                 ) : null}
-                {loading && <span className="text-[#8B7CF6]">Sincronizando…</span>}
+                {loading && <span className="text-[var(--qot-accent)]">Sincronizando…</span>}
                 {arFallbackInfoText !== null && (
                   <span className="rounded-full border border-[#F5B544]/35 bg-[#F5B544]/10 px-1.5 py-0.2 text-[9.5px] font-semibold text-[#F5B544]">
                     {arFallbackInfoText}
                   </span>
                 )}
                 {!chartBundle.barsAvailable && loadError !== null && (
-                  <span className="text-[#FF4D6A]">{loadError}</span>
+                  <span className="text-[var(--qot-price-down)]">{loadError}</span>
                 )}
               </div>
 
               {!chartFirst.hudCollapsed && (
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-[#222940]/70 px-2.5 py-1 text-[10.5px]">
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--qot-line)]/70 px-2.5 py-1 text-[10.5px]">
                   <HudPillButton pill={dr7HudPill} onClick={() => openDockTab('dr7')} />
                   <HudPillButton pill={institHudPill} onClick={() => openDockTab('instit')} />
                   <HudPillButton pill={dr1HudPill} onClick={() => openDockTab('dr1')} />
                 </div>
               )}
             </div>
-          </div>
 
           {/* SUB-PANE INFERIOR PLEGABLE Y SINCRONIZADO (30px cerrado / 172px abierto · atajo V) */}
+          <div className="qot-floating-indicators" data-open={chartFirst.subPaneOpen}>
           <SyncedLowerPaneChart
             ticker={cleanTicker}
             market={contextInfo.market}
@@ -3012,43 +3057,77 @@ export const StockDetailView: React.FC<{
             getMainVisibleLogicalRange={handleGetMainLogicalRange}
             compactShell
             collapsed={!chartFirst.subPaneOpen}
-            onToggleCollapsed={() =>
-              setChartFirst((prev) => ({ ...prev, subPaneOpen: !prev.subPaneOpen }))
-            }
+            onToggleCollapsed={() => {
+              setDeckOpen(false);
+              setChartFirst((prev) => ({ ...prev, subPaneOpen: !prev.subPaneOpen }));
+            }}
           />
+          </div>
+
+          <section aria-label="Panel inferior de ejecución" className="qot-execution-deck"
+            data-open={deckOpen} data-size={deckSize}>
+            <div className="qot-deck-header">
+              <button type="button" className="qot-control" aria-expanded={deckOpen}
+                aria-controls="qot-execution-content" onClick={() => {
+                  setChartFirst((prev) => ({ ...prev, subPaneOpen: false }));
+                  setDeckOpen(!deckOpen);
+                }}>
+                <ChevronDown aria-hidden="true" className={deckOpen ? 'h-3.5 w-3.5' : 'h-3.5 w-3.5 -rotate-90'} />
+                Ejecución y liquidez
+              </button>
+              {deckOpen && (
+                <label className="qot-deck-size inline-flex items-center gap-2">
+                  Altura del panel
+                  <input type="range" min={0} max={2} step={1} value={deckSize}
+                    aria-valuetext={['Compacto', 'Normal', 'Amplio'][deckSize]}
+                    onChange={(event) => setDeckSize(event.currentTarget.valueAsNumber)}
+                  />
+                </label>
+              )}
+            </div>
+            <div id="qot-execution-content" className="qot-deck-scroll" tabIndex={0} hidden={!deckOpen}>
+            <StockDetailExecutionSection
+              isArMarket={isArMarket}
+              cleanTicker={cleanTicker}
+              baseDeck={executionDeck}
+              stockDetailOrderBook={stockDetail?.orderBook5Levels ?? null}
+              spot={contextInfo.spot}
+              dayHigh={contextInfo.dayHigh}
+              dayLow={contextInfo.dayLow}
+              prevClose={contextInfo.prevClose}
+              keyLevels={keyLevels}
+              onHighlightLevel={handleToggleHighlight}
+              onOpenOrderTicket={onOpenOrderTicket}
+              onGoToOptions={onGoToOptions}
+            />
+            </div>
+          </section>
         </div>
 
-        {/* 3) DOCK DERECHO RETRÁCTIL (Panel Overlay/Split 400px + Strip 44px) */}
-        <div ref={rightDockShellRef} className="flex h-full shrink-0">
+        <div ref={rightDockShellRef} className="qot-context-shell">
           {chartFirst.dockOpen && (
             <aside
               id="qot-right-dock"
               aria-label={dockTabTitleMap[chartFirst.dockTab]}
-              className={`${
-                chartFirst.dockPinned
-                  ? 'relative shrink-0'
-                  : 'absolute bottom-0 right-[44px] top-0 z-30 shadow-2xl'
-              } flex h-full w-[400px] max-w-[85vw] flex-col border-l border-[#222940] bg-[#10131E]`}
+              className="qot-context"
+              data-pinned={chartFirst.dockPinned}
             >
-              <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#222940] px-3">
+              <div className="qot-shell-panel flex min-h-10 shrink-0 items-center justify-between gap-1 border-b px-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11.5px] font-semibold uppercase tracking-wide text-white">
+                  <span className="text-[11.5px] font-semibold">
                     {dockTabTitleMap[chartFirst.dockTab]}
-                  </span>
-                  <span className="rounded bg-[#151928] px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#94A3B8]">
-                    {chartFirst.dockPinned ? 'Fijo (Split)' : 'Overlay'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    title="Alternar modo Fijo (Split) / Flotante (Overlay)"
+                    title="Mantener la placa abierta al interactuar con el gráfico" aria-label="Mantener placa abierta"
                     aria-pressed={chartFirst.dockPinned}
                     onClick={() => setChartFirst((prev) => toggleChartFirstDockPinned(prev))}
                     className={`rounded p-1.5 transition-colors cursor-pointer ${
                       chartFirst.dockPinned
                         ? 'bg-[#8B7CF6]/20 text-[#C4B5FD]'
-                        : 'text-[#94A3B8] hover:bg-[#151928] hover:text-white'
+                        : 'text-[var(--qot-muted)] hover:bg-[var(--qot-raised)] hover:text-[var(--qot-fg)]'
                     }`}
                   >
                     <Pin className="h-3.5 w-3.5" />
@@ -3058,14 +3137,14 @@ export const StockDetailView: React.FC<{
                     title="Cerrar panel (Esc)"
                     aria-label="Cerrar panel lateral"
                     onClick={() => setChartFirst((prev) => ({ ...prev, dockOpen: false }))}
-                    className="rounded p-1.5 text-[#94A3B8] transition-colors hover:bg-[#151928] hover:text-white cursor-pointer"
+                    className="rounded p-1.5 text-[var(--qot-muted)] transition-colors hover:bg-[var(--qot-raised)] hover:text-[var(--qot-fg)] cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+              <div className="qot-context-scroll space-y-3 p-3 text-xs" tabIndex={0} role="region" aria-label="Contenido del panel lateral">
                 {chartFirst.dockTab === 'ticket' && (
                   <>
                     <div className="grid grid-cols-2 gap-2">
@@ -3130,22 +3209,6 @@ export const StockDetailView: React.FC<{
                           ? null : promoted.horizonSigma * 100),
                       };
                     }} />}
-                    <StockDetailExecutionSection
-                      isArMarket={isArMarket}
-                      cleanTicker={cleanTicker}
-                      baseDeck={executionDeck}
-                      stockDetailOrderBook={stockDetail?.orderBook5Levels ?? null}
-                      spot={contextInfo.spot}
-                      dayHigh={contextInfo.dayHigh}
-                      dayLow={contextInfo.dayLow}
-                      prevClose={contextInfo.prevClose}
-                      keyLevels={keyLevels}
-                      onHighlightLevel={handleToggleHighlight}
-                      onOpenOrderTicket={onOpenOrderTicket}
-                      onGoToOptions={onGoToOptions}
-                      stacked
-                    />
-
                     {isArMarket &&
                       stockDetail?.preTradeGuardrail !== undefined &&
                       stockDetail.preTradeGuardrail !== null && (
@@ -3196,9 +3259,9 @@ export const StockDetailView: React.FC<{
                     )}
 
                     {/* Radar de Niveles Clave (clic/hover sincronizado al gráfico) */}
-                    <div className="overflow-hidden rounded-[10px] border border-[#222940] bg-[#151928]">
-                      <div className="flex items-center justify-between border-b border-[#222940] px-2.5 py-2">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#CBD5E1]">
+                    <div className="overflow-hidden rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-raised)]">
+                      <div className="flex items-center justify-between border-b border-[var(--qot-line)] px-2.5 py-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--qot-fg)]">
                           Niveles Clave (Clic → Resaltar)
                         </span>
                         <span className="font-mono-num text-[10px] text-[#787B86]">
@@ -3227,8 +3290,8 @@ export const StockDetailView: React.FC<{
                               }
                               className={`flex w-full items-center justify-between px-2.5 py-2 text-left transition-colors cursor-pointer ${
                                 highlightedLevel === level.id
-                                  ? 'bg-[#8B7CF6]/15 text-white'
-                                  : 'hover:bg-[#090B12]/60 text-[#CBD5E1]'
+                                  ? 'bg-[#8B7CF6]/15 text-[var(--qot-fg)]'
+                                  : 'hover:bg-[#090B12]/60 text-[var(--qot-fg)]'
                               }`}
                             >
                               <span className="flex items-center gap-2">
@@ -3239,10 +3302,10 @@ export const StockDetailView: React.FC<{
                                 <span>{level.label}</span>
                               </span>
                               <span className="flex items-center gap-3">
-                                <span className="font-semibold text-white">
+                                <span className="font-semibold text-[var(--qot-fg)]">
                                   {level.value !== null ? fmtNum(level.value, 2) : '—'}
                                 </span>
-                                <span className="w-16 text-right text-[10px] text-[#94A3B8]">
+                                <span className="w-16 text-right text-[10px] text-[var(--qot-muted)]">
                                   {distAtr !== null
                                     ? `${distAtr >= 0 ? '+' : ''}${fmtNum(distAtr, 2)} ATR`
                                     : '—'}
@@ -3254,7 +3317,7 @@ export const StockDetailView: React.FC<{
                       </div>
                     </div>
 
-                    <div className="rounded-[10px] border border-[#222940] bg-[#151928] p-1.5">
+                    <div className="rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-raised)] p-1.5">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-1 font-mono-num tabular-nums text-[10px] text-[#7C8398]">
                         {exposureTraceInfo.map((item) => (
                           <span
@@ -3296,7 +3359,7 @@ export const StockDetailView: React.FC<{
                       />
                     </Suspense>
                   ) : (
-                    <div className="rounded-[10px] border border-[#222940] bg-[#151928] p-4 text-center text-[11.5px] text-[#94A3B8]">
+                    <div className="rounded-[10px] border border-[var(--qot-line)] bg-[var(--qot-raised)] p-4 text-center text-[11.5px] text-[var(--qot-muted)]">
                       Sin contexto de volatilidad DR-1 disponible para {cleanTicker}.
                     </div>
                   )
@@ -3306,13 +3369,13 @@ export const StockDetailView: React.FC<{
           )}
 
           {/* Strip de iconos fijo (44px siempre visible) */}
-          <div className="z-40 flex h-full w-[44px] shrink-0 flex-col items-center gap-1.5 border-l border-[#222940] bg-[#10131E] py-2">
+          <div className="qot-context-tools" role="group" aria-label="Paneles de contexto">
             {(
               [
-                { id: 'ticket', label: 'TKT', title: 'Ticket & Puntas L1 (T)', Icon: Zap },
+                { id: 'dr1', label: 'IV/RV', title: 'Volatilidad DR-1 (C)', Icon: Activity },
                 { id: 'dr7', label: 'DR-7', title: 'Confluencia DR-7 (S)', Icon: Target },
-                { id: 'instit', label: 'INST', title: 'Institucional & GEX (I)', Icon: Shield },
-                { id: 'dr1', label: 'DR-1', title: 'Volatilidad DR-1 (C)', Icon: Activity },
+                { id: 'instit', label: 'GEX', title: 'Institucional y GEX (I)', Icon: Shield },
+                { id: 'ticket', label: 'L1', title: 'Puntas y control previo (T)', Icon: Zap },
               ] as const
             ).map(({ id, label, title, Icon }) => {
               const active = chartFirst.dockOpen && chartFirst.dockTab === id;
@@ -3321,13 +3384,11 @@ export const StockDetailView: React.FC<{
                   key={id}
                   type="button"
                   title={title}
+                  aria-label={title}
+                  aria-controls={chartFirst.dockOpen ? 'qot-right-dock' : undefined}
                   aria-pressed={active}
                   onClick={() => openDockTab(id)}
-                  className={`flex h-9 w-9 flex-col items-center justify-center gap-0.5 rounded-[8px] border transition-colors cursor-pointer ${
-                    active
-                      ? 'border-[#8B7CF6]/55 bg-[#8B7CF6]/20 text-[#C4B5FD]'
-                      : 'border-transparent text-[#94A3B8] hover:bg-[#151928] hover:text-white'
-                  }`}
+                  className="qot-control min-h-9 flex-col"
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span className="font-mono-num text-[8px] font-semibold">{label}</span>
@@ -3402,10 +3463,10 @@ const ContextCard: React.FC<{
   readonly value: string;
   readonly hint: string;
 }> = ({ label, value, hint }) => (
-  <div className="rounded-[10px] border border-[#1C1C24] bg-[#0A0A0D] px-3 py-2">
-    <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">{label}</div>
-    <div className="mt-0.5 font-mono-num text-[13px] font-bold text-[#F3F4F6]">{value}</div>
-    <div className="truncate font-mono-num text-[10px] text-[#787B86]">{hint}</div>
+  <div className="min-w-0 rounded border border-[var(--qot-line)] bg-[var(--qot-bg)] px-3 py-2">
+    <div className="qot-detail-muted text-[11px]">{label}</div>
+    <div className="mt-0.5 break-words font-mono-num text-[13px] font-bold">{value}</div>
+    <div className="qot-detail-muted break-words font-mono-num text-[11px]">{hint}</div>
   </div>
 );
 
@@ -3426,7 +3487,7 @@ const ToolbarChip: React.FC<{
       disabled
         ? 'cursor-not-allowed border-[#1D1D29] bg-[#111118] text-[#525870]'
         : active
-          ? 'border-[#8B7CF6]/60 bg-[#8B7CF6]/20 text-white cursor-pointer'
+          ? 'qot-selected border-[#8B7CF6]/60 bg-[#8B7CF6]/20 text-white cursor-pointer'
           : 'border-[#252536] bg-[#14141F] text-[#848BA8] hover:border-[#3A3A54] hover:text-white cursor-pointer'
     }`}
   >
@@ -3630,13 +3691,9 @@ const PanoramicPriceChart: React.FC<{
     if (!element) return;
     const chart = createChart(element, {
       layout: {
-        background: { type: ColorType.Solid, color: '#08080D' },
-        textColor: '#8B92AD',
-        fontFamily: '"Geist Mono", ui-monospace, monospace',
         fontSize: 11,
       },
-      grid: { vertLines: { color: '#14141F' }, horzLines: { color: '#14141F' } },
-      crosshair: {
+        crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { color: '#535A7A', style: LineStyle.Dashed, width: 1, labelBackgroundColor: '#1E1E2E' },
         horzLine: { color: '#535A7A', style: LineStyle.Dashed, width: 1, labelBackgroundColor: '#1E1E2E' },
@@ -3663,6 +3720,7 @@ const PanoramicPriceChart: React.FC<{
       wickDownColor: '#FF5468',
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
     });
+    const disconnectTheme = connectChartTheme(chart, element, candles);
     const emaSeries = [
       chart.addSeries(LineSeries, { autoscaleInfoProvider: () => null, color: '#38BDF8', lineWidth: 1, priceLineVisible: false, lastValueVisible: false }),
       chart.addSeries(LineSeries, { autoscaleInfoProvider: () => null, color: '#8B7CF6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false }),
@@ -3890,6 +3948,7 @@ const PanoramicPriceChart: React.FC<{
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleRangeChange);
       candleMarkersRef.current?.detach();
       candleMarkersRef.current = null;
+      disconnectTheme();
       chart.remove();
       chartRef.current = null;
       candleRef.current = null;
@@ -3915,6 +3974,11 @@ const PanoramicPriceChart: React.FC<{
       timeScale: { timeVisible: timeframe !== '1D' && timeframe !== '1W', secondsVisible: false },
     });
   }, [timeframe]);
+
+  // Al cambiar de símbolo, temporalidad o hidratar barras nuevas, reactiva el autoescalado Y.
+  useEffect(() => {
+    chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+  }, [ticker, timeframe, bundle.barsAvailable]);
 
   useEffect(() => {
     bandsPrimitiveRef.current?.patchState({ v22Overlay: bundle.barsAvailable ? v22Overlay : null });
@@ -3948,6 +4012,7 @@ const PanoramicPriceChart: React.FC<{
     };
 
     if (transition.updateMode === 'CLEAR' || !bundle.barsAvailable || bundle.bars.length === 0) {
+      initialViewportKeyRef.current = null;
       candles.setData([]);
       emaRefs.current.forEach((series) => series.setData([]));
       vwapRef.current?.setData([]);
@@ -4886,7 +4951,7 @@ const PanoramicPriceChart: React.FC<{
 
 
   return (
-    <div className="relative h-full min-h-[260px] w-full">
+    <div className="relative h-full min-h-0 w-full">
       <div ref={containerRef} className="h-full w-full" />
       <span ref={maLegendRef} hidden={!overlays.emas} className="pointer-events-none absolute bottom-2.5 left-3 z-20 rounded bg-[#08080D]/80 px-1.5 py-0.5 text-[11px] tabular-nums text-[#CBD5E1] empty:hidden" />
       {maPreset.mtfEma20&&timeframe==='1m'&&<span ref={mtfLegendRef} className="pointer-events-none absolute bottom-14 left-3 z-20 rounded bg-[#08080D]/80 px-1.5 py-0.5 text-[11px] tabular-nums text-[#E879F9]">5m EMA20 (prov) {bundle.ema20_5m?.provisional===null||bundle.ema20_5m?.provisional===undefined?'—':fmtNum(bundle.ema20_5m.provisional,6)} · {bundle.ema20_5m?.status??'UNAVAILABLE'}</span>}
@@ -4899,11 +4964,8 @@ const PanoramicPriceChart: React.FC<{
         className="pointer-events-none absolute bottom-8 left-3 z-20 rounded bg-[#08080D]/85 px-2 py-0.5 font-mono-num tabular-nums text-[11px] text-[#CBD5E1] empty:hidden"
       />
       {!bundle.barsAvailable && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#08080D]/90 px-6 text-center">
-          <div>
-            <div className="text-[13px] font-semibold text-[#E5E8F5]">{bundle.intradayUnavailableReason ?? 'Sin velas disponibles.'}</div>
-            <div className="mt-1 text-[11px] text-[#7E85A3]">No se sintetizan velas sin fuente real.</div>
-          </div>
+        <div role="status" className="qot-chart-empty absolute inset-0 z-10 grid place-items-center px-6 text-center">
+          <p className="max-w-sm text-[13px] font-semibold">{bundle.intradayUnavailableReason ?? 'Sin velas disponibles.'}</p>
         </div>
       )}
     </div>

@@ -1,0 +1,7 @@
+interface:
+  display_name: "QOT Study Bridge (ES)"
+  short_description: "Explain QOT research pieces in plain Spanish for Chart-First trading"
+  default_prompt: "Use $qot-study-bridge to explain the latest completed QOT piece in plain Spanish with Chart-First chart reading and 2 weekly study concepts."
+
+policy:
+  allow_implicit_invocation: false

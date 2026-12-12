@@ -1,0 +1,27 @@
+{
+  "css": {
+    "base": "rgb(10, 10, 10)",
+    "panel": "rgb(23, 23, 23)",
+    "navSelection": "rgb(38, 38, 38)",
+    "selected": "rgb(250, 250, 250)",
+    "selectedInk": "rgb(16, 16, 16)"
+  },
+  "plot": {
+    "background": [
+      10,
+      10,
+      10
+    ],
+    "up": [
+      52,
+      199,
+      88
+    ],
+    "down": [
+      255,
+      77,
+      65
+    ]
+  },
+  "revealMs": 160
+}

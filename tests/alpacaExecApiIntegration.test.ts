@@ -200,7 +200,10 @@ describe('Alpaca execution HTTP and dedicated WebSocket', () => {
       nextStepAtUtcMs: null, deferredReason: null });
     await vi.waitFor(() => { expect(events.map(event => event.type))
       .toEqual(expect.arrayContaining(['system_health','combo_pnl_tick','rule_triggered','walker_tick'])); });
+    expect((await request(prefix + '/rules/test_tp?env=LIVE', 'DELETE')).status).toBe(409);
+    expect((await request(prefix + '/rules', 'GET')).status).toBe(200);
     expect((await request(prefix + '/rules/test_tp', 'DELETE')).status).toBe(204);
+
     expect(await responseJson(await request(prefix + '/rules'))).toMatchObject({ rules: [] });
     expect(await responseJson(await request(prefix + '/account'))).toMatchObject({ buyingPower: '90000.00', wsConnected: true });
   });

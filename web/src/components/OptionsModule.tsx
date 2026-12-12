@@ -1,5 +1,5 @@
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   ChevronDown,
   ChevronRight,
@@ -52,6 +52,8 @@ import {
   OPTIONS_FAVORITE_KEYS,
   parseOptionsUnderlyingKey,
 } from '../data/optionsUnderlying';
+import { presentMetric } from '../presentation/metricViewModel';
+import { buildOptionsExposureViewModel, buildOptionsFlowViewModel, buildStructureRiskViewModel } from '../presentation/optionsViewModels';
 import { OptionsSymbolSelector } from './OptionsSymbolSelector';
 import { LiveClockBadge } from './common/LiveClockBadge';
 import {
@@ -886,6 +888,7 @@ export const OptionsModule: React.FC<{
   density,
   onOpenOrderTicket,
 }) => {
+  const reduceMotion = useReducedMotion();
   const selectedUnderlyingKey = parseOptionsUnderlyingKey(selectedUnderlying).key;
   const underlyingMeta = parseOptionsUnderlyingKey(selectedUnderlyingKey);
   const upperUnderlying = underlyingMeta.symbol;
@@ -2047,8 +2050,28 @@ export const OptionsModule: React.FC<{
 
   // Pieza 50: resumen Vanna (VEX) / Charm (CEX) de dealers del vencimiento activo.
   const exposureSummaryView = liveOptions?.exposureSummary ?? null;
-  const netVexView = exposureSummaryView?.netVex ?? null;
-  const netCexView = exposureSummaryView?.netCex ?? null;
+  const optionsMarket = isUsMarket ? 'US' : 'AR';
+  const rootOptionEvidence = {
+    source: isUsMarket ? 'Opciones US' : 'Opciones BYMA',
+    asOfUtcSec: liveOptions?.asOfUtcSec,
+    sourceStatus: liveOptions?.feedStatus,
+    expiryCode: liveOptions?.primaryLiquidExpiryCode,
+  };
+  const selectedExpiryCode = activeExpiry?.id;
+  const exposureView = activeSubView === 'flujo' ? buildOptionsExposureViewModel({
+    netGex: displayNetGex, gammaFlipSpot: dealerGammaReport.zeroGammaSpot,
+    netVex: exposureSummaryView?.netVex, netCex: exposureSummaryView?.netCex,
+  }, {
+    ...rootOptionEvidence, market: optionsMarket,
+    sourceStatus: gexStatus ?? rootOptionEvidence.sourceStatus,
+    expiryCode: selectedExpiryCode && liveOptions?.exposureSummaryByExpiry?.[selectedExpiryCode] === activeExposureSummary
+      ? selectedExpiryCode : rootOptionEvidence.expiryCode,
+  }, rootOptionEvidence) : null;
+  const flowView = activeSubView === 'flujo' && activeQuantEngines ? buildOptionsFlowViewModel(activeQuantEngines, {
+    ...rootOptionEvidence, market: optionsMarket,
+    expiryCode: selectedExpiryCode && liveOptionsExt?.quantEnginesByExpiry?.[selectedExpiryCode] === activeQuantEngines
+      ? selectedExpiryCode : rootOptionEvidence.expiryCode,
+  }) : null;
   const vannaRegimeView = exposureSummaryView?.vannaRegime ?? null;
   const charmPinStrikeView = exposureSummaryView?.charmPinStrike ?? null;
 
@@ -2094,17 +2117,9 @@ export const OptionsModule: React.FC<{
     fmtNum(value, isUsMarket ? 2 : decimals);
   const formatSigma = (value: number): string => fmtNum(value, isUsMarket ? 2 : 0);
 
-  // Pieza 50: formato compacto con signo para exposiciones USD (VEX/CEX).
-  const formatSignedUsdCompact = (value: number): string => {
-    if (!Number.isFinite(value)) return '—';
-    const sign = value > 0 ? '+' : value < 0 ? '-' : '';
-    const ccy = isUsMarket ? 'US$' : '$';
-    const abs = Math.abs(value);
-    if (abs >= 1e9) return `${sign}${ccy} ${fmtNum(abs / 1e9, 2)} B`;
-    if (abs >= 1e6) return `${sign}${ccy} ${fmtNum(abs / 1e6, 2)} M`;
-    if (abs >= 1e3) return `${sign}${ccy} ${fmtNum(abs / 1e3, 1)} K`;
-    return `${sign}${ccy} ${fmtNum(abs, 0)}`;
-  };
+  const riskView = builderAnalytics && buildStructureRiskViewModel(
+    builderAnalytics, isUsMarket ? 'USD' : 'ARS', { expiryCode: selectedExpiryCode },
+  );
 
   const subViews: { id: OptionsSubView; label: string; icon: React.ReactNode }[] = [
     { id: 'mapa', label: 'Mapa', icon: <MapIcon className="w-3.5 h-3.5" /> },
@@ -2257,7 +2272,7 @@ export const OptionsModule: React.FC<{
       {/* =====================================================================
           1. HEADER DEL ACTIVO SUBYACENTE Y DATOS CLAVE
           ===================================================================== */}
-      <div className="rounded-[12px] bg-[#0D1017] border border-[#1E222D] px-5 py-3.5 flex flex-col gap-3 min-h-[168px]">
+      <div className="qot-module-panel rounded-[12px] bg-[#0D1017] border border-[#1E222D] px-5 py-3.5 flex flex-col gap-3 min-h-[168px]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-6">
             <div className="flex items-center gap-3">
@@ -2565,7 +2580,7 @@ export const OptionsModule: React.FC<{
                 title={meta ? `${meta.name} · ${meta.market} · ${meta.currency}` : symbol}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono-num font-semibold transition-colors cursor-pointer shrink-0 ${
                   active
-                    ? 'bg-[#211B3A] border-[#8B7CF6]/70 text-[#FFFFFF]'
+                    ? 'qot-selected bg-[#211B3A] border-[#8B7CF6]/70 text-[#FFFFFF]'
                     : 'bg-[#090B10] border-[#1E222D] text-[#9CA3AF] hover:text-[#FFFFFF] hover:border-[#2E3446]'
                 }`}
               >
@@ -2616,7 +2631,7 @@ export const OptionsModule: React.FC<{
                     <motion.span
                       layoutId="options-subview-pill"
                       className="absolute inset-0 rounded-full bg-[#EAECEF]"
-                      transition={{ duration: 0.4, ease: FX_EASE }}
+                      transition={{ duration: reduceMotion ? 0 : 0.16, ease: FX_EASE }}
                     />
                   )}
                   <span className="relative inline-flex items-center gap-1.5">
@@ -3036,6 +3051,9 @@ export const OptionsModule: React.FC<{
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     {picked.map((slot) => {
                       const s = slot.item;
+                      const opening = presentMetric('EvaluatedOptionStructureDto.netDebitOrCredit', s?.netDebitOrCredit, {
+                        currency: isUsMarket ? 'USD' : 'ARS',
+                      });
                       return (
                         <div
                           key={slot.role}
@@ -3066,9 +3084,12 @@ export const OptionsModule: React.FC<{
 
                           {s ? (
                             <div className="pt-2.5 border-t border-[#1E222D] grid grid-cols-2 gap-y-1.5 gap-x-2 text-[11.5px] font-mono-num">
-                              <div className="text-[#9CA3AF]">Caja Neta</div>
-                              <div className={`text-right font-bold ${(s.netDebitOrCredit ?? 0) >= 0 ? 'text-[#22C55E]' : 'text-[#EF4444]'}`}>
-                                {s.netDebitOrCredit != null ? `$${fmtNum(s.netDebitOrCredit, 0)}` : '—'}
+                              <div className="text-[#9CA3AF]">{opening.definition.shortLabel}</div>
+                              <div title={opening.tooltip} className={`text-right font-bold ${
+                                opening.sign === 'negative' ? 'text-[#22C55E]'
+                                  : opening.sign === 'positive' ? 'text-[#EF4444]' : 'text-[#9CA3AF]'
+                              }`}>
+                                {opening.text}
                               </div>
                               <div className="text-[#9CA3AF]">PoP (ℙ) / +EV</div>
                               <div className="text-right text-[#FFFFFF]">
@@ -4006,25 +4027,11 @@ export const OptionsModule: React.FC<{
                 </div>
                 <div
                   className={`text-[15px] font-extrabold ${
-                    Number.isFinite(displayNetGex)
-                      ? displayNetGex >= 0
-                        ? 'text-emerald-400'
-                        : 'text-rose-400'
-                      : 'text-[#787B86]'
+                    exposureView?.netGex.sign === 'positive' ? 'text-emerald-400'
+                      : exposureView?.netGex.sign === 'negative' ? 'text-rose-400' : 'text-[#787B86]'
                   }`}
                 >
-                  {Number.isFinite(displayNetGex)
-                    ? (() => {
-                        const v = displayNetGex;
-                        const sign = v > 0 ? '+' : v < 0 ? '-' : '';
-                        const ccy = isUsMarket ? 'US$' : '$';
-                        const abs = Math.abs(v);
-                        if (abs >= 1e9) return `${sign}${ccy} ${fmtNum(abs / 1e9, 2)} B`;
-                        if (abs >= 1e6) return `${sign}${ccy} ${fmtNum(abs / 1e6, 2)} M`;
-                        if (abs >= 1e3) return `${sign}${ccy} ${fmtNum(abs / 1e3, 1)} K`;
-                        return `${sign}${ccy} ${fmtNum(abs, 0)}`;
-                      })()
-                    : '—'}
+                  <span title={exposureView?.netGex.tooltip}>{exposureView?.netGex.text}</span>
                 </div>
                 {!isUsMarket && (
                   <div className="min-h-8 text-[10px] leading-4 text-[#9CA3AF]">
@@ -4058,9 +4065,7 @@ export const OptionsModule: React.FC<{
                   {`ZERO GAMMA (FLIP)${!isUsMarket && gexStatus === 'PARTIAL_COVERAGE' ? ' · PARCIAL' : !isUsMarket && gexStatus === 'ESTIMATED_PROXY_OPT_IN' ? ' · PROXY' : ''}`}
                 </div>
                 <div className="text-[15px] font-extrabold text-[#38BDF8]">
-                  {Number.isFinite(dealerGammaReport.zeroGammaSpot)
-                    ? formatStrike(dealerGammaReport.zeroGammaSpot)
-                    : '—'}
+                  <span title={exposureView?.gammaFlip.tooltip}>{exposureView?.gammaFlip.text}</span>
                 </div>
               </div>
               <div>
@@ -4078,19 +4083,15 @@ export const OptionsModule: React.FC<{
           {/* Pieza 50: Vanna (VEX) / Charm (CEX) de dealers y Charm Pin por base */}
           <div className="rounded-[12px] bg-[#101218] border border-[#232733] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono-num tabular-nums">
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">NET VEX (1% IV)</div>
+              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">{exposureView?.netVex.definition.label}</div>
               <div
                 className={`text-[15px] font-extrabold ${
-                  netVexView !== null && Number.isFinite(netVexView)
-                    ? netVexView >= 0
-                      ? 'text-emerald-400'
-                      : 'text-rose-400'
-                    : 'text-[#787B86]'
+                  exposureView?.netVex.sign === 'positive' ? 'text-emerald-400'
+                    : exposureView?.netVex.sign === 'negative' ? 'text-rose-400' : 'text-[#787B86]'
                 }`}
               >
-                {netVexView !== null ? formatSignedUsdCompact(netVexView) : '—'}
+                <span title={exposureView?.netVex.tooltip}>{exposureView?.netVex.text}</span>
               </div>
-              <div className="text-[10px] text-[#9CA3AF]">USD delta / +1% IV</div>
             </div>
             <div>
               <div className="text-[10px] uppercase tracking-wider text-[#787B86]">RÉGIMEN VANNA</div>
@@ -4114,19 +4115,15 @@ export const OptionsModule: React.FC<{
               <div className="text-[10px] text-[#9CA3AF]">Re-hedging dealers ante ΔIV &lt; 0</div>
             </div>
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">NET CEX (1D)</div>
+              <div className="text-[10px] uppercase tracking-wider text-[#787B86]">{exposureView?.netCex.definition.label}</div>
               <div
                 className={`text-[15px] font-extrabold ${
-                  netCexView !== null && Number.isFinite(netCexView)
-                    ? netCexView >= 0
-                      ? 'text-emerald-400'
-                      : 'text-rose-400'
-                    : 'text-[#787B86]'
+                  exposureView?.netCex.sign === 'positive' ? 'text-emerald-400'
+                    : exposureView?.netCex.sign === 'negative' ? 'text-rose-400' : 'text-[#787B86]'
                 }`}
               >
-                {netCexView !== null ? formatSignedUsdCompact(netCexView) : '—'}
+                <span title={exposureView?.netCex.tooltip}>{exposureView?.netCex.text}</span>
               </div>
-              <div className="text-[10px] text-[#9CA3AF]">USD delta / día calendario</div>
             </div>
             <div>
               <div className="text-[10px] uppercase tracking-wider text-[#787B86]">CHARM PIN</div>
@@ -4244,32 +4241,27 @@ export const OptionsModule: React.FC<{
               </div>
             )}
 
-            {activeQuantEngines && (
+            {activeQuantEngines && flowView && (
               <div className="pt-3 border-t border-[#1E222D] grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11.5px] font-mono-num">
                 <div>
-                  <div className="text-[10px] uppercase text-[#787B86]">LA PLATA NETA · Flujo aprox. (Snapshot)</div>
+                  <div className="text-[10px] uppercase text-[#787B86]">{flowView.netPremium.definition.label} · Snapshot</div>
                   <div
                     className={`font-bold text-[14px] ${
-                      (activeQuantEngines.orderFlowArs?.netDirectionalPremiumUsd ?? 0) >= 0
-                        ? 'text-[#22C55E]'
-                        : 'text-[#F23645]'
+                      flowView.netPremium.sign === 'positive' ? 'text-[#22C55E]'
+                        : flowView.netPremium.sign === 'negative' ? 'text-[#F23645]' : 'text-[#9CA3AF]'
                     }`}
                   >
-                    {activeQuantEngines.orderFlowArs?.netDirectionalPremiumUsd != null
-                      ? `$ ${fmtNum(activeQuantEngines.orderFlowArs.netDirectionalPremiumUsd, 0)}`
-                      : '—'}
+                    <span title={flowView.netPremium.tooltip}>{flowView.netPremium.text}</span>
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] uppercase text-[#787B86]">
-                    {isUsMarket ? 'EN USD (NETO)' : 'EN USD-CCL'}
+                {flowView.usdEquivalent && (
+                  <div>
+                    <div className="text-[10px] uppercase text-[#787B86]">{flowView.usdEquivalent.definition.label}</div>
+                    <div className="font-bold text-[14px] text-[#38BDF8]" title={flowView.usdEquivalent.tooltip}>
+                      {flowView.usdEquivalent.text}
+                    </div>
                   </div>
-                  <div className="font-bold text-[14px] text-[#38BDF8]">
-                    {activeQuantEngines.netDirectionalPremiumUsdCcl != null
-                      ? `US$ ${fmtNum(activeQuantEngines.netDirectionalPremiumUsdCcl, 0)}`
-                      : '—'}
-                  </div>
-                </div>
+                )}
                 <div>
                   <div className="text-[10px] uppercase text-[#787B86]">GEX/CHARM PIN &amp; WALLS</div>
                   <div className="font-bold text-[14px] text-[#C084FC]">
@@ -4285,12 +4277,12 @@ export const OptionsModule: React.FC<{
                 <div>
                   <div className="text-[10px] uppercase text-[#787B86]">ANOMALÍAS MAD VOL/OI</div>
                   <div className="font-bold text-[14px] text-[#EAB308]">
-                    {activeQuantEngines.volOiAnomalies?.anomalies?.length ?? 0} bases
+                    <span title={flowView.anomalyCount.tooltip}>{flowView.anomalyCount.text}</span>
                   </div>
                   <div className="text-[10px] text-[#9CA3AF] truncate">
                     {activeQuantEngines.volOiAnomalies?.anomalies?.[0]
                       ? `${activeQuantEngines.volOiAnomalies.anomalies[0].contractType.toUpperCase()} ${activeQuantEngines.volOiAnomalies.anomalies[0].strike ?? ''} (z=${fmtNum(activeQuantEngines.volOiAnomalies.anomalies[0].madLogScore, 1)})`
-                      : 'Sin outliers MAD'}
+                      : flowView.anomalyCount.status === 'available' ? 'Sin outliers MAD' : '—'}
                   </div>
                 </div>
               </div>
@@ -4840,7 +4832,7 @@ export const OptionsModule: React.FC<{
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.35, ease: FX_EASE }}
+            transition={{ duration: reduceMotion ? 0 : 0.2, ease: FX_EASE }}
           >
             {activeSubView === 'mapa' && (
               <ModuleLoadErrorBoundary
@@ -4905,7 +4897,7 @@ export const OptionsModule: React.FC<{
       {/* =====================================================================
           6. VISTA 6: ARMADO A MANO (SIMULADOR INTERACTIVO DE PATAS)
           ===================================================================== */}
-      {activeSubView === 'armado' && builderAnalytics !== null && (
+      {activeSubView === 'armado' && builderAnalytics !== null && riskView && (
         <div className="space-y-5">
           <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -5215,16 +5207,17 @@ export const OptionsModule: React.FC<{
             {/* Panel de 6 KPIs calculados en vivo */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
               <div className="p-3 rounded-[10px] bg-[#0B0E14] border border-[#1E222D]">
-                <div className="text-[10px] font-mono-num uppercase text-[#787B86]">CAJA AL ARMAR</div>
+                <div className="text-[10px] font-mono-num uppercase text-[#787B86]">{riskView.netCash.definition.label}</div>
                 <div
                   className={`font-mono-num text-[16px] font-bold mt-0.5 ${
-                    builderAnalytics.netCash >= 0 ? 'text-[#22C55E]' : 'text-[#EF4444]'
+                    riskView.netCash.sign === 'positive' ? 'text-[#22C55E]'
+                      : riskView.netCash.sign === 'negative' ? 'text-[#EF4444]' : 'text-[#9CA3AF]'
                   }`}
                 >
-                  {builderAnalytics.netCash >= 0 ? '+$' : '-$'} {fmtNum(Math.abs(builderAnalytics.netCash), 0)}
+                  <span title={riskView.netCash.tooltip}>{riskView.netCash.text}</span>
                 </div>
                 <div className="text-[10.5px] text-[#787B86]">
-                  Comis. + IVA: ${fmtNum(builderAnalytics.totalCommission, 0)}
+                  {riskView.commission.definition.shortLabel}: {riskView.commission.text}
                 </div>
               </div>
 
@@ -5233,9 +5226,7 @@ export const OptionsModule: React.FC<{
                 <div className="font-mono-num text-[16px] font-bold text-[#EF4444] mt-0.5">
                   {builderAnalytics.unlimitedLoss
                     ? 'ilimitada'
-                    : Number.isFinite(builderAnalytics.maxLoss)
-                      ? `-$ ${fmtNum(builderAnalytics.maxLoss, 0)}`
-                      : '—'}
+                    : riskView.maxLoss.text}
                 </div>
                 <div className="text-[10.5px] text-[#787B86]">Al vencimiento (Opex)</div>
               </div>
@@ -5245,9 +5236,7 @@ export const OptionsModule: React.FC<{
                 <div className="font-mono-num text-[16px] font-bold text-[#22C55E] mt-0.5">
                   {builderAnalytics.unlimitedGain
                     ? 'ilimitada'
-                    : Number.isFinite(builderAnalytics.maxGain)
-                      ? `+$ ${fmtNum(Math.max(0, builderAnalytics.maxGain), 0)}`
-                      : '—'}
+                    : riskView.maxGain.text}
                 </div>
                 <div className="text-[10.5px] text-[#787B86]">
                   {Number.isFinite(builderAnalytics.maxGain) &&
@@ -5261,7 +5250,7 @@ export const OptionsModule: React.FC<{
               <div className="p-3 rounded-[10px] bg-[#0B0E14] border border-[#1E222D]">
                 <div className="text-[10px] font-mono-num uppercase text-[#787B86]">PROB. DE GANAR (PoP ℚ)</div>
                 <div className="font-mono-num text-[16px] font-bold text-[#FFFFFF] mt-0.5">
-                  {Number.isFinite(builderAnalytics.pop) ? `${fmtNum(builderAnalytics.pop * 100, 1)} %` : '—'}
+                  <span title={riskView.pop.tooltip}>{riskView.pop.text}</span>
                 </div>
                 <div className="text-[10.5px] text-[#787B86]">Medida neutral al riesgo ℚ (log-normal)</div>
               </div>
@@ -5270,7 +5259,7 @@ export const OptionsModule: React.FC<{
                 <div className="text-[10px] font-mono-num uppercase text-[#787B86]">PRECIOS DE EMPATE</div>
                 <div className="font-mono-num text-[15px] font-bold text-[#FFFFFF] mt-0.5 truncate">
                   {builderAnalytics.breakevens.length > 0
-                    ? builderAnalytics.breakevens.map((b) => `$${fmtNum(b, 0)}`).join(' · ')
+                    ? riskView.breakevens.map((metric) => metric.text).join(' · ')
                     : '—'}
                 </div>
                 <div className="text-[10.5px] font-mono-num text-[#787B86]">
@@ -5286,7 +5275,7 @@ export const OptionsModule: React.FC<{
                 <div className="text-[10px] font-mono-num uppercase text-[#787B86]">MOV. ESPERADO (±1σ)</div>
                 <div className="font-mono-num text-[15px] font-bold text-[#EAB308] mt-0.5">
                   {Number.isFinite(builderAnalytics.expectedMoveAbs)
-                    ? `±$ ${fmtNum(builderAnalytics.expectedMoveAbs, 0)} (±${fmtNum(builderAnalytics.expectedMovePct, 1)}%)`
+                    ? `±${riskView.expectedMove.text}${riskView.expectedMovePct.status === 'available' ? ' (±' + riskView.expectedMovePct.text + ')' : ''}`
                     : '—'}
                 </div>
                 <div className="text-[10.5px] font-mono-num text-[#787B86]">

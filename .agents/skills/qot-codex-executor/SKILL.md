@@ -23,6 +23,8 @@ Antes de lanzar `DESCRIBE` o correr regresión, consultá `docs/pit_contract_che
 - **Referencia independiente (`tools/` → `fixtures/`):** usá un **algoritmo distinto** (no importes ni copies el módulo bajo prueba). Verificá reproducibilidad byte-a-byte y paridad `<= 1e-9`.
 - **Python (`research/`):** argumentos inmutables (testear con `setflags(write=False)`), cero `NaN` enmascarados (`|| x` / `?? 50` prohibidos), truncamiento causal exacto `tol = 0.0` sobre `>= 5` cortes reales cuando haya series temporales.
 - **TypeScript (`src/core/`):** solo tras aprobar la compuerta empírica. Funciones puras, sin red, sin UI, barra `{ time: segundos UTC, open, high, low, close, volume, vw? }`.
+- **Smoke-Run antes del Full-Run:** para una OOS aprobada, corré primero un subconjunto acotado con `bootstrap_reps=50` y el test de truncamiento causal con `tol=0.0`. Lanzá la OOS completa cuando ambos pasen.
+- **LF en Windows y evaluación compartida:** escribí con `newline="\n"` y verificá los bytes. Preferí `research/common_eval/` para las primitivas PIT y estadísticas de `v2-2 P5b/P5c`, `v2-3` y `v2-4`.
 
 ## 4. Delegación a Subagentes (Ahorro de Contexto)
 - `qot_code_scout` (`read-only`, esfuerzo medio): mapeo de repo, rangos de líneas e inspección DuckDB en Fase 0 para no llenar el hilo principal con salidas largas.
@@ -40,6 +42,7 @@ python .agents/skills/qot-codex-executor/scripts/verify_v2_piece.py `
 ```
 *(En worktrees sin `.agents/skills/qot-codex-executor/`, reemplazá la ruta por `"$env:USERPROFILE\.codex\skills\qot-codex-executor\scripts\verify_v2_piece.py"`.)*
 
+- **Flags de auditoría:** usá `--allowed-files`, `--json-artifacts` y `--frozen-sha256 ruta=sha256` siempre que el encargo indique el perímetro, los artefactos o los hashes correspondientes. Repetí `--frozen-sha256` por cada sello.
 - En piezas solo Python: **NO** correr `npm run verify`.
 - En piezas con TS productivo: añadir `--ts-tests tests/<subpkg>` y `--verify-all` al cierre.
 - Cerrar con `git status --short`, `git diff --stat`, salidas literales y `<PIEZA> COMPLETA — ESPERANDO OK`.

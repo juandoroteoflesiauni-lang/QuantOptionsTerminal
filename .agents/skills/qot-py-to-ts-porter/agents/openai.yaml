@@ -1,0 +1,7 @@
+interface:
+  display_name: "QOT Python-to-TS Porter"
+  short_description: "Promote approved QOT Python modules to pure TypeScript core"
+  default_prompt: "Use $qot-py-to-ts-porter to prepare the 6-artifact promotion dossier and pure TypeScript module with <= 1e-9 parity."
+
+policy:
+  allow_implicit_invocation: false

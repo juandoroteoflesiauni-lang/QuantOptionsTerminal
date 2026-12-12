@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 function setup(options: { fallback?: number; status?: string; immediate?: boolean; earlyChild?: string;
-  earlyInitialStatus?: string; lostReplace?: boolean; cancelError?: boolean } = {}) {
+  earlyInitialStatus?: string; lostReplace?: boolean; cancelError?: boolean; ambiguousFallback?: boolean } = {}) {
   const journal = new JournalStore(':memory:');
   const events: ExecWsEventDto[] = [];
   let send: (event: AlpacaStreamEvent) => void | Promise<void> = () => {
@@ -43,6 +43,7 @@ function setup(options: { fallback?: number; status?: string; immediate?: boolea
     : { env: 'PAPER', type: 'health', state: 'BACKOFF', synchronized: false });
   const submit = vi.fn(async (_env: EnvMode, order: AlpacaMlegOrder) => {
     const initial = { ...order, id: 'physical-' + String(++count), status: options.status ?? 'new', filled_qty: '0' };
+    if (count > 1 && options.ambiguousFallback) throw new Error('POST timeout');
     if (count > 1 && holdResubmit !== undefined) {
       active = { ...initial, ...await holdResubmit };
       return active;
@@ -84,7 +85,7 @@ function setup(options: { fallback?: number; status?: string; immediate?: boolea
     getAccount: () => Promise.resolve({ equity: '100000.00', buying_power: '90000.00' }),
     listPositions: () => Promise.resolve([]),
     listOpenOrders: () => Promise.resolve([]),
-    getOrderByClientOrderId: () => Promise.resolve(active),
+    getOrderByClientOrderId: () => options.ambiguousFallback ? Promise.reject(new Error('GET timeout')) : Promise.resolve(active),
     submitMlegOrder: submit,
     replaceOrder: replace,
     cancelOrder: cancel,
@@ -327,6 +328,20 @@ describe('Alpaca LimitWalker', () => {
     await run.step();
     expect(run.submit).toHaveBeenCalledTimes(2);
     expect(run.submit.mock.calls[1]?.[1].qty).toBe('2');
+  });
+
+  it('cancels a late fallback child after an ambiguous POST and explicit cancel', async () => {
+    const run = setup({ fallback: 422, ambiguousFallback: true });
+    await run.health(true);
+    const order = await run.walk();
+    await run.step();
+    await run.update('canceled');
+    await vi.advanceTimersByTimeAsync(0);
+    await run.service.cancelActiveOrder(order.orderId);
+    const child = run.submit.mock.calls[1]?.[1];
+    expect(child).toBeDefined();
+    await run.update('new', { ...child, id: 'physical-2', filled_qty: '0' });
+    expect(run.cancel.mock.calls.map(call => call[1])).toEqual(['physical-1', 'physical-2']);
   });
 
   it('records a conflicting terminal child without retrying the fallback POST', async () => {
