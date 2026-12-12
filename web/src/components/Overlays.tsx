@@ -43,7 +43,9 @@ export const OrderTicketDrawer: React.FC<{
 
   if (!open) return null;
 
-  const isOption = ticker.length >= 8 && (ticker.includes('C') || ticker.includes('V'));
+  // A planning combo is already the aggregate of all shares and option lots.
+  const isCombo = ticker.startsWith('COMBO-');
+  const isOption = !isCombo && ticker.length >= 8 && (ticker.includes('C') || ticker.includes('V'));
   const multiplier = isOption ? 100 : 1;
   const grossAmount = price * qty * multiplier;
   const fees = grossAmount * 0.0058; // 0.58% comisión + derechos BYMA
@@ -166,7 +168,7 @@ export const OrderTicketDrawer: React.FC<{
           <div>
             <div className="flex justify-between text-[11px] mb-1">
               <span className="font-semibold text-[var(--text-secondary)]">
-                Cantidad ({isOption ? 'Lotes × 100 acc.' : 'Nominales'})
+                Cantidad ({isCombo ? 'Estructuras' : isOption ? 'Lotes × 100 acc.' : 'Nominales'})
               </span>
               <span className="font-mono-num text-[var(--text-tertiary)]">
                 Poder de compra: $ 45.200.000
@@ -230,7 +232,7 @@ export const OrderTicketDrawer: React.FC<{
           {/* Desglose de Costos e Impacto */}
           <div className="p-3.5 rounded-[10px] bg-[var(--surface-1)] border border-[var(--border-subtle)] space-y-2 font-mono-num text-[12px]">
             <div className="flex justify-between text-[var(--text-secondary)]">
-              <span>Monto Bruto ({isOption ? `${qty} lotes × 100` : `${qty} vn`})</span>
+              <span>Monto Bruto ({isCombo ? `${qty} × estructura` : isOption ? `${qty} lotes × 100` : `${qty} vn`})</span>
               <span>$ {fmtNum(grossAmount, 2)}</span>
             </div>
             <div className="flex justify-between text-[var(--text-tertiary)] text-[11px]">

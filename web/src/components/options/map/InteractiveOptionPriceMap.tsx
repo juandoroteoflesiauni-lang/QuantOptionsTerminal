@@ -1,6 +1,6 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus, PanelRight } from 'lucide-react';
 import { fmtNum } from '../../../data/marketData';
 import {
   getLiveOptionsForUnderlying,
@@ -14,19 +14,20 @@ import {
   MapMode,
   PricedLeg,
   atmIv,
-  candidatesForGoal,
+  evaluatePlanningCandidates,
   dateAt,
-  evaluate,
   fk,
   goalCenter,
   goalGain,
   goalReady,
-  isUsOptionsTicker,
   pickThree,
   probAbove,
   signedMoney,
   sizeForBudget,
 } from '../engine';
+import { reviseStructure, type PlanningDraft } from '../planningDraft';
+import { evaluatePlanningLegs } from '../planningEvaluation';
+import { type OptionExerciseStyle, money, pct } from '../engine';
 import { createPointerStore, TooltipInfo } from './mapShared';
 import { MapLayers, MapTiming, VolatilityMapChart, useMapGeometry } from './VolatilityMapChart';
 import { MapReadout, MapTooltip } from './MapTooltip';
@@ -61,25 +62,36 @@ const Seg: React.FC<{ on: boolean; layoutId: string; onClick: () => void; childr
 
 export const InteractiveOptionPriceMap: React.FC<{
   mkt: Market;
-  onGoToBuilder: (legs: PricedLeg[], units: number) => void;
+  draft: PlanningDraft;
+  changeDraft: (change: (draft: PlanningDraft) => PlanningDraft) => void;
+  horizon: number;
+  canPlan: boolean;
+  exerciseStyle: OptionExerciseStyle;
+  dividendYield: number;
+  ratePct: number;
+  panelOpen: boolean;
+  onPanelToggle: () => void;
+  editor: React.ReactNode;
+  onGoToBuilder: (legs: PricedLeg[], units: number, name: string) => void;
   onGoToSheet: () => void;
-}> = ({ mkt, onGoToBuilder, onGoToSheet }) => {
-  const isUsMarket = isUsOptionsTicker(mkt.ticker, mkt.market);
-  const [goal, setGoal] = useState<MapGoal>({ mode: 'precio', price: null, range: null, move: null });
-  const [timing, setTiming] = useState<MapTiming>('vto');
-  const [targetDate, setTargetDate] = useState<number>(mkt.days);
+}> = ({ mkt, draft, changeDraft, horizon: targetDate, canPlan, exerciseStyle, dividendYield,
+  ratePct, panelOpen, onPanelToggle, editor, onGoToBuilder, onGoToSheet }) => {
+  const { goal, timing, budget, customBudget: isCustom, legs, ivShift } = draft;
+  const setGoal = useCallback((next: MapGoal) =>
+    { setSelectedId(null); changeDraft(current => ({ ...current, goal: next, pending: null })); }, [changeDraft]);
+  const setTargetDate = useCallback((day: number) =>
+    changeDraft(current => ({ ...current, targetDate: day, pending: null })), [changeDraft]);
+  const setTiming = (mode: MapTiming) => {
+    setSelectedId(null);
+    changeDraft(current => ({
+    ...current, timing: mode, pending: null,
+    targetDate: mode === 'antes' ? Math.max(1, Math.round(mkt.days / 2)) : mkt.days,
+    }));
+  };
   const [showPayoff, setShowPayoff] = useState(true);
   const [layers, setLayers] = useState<MapLayers>({ gain: true, loss: true, cone: true, hist: true });
   const [zoom, setZoom] = useState(1);
-  const [budget, setBudget] = useState(() => (isUsMarket ? 2_500 : 250_000));
-  const [isCustom, setIsCustom] = useState(false);
-  const [selectedId, setSelectedId] = useState<string>('medio');
-
-  useEffect(() => {
-    setBudget(isUsMarket ? 2_500 : 250_000);
-    setIsCustom(false);
-  }, [isUsMarket]);
-
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const optionsKey = (mkt.market === 'AR' ? 'AR:' : 'US:') + mkt.ticker;
   const closes = useLiveBridgeSelector(
     [`options:${optionsKey}`],
@@ -95,30 +107,24 @@ export const InteractiveOptionPriceMap: React.FC<{
   }, [closes, mkt.spot]);
   const geo = useMapGeometry(mkt, history, zoom);
 
-  useEffect(() => {
-    if (Number.isFinite(mkt.days) && mkt.days > 0) {
-      setTargetDate((d) => Math.min(d, mkt.days));
-    }
-  }, [mkt.days]);
-
-  const mapMarketReady =
+  const mapMarketReady = canPlan &&
     Number.isFinite(mkt.spot) &&
     mkt.spot > 0 &&
     Number.isFinite(mkt.days) &&
     mkt.days > 0 &&
     Number.isFinite(atmIv(mkt.days)) &&
     atmIv(mkt.days) > 0 &&
-    mkt.strikes.length > 0;
+    mkt.strikes.length >= 2;
 
   /* --------- Ranking de candidatas (diferido: no bloquea el arrastre) --------- */
   const dGoal = useDeferredValue(goal);
   const dBudget = useDeferredValue(budget);
-  const ready = mapMarketReady && goalReady(dGoal);
-  const readyNow = mapMarketReady && goalReady(goal);
+  const elapsed = useDeferredValue(targetDate);
+  const ready = mapMarketReady && goalReady(dGoal) && Number.isFinite(dBudget) && dBudget > 0;
 
   const evaluations = useMemo(
-    () => (ready ? candidatesForGoal(mkt, dGoal).map((s) => evaluate(mkt, s, goalCenter(mkt, dGoal))) : []),
-    [mkt, dGoal, ready]
+    () => (ready ? evaluatePlanningCandidates(mkt, dGoal, elapsed) : []),
+    [mkt, dGoal, ready, elapsed]
   );
   const sized = useMemo(
     () => sizeForBudget(evaluations, dBudget, (ev) => goalGain(mkt, dGoal, ev.pnl)),
@@ -126,18 +132,22 @@ export const InteractiveOptionPriceMap: React.FC<{
   );
   const three = useMemo(() => pickThree(sized), [sized]);
 
-  const role = ROLES.find((r) => r.key === selectedId);
-  const byId = role ? undefined : sized.find((s) => s.ev.strategy.id === selectedId);
-  const selected = (role ? three[role.key] : byId) ?? three.medio ?? null;
-  const selectedLabel = role ? role.label : byId ? 'Elegida' : 'Al medio';
+  const selected = sized.find(item => item.ev.strategy.id === selectedId) ?? null;
+  const selectedLabel = ROLES.find(role => three[role.key] === selected)?.label ?? 'Propuesta';
+  const updating = dGoal !== goal || dBudget !== budget || elapsed !== targetDate;
+  const choose = (key: string) => {
+    const position = ROLES.find(item => item.key === key);
+    const next = position ? three[position.key] : sized.find(item => item.ev.strategy.id === key);
+    if (!next || updating) return;
+    setSelectedId(next.ev.strategy.id);
+    onGoToBuilder(next.ev.legs, next.units, next.ev.strategy.name);
+  };
 
-  // Evaluación de la estrategia elegida en el horizonte del mapa (vencimiento o la fecha del pin)
-  const chartEv = useMemo(() => {
-    if (!selected || !readyNow) return null;
-    if (goal.mode === 'precio' && timing === 'antes' && goal.price != null)
-      return evaluate(mkt, selected.ev.strategy, goal.price, targetDate);
-    return selected.ev;
-  }, [selected, readyNow, goal.mode, goal.price, timing, targetDate, mkt]);
+  const chartEv = useMemo(() => canPlan ? evaluatePlanningLegs(mkt, legs,
+    goalReady(dGoal) ? goalCenter(mkt, dGoal) : Number.NaN,
+    elapsed, ivShift, ratePct, dividendYield, exerciseStyle, atmIv(mkt.days), HIST_VOL) : null,
+    [mkt, legs, dGoal, elapsed, ivShift, ratePct, dividendYield, exerciseStyle, canPlan]);
+  const estimated = elapsed < mkt.days || legs.some(leg => leg.days !== undefined && leg.days > mkt.days);
 
   const inspect = useCallback(
     (price: number, elapsed: number): TooltipInfo => {
@@ -154,13 +164,14 @@ export const InteractiveOptionPriceMap: React.FC<{
         prob: Number.isFinite(pa) ? (above ? pa : 1 - pa) : Number.NaN,
         probHist: Number.isFinite(ph) ? (above ? ph : 1 - ph) : Number.NaN,
       };
-      if (chartEv && selected) {
-        const pnl = chartEv.pnlAt(price, elapsed) * selected.units;
-        info.strat = { label: selectedLabel, pnl, pctOfRisk: selected.risk > 0 ? pnl / selected.risk : null };
+      if (chartEv) {
+        const pnl = chartEv.pnlAt(price, elapsed);
+        const risk = chartEv.maxLoss;
+        info.strat = { label: draft.name, pnl, pctOfRisk: risk != null && risk > 0 ? pnl / risk : null };
       }
       return info;
     },
-    [mkt, chartEv, selected, selectedLabel]
+    [mkt, chartEv, draft.name]
   );
 
   /* --------- Lectura en palabras de tu objetivo (cuando no hay hover) --------- */
@@ -225,8 +236,10 @@ export const InteractiveOptionPriceMap: React.FC<{
 
   const mode = MODES.find((m) => m.id === goal.mode) ?? MODES[0];
   const clear = () => {
-    setGoal((g) => ({ mode: g.mode, price: null, range: null, move: null }));
-    setSelectedId('medio');
+    setGoal({ mode: goal.mode, price: null, range: null, move: null });
+    setSelectedId(null);
+    setZoom(1);
+    store.set(null);
   };
   const legend: { k: keyof MapLayers; label: string; swatch: React.ReactNode; needsPayoff: boolean }[] = [
     { k: 'gain', label: 'ganás', needsPayoff: true, swatch: <span className="w-3 h-3 rounded-[3px] bg-[#10B981]/40 border border-[#10B981]" /> },
@@ -246,12 +259,13 @@ export const InteractiveOptionPriceMap: React.FC<{
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-[16px] bg-[#0B0E14] border border-[var(--fx-line)] overflow-hidden">
+    <div className="plan-grid" data-open={panelOpen}>
+      <div className="plan-primary">
+      <div className="plan-map">
         {/* Encabezado + controles */}
-        <div className="px-5 pt-5 pb-3 space-y-3">
-          <div>
-            <h2 className="text-[18px] font-extrabold tracking-tight text-white">¿A dónde va {mkt.ticker}?</h2>
+        <div className="plan-map-heading">
+          <div className="plan-topline">
+            <div><h2>{mkt.ticker} <span>· Mapa de resultados</span></h2>
             <motion.p
               key={goal.mode}
               initial={{ opacity: 0, y: 3 }}
@@ -260,9 +274,22 @@ export const InteractiveOptionPriceMap: React.FC<{
               className="text-[13px] text-[#9CA3AF]"
             >
               {mode?.prompt ?? ''}
-            </motion.p>
+            </motion.p></div>
+            {goal.mode === 'precio' && mapMarketReady && (
+              <label className="plan-price">Objetivo
+                <input type="number" min="0" step="any" value={goal.price ?? ''}
+                  placeholder={fk(mkt.spot)} onChange={event => {
+                    const price = event.target.valueAsNumber;
+                    setGoal({ ...goal, price: Number.isFinite(price) && price > 0 ? price : null });
+                  }} />
+              </label>
+            )}
+            <button type="button" data-testid="planning-toggle" aria-expanded={panelOpen}
+              aria-controls="planning-panel" className="plan-toggle" onClick={onPanelToggle}>
+              <PanelRight size={14} /> {panelOpen ? 'Ocultar panel' : 'Propuestas y patas'}
+            </button>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="plan-controls">
             <div className="flex flex-wrap items-center gap-1">
               {MODES.map((m) => (
                 <Seg
@@ -270,14 +297,14 @@ export const InteractiveOptionPriceMap: React.FC<{
                   on={goal.mode === m.id}
                   layoutId="vm-mode"
                   onClick={() => {
-                    setGoal((g) => ({ ...g, mode: m.id }));
+                    setGoal({ ...goal, mode: m.id });
                     store.set(null);
                   }}
                 >
                   {m.label}
                 </Seg>
               ))}
-              {readyNow && (
+              {mapMarketReady && (
                 <motion.div
                   initial={{ opacity: 0, x: -6 }}
                   animate={{ opacity: 1, x: 0 }}
@@ -295,7 +322,7 @@ export const InteractiveOptionPriceMap: React.FC<{
                   >
                     Ganás o perdés
                   </button>
-                  {goal.mode === 'precio' && (
+                  {goal.mode === 'precio' && mkt.days > 1 && (
                     <>
                       <span className="w-px h-5 bg-[var(--fx-line-strong)] mx-1.5" />
                       <Seg on={timing === 'vto'} layoutId="vm-timing" onClick={() => setTiming('vto')}>
@@ -306,7 +333,6 @@ export const InteractiveOptionPriceMap: React.FC<{
                         layoutId="vm-timing"
                         onClick={() => {
                           setTiming('antes');
-                          setTargetDate(Math.round(mkt.days / 2));
                         }}
                       >
                         Antes
@@ -345,6 +371,7 @@ export const InteractiveOptionPriceMap: React.FC<{
         </div>
 
         {/* Lienzo + tooltip desacoplado */}
+        {mapMarketReady ? (
         <div className="relative px-3">
           <VolatilityMapChart
             mkt={mkt}
@@ -356,7 +383,8 @@ export const InteractiveOptionPriceMap: React.FC<{
             showPayoff={showPayoff}
             layers={layers}
             ev={chartEv}
-            units={selected?.units ?? 1}
+            estimated={estimated}
+            units={1}
             store={store}
             onGoal={setGoal}
             onTargetDate={setTargetDate}
@@ -364,10 +392,18 @@ export const InteractiveOptionPriceMap: React.FC<{
           <MapTooltip store={store} geo={geo} inspect={inspect} />
         </div>
 
+        ) : (
+          <div role="status" className="plan-empty">
+            <strong>Mapa sin datos suficientes</strong>
+            <span>{mkt.days === 0 && canPlan ? 'El mapa necesita al menos un día hasta el vencimiento.' :
+              'Se necesita precio, vencimiento vigente, una cadena válida y volatilidad implícita.'}</span>
+            <button type="button" className="plan-import" onClick={onGoToSheet}>Ver cadena completa</button>
+          </div>
+        )}
         {/* Leyenda */}
         <div className="px-5 pt-2 pb-1 flex flex-wrap items-center justify-center gap-1.5 text-[12px]">
           {legend
-            .filter((l) => !l.needsPayoff || (readyNow && showPayoff))
+            .filter((l) => mapMarketReady && (!l.needsPayoff || (showPayoff && !!chartEv)))
             .map((l) => (
               <button
                 key={l.k}
@@ -387,32 +423,61 @@ export const InteractiveOptionPriceMap: React.FC<{
         </p>
       </div>
 
-      {/* Panel inferior sincronizado */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <section data-testid="planning-summary" className="plan-summary" aria-label="Resultado del escenario">
+        <header>
+          <strong>{legs.length ? draft.name : 'Elegí una propuesta o agregá una pata'}</strong>
+          <span>{estimated ? 'Estimación al ' + dateAt(mkt, elapsed) : 'Al vencimiento'} · {mkt.market === 'US' ? 'USD' : 'ARS'}</span>
+        </header>
+        <dl>
+          <div><dt>Flujo inicial neto</dt><dd>{chartEv ? signedMoney(chartEv.cash - chartEv.commission) : '—'}</dd></div>
+          <div><dt>Pérdida máx.</dt><dd className="plan-loss">{!chartEv ? '—' : chartEv.maxLoss === null ? estimated ? 'Sin cota' : 'Ilimitada' : money(chartEv.maxLoss)}</dd></div>
+          <div><dt>Ganancia máx.</dt><dd className="plan-gain">{!chartEv ? '—' : chartEv.maxGain === null ? estimated ? 'Sin cota' : 'Ilimitada' : money(chartEv.maxGain)}</dd></div>
+          <div><dt>Equilibrio</dt><dd>{chartEv?.breakevens.length ? chartEv.breakevens.map(fk).join(' · ') : '—'}</dd></div>
+          <div><dt title="Estimación del editor con volatilidad de las patas. Para una posición solo en acciones se usa la VI ATM.">Prob. posición</dt><dd>{chartEv ? pct(chartEv.pop, 1) : '—'}</dd></div>
+        </dl>
+        {legs.length > 0 && !chartEv && <p>Faltan precios o parámetros para evaluar estas patas en el horizonte elegido.</p>}
+      </section>
+      </div>
+      <aside hidden={!panelOpen} id="planning-panel" className="plan-sidebar" aria-label="Propuestas y editor de patas">
+        {draft.pending && <div className="plan-replace" role="status">
+          <strong>Conservamos tu edición manual</strong>
+          <span>{draft.pending.name} · {draft.pending.legs.length} patas</span>
+          <div>
+            <button type="button" data-testid="planning-apply" onClick={() => changeDraft(d => reviseStructure(d, {type:'replace'}))}>Reemplazar patas</button>
+            <button type="button" onClick={() => changeDraft(d => reviseStructure(d, {type:'keep'}))}>Conservar</button>
+          </div>
+        </div>}
         <StrategyCards
           mkt={mkt}
           mode={dGoal.mode}
           ready={ready}
           three={three}
           sized={sized}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
+          selectedId={draft.manual && !draft.pending ? null : selectedId}
+          onSelect={choose}
+          estimated={elapsed < mkt.days}
           budget={budget}
           isCustom={isCustom}
-          onBudget={(b, custom) => {
-            setBudget(b);
-            setIsCustom(custom);
+          onBudget={(value, custom) => {
+            if (budget !== value) setSelectedId(null);
+            changeDraft(d => ({ ...d, budget: value, customBudget: custom, pending: null }));
           }}
         />
-        <StrategyDetailPanel
-          mkt={mkt}
-          goal={dGoal}
-          sized={ready ? selected : null}
-          label={selectedLabel}
-          onGoToBuilder={onGoToBuilder}
-          onGoToSheet={onGoToSheet}
-        />
-      </div>
+        {editor}
+        {ready && selected && (
+          <details className="plan-proposal-detail">
+            <summary>Detalle de la propuesta</summary>
+            <StrategyDetailPanel
+              mkt={mkt}
+              goal={dGoal}
+              sized={selected}
+              label={selectedLabel}
+              onGoToBuilder={(priced, units) => onGoToBuilder(priced, units, selected.ev.strategy.name)}
+              onGoToSheet={onGoToSheet}
+            />
+          </details>
+        )}
+      </aside>
     </div>
   );
 };

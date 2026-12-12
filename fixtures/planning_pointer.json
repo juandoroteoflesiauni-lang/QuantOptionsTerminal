@@ -1,0 +1,255 @@
+{
+  "geometry": [
+    {
+      "name": "desktop",
+      "frame": {
+        "left": 7.0,
+        "top": 25.0,
+        "width": 1024.0,
+        "height": 430.0
+      },
+      "matrix": {
+        "a": 1.0,
+        "b": 0.0,
+        "c": 0.0,
+        "d": 1.0,
+        "e": 19.0,
+        "f": 25.0
+      },
+      "clientX": 661.0,
+      "clientY": 207.0,
+      "x": 642.0,
+      "y": 182.0,
+      "anchorX": 0.638671875,
+      "anchorY": 0.4232558139534884
+    },
+    {
+      "name": "nested_scroll",
+      "frame": {
+        "left": -87.0,
+        "top": -115.0,
+        "width": 774.0,
+        "height": 322.5
+      },
+      "matrix": {
+        "a": 0.75,
+        "b": 0.0,
+        "c": 0.0,
+        "d": 0.75,
+        "e": -75.0,
+        "f": -115.0
+      },
+      "clientX": 468.75,
+      "clientY": 102.5,
+      "x": 725.0,
+      "y": 290.0,
+      "anchorX": 0.7180232558139535,
+      "anchorY": 0.6744186046511628
+    },
+    {
+      "name": "zoom_dpr2",
+      "frame": {
+        "left": 121.0,
+        "top": 42.0,
+        "width": 1270.0,
+        "height": 537.5
+      },
+      "matrix": {
+        "a": 1.25,
+        "b": 0.0,
+        "c": 0.0,
+        "d": 1.25,
+        "e": 131.0,
+        "f": 42.0
+      },
+      "clientX": 535.2,
+      "clientY": 59.5,
+      "x": 323.36,
+      "y": 14.0,
+      "anchorX": 0.32614173228346455,
+      "anchorY": 0.03255813953488372
+    },
+    {
+      "name": "phone",
+      "frame": {
+        "left": 9.0,
+        "top": 200.0,
+        "width": 372.0,
+        "height": 154.8
+      },
+      "matrix": {
+        "a": 0.36,
+        "b": 0.0,
+        "c": 0.0,
+        "d": 0.36,
+        "e": 15.0,
+        "f": 200.0
+      },
+      "clientX": 333.24,
+      "clientY": 339.68,
+      "x": 884.0,
+      "y": 388.0,
+      "anchorX": 0.8716129032258064,
+      "anchorY": 0.9023255813953488
+    },
+    {
+      "name": "folded_panel",
+      "frame": {
+        "left": 18.0,
+        "top": 90.0,
+        "width": 1480.0,
+        "height": 620.0
+      },
+      "matrix": {
+        "a": 1.4,
+        "b": 0.0,
+        "c": 0.0,
+        "d": 1.4,
+        "e": 58.0,
+        "f": 99.0
+      },
+      "clientX": 941.75,
+      "clientY": 180.375,
+      "x": 631.25,
+      "y": 58.125,
+      "anchorX": 0.6241554054054054,
+      "anchorY": 0.14576612903225805
+    },
+    {
+      "name": "shear",
+      "frame": {
+        "left": 0.0,
+        "top": 0.0,
+        "width": 1000.0,
+        "height": 650.0
+      },
+      "matrix": {
+        "a": 0.84,
+        "b": 0.1,
+        "c": -0.025,
+        "d": 0.95,
+        "e": 52.0,
+        "f": 95.0
+      },
+      "clientX": 691.0,
+      "clientY": 468.4,
+      "x": 770.0,
+      "y": 312.0,
+      "anchorX": 0.691,
+      "anchorY": 0.7206153846153847
+    },
+    {
+      "name": "quarter_turn",
+      "frame": {
+        "left": 8.0,
+        "top": 12.0,
+        "width": 444.0,
+        "height": 1024.0
+      },
+      "matrix": {
+        "a": 0.0,
+        "b": 1.0,
+        "c": -1.0,
+        "d": 0.0,
+        "e": 445.0,
+        "f": 24.0
+      },
+      "clientX": 176.0,
+      "clientY": 602.0,
+      "x": 578.0,
+      "y": 269.0,
+      "anchorX": 0.3783783783783784,
+      "anchorY": 0.576171875
+    }
+  ],
+  "pricing": [
+    {
+      "market": "AR",
+      "spot": 4942.5,
+      "price": 7096,
+      "days": 7,
+      "elapsed": 1.4,
+      "before": false,
+      "step": 10,
+      "target": 7100,
+      "day": 7
+    },
+    {
+      "market": "AR",
+      "spot": 4942.5,
+      "price": 5095,
+      "days": 7,
+      "elapsed": 3.5,
+      "before": true,
+      "step": 10,
+      "target": 5100,
+      "day": 4
+    },
+    {
+      "market": "AR",
+      "spot": 999,
+      "price": 1019.2,
+      "days": 15,
+      "elapsed": 0,
+      "before": true,
+      "step": 1,
+      "target": 1019,
+      "day": 1
+    },
+    {
+      "market": "AR",
+      "spot": 1000,
+      "price": 999,
+      "days": 30,
+      "elapsed": 32,
+      "before": true,
+      "step": 10,
+      "target": 1000,
+      "day": 30
+    },
+    {
+      "market": "US",
+      "spot": 705.29,
+      "price": 678.4,
+      "days": 5,
+      "elapsed": 0.5,
+      "before": false,
+      "step": 1,
+      "target": 678,
+      "day": 5
+    },
+    {
+      "market": "US",
+      "spot": 1425.2,
+      "price": 1433.9,
+      "days": 31,
+      "elapsed": 12.25,
+      "before": true,
+      "step": 1,
+      "target": 1434,
+      "day": 12
+    },
+    {
+      "market": "US",
+      "spot": 49,
+      "price": 50.25,
+      "days": 1,
+      "elapsed": 0.1,
+      "before": true,
+      "step": 0.5,
+      "target": 50.5,
+      "day": 1
+    },
+    {
+      "market": "US",
+      "spot": 50,
+      "price": 49.75,
+      "days": 7,
+      "elapsed": 5.8,
+      "before": true,
+      "step": 1,
+      "target": 50,
+      "day": 6
+    }
+  ]
+}

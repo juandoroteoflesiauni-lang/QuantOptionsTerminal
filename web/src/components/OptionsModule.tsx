@@ -12,7 +12,6 @@ import {
   Activity,
   Grid,
   BarChart3,
-  Wrench,
   Bell,
   HelpCircle,
   AlignLeft,
@@ -77,6 +76,8 @@ import {
   COMMISSION_RATE,
   FX_EASE,
   HIST_MEDIAN_IV,
+  goalCenter,
+  goalReady,
   LOT,
   type PricedLeg,
   atmIv,
@@ -84,7 +85,6 @@ import {
   makeMarket,
   ncdf,
   priceLegs,
-  priceOptionCanonical,
   resolveDefaultExerciseStyle,
 } from './options/engine';
 
@@ -113,7 +113,7 @@ const LazyExportSnapshotModal = React.lazy(
 const OPTIONS_SUBVIEW_PREFETCH: Partial<
   Record<OptionsSubView, ReturnType<typeof createPrefetchHandlers>>
 > = {
-  mapa: createPrefetchHandlers('opciones:mapa'),
+  planificacion: createPrefetchHandlers('opciones:mapa'),
   cadena: createPrefetchHandlers('opciones:cadena'),
   volatilidad: createPrefetchHandlers('opciones:volatilidad'),
 };
@@ -133,6 +133,8 @@ import {
   buildEnrichedChainForExpiry,
   buildLiveStrategyCardsAndRows,
   computeBuilderAnalytics,
+  builderDaysLeft,
+  legBsValue,
   computeInlineMarkersForRows,
   readOptionHoldingsFromStorage,
   resolveActiveVolAnalyticsSuite,
@@ -165,14 +167,15 @@ import { validateChainIntegrity } from '../../../src/core/options/chainIntegrity
 import type { WhatIfOptionLeg } from '../../../src/core/options/whatIfPayoff';
 import { WhatIfPayoffSimulator } from './options/WhatIfPayoffSimulator';
 
+import { draftKey, emptyDraft, hedgeSize, proposalLegs, reviseStructure, type PlanningBook, type PlanningDraft } from './options/planningDraft';
+import './options/planning.css';
+
 export type OptionsSubView =
-  | 'mapa'
-  | 'estrategias'
+  | 'planificacion'
   | 'spreads'
   | 'flujo'
   | 'cadena'
-  | 'volatilidad'
-  | 'armado';
+  | 'volatilidad';
 
 /* Pieza 32: badge de origen del feed de opciones US (Tradier Live + ORATS o
    Massive + ORATS) expuesto por /api/us/providers-status. */
@@ -440,21 +443,20 @@ function legFromRow(
   qty = 10
 ): BuilderLeg {
   const isCall = type === 'Call';
-  const rawPx = isCall ? row.callLast || row.callAsk || row.callBid : row.putLast || row.putAsk || row.putBid;
+  const rawPx = isCall ? row.callLast : row.putLast;
   const ivPct = isCall ? row.callIV : row.putIV;
   const delta = isCall ? row.callDelta : row.putDelta;
   const theta = isCall ? row.callTheta : row.putTheta;
-  const ivStatus = isCall ? row.callIvStatus : row.putIvStatus;
   return {
     id: `leg-${type.toLowerCase()}-${row.strike}-${Date.now()}-${Math.round(Math.random() * 1000)}`,
     side,
     type,
     strike: row.strike,
     qty,
-    premium: Number.isFinite(rawPx) && rawPx > 0 ? +rawPx.toFixed(2) : 0,
-    iv: Number.isFinite(ivPct) && ivPct > 0 ? +ivPct.toFixed(1) : ivStatus !== undefined ? Number.NaN : 45,
-    delta: Number.isFinite(delta) ? +delta.toFixed(2) : ivStatus !== undefined ? Number.NaN : isCall ? 0.5 : -0.5,
-    theta: Number.isFinite(theta) ? +theta.toFixed(2) : ivStatus !== undefined ? Number.NaN : 0,
+    premium: Number.isFinite(rawPx) && rawPx > 0 ? rawPx : Number.NaN,
+    iv: Number.isFinite(ivPct) && ivPct > 0 ? ivPct : Number.NaN,
+    delta: Number.isFinite(delta) ? delta : Number.NaN,
+    theta: Number.isFinite(theta) ? theta : Number.NaN,
   };
 }
 
@@ -609,6 +611,8 @@ function buildWhatIfLegsFromDebitCell(
    ============================================================================ */
 type SpreadCellMetric = {
   readonly side: 'CALL' | 'PUT';
+  readonly longPrice: number;
+  readonly shortPrice: number;
   readonly longStrike: number;
   readonly shortStrike: number;
   readonly widthBases: 1 | 2 | 3 | 4;
@@ -729,6 +733,8 @@ function buildDetailedSpreadMatrix(
 
     return {
       side,
+      longPrice: result.longPrice,
+      shortPrice: result.shortPrice,
       longStrike: longRow.strike,
       shortStrike: shortRow.strike,
       widthBases,
@@ -855,6 +861,7 @@ const OptionsHeaderClock = memo(function OptionsHeaderClock({
 });
 
 export const OptionsModule: React.FC<{
+  planningSession: React.MutableRefObject<PlanningBook>;
   activeSubView: OptionsSubView;
   onSelectSubView: (v: OptionsSubView) => void;
   selectedUnderlying: string;
@@ -871,6 +878,7 @@ export const OptionsModule: React.FC<{
     instrumentLabel: string;
   }) => void;
 }> = ({
+  planningSession,
   activeSubView,
   onSelectSubView,
   selectedUnderlying,
@@ -952,7 +960,6 @@ export const OptionsModule: React.FC<{
   // Pieza 50.2: cierre del selector de vencimientos al hacer click fuera y con Escape.
   const expiryDropdownRef = useRef<HTMLDivElement | null>(null);
   const [tlrShiftPp, setTlrShiftPp] = useState<number>(0);
-  const [showOnboardingBanner, setShowOnboardingBanner] = useState(true);
 
   // Estado del Módulo 1: Estrategias
   const [strategyMode, setStrategyMode] = useState<'familia' | 'objetivo'>('familia');
@@ -962,7 +969,6 @@ export const OptionsModule: React.FC<{
   const [objectiveBias, setObjectiveBias] = useState<
     'Muy bajista' | 'Bajista' | 'Lateral' | 'Se mueve' | 'Alcista' | 'Muy alcista'
   >('Alcista');
-  const [targetPrice, setTargetPrice] = useState<number>(Number.NaN);
   const [maxRiskInput, setMaxRiskInput] = useState<string>('sin tope');
   const [probabilityWeight, setProbabilityWeight] = useState<number>(55);
   const [optimizerDir, setOptimizerDir] = useState<'BULLISH' | 'BEARISH'>('BULLISH');
@@ -993,9 +999,12 @@ export const OptionsModule: React.FC<{
     setQuoteClickTarget('armado');
   }, [activeSubView, canonicalUnderlyingKey, selectedExpiryId]);
   const [holdingsRefreshTick, setHoldingsRefreshTick] = useState(0);
-  const [legs, setLegs] = useState<BuilderLeg[]>([]);
-  const [builderSeedKey, setBuilderSeedKey] = useState<string>('');
-
+  const [book, setBook] = useState<PlanningBook>(() => planningSession.current);
+  useEffect(() => { planningSession.current = book; }, [book, planningSession]);
+  const [panelOpen, setPanelOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 980);
+  const [revealPlan, setRevealPlan] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const planningRoot = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onRefreshHoldings = () => setHoldingsRefreshTick((n) => n + 1);
@@ -1011,12 +1020,6 @@ export const OptionsModule: React.FC<{
     () => readOptionHoldingsFromStorage(),
     [holdingsRefreshTick, activeSubView, upperUnderlying]
   );
-
-  // Sliders de simulación en vivo del Armado a Mano
-  const [simSpot, setSimSpot] = useState<number>(Number.NaN);
-  const [simDaysLeft, setSimDaysLeft] = useState<number>(30);
-  const [simIvShift, setSimIvShift] = useState<number>(0);
-  const [simTlr, setSimTlr] = useState<number>(Number.NaN);
 
   // Pieza 50.3: lectura estrictamente por subyacente seleccionado (`market:symbol`).
   const liveOptionsExt = liveOptions as
@@ -1214,9 +1217,9 @@ export const OptionsModule: React.FC<{
 
   const liveTlrPct =
     liveOptions?.rateTna ??
-    macro?.variables.badlarTna ??
-    macro?.variables.tamarTna ??
-    null;
+    (isUsMarket
+      ? liveOptions?.continuousRate != null ? Math.expm1(liveOptions.continuousRate) * 100 : null
+      : macro?.variables.badlarTna ?? macro?.variables.tamarTna ?? null);
   const effectiveTlrPct =
     liveTlrPct !== null && Number.isFinite(liveTlrPct)
       ? Math.max(0, liveTlrPct + tlrShiftPp)
@@ -1230,82 +1233,75 @@ export const OptionsModule: React.FC<{
 
   const labMarket = useMemo(() => {
     const days = activeExpiry?.daysToExpiry ?? 0;
-    const strikes = activeExpiry?.rows.map((r) => r.strike);
-    return makeMarket(
+    const strikes = isActiveChainCorrupt ? [] : activeExpiry?.rows.map((r) => r.strike);
+    const mapped = makeMarket(
       upperUnderlying,
       displaySpot,
       days,
       effectiveRateDec,
-      activeExpiry?.label ?? '—',
+      activeExpiry?.expiryDate ?? activeExpiry?.label ?? '—',
       activeExpiry?.id ?? '—',
       strikes,
       isUsMarket ? 'US' : 'AR',
+      liveOptions?.asOfUtcSec,
     );
-  }, [upperUnderlying, displaySpot, activeExpiry, effectiveRateDec, isUsMarket]);
+    // Never generate a tradable strike ladder from a partial or corrupt chain.
+    const observed = [...new Set(strikes?.filter(k => Number.isFinite(k) && k > 0))];
+    return observed.length < 2 ? { ...mapped, strikes: observed } : mapped;
+  }, [upperUnderlying, displaySpot, activeExpiry, effectiveRateDec, isUsMarket, isActiveChainCorrupt, liveOptions?.asOfUtcSec]);
 
-  // Sincronizar targetPrice, simSpot, simDaysLeft, simTlr y patas iniciales reales al cambiar subyacente / llegar cadena
-  useEffect(() => {
-    if (Number.isFinite(displaySpot) && displaySpot > 0) {
-      setTargetPrice((prev) =>
-        Number.isFinite(prev) && prev > 0 && builderSeedKey.startsWith(`${upperUnderlying}:`)
-          ? prev
-          : Math.round(displaySpot * 1.1)
-      );
-      setSimSpot((prev) =>
-        Number.isFinite(prev) && prev > 0 && builderSeedKey.startsWith(`${upperUnderlying}:`)
-          ? prev
-          : Math.round(displaySpot)
-      );
-    }
-  }, [displaySpot, upperUnderlying, builderSeedKey]);
-
-  useEffect(() => {
-    if (activeExpiry) {
-      // Pieza 50.3: 0DTE permitido; la valuación BS aplica piso intradiario al usar 0.
-      setSimDaysLeft(Math.max(0, activeExpiry.daysToExpiry));
-    }
-  }, [activeExpiry?.id]);
-
-  useEffect(() => {
-    if (Number.isFinite(effectiveTlrPct)) {
-      setSimTlr(effectiveTlrPct);
-    }
-  }, [effectiveTlrPct]);
-
-  useEffect(() => {
-    if (!activeExpiry || activeExpiry.rows.length === 0) return;
-    const seedToken = `${upperUnderlying}:${activeExpiry.id}`;
-    if (builderSeedKey === seedToken) return;
-    const rows = activeExpiry.rows;
-    const atmI = findAtmIdx(rows, displaySpot);
-    const r0 = rows[atmI] ?? rows[0];
-    const r1 = rows[Math.min(rows.length - 1, Math.max(0, atmI + 1))] ?? r0;
-    if (r0 && r1) {
-      setLegs([
-        legFromRow(r0, 'Call', 'Compra', 10),
-        ...(r1.strike !== r0.strike ? [legFromRow(r1, 'Call', 'Venta', 10)] : []),
-      ]);
-      setBuilderSeedKey(seedToken);
-    }
-  }, [activeExpiry, upperUnderlying, displaySpot, builderSeedKey]);
-
-  const loadIntoBuilder = (pricedLegs: PricedLeg[], units: number) => {
-    setLegs(
-      pricedLegs.map((l, i) => ({
-        id: `lab-${Date.now()}-${i}`,
-        side: l.side > 0 ? 'Compra' : 'Venta',
-        type: l.type === 'C' ? 'Call' : 'Put',
-        strike: l.K,
-        qty: l.ratio * units,
-        premium: Number.isFinite(l.premium) ? l.premium : 0,
-        iv: Number.isFinite(l.iv) ? +(l.iv * 100).toFixed(1) : Number.NaN,
-        delta: Number.isFinite(l.delta) ? +l.delta.toFixed(2) : 0,
-        theta: Number.isFinite(l.thetaDay) ? +l.thetaDay.toFixed(2) : 0,
-      }))
-    );
-    setBuilderSeedKey(`${upperUnderlying}:custom`);
-    onSelectSubView('armado');
+  // Scope every scenario to a canonical instrument and a specific expiration.
+  const scope = draftKey(canonicalUnderlyingKey, activeExpiry?.id ?? '');
+  const initialDraft = useMemo(() => emptyDraft(isUsMarket), [isUsMarket]);
+  const draft = book[scope] ?? initialDraft;
+  const { legs, goal, ivShift: simIvShift } = draft;
+  const changeDraft = useCallback((change: (current: PlanningDraft) => PlanningDraft) => {
+    setBook(previous => ({ ...previous, [scope]: change(previous[scope] ?? initialDraft) }));
+  }, [scope, initialDraft]);
+  const setLegs = (update: React.SetStateAction<BuilderLeg[]>) => {
+    changeDraft(current => reviseStructure(current, {
+      type: 'edit', legs: typeof update === 'function' ? update(current.legs) : update,
+    }));
   };
+  const offer = (next: BuilderLeg[], name: string, navigate = true) => {
+    changeDraft(current => reviseStructure(current, { type: 'offer', structure: { name, legs: next } }));
+    setPanelOpen(true);
+    if (navigate) {
+      onSelectSubView('planificacion');
+      setRevealPlan(true);
+    }
+  };
+  const loadIntoBuilder = (pricedLegs: PricedLeg[], units: number, name = 'Estrategia seleccionada') =>
+    offer(proposalLegs(pricedLegs, units), name);
+  useEffect(() => {
+    if (revealPlan && activeSubView === 'planificacion') {
+      planningRoot.current?.scrollIntoView({ block: 'start' });
+      setRevealPlan(false);
+    }
+  }, [activeSubView, revealPlan]);
+
+  const targetPrice = goal.mode === 'precio' ? goal.price ?? Number.NaN : goalCenter(labMarket, goal);
+  const setTargetPrice = (value: number) =>
+    changeDraft(current => ({ ...current, goal: {
+      ...current.goal, mode: 'precio', price: Number.isFinite(value) && value > 0 ? value : null,
+    } }));
+  const horizon = draft.timing === 'antes' && goal.mode === 'precio'
+    ? Math.min(labMarket.days, draft.targetDate ?? labMarket.days) : labMarket.days;
+  const simSpot = goalReady(goal) ? targetPrice : displaySpot;
+  const simDaysLeft = Math.max(0, labMarket.days - horizon);
+  const simTlr = draft.ratePct ?? Math.expm1(effectiveRateDec) * 100;
+  const setSimDaysLeft = (days: number) => changeDraft(current => ({
+    ...current, timing: days === 0 ? 'vto' : 'antes',
+    goal: { ...current.goal, mode: 'precio', price: simSpot },
+    targetDate: labMarket.days - days,
+  }));
+  const canPlan = !!activeExpiry && labMarket.strikes.length > 0 && Number.isFinite(displaySpot) && displaySpot > 0;
+  // Defer drag work within one instrument only. Never carry a price across books.
+  const previousScenario = React.useDeferredValue(useMemo(
+    () => ({ scope, targetPrice, simSpot, simDaysLeft }), [scope, targetPrice, simSpot, simDaysLeft],
+  ));
+  const { targetPrice: deferredTarget, simSpot: deferredSpot, simDaysLeft: deferredDays } =
+    previousScenario.scope === scope ? previousScenario : { targetPrice, simSpot, simDaysLeft };
 
   // Header 1-sigma, VI ATM y TIR sintética sincronizados al vencimiento seleccionado
   // Pieza 46.1: DTE calendario ET (0 = 0DTE). `activeDays` conserva un piso intradiario real
@@ -1324,7 +1320,7 @@ export const OptionsModule: React.FC<{
   // Pieza 50.3: piso intradiario de valuación BS en 0DTE (horas hasta cierre 16:00 ET,
   // mínima 1/(252·6.5) años) para que `simDaysLeft === 0` no colapse a intrínseco.
   const hoursToCloseNow = hoursToCloseEt(Date.now());
-  const bsZeroDteFloorDays = Math.max(
+  const bsZeroDteFloorDays = !isZeroDte ? 0 : Math.max(
     Number.isFinite(hoursToCloseNow) ? hoursToCloseNow / 24 : 0,
     365 / (252 * 6.5),
   );
@@ -1443,15 +1439,15 @@ export const OptionsModule: React.FC<{
 
   // Derivados dinámicos reales
   const { cards: visiblePayoffCards, rows: comparisonRows } = useMemo(
-    () => activeSubView === 'estrategias'
+    () => activeSubView === 'planificacion' && compareOpen && canPlan && labMarket.strikes.length >= 2
       ? buildLiveStrategyCardsAndRows(labMarket, {
         strategyMode,
         selectedFamily,
         marketBias,
-        targetPrice,
+        targetPrice: deferredTarget,
         expiries: activeExpiries,
       }) : { cards: [], rows: [] },
-    [activeSubView, labMarket, strategyMode, selectedFamily, marketBias, targetPrice, activeExpiries]
+    [activeSubView, labMarket, strategyMode, selectedFamily, marketBias, deferredTarget, activeExpiries, compareOpen, canPlan]
   );
 
   const detailedSpreadRows: readonly DetailedSpreadRow[] = useMemo(
@@ -1544,7 +1540,7 @@ export const OptionsModule: React.FC<{
       bestCall: callCells[0] ?? null,
       bestPut: putCells[0] ?? null,
       bestEdgeCell,
-      focusedCell: selectedSpreadCell ?? bestEdgeCell ?? callCells[0] ?? putCells[0] ?? null,
+      focusedCell: allCells.find(c => c.side === selectedSpreadCell?.side && c.longStrike === selectedSpreadCell.longStrike && c.shortStrike === selectedSpreadCell.shortStrike) ?? bestEdgeCell ?? callCells[0] ?? putCells[0] ?? null,
     };
   }, [detailedSpreadRows, selectedSpreadCell]);
 
@@ -2001,11 +1997,11 @@ export const OptionsModule: React.FC<{
     [upperUnderlying, underlyingMeta.market],
   );
   const builderAnalytics = useMemo(
-    () => activeSubView === 'armado'
+    () => activeSubView === 'planificacion' && legs.length > 0 && canPlan
       ? computeBuilderAnalytics(
         legs,
-        simSpot,
-        simDaysLeft,
+        deferredSpot,
+        deferredDays,
         simIvShift,
         simTlr,
         displaySpot,
@@ -2013,6 +2009,8 @@ export const OptionsModule: React.FC<{
         activeExpiry?.rows ?? [],
         bsZeroDteFloorDays,
         {
+          probabilitySpot: displaySpot,
+          atmIvDec: activeAtmIvDec,
           dividendYield: activeDividendYield,
           exerciseStyle: builderExerciseStyle,
         },
@@ -2020,18 +2018,21 @@ export const OptionsModule: React.FC<{
     [
       activeSubView,
       legs,
-      simSpot,
-      simDaysLeft,
+      deferredSpot,
+      deferredDays,
+      canPlan,
       simIvShift,
       simTlr,
       displaySpot,
       activeExpiry,
       bsZeroDteFloorDays,
+      activeAtmIvDec,
       activeDividendYield,
       builderExerciseStyle,
     ]
   );
 
+  const hedgeQty = hedgeSize(builderAnalytics?.delta.global ?? Number.NaN, 1);
   const formatStrike = (value: number): string =>
     isUsMarket ? fmtNum(value, 2) : fk(value);
   const formatPrice = (value: number, decimals = 2): string =>
@@ -2043,13 +2044,11 @@ export const OptionsModule: React.FC<{
   );
 
   const subViews: { id: OptionsSubView; label: string; icon: React.ReactNode }[] = [
-    { id: 'mapa', label: 'Mapa', icon: <MapIcon className="w-3.5 h-3.5" /> },
-    { id: 'estrategias', label: 'Estrategias', icon: <TrendingUp className="w-3.5 h-3.5" /> },
+    { id: 'planificacion', label: 'Planificación', icon: <MapIcon className="w-3.5 h-3.5" /> },
     { id: 'spreads', label: 'Spreads', icon: <Grid className="w-3.5 h-3.5" /> },
     { id: 'flujo', label: 'Flujo', icon: <BarChart3 className="w-3.5 h-3.5" /> },
     { id: 'cadena', label: 'Cadena completa', icon: <Layers className="w-3.5 h-3.5" /> },
     { id: 'volatilidad', label: 'Volatilidad', icon: <Activity className="w-3.5 h-3.5" /> },
-    { id: 'armado', label: 'Armado a mano', icon: <Wrench className="w-3.5 h-3.5" /> },
   ];
 
   const getSpreadPillColor = (val: number) => {
@@ -2115,15 +2114,18 @@ export const OptionsModule: React.FC<{
         if (!Number.isFinite(price) || price <= 0) return;
         setQuoteClickTarget('armado');
         if (quoteClickTarget === 'armado' || e.shiftKey) {
-          setLegs((prev) => [
-            ...prev,
-            {
-              ...legFromRow(item.row, optType, side, 10),
-              premium: +price.toFixed(2),
-            },
-          ]);
-          setBuilderSeedKey(`${upperUnderlying}:custom`);
-          onSelectSubView('armado');
+          const destination = draftKey(canonicalUnderlyingKey, exp.id);
+          const leg = { ...legFromRow(item.row, optType, side, 10), premium: price };
+          setBook(previous => {
+            const current = previous[destination] ?? initialDraft;
+            return { ...previous, [destination]: reviseStructure(current, {
+              type: 'edit', legs: [...current.legs, leg],
+            }) };
+          });
+          handleSelectExpiry(exp.id);
+          setPanelOpen(true);
+          setRevealPlan(true);
+          onSelectSubView('planificacion');
           return;
         }
         onOpenOrderTicket({
@@ -2146,16 +2148,11 @@ export const OptionsModule: React.FC<{
   }, [
     activeSubView, activeExpiries, displaySpot, liveOptions, effectiveRateDec, optionHoldingsMap,
     liveMarket.marketStateLabel, onlySigmaRange, sigmaMultiplier, quoteClickTarget, upperUnderlying,
-    onSelectSubView, onOpenOrderTicket,
+    onSelectSubView, onOpenOrderTicket, canonicalUnderlyingKey, initialDraft, handleSelectExpiry,
   ]);
 
-  const builderRows = activeExpiry?.rows ?? [];
+  const builderRows = safeActiveRows;
   const atmBuilderIdx = findAtmIdx(builderRows, displaySpot);
-  const availableStrikes =
-    builderRows.length > 0
-      ? builderRows.map((r) => r.strike)
-      : labMarket.strikes;
-
   const addLegFromAtmOffset = (type: 'Call' | 'Put', offset: number) => {
     const idx = Math.min(Math.max(0, atmBuilderIdx + offset), Math.max(0, builderRows.length - 1));
     const row = builderRows[idx];
@@ -2163,23 +2160,6 @@ export const OptionsModule: React.FC<{
       setLegs((prev) => [...prev, legFromRow(row, type, 'Compra', 10)]);
       return;
     }
-    const baseStrike =
-      availableStrikes[Math.floor(availableStrikes.length / 2)] ??
-      (Number.isFinite(displaySpot) ? Math.round(displaySpot) : 0);
-    setLegs((prev) => [
-      ...prev,
-      {
-        id: `leg-${type}-${Date.now()}`,
-        side: 'Compra',
-        type,
-        strike: baseStrike,
-        qty: 10,
-        premium: 0,
-        iv: Number.isFinite(activeAtmIvDec) ? +(activeAtmIvDec * 100).toFixed(1) : isUsMarket ? 45 : Number.NaN,
-        delta: type === 'Call' ? 0.5 : -0.5,
-        theta: 0,
-      },
-    ]);
   };
 
   const simSliderMin =
@@ -2189,8 +2169,315 @@ export const OptionsModule: React.FC<{
   const simSliderStep =
     Number.isFinite(displaySpot) && displaySpot > 0 ? Math.max(1, Math.round(displaySpot * 0.005)) : 10;
 
+  const editor = activeSubView === 'planificacion' && (
+    <section data-testid="planning-editor" className="plan-editor">
+      <header><h3>Editor de patas</h3><span>{legs.length} {legs.length === 1 ? 'pata' : 'patas'}</span></header>
+      <fieldset disabled={!canPlan} className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+
+                <button
+                  type="button"
+                  onClick={() => addLegFromAtmOffset('Call', 1)}
+                  className="px-3 py-1.5 rounded-[8px] text-[12px] font-mono-num font-bold bg-[#2B2819] hover:bg-[#3A3621] text-[#EAB308] border border-[#4D4628] cursor-pointer transition-colors"
+                >
+                  + CALL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addLegFromAtmOffset('Put', -1)}
+                  className="px-3 py-1.5 rounded-[8px] text-[12px] font-mono-num font-bold bg-[#261D30] hover:bg-[#352844] text-[#C084FC] border border-[#48355C] cursor-pointer transition-colors"
+                >
+                  + PUT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!canPlan) return;
+                    const spotPx = displaySpot;
+                    setLegs((prev) => [
+                      ...prev,
+                      {
+                        id: `leg-s-${Date.now()}`,
+                        side: 'Compra',
+                        type: 'Subyacente',
+                        strike: spotPx,
+                        qty: 1000,
+                        premium: spotPx,
+                        iv: 0,
+                        delta: 1.0,
+                        theta: 0,
+                      },
+                    ]);
+                  }}
+                  className="px-3 py-1.5 rounded-[8px] text-[12px] font-mono-num font-bold bg-[#1A2234] hover:bg-[#232E47] text-[#38BDF8] border border-[#2E3D5C] cursor-pointer transition-colors"
+                >
+                  + ACCIÓN
+                </button>
+              </div>
+
+              <details className="plan-presets"><summary>Plantillas</summary>
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+
+                {[
+                  {
+                    label: 'Bull spread',
+                    build: () => {
+                      const r0 = builderRows[atmBuilderIdx] ?? builderRows[0];
+                      const r1 = builderRows[atmBuilderIdx + 1] ?? r0;
+                      return r0 && r1
+                        ? [legFromRow(r0, 'Call', 'Compra'), legFromRow(r1, 'Call', 'Venta')]
+                        : [];
+                    },
+                  },
+                  {
+                    label: 'Bear spread',
+                    build: () => {
+                      const r0 = builderRows[atmBuilderIdx] ?? builderRows[0];
+                      const r1 = builderRows[Math.max(0, atmBuilderIdx - 1)] ?? r0;
+                      return r0 && r1
+                        ? [legFromRow(r0, 'Put', 'Compra'), legFromRow(r1, 'Put', 'Venta')]
+                        : [];
+                    },
+                  },
+                  {
+                    label: 'Mariposa',
+                    build: () => {
+                      if (builderRows.length < 3) return [];
+                      const centerIdx = Math.min(Math.max(1, atmBuilderIdx), builderRows.length - 2);
+                      const rLo = builderRows[centerIdx - 1];
+                      const rMid = builderRows[centerIdx];
+                      const rHi = builderRows[centerIdx + 1];
+                      return rLo && rMid && rHi && isValidButterflyStrikes(rLo.strike, rMid.strike, rHi.strike, false)
+                        ? [
+                            legFromRow(rLo, 'Call', 'Compra', 10),
+                            legFromRow(rMid, 'Call', 'Venta', 20),
+                            legFromRow(rHi, 'Call', 'Compra', 10),
+                          ]
+                        : [];
+                    },
+                  },
+                  {
+                    label: 'Cóndor',
+                    build: () => {
+                      const r1 = builderRows[Math.max(0, atmBuilderIdx - 2)];
+                      const r2 = builderRows[Math.max(0, atmBuilderIdx - 1)];
+                      const r3 = builderRows[Math.min(builderRows.length - 1, atmBuilderIdx + 1)];
+                      const r4 = builderRows[Math.min(builderRows.length - 1, atmBuilderIdx + 2)];
+                      return r1 && r2 && r3 && r4
+                        ? [
+                            legFromRow(r1, 'Put', 'Compra'),
+                            legFromRow(r2, 'Put', 'Venta'),
+                            legFromRow(r3, 'Call', 'Venta'),
+                            legFromRow(r4, 'Call', 'Compra'),
+                          ]
+                        : [];
+                    },
+                  },
+                  {
+                    label: 'Cono vendido',
+                    build: () => {
+                      const r = builderRows[atmBuilderIdx];
+                      return r ? [legFromRow(r, 'Call', 'Venta'), legFromRow(r, 'Put', 'Venta')] : [];
+                    },
+                  },
+                  {
+                    label: 'Cuña',
+                    build: () => {
+                      const rLo = builderRows[Math.max(0, atmBuilderIdx - 1)];
+                      const rHi = builderRows[Math.min(builderRows.length - 1, atmBuilderIdx + 1)];
+                      return rLo && rHi ? [legFromRow(rLo, 'Put', 'Compra'), legFromRow(rHi, 'Call', 'Compra')] : [];
+                    },
+                  },
+                ].map((pr) => (
+                  <button
+                    key={pr.label}
+                    type="button"
+                    onClick={() => {
+                      const nextLegs = pr.build();
+                      if (nextLegs.length > 0) offer(nextLegs, pr.label, false);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-[#181C27] hover:bg-[#23293A] text-[#D1D4DC] border border-[#2A2E3D] cursor-pointer transition-colors"
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+              </details>
+            </div>
+
+            <div className="overflow-x-auto rounded-[10px] border border-[#232733]">
+              <table className="w-full border-collapse text-right font-mono-num text-[12px]">
+                <thead>
+                  <tr className="bg-[#0B0E14] border-b border-[#232733] text-[10px] font-semibold uppercase tracking-wider text-[#787B86]">
+                    <th className="py-2.5 px-3 text-left">Lado</th>
+                    <th className="py-2.5 px-2.5 text-left">Tipo</th>
+                    <th className="py-2.5 px-2.5">Vto</th>
+                    <th className="py-2.5 px-2.5">Cantidad</th>
+                    <th className="py-2.5 px-2.5">Base</th>
+                    <th className="py-2.5 px-2.5">Prima</th>
+                    <th className="py-2.5 px-2.5">VI</th>
+                    <th className="py-2.5 px-2.5">Bruto</th>
+                    <th className="py-2.5 px-2.5">Neto</th>
+                    <th className="py-2.5 px-2.5">Precio Mkt</th>
+                    <th className="py-2.5 px-2.5">Teórico BS</th>
+                    <th className="py-2.5 px-2.5">Dif. C/V</th>
+                    <th className="py-2.5 px-2" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1E222D]">
+                  {legs.length === 0 ? (
+                    <tr>
+                      <td colSpan={13} className="py-6 text-center text-[#787B86]">
+                        Agregá una pata o elegí una plantilla para calcular el resultado.
+                      </td>
+                    </tr>
+                  ) : (
+                    legs.map((leg) => {
+                      const legRows = leg.expiryCode && leg.expiryCode !== activeExpiry?.id
+                        ? activeExpiries.find(exp => exp.id === leg.expiryCode)?.rows ?? [] : builderRows;
+                      const strikes = legRows.map(row => row.strike);
+                      const isBuy = leg.side === 'Compra';
+                      const mult = leg.type === 'Subyacente' ? 1 : LOT;
+                      const gross = (isBuy ? -1 : 1) * leg.premium * leg.qty * mult;
+                      const fee = Math.abs(gross) * (leg.type === 'Subyacente' ? 0.0008 * 1.21 : COMMISSION_RATE);
+                      const net = gross - fee;
+                      const rateDec =
+                        Number.isFinite(simTlr) && simTlr > -100
+                          ? Math.log1p(simTlr / 100)
+                          : Number.NaN;
+                      const bsTheoretical = legBsValue(
+                        leg, simSpot, builderDaysLeft(leg, labMarket.days, simDaysLeft), simIvShift,
+                        rateDec, bsZeroDteFloorDays, activeDividendYield, builderExerciseStyle,
+                      );
+                      const diffBs =
+                        Number.isFinite(bsTheoretical) && bsTheoretical > 0 && leg.premium > 0
+                          ? ((leg.premium - bsTheoretical) / bsTheoretical) * 100
+                          : Number.NaN;
+
+                      return (
+                        <tr key={leg.id} className="h-10 hover:bg-[#171B26]">
+                          <td data-field="Lado" className="px-3 text-left">
+                            <select
+                              aria-label="Lado" value={leg.side}
+                              onChange={(e) => {
+                                const val = e.target.value as 'Compra' | 'Venta';
+                                setLegs((prev) => prev.map((x) => (x.id === leg.id ? { ...x, side: val } : x)));
+                              }}
+                              className={`px-2 py-0.5 rounded font-sans font-bold text-[11.5px] bg-[#181C27] border border-[#2A2E3D] ${
+                                isBuy ? 'text-[#22C55E]' : 'text-[#EF4444]'
+                              }`}
+                            >
+                              <option value="Compra">Comprado</option>
+                              <option value="Venta">Lanzado</option>
+                            </select>
+                          </td>
+                          <td data-field="Tipo" className="px-2.5 text-left">
+                            <select
+                              aria-label="Tipo" value={leg.type}
+                              onChange={(e) => {
+                                const val = e.target.value as 'Call' | 'Put' | 'Subyacente';
+                                const row = legRows.find(item => item.strike === leg.strike) ?? legRows[findAtmIdx(legRows, displaySpot)];
+                                if (!row) return;
+                                const updated: BuilderLeg = val === 'Subyacente'
+                                  ? { id: leg.id, qty: leg.qty, side: leg.side, type: val, strike: displaySpot,
+                                      premium: displaySpot, iv: 0, delta: 1, theta: 0 }
+                                  : { ...leg, ...legFromRow(row, val, leg.side, leg.qty), id: leg.id };
+                                setLegs(prev => prev.map(x => x.id === leg.id ? updated : x));
+                              }}
+                              className={`px-2 py-0.5 rounded font-bold text-[11px] bg-[#181C27] border border-[#2A2E3D] ${
+                                leg.type === 'Call'
+                                  ? 'text-[#EAB308]'
+                                  : leg.type === 'Put'
+                                    ? 'text-[#C084FC]'
+                                    : 'text-[#38BDF8]'
+                              }`}
+                            >
+                              <option value="Call">CALL</option>
+                              <option value="Put">PUT</option>
+                              <option value="Subyacente">ACCIÓN</option>
+                            </select>
+                          </td>
+                          <td data-field="Vencimiento" className="px-2.5 text-[#9CA3AF]">{leg.type === 'Subyacente' ? '—' : leg.expiryLabel ?? activeExpiry?.label ?? '—'}</td>
+                          <td data-field="Cantidad" className="px-2.5">
+                            <input
+                              type="number"
+                              min={1}
+                              aria-label="Cantidad" data-testid="planning-qty" step={1} value={leg.qty}
+                              onChange={(e) => {
+                                const q = Math.max(1, Math.trunc(Number(e.target.value)));
+                                setLegs((prev) => prev.map((x) => (x.id === leg.id ? { ...x, qty: q } : x)));
+                              }}
+                              className="w-16 px-2 py-0.5 rounded bg-[#181C27] border border-[#2A2E3D] text-right font-bold text-[#FFFFFF]"
+                            />
+                          </td>
+                          <td data-field="Base" className="px-2.5">
+                            <select
+                              aria-label="Base" disabled={leg.type === 'Subyacente'} value={leg.strike}
+                              onChange={(e) => {
+                                const k = Number(e.target.value);
+                                const matchedRow = legRows.find((r) => r.strike === k);
+                                setLegs((prev) =>
+                                  prev.map((x) => {
+                                    if (x.id !== leg.id) return x;
+                                    if (matchedRow && x.type !== 'Subyacente') {
+                                      const updated = legFromRow(matchedRow, x.type, x.side, x.qty);
+                                      return { ...x, ...updated, id: x.id };
+                                    }
+                                    return { ...x, strike: k };
+                                  })
+                                );
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#181C27] border border-[#2A2E3D] font-bold text-[#FFFFFF]"
+                            >
+                              {(strikes.includes(leg.strike)
+                                ? strikes
+                                : [...strikes, leg.strike].sort((a, b) => a - b)
+                              ).map((k) => (
+                                <option key={k} value={k}>
+                                  {formatStrike(k)}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td data-field="Prima" className="px-2.5 font-bold text-[#FFFFFF]">{Number.isFinite(leg.premium) ? '$ ' + fmtNum(leg.premium, 2) : '—'}</td>
+                          <td data-field="VI" className="px-2.5 text-[#9CA3AF]">
+                            {leg.type === 'Subyacente' || !Number.isFinite(leg.iv) ? '—' : `${fmtNum(leg.iv + simIvShift, 1)} %`}
+                          </td>
+                          <td data-field="Bruto" className={gross >= 0 ? 'px-2.5 text-[#22C55E]' : 'px-2.5 text-[#EF4444]'}>
+                            {Number.isFinite(gross) ? (gross >= 0 ? '+$ ' : '−$ ') + fmtNum(Math.abs(gross), 0) : '—'}
+                          </td>
+                          <td data-field="Neto" className={net >= 0 ? 'px-2.5 font-bold text-[#22C55E]' : 'px-2.5 font-bold text-[#EF4444]'}>
+                            {Number.isFinite(net) ? (net >= 0 ? '+$ ' : '−$ ') + fmtNum(Math.abs(net), 0) : '—'}
+                          </td>
+                          <td data-field="Mercado" className="px-2.5 text-[#D1D4DC]">{Number.isFinite(leg.premium) ? '$ ' + fmtNum(leg.premium, 2) : '—'}</td>
+                          <td data-field="Teórico" className="px-2.5 text-[#9CA3AF]">
+                            {Number.isFinite(bsTheoretical) ? `$ ${fmtNum(bsTheoretical, 2)}` : '—'}
+                          </td>
+                          <td data-field="Dif. C/V" className={!Number.isFinite(diffBs) ? 'px-2.5 text-[#787B86]' : diffBs <= 0 ? 'px-2.5 text-[#22C55E]' : 'px-2.5 text-[#FACC15]'}>
+                            {Number.isFinite(diffBs) ? `${diffBs > 0 ? '+' : ''}${fmtNum(diffBs, 1)}%` : '—'}
+                          </td>
+                          <td data-field="" className="px-2 text-center">
+                            <button
+                              type="button"
+                              aria-label="Eliminar pata" onClick={() => setLegs((prev) => prev.filter((x) => x.id !== leg.id))}
+                              className="text-[#787B86] hover:text-[#EF4444] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+      </fieldset>
+    </section>
+  );
   return (
-    <div className="space-y-5 animate-module">
+    <div className={activeSubView === 'planificacion' ? 'plan-page animate-module' : 'space-y-5 animate-module'}>
       {/* =====================================================================
           1. HEADER DEL ACTIVO SUBYACENTE Y DATOS CLAVE
           ===================================================================== */}
@@ -2295,6 +2582,7 @@ export const OptionsModule: React.FC<{
               </div>
               <button
                 type="button"
+                data-testid="planning-expiry" aria-expanded={expiryDropdownOpen}
                 onClick={() => setExpiryDropdownOpen((v) => !v)}
                 className="inline-flex items-center gap-1.5 font-mono-num tabular-nums text-[14px] font-bold text-[#FFFFFF] hover:text-[#EAB308] cursor-pointer"
                 title="Seleccionar vencimiento (con Forward IV consecutiva)"
@@ -2554,7 +2842,7 @@ export const OptionsModule: React.FC<{
           </button>
         </div>
 
-        {/* Navegación interna de los 7 módulos de Opciones */}
+        {/* Navegación de Opciones */}
         <div className="pt-2.5 border-t border-[#1E222D] flex items-center justify-between gap-2 overflow-x-auto">
           <div className="flex items-center gap-1.5">
             {subViews.map((sv) => {
@@ -2593,544 +2881,6 @@ export const OptionsModule: React.FC<{
           </span>
         </div>
       </div>
-
-      {/* =====================================================================
-          2. MÓDULO 1: ARMADOR DE ESTRATEGIAS (POR FAMILIA / POR OBJETIVO)
-          ===================================================================== */}
-      {activeSubView === 'estrategias' && (
-        <div className="space-y-6">
-          {showOnboardingBanner && (
-            <div className="rounded-[12px] bg-[#141311] border border-[#3E3522] px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="text-[14px] font-bold text-[#FFFFFF]">Primera vez en Estrategias</div>
-                <p className="text-[13px] text-[#9CA3AF]">
-                  Los armados que permite la cadena real de hoy, ordenados, para abrir en el Armador o enviar al Ticket.
-                </p>
-              </div>
-              <div className="flex items-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => setShowOnboardingBanner(false)}
-                  className="text-[13px] text-[#9CA3AF] hover:text-white cursor-pointer"
-                >
-                  Ahora no
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowOnboardingBanner(false)}
-                  className="px-4 py-1.5 rounded-full bg-[#E5C158] hover:bg-[#F3D16A] text-[#0B0E14] text-[13px] font-bold cursor-pointer"
-                >
-                  Entendido
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="rounded-[12px] bg-[#101218] border border-[#232733] p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center bg-[#0B0D12] border border-[#232733] rounded-full p-1">
-                <button
-                  type="button"
-                  onClick={() => setStrategyMode('familia')}
-                  className={`px-4 py-2 rounded-full text-[13px] font-bold cursor-pointer transition-all ${
-                    strategyMode === 'familia'
-                      ? 'bg-[#EAECEF] text-[#0B0E14]'
-                      : 'text-[#9CA3AF] hover:text-white'
-                  }`}
-                >
-                  Por familia
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStrategyMode('objetivo')}
-                  className={`px-4 py-2 rounded-full text-[13px] font-bold cursor-pointer transition-all ${
-                    strategyMode === 'objetivo'
-                      ? 'bg-[#EAECEF] text-[#0B0E14]'
-                      : 'text-[#9CA3AF] hover:text-white'
-                  }`}
-                >
-                  Por objetivo
-                </button>
-              </div>
-              <button type="button" onClick={() => onSelectStock(canonicalUnderlyingKey)} className="cursor-pointer hover:underline flex items-center gap-2 px-3 py-1.5 rounded-[10px] bg-[#0B0D12] border border-[#1E222D]">
-                <CompanyLogo ticker={canonicalUnderlyingKey} name={stockName} size="sm" />
-                <span className="font-mono-num text-[12px] font-bold text-[#FFFFFF]">
-                  {upperUnderlying}
-                </span>
-                <span className="text-[11px] text-[#787B86] hidden sm:inline">
-                  · {stockName}
-                </span>
-              </button>
-            </div>
-
-            {strategyMode === 'familia' && (
-              <div className="space-y-4">
-                <div className="flex items-center gap-1.5 text-[13px] text-[#9CA3AF]">
-                  <span>Clickeá una familia o filtrá por sesgo para evaluar estrategias sobre la cadena viva.</span>
-                  <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedFamily('sugeridas')}
-                  className={`w-full py-2.5 rounded-[8px] font-bold text-[13.5px] transition-colors cursor-pointer ${
-                    selectedFamily === 'sugeridas'
-                      ? 'bg-[#EAECEF] text-[#0B0E14]'
-                      : 'bg-[#161922] text-[#D1D4DC] hover:bg-[#1E222E]'
-                  }`}
-                >
-                  Sugeridas
-                </button>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-y-3 gap-x-4 px-2 py-2">
-                  {STRATEGY_FAMILIES.map((fam) => {
-                    const isSelected = selectedFamily === fam.id;
-                    return (
-                      <button
-                        key={fam.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedFamily((prev) => (prev === fam.id ? 'sugeridas' : fam.id))
-                        }
-                        className={`inline-flex items-center gap-2.5 py-1.5 px-2 rounded-[8px] text-[13px] transition-colors cursor-pointer text-left ${
-                          isSelected
-                            ? 'bg-[#1E2330] text-[#FFFFFF] font-bold'
-                            : 'text-[#9CA3AF] hover:text-[#FFFFFF]'
-                        }`}
-                      >
-                        <svg width="20" height="14" viewBox="0 0 20 14" className="shrink-0">
-                          <path
-                            d={fam.svgPath}
-                            fill="none"
-                            stroke={isSelected ? '#22C55E' : '#787B86'}
-                            strokeWidth="1.6"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                        <span className="truncate">{fam.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <span className="text-[13px] text-[#9CA3AF]">Tu lectura del papel:</span>
-                  {(['Alcista', 'Lateral', 'Bajista', 'Se mueve'] as const).map((bias) => (
-                    <button
-                      key={bias}
-                      type="button"
-                      onClick={() => setMarketBias(bias)}
-                      className={`px-3.5 py-1.5 rounded-full text-[13px] font-bold transition-all cursor-pointer ${
-                        marketBias === bias
-                          ? 'bg-[#EAECEF] text-[#0B0E14]'
-                          : 'text-[#9CA3AF] hover:text-white'
-                      }`}
-                    >
-                      {bias}
-                    </button>
-                  ))}
-                  <span className="text-[13px] text-[#9CA3AF] ml-2">
-                    {Number.isFinite(activeAtmIvDec) && Number.isFinite(HIST_MEDIAN_IV) ? (
-                      activeAtmIvDec > HIST_MEDIAN_IV ? (
-                        <>
-                          Primas <strong className="text-[#EAB308]">caras vs. historia</strong>: VI ATM{' '}
-                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(HIST_MEDIAN_IV * 100, 1)}%.
-                        </>
-                      ) : (
-                        <>
-                          Primas <strong className="text-[#22C55E]">accesibles vs. historia</strong>: VI ATM{' '}
-                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(HIST_MEDIAN_IV * 100, 1)}%.
-                        </>
-                      )
-                    ) : (
-                      'Diagnóstico VI vs. historia: —'
-                    )}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {strategyMode === 'objetivo' && (
-              <div className="space-y-4">
-                <div className="flex items-center gap-1.5 text-[13px] text-[#9CA3AF]">
-                  <span>Las figuras que sirven para tu precio, rankeadas para compararlas rápido.</span>
-                  <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
-                </div>
-
-                <div className="rounded-[12px] bg-[#0E1015] border border-[#232733] p-5 space-y-5">
-                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#161922] p-1.5 rounded-full">
-                    {(
-                      [
-                        { id: 'Muy bajista', icon: '↓↓', mult: 0.85 },
-                        { id: 'Bajista', icon: '↓', mult: 0.93 },
-                        { id: 'Lateral', icon: '→', mult: 1.0 },
-                        { id: 'Se mueve', icon: '↔', mult: 1.15 },
-                        { id: 'Alcista', icon: '↑', mult: 1.1 },
-                        { id: 'Muy alcista', icon: '↑↑', mult: 1.2 },
-                      ] as const
-                    ).map((preset) => {
-                      const active = objectiveBias === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            setObjectiveBias(preset.id);
-                            if (Number.isFinite(displaySpot) && displaySpot > 0) {
-                              setTargetPrice(Math.round(displaySpot * preset.mult));
-                            }
-                          }}
-                          className={`py-2 px-3 rounded-full text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
-                            active ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
-                          }`}
-                        >
-                          <span className="font-mono-num text-[11px]">{preset.icon}</span>
-                          <span>{preset.id}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-4 text-[13px]">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-[#9CA3AF]">termina en</span>
-                      <input
-                        type="number"
-                        step={Math.max(10, Math.round((displaySpot || 100) * 0.01))}
-                        value={Number.isFinite(targetPrice) ? targetPrice : ''}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setTargetPrice(Number.isFinite(v) && v > 0 ? v : Number.NaN);
-                        }}
-                        className="w-28 px-3 py-1.5 rounded-[8px] bg-[#181B24] border border-[#2D3242] font-mono-num font-bold text-[#FFFFFF] text-right outline-none focus:border-[#EAECEF]"
-                      />
-                      <span className="font-mono-num font-semibold text-[#22C55E]">
-                        {targetSuggestedPct !== '—'
-                          ? `${Number(targetSuggestedPct.replace(',', '.')) >= 0 ? '+' : ''}${targetSuggestedPct}% objetivo`
-                          : '—'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-[#9CA3AF]">arriesgo hasta</span>
-                      <input
-                        type="text"
-                        value={maxRiskInput}
-                        onChange={(e) => setMaxRiskInput(e.target.value)}
-                        className="w-28 px-3 py-1.5 rounded-[8px] bg-[#181B24] border border-[#2D3242] font-mono-num text-[#9CA3AF] text-right outline-none focus:border-[#EAECEF]"
-                      />
-                      <span className="text-[#9CA3AF]">por lote</span>
-                    </div>
-
-                    <div className="flex items-center gap-3 flex-1 min-w-[240px]">
-                      <span className="text-[#9CA3AF] whitespace-nowrap">más retorno</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={probabilityWeight}
-                        onChange={(e) => setProbabilityWeight(Number(e.target.value))}
-                        className="flex-1 accent-[#EAECEF] cursor-pointer"
-                      />
-                      <span className="text-[#9CA3AF] whitespace-nowrap">más probable</span>
-                    </div>
-                  </div>
-
-                  <p className="text-[12.5px] text-[#9CA3AF]">
-                    {activeExpiry && Number.isFinite(headerOneSigmaAbs)
-                      ? `Vencimiento elegido: ${activeExpiry.label} (${activeExpiry.daysToExpiry === 0 ? '0DTE — vence hoy' : `${String(activeExpiry.daysToExpiry)} días`}). Desvío esperado 1σ = $${fmtNum(headerOneSigmaAbs, 0)}.`
-                      : 'Esperando cotizaciones reales de opciones para calcular 1σ.'}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {visiblePayoffCards.length === 0 ? (
-            <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-6 text-[13px] text-[#9CA3AF]">
-              Sin estrategias evaluables todavía para {upperUnderlying} con el filtro actual. Esperando cadena de opciones en vivo...
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {visiblePayoffCards.map((card) => (
-                  <PayoffStrategyCard
-                    key={card.id}
-                    card={card}
-                    isSelected={focusedStrategyCard?.id === card.id}
-                    onInspect={(c) => setSelectedStrategyInspectorId(c.id)}
-                    onExecute={(c) => {
-                      loadIntoBuilder(c.pricedLegs, 1);
-                    }}
-                  />
-                ))}
-              </div>
-
-              {focusedStrategyCard && (() => {
-                const { legs: whatIfLegs, horizonDte } = buildWhatIfLegsFromPricedLegs(
-                  focusedStrategyCard.pricedLegs,
-                  activeDays,
-                  activeAtmIvDec,
-                );
-                if (whatIfLegs.length === 0) return null;
-                return (
-                  <div className="rounded-[12px] bg-[#101218] border border-[#38BDF8]/35 p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#38BDF8]">
-                          INSPECTOR ACTIVO · ESTRATEGIA SELECCIONADA
-                        </div>
-                        <div className="text-[14px] font-bold text-[#FFFFFF]">
-                          {focusedStrategyCard.title}{' '}
-                          <span className="text-[12px] font-normal text-[#9CA3AF]">
-                            — {focusedStrategyCard.subtitle}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => loadIntoBuilder(focusedStrategyCard.pricedLegs, 1)}
-                        className="px-3 py-1 rounded bg-[#38BDF8]/20 border border-[#38BDF8]/50 text-[#38BDF8] hover:bg-[#38BDF8]/30 text-[11.5px] font-semibold cursor-pointer"
-                      >
-                        Pasar a Armado a mano →
-                      </button>
-                    </div>
-                    <WhatIfPayoffSimulator
-                      key={`strat-whatif-${upperUnderlying}-${focusedStrategyCard.id}-${String(horizonDte)}-${isZeroDte ? '0dte' : 'dte'}`}
-                      structureLabel={focusedStrategyCard.title}
-                      spot={displaySpot}
-                      rate={Number.isFinite(effectiveRateDec) ? effectiveRateDec : 0}
-                      dividendYield={activeDividendYield}
-                      horizonDte={horizonDte}
-                      zeroDte={isZeroDte}
-                      legs={whatIfLegs}
-                      currencyPrefix={isUsMarket ? 'US$' : '$'}
-                      contractMultiplier={Number.isFinite(contractMultiplier) && contractMultiplier > 0 ? contractMultiplier : LOT}
-                      callWallStrike={Number.isFinite(dealerGammaReport.callWallStrike) ? dealerGammaReport.callWallStrike : null}
-                      putWallStrike={Number.isFinite(dealerGammaReport.putWallStrike) ? dealerGammaReport.putWallStrike : null}
-                      zeroGammaSpot={Number.isFinite(dealerGammaReport.zeroGammaSpot) ? dealerGammaReport.zeroGammaSpot : null}
-                    />
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {/* OPTIMITZADOR CUANTITATIVO — LAS 3 MANERAS DE JUGARLA (PIEZA 18) */}
-          {!(strategyMode === 'familia' && selectedFamily === 'calendarios') && (() => {
-            const qe = activeQuantEngines;
-            const optRes =
-              optimizerDir === 'BEARISH'
-                ? qe?.structureOptimizerBearish ?? null
-                : qe?.structureOptimizerBullish ?? null;
-            const costPct = qe?.structureCostPercentile ?? null;
-            const picked = optRes
-              ? [
-                  { role: 'Mayor Probabilidad (PoP ℙ)', tone: '#22C55E', item: optRes.bestByPop },
-                  { role: 'Mayor Valor Esperado (+EV)', tone: '#38BDF8', item: optRes.bestByExpectedValue },
-                  { role: 'Mayor Asimetría / Convexidad', tone: '#C084FC', item: optRes.bestByConvexity },
-                ]
-              : [];
-            return (
-              <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-extrabold text-[#FFFFFF] tracking-tight">
-                        Las 3 Maneras de Jugarla — Optimizador Neto Bid/Ask + Fricciones (Motor 10)
-                      </h3>
-                      {costPct && costPct.status === 'OK' && (
-                        <span className="px-2 py-0.5 rounded bg-[#0B0E14] border border-[#232733] font-mono-num text-[10.5px] text-[#EAB308]">
-                          Costo P{costPct.percentile != null ? fmtNum(costPct.percentile, 0) : '—'} ({costPct.regime})
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[12px] text-[#9CA3AF]">
-                      Rankeado sobre distribución empírica ℙ, descontando puntas Bid/Ask reales, aranceles BYMA/OPRA e IVA.
-                    </p>
-                  </div>
-
-                  <div className="inline-flex items-center bg-[#0B0D12] border border-[#232733] rounded-full p-1 text-[12px]">
-                    {(['BULLISH', 'BEARISH'] as const).map((dir) => (
-                      <button
-                        key={dir}
-                        type="button"
-                        onClick={() => setOptimizerDir(dir)}
-                        className={`px-3 py-1 rounded-full font-bold cursor-pointer transition-colors ${
-                          optimizerDir === dir ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
-                        }`}
-                      >
-                        {dir === 'BULLISH' ? 'Alcista' : 'Bajista'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {!optRes || optRes.status !== 'OK' || picked.every((p) => p.item === null) ? (
-                  <div className="text-[12px] font-mono-num text-[#787B86] p-3 rounded bg-[#0B0E14] border border-[#1E222D]">
-                    NO_DATA — Se requieren puntas Bid/Ask ejecutables y distribución empírica ℙ válida para {upperUnderlying}.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                    {picked.map((slot) => {
-                      const s = slot.item;
-                      const opening = presentMetric('EvaluatedOptionStructureDto.netDebitOrCredit', s?.netDebitOrCredit, {
-                        currency: isUsMarket ? 'USD' : 'ARS',
-                      });
-                      return (
-                        <div
-                          key={slot.role}
-                          className="p-4 rounded-[10px] bg-[#0B0E14] border border-[#1E222D] flex flex-col justify-between gap-3"
-                        >
-                          <div className="space-y-2">
-                            <div className="text-[10.5px] font-mono-num font-bold uppercase tracking-wider" style={{ color: slot.tone }}>
-                              {slot.role}
-                            </div>
-                            <div className="text-[14px] font-bold text-[#FFFFFF]">
-                              {s ? s.label : '—'}
-                            </div>
-                            {s && (
-                              <div className="space-y-1 text-[11px] font-mono-num text-[#9CA3AF]">
-                                {s.legs.map((lg, i) => (
-                                  <div key={`${lg.strike ?? i}-${lg.contractType}-${lg.side}`} className="flex justify-between">
-                                    <span>
-                                      {lg.side === 'BUY' ? '+1x' : '-1x'} {lg.contractType.toUpperCase()} {lg.strike ?? '—'} (×{lg.quantity})
-                                    </span>
-                                    <span className="text-[#FFFFFF]">
-                                      @ {lg.executionPrice != null ? `$${fmtNum(lg.executionPrice, 2)}` : '—'}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          {s ? (
-                            <div className="pt-2.5 border-t border-[#1E222D] grid grid-cols-2 gap-y-1.5 gap-x-2 text-[11.5px] font-mono-num">
-                              <div className="text-[#9CA3AF]">{opening.definition.shortLabel}</div>
-                              <div title={opening.tooltip} className={`text-right font-bold ${
-                                opening.sign === 'negative' ? 'text-[#22C55E]'
-                                  : opening.sign === 'positive' ? 'text-[#EF4444]' : 'text-[#9CA3AF]'
-                              }`}>
-                                {opening.text}
-                              </div>
-                              <div className="text-[#9CA3AF]">PoP (ℙ) / +EV</div>
-                              <div className="text-right text-[#FFFFFF]">
-                                {s.pop != null ? `${fmtNum(s.pop * 100, 1)}%` : '—'} ·{' '}
-                                {s.expectedValue != null ? `$${fmtNum(s.expectedValue, 0)}` : '—'}
-                              </div>
-                              <div className="text-[#9CA3AF]">Fricciones (Ar.+IVA)</div>
-                              <div className="text-right text-[#D1D4DC]">
-                                {s.totalFriction != null ? `$${fmtNum(s.totalFriction, 0)}` : '—'}
-                              </div>
-                              <div className="text-[#9CA3AF]">Convexidad / BE</div>
-                              <div className="text-right text-[#38BDF8]">
-                                {s.convexityScore != null ? fmtNum(s.convexityScore, 2) : '—'} ·{' '}
-                                {s.breakevenPrices[0] != null ? `$${fmtNum(s.breakevenPrices[0], 1)}` : '—'}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="text-[11.5px] text-[#787B86] font-mono-num">Sin candidato líquido (—).</div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* TABLA COMPARATIVA */}
-          <div className="rounded-[12px] bg-[#101218] border border-[#232733] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-right text-[13px]">
-                <thead>
-                  <tr className="border-b border-[#232733] bg-[#0D1017] text-[11.5px] font-medium text-[#787B86]">
-                    <th className="py-3 px-4 text-left">estrategia</th>
-                    <th className="py-3 px-3">caja</th>
-                    <th className="py-3 px-3">máx gan</th>
-                    <th className="py-3 px-3">máx pérd</th>
-                    <th className="py-3 px-3">gana/pierde</th>
-                    <th className="py-3 px-3">crece</th>
-                    <th className="py-3 px-3">prob</th>
-                    <th className="py-3 px-3">Δ</th>
-                    <th className="py-3 px-3">$ por día</th>
-                    <th className="py-3 px-3">relación</th>
-                    <th className="py-3 px-4">empates</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1E222D] font-mono-num">
-                  {comparisonRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={11} className="py-6 text-center text-[#787B86]">
-                        Sin estrategias disponibles para comparar.
-                      </td>
-                    </tr>
-                  ) : (
-                    comparisonRows.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#171B26] transition-colors">
-                        <td className="py-3.5 px-4 text-left font-sans">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-[#FFFFFF] text-[13.5px]">{row.name}</span>
-                            <button
-                              type="button"
-                              aria-label={`Operar ${row.name}`}
-                              disabled={!Number.isFinite(row.cajaNum)}
-                              onClick={() => onOpenOrderTicket({
-                                ticker: row.name,
-                                side: row.cajaNum >= 0 ? 'Venta' : 'Compra',
-                                price: Math.abs(row.cajaNum) / LOT,
-                                qty: 1,
-                                instrumentLabel: `${row.name} (${upperUnderlying})`,
-                              })}
-                              className="px-2 py-1 text-[11px] rounded-full border border-[var(--border-subtle)] hover:bg-[var(--surface-2)] cursor-pointer disabled:opacity-50 disabled:cursor-default"
-                            >
-                              Operar
-                            </button>
-                            {row.tag && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#1F2433] text-[#9CA3AF] font-mono-num text-[10.5px]">
-                                {row.tag}
-                              </span>
-                            )}
-                            {row.bidAskPctOfMid !== undefined && Number.isFinite(row.bidAskPctOfMid) && (
-                              <span
-                                title={`Bid-Ask % del Mid: ${fmtNum(row.bidAskPctOfMid, 1)}% (${row.liquiditySemaphore ?? '—'})`}
-                                className={`px-1.5 py-0.5 rounded-full border font-mono-num text-[10px] font-semibold ${getLiquiditySemaphoreBadgeStyle(row.liquiditySemaphore)}`}
-                              >
-                                ● {fmtNum(row.bidAskPctOfMid, 1)}% Mid
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11.5px] text-[#787B86] mt-0.5">{row.desc}</div>
-                        </td>
-                        <td className={`py-3.5 px-3 font-semibold ${row.cajaNum >= 0 ? 'text-[#22C55E]' : 'text-[#EF4444]'}`}>
-                          {row.caja}
-                        </td>
-                        <td className="py-3.5 px-3 text-[#22C55E] font-semibold">{row.maxGan}</td>
-                        <td className="py-3.5 px-3 text-[#EF4444] font-semibold">{row.maxPerd}</td>
-                        <td className="py-3.5 px-3 text-[#FFFFFF]">{row.ganaPierde}</td>
-                        <td className={`py-3.5 px-3 ${row.crece.startsWith('-') ? 'text-[#EF4444]' : 'text-[#787B86]'}`}>
-                          {row.crece}
-                        </td>
-                        <td className="py-3.5 px-3 text-[#FFFFFF] font-semibold">{row.prob}</td>
-                        <td className="py-3.5 px-3 text-[#FFFFFF]">{row.delta}</td>
-                        <td className="py-3.5 px-3 text-[#22C55E] font-semibold">{row.porDia}</td>
-                        <td className="py-3.5 px-3 text-[#FFFFFF]">{row.relacion}</td>
-                        <td className="py-3.5 px-4 text-[#9CA3AF] text-[12px] leading-tight">
-                          <div>{row.empates[0]}</div>
-                          {row.empates[1] && <div>{row.empates[1]}</div>}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* =====================================================================
           3. MÓDULO 2: MATRIZ DE SPREADS (ESCALERA / PARES)
@@ -3326,6 +3076,20 @@ export const OptionsModule: React.FC<{
                           Crédito {ccy} {fmtNum(focusedCreditCandidate.netCreditPerShare, 2)} ({fmtNum(focusedCreditCandidate.creditPctOfWidth, 1)}% ancho) · Máx Pérdida {ccy} {fmtNum(focusedCreditCandidate.maxLossContract, 0)}/cto · BE {focusedCreditCandidate.breakevens.map((b) => (Number.isFinite(b) && b > 0 ? formatStrike(b) : '—')).join(' / ')}
                         </div>
                       </div>
+                      <button type="button" className="plan-import" data-testid="planning-import-credit"
+                        onClick={() => {
+                          const next: BuilderLeg[] = [];
+                          for (const leg of focusedCreditCandidate.legs) {
+                            const row = builderRows.find(item => item.strike === leg.strike);
+                            if (!row) return;
+                            next.push({
+                              ...legFromRow(row, leg.contractType === 'call' ? 'Call' : 'Put',
+                                leg.side === 'BUY' ? 'Compra' : 'Venta', leg.quantity),
+                              premium: leg.executionPrice,
+                            });
+                          }
+                          offer(next, focusedCreditCandidate.label);
+                        }}>Abrir en Planificación</button>
                       <button
                         type="button"
                         onClick={() =>
@@ -3566,6 +3330,20 @@ export const OptionsModule: React.FC<{
                   INSPECTOR ACTIVO ({spreadSummaryStats.focusedCell ? `${spreadSummaryStats.focusedCell.side} ${spreadSummaryStats.focusedCell.longStrike}/${spreadSummaryStats.focusedCell.shortStrike}` : 'SELECCIONA CELDA'})
                 </span>
                 {spreadSummaryStats.focusedCell && (
+                <>
+                  <button type="button" className="plan-import" data-testid="planning-import-debit"
+                    onClick={() => {
+                      const cell = spreadSummaryStats.focusedCell;
+                      if (!cell) return;
+                      const long = builderRows.find(row => row.strike === cell.longStrike);
+                      const short = builderRows.find(row => row.strike === cell.shortStrike);
+                      if (!long || !short) return;
+                      const type = cell.side === 'CALL' ? 'Call' : 'Put';
+                      offer([
+                        { ...legFromRow(long, type, 'Compra', 1), premium: cell.longPrice },
+                        { ...legFromRow(short, type, 'Venta', 1), premium: cell.shortPrice },
+                      ], 'Spread de débito');
+                    }}>Abrir en Planificación</button>
                   <button
                     type="button"
                     onClick={() => {
@@ -3583,6 +3361,7 @@ export const OptionsModule: React.FC<{
                   >
                     Operar
                   </button>
+                </>
                 )}
               </div>
               {spreadSummaryStats.focusedCell ? (
@@ -4752,9 +4531,9 @@ export const OptionsModule: React.FC<{
         </div>
       )}
 
-      {/* SUITE AVANZADA: Mapa · Volatilidad */}
+      {/* Volatilidad */}
       <AnimatePresence mode="wait">
-        {(activeSubView === 'mapa' || activeSubView === 'volatilidad') && (
+        {activeSubView === 'volatilidad' && (
           <motion.div
             key={activeSubView}
             initial={{ opacity: 0, y: 8 }}
@@ -4762,28 +4541,6 @@ export const OptionsModule: React.FC<{
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: reduceMotion ? 0 : 0.2, ease: FX_EASE }}
           >
-            {activeSubView === 'mapa' && (
-              <ModuleLoadErrorBoundary
-                moduleId="opciones:mapa"
-                resetKey={activeSubView}
-                variant="options-subview"
-              >
-                <React.Suspense
-                  fallback={
-                    <ModuleViewFallback
-                      moduleId="opciones:mapa"
-                      variant="options-subview"
-                    />
-                  }
-                >
-                  <LazyInteractiveOptionPriceMap.Component
-                    mkt={labMarket}
-                    onGoToBuilder={loadIntoBuilder}
-                    onGoToSheet={() => onSelectSubView('cadena')}
-                  />
-                </React.Suspense>
-              </ModuleLoadErrorBoundary>
-            )}
             {activeSubView === 'volatilidad' && (
               <ModuleLoadErrorBoundary
                 moduleId="opciones:volatilidad"
@@ -4822,317 +4579,43 @@ export const OptionsModule: React.FC<{
         )}
       </AnimatePresence>
 
-      {/* =====================================================================
-          6. VISTA 6: ARMADO A MANO (SIMULADOR INTERACTIVO DE PATAS)
-          ===================================================================== */}
-      {activeSubView === 'armado' && builderAnalytics !== null && riskView && (
-        <div className="space-y-5">
-          <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-bold text-[#FFFFFF] mr-1">Agregar pata:</span>
-                <button
-                  type="button"
-                  onClick={() => addLegFromAtmOffset('Call', 1)}
-                  className="px-3 py-1.5 rounded-[8px] text-[12px] font-mono-num font-bold bg-[#2B2819] hover:bg-[#3A3621] text-[#EAB308] border border-[#4D4628] cursor-pointer transition-colors"
+      {activeSubView === 'planificacion' && (
+        <div className="plan-root" ref={planningRoot}>
+              <ModuleLoadErrorBoundary
+                moduleId="opciones:mapa"
+                resetKey={activeSubView}
+                variant="options-subview"
+              >
+                <React.Suspense
+                  fallback={
+                    <ModuleViewFallback
+                      moduleId="opciones:mapa"
+                      variant="options-subview"
+                    />
+                  }
                 >
-                  + CALL
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addLegFromAtmOffset('Put', -1)}
-                  className="px-3 py-1.5 rounded-[8px] text-[12px] font-mono-num font-bold bg-[#261D30] hover:bg-[#352844] text-[#C084FC] border border-[#48355C] cursor-pointer transition-colors"
-                >
-                  + PUT
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const spotPx = Number.isFinite(displaySpot) && displaySpot > 0 ? displaySpot : 0;
-                    setLegs((prev) => [
-                      ...prev,
-                      {
-                        id: `leg-s-${Date.now()}`,
-                        side: 'Compra',
-                        type: 'Subyacente',
-                        strike: spotPx,
-                        qty: 1000,
-                        premium: spotPx,
-                        iv: 0,
-                        delta: 1.0,
-                        theta: 0,
-                      },
-                    ]);
-                  }}
-                  className="px-3 py-1.5 rounded-[8px] text-[12px] font-mono-num font-bold bg-[#1A2234] hover:bg-[#232E47] text-[#38BDF8] border border-[#2E3D5C] cursor-pointer transition-colors"
-                >
-                  + ACCIÓN
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                <span className="text-[#787B86] mr-1">Presets:</span>
-                {[
-                  {
-                    label: 'Bull spread',
-                    build: () => {
-                      const r0 = builderRows[atmBuilderIdx] ?? builderRows[0];
-                      const r1 = builderRows[atmBuilderIdx + 1] ?? r0;
-                      return r0 && r1
-                        ? [legFromRow(r0, 'Call', 'Compra'), legFromRow(r1, 'Call', 'Venta')]
-                        : [];
-                    },
-                  },
-                  {
-                    label: 'Bear spread',
-                    build: () => {
-                      const r0 = builderRows[atmBuilderIdx] ?? builderRows[0];
-                      const r1 = builderRows[Math.max(0, atmBuilderIdx - 1)] ?? r0;
-                      return r0 && r1
-                        ? [legFromRow(r0, 'Put', 'Compra'), legFromRow(r1, 'Put', 'Venta')]
-                        : [];
-                    },
-                  },
-                  {
-                    label: 'Mariposa',
-                    build: () => {
-                      if (builderRows.length < 3) return [];
-                      const centerIdx = Math.min(Math.max(1, atmBuilderIdx), builderRows.length - 2);
-                      const rLo = builderRows[centerIdx - 1];
-                      const rMid = builderRows[centerIdx];
-                      const rHi = builderRows[centerIdx + 1];
-                      return rLo && rMid && rHi && isValidButterflyStrikes(rLo.strike, rMid.strike, rHi.strike, false)
-                        ? [
-                            legFromRow(rLo, 'Call', 'Compra', 10),
-                            legFromRow(rMid, 'Call', 'Venta', 20),
-                            legFromRow(rHi, 'Call', 'Compra', 10),
-                          ]
-                        : [];
-                    },
-                  },
-                  {
-                    label: 'Cóndor',
-                    build: () => {
-                      const r1 = builderRows[Math.max(0, atmBuilderIdx - 2)];
-                      const r2 = builderRows[Math.max(0, atmBuilderIdx - 1)];
-                      const r3 = builderRows[Math.min(builderRows.length - 1, atmBuilderIdx + 1)];
-                      const r4 = builderRows[Math.min(builderRows.length - 1, atmBuilderIdx + 2)];
-                      return r1 && r2 && r3 && r4
-                        ? [
-                            legFromRow(r1, 'Put', 'Compra'),
-                            legFromRow(r2, 'Put', 'Venta'),
-                            legFromRow(r3, 'Call', 'Venta'),
-                            legFromRow(r4, 'Call', 'Compra'),
-                          ]
-                        : [];
-                    },
-                  },
-                  {
-                    label: 'Cono vendido',
-                    build: () => {
-                      const r = builderRows[atmBuilderIdx];
-                      return r ? [legFromRow(r, 'Call', 'Venta'), legFromRow(r, 'Put', 'Venta')] : [];
-                    },
-                  },
-                  {
-                    label: 'Cuña',
-                    build: () => {
-                      const rLo = builderRows[Math.max(0, atmBuilderIdx - 1)];
-                      const rHi = builderRows[Math.min(builderRows.length - 1, atmBuilderIdx + 1)];
-                      return rLo && rHi ? [legFromRow(rLo, 'Put', 'Compra'), legFromRow(rHi, 'Call', 'Compra')] : [];
-                    },
-                  },
-                ].map((pr) => (
-                  <button
-                    key={pr.label}
-                    type="button"
-                    onClick={() => {
-                      const nextLegs = pr.build();
-                      if (nextLegs.length > 0) setLegs(nextLegs);
-                    }}
-                    className="px-2.5 py-1 rounded-full bg-[#181C27] hover:bg-[#23293A] text-[#D1D4DC] border border-[#2A2E3D] cursor-pointer transition-colors"
-                  >
-                    {pr.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-[10px] border border-[#232733]">
-              <table className="w-full border-collapse text-right font-mono-num text-[12px]">
-                <thead>
-                  <tr className="bg-[#0B0E14] border-b border-[#232733] text-[10px] font-semibold uppercase tracking-wider text-[#787B86]">
-                    <th className="py-2.5 px-3 text-left">Lado</th>
-                    <th className="py-2.5 px-2.5 text-left">Tipo</th>
-                    <th className="py-2.5 px-2.5">Vto</th>
-                    <th className="py-2.5 px-2.5">Cantidad</th>
-                    <th className="py-2.5 px-2.5">Base</th>
-                    <th className="py-2.5 px-2.5">Prima</th>
-                    <th className="py-2.5 px-2.5">VI</th>
-                    <th className="py-2.5 px-2.5">Bruto</th>
-                    <th className="py-2.5 px-2.5">Neto</th>
-                    <th className="py-2.5 px-2.5">Precio Mkt</th>
-                    <th className="py-2.5 px-2.5">Teórico BS</th>
-                    <th className="py-2.5 px-2.5">Dif. C/V</th>
-                    <th className="py-2.5 px-2" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1E222D]">
-                  {legs.length === 0 ? (
-                    <tr>
-                      <td colSpan={13} className="py-6 text-center text-[#787B86]">
-                        Agregá patas o elegí un preset para evaluar el payoff en vivo.
-                      </td>
-                    </tr>
-                  ) : (
-                    legs.map((leg) => {
-                      const isBuy = leg.side === 'Compra';
-                      const mult = leg.type === 'Subyacente' ? 1 : LOT;
-                      const gross = (isBuy ? -1 : 1) * leg.premium * leg.qty * mult;
-                      const fee = Math.abs(gross) * (leg.type === 'Subyacente' ? 0.0008 * 1.21 : COMMISSION_RATE);
-                      const net = gross - fee;
-                      const rateDec =
-                        Number.isFinite(simTlr) && simTlr > -100
-                          ? Math.log1p(simTlr / 100)
-                          : Number.NaN;
-                      const shiftedSigma =
-                        Number.isFinite(leg.iv) && leg.iv > 0 && leg.iv + simIvShift > 0
-                          ? (leg.iv + simIvShift) / 100
-                          : Number.NaN;
-                      const bsTheoretical =
-                        leg.type === 'Subyacente'
-                          ? simSpot
-                          : priceOptionCanonical(
-                              leg.type === 'Call' ? 'C' : 'P',
-                              Number.isFinite(simSpot) ? simSpot : displaySpot,
-                              leg.strike,
-                              Math.max(simDaysLeft, bsZeroDteFloorDays),
-                              shiftedSigma,
-                              rateDec,
-                              {
-                                dividendYield: activeDividendYield,
-                                exerciseStyle: builderExerciseStyle,
-                              },
-                            );
-                      const diffBs =
-                        Number.isFinite(bsTheoretical) && bsTheoretical > 0 && leg.premium > 0
-                          ? ((leg.premium - bsTheoretical) / bsTheoretical) * 100
-                          : Number.NaN;
-
-                      return (
-                        <tr key={leg.id} className="h-10 hover:bg-[#171B26]">
-                          <td className="px-3 text-left">
-                            <select
-                              value={leg.side}
-                              onChange={(e) => {
-                                const val = e.target.value as 'Compra' | 'Venta';
-                                setLegs((prev) => prev.map((x) => (x.id === leg.id ? { ...x, side: val } : x)));
-                              }}
-                              className={`px-2 py-0.5 rounded font-sans font-bold text-[11.5px] bg-[#181C27] border border-[#2A2E3D] ${
-                                isBuy ? 'text-[#22C55E]' : 'text-[#EF4444]'
-                              }`}
-                            >
-                              <option value="Compra">Comprado</option>
-                              <option value="Venta">Lanzado</option>
-                            </select>
-                          </td>
-                          <td className="px-2.5 text-left">
-                            <select
-                              value={leg.type}
-                              onChange={(e) => {
-                                const val = e.target.value as 'Call' | 'Put' | 'Subyacente';
-                                setLegs((prev) => prev.map((x) => (x.id === leg.id ? { ...x, type: val } : x)));
-                              }}
-                              className={`px-2 py-0.5 rounded font-bold text-[11px] bg-[#181C27] border border-[#2A2E3D] ${
-                                leg.type === 'Call'
-                                  ? 'text-[#EAB308]'
-                                  : leg.type === 'Put'
-                                    ? 'text-[#C084FC]'
-                                    : 'text-[#38BDF8]'
-                              }`}
-                            >
-                              <option value="Call">CALL</option>
-                              <option value="Put">PUT</option>
-                              <option value="Subyacente">ACCIÓN</option>
-                            </select>
-                          </td>
-                          <td className="px-2.5 text-[#9CA3AF]">{activeExpiry?.label ?? '—'}</td>
-                          <td className="px-2.5">
-                            <input
-                              type="number"
-                              min={1}
-                              value={leg.qty}
-                              onChange={(e) => {
-                                const q = Math.max(1, Number(e.target.value));
-                                setLegs((prev) => prev.map((x) => (x.id === leg.id ? { ...x, qty: q } : x)));
-                              }}
-                              className="w-16 px-2 py-0.5 rounded bg-[#181C27] border border-[#2A2E3D] text-right font-bold text-[#FFFFFF]"
-                            />
-                          </td>
-                          <td className="px-2.5">
-                            <select
-                              value={leg.strike}
-                              onChange={(e) => {
-                                const k = Number(e.target.value);
-                                const matchedRow = builderRows.find((r) => r.strike === k);
-                                setLegs((prev) =>
-                                  prev.map((x) => {
-                                    if (x.id !== leg.id) return x;
-                                    if (matchedRow && x.type !== 'Subyacente') {
-                                      const updated = legFromRow(matchedRow, x.type, x.side, x.qty);
-                                      return { ...updated, id: x.id };
-                                    }
-                                    return { ...x, strike: k };
-                                  })
-                                );
-                              }}
-                              className="px-2 py-0.5 rounded bg-[#181C27] border border-[#2A2E3D] font-bold text-[#FFFFFF]"
-                            >
-                              {(availableStrikes.includes(leg.strike)
-                                ? availableStrikes
-                                : [...availableStrikes, leg.strike].sort((a, b) => a - b)
-                              ).map((k) => (
-                                <option key={k} value={k}>
-                                  {fmtNum(k, 0)}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="px-2.5 font-bold text-[#FFFFFF]">$ {fmtNum(leg.premium, 2)}</td>
-                          <td className="px-2.5 text-[#9CA3AF]">
-                            {leg.type === 'Subyacente' ? '—' : `${fmtNum(leg.iv + simIvShift, 1)} %`}
-                          </td>
-                          <td className={gross >= 0 ? 'px-2.5 text-[#22C55E]' : 'px-2.5 text-[#EF4444]'}>
-                            {gross >= 0 ? '+' : '-'}$ {fmtNum(Math.abs(gross), 0)}
-                          </td>
-                          <td className={net >= 0 ? 'px-2.5 font-bold text-[#22C55E]' : 'px-2.5 font-bold text-[#EF4444]'}>
-                            {net >= 0 ? '+' : '-'}$ {fmtNum(Math.abs(net), 0)}
-                          </td>
-                          <td className="px-2.5 text-[#D1D4DC]">$ {fmtNum(leg.premium, 2)}</td>
-                          <td className="px-2.5 text-[#9CA3AF]">
-                            {Number.isFinite(bsTheoretical) ? `$ ${fmtNum(bsTheoretical, 2)}` : '—'}
-                          </td>
-                          <td className={!Number.isFinite(diffBs) ? 'px-2.5 text-[#787B86]' : diffBs <= 0 ? 'px-2.5 text-[#22C55E]' : 'px-2.5 text-[#FACC15]'}>
-                            {Number.isFinite(diffBs) ? `${diffBs > 0 ? '+' : ''}${fmtNum(diffBs, 1)}%` : '—'}
-                          </td>
-                          <td className="px-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => setLegs((prev) => prev.filter((x) => x.id !== leg.id))}
-                              className="text-[#787B86] hover:text-[#EF4444] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Panel de 6 KPIs calculados en vivo */}
+                  <LazyInteractiveOptionPriceMap.Component
+                    key={scope}
+                    mkt={labMarket}
+                    canPlan={canPlan}
+                    draft={draft}
+                    changeDraft={changeDraft}
+                    horizon={horizon}
+                    dividendYield={activeDividendYield}
+                    exerciseStyle={builderExerciseStyle}
+                    ratePct={simTlr}
+                    panelOpen={panelOpen}
+                    onPanelToggle={() => setPanelOpen(open => !open)}
+                    onGoToBuilder={(priced, units, name) => offer(proposalLegs(priced, units), name, false)}
+                    onGoToSheet={() => onSelectSubView('cadena')}
+                    editor={editor}
+                  />
+                </React.Suspense>
+              </ModuleLoadErrorBoundary>
+          {builderAnalytics && riskView && legs.length > 0 && canPlan && (
+            <>
+              <details className="plan-expand">
+                <summary>Resultados al vencimiento</summary>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
               <div className="p-3 rounded-[10px] bg-[#0B0E14] border border-[#1E222D]">
                 <div className="text-[10px] font-mono-num uppercase text-[#787B86]">{riskView.netCash.definition.label}</div>
@@ -5211,9 +4694,9 @@ export const OptionsModule: React.FC<{
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* B) CURVA DE PAYOFF DINÁMICA E INTERACTIVA + HISTOGRAMA OI REAL */}
+              </details>
+              <details className="plan-expand">
+                <summary>Simulación y perfil de resultados</summary>
           <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -5349,7 +4832,7 @@ export const OptionsModule: React.FC<{
                   max={simSliderMax}
                   step={simSliderStep}
                   value={Number.isFinite(simSpot) ? simSpot : simSliderMin}
-                  onChange={(e) => setSimSpot(Number(e.target.value))}
+                  onChange={(e) => setTargetPrice(Number(e.target.value))}
                   className="w-full accent-[#EAB308] cursor-pointer"
                 />
               </div>
@@ -5361,8 +4844,8 @@ export const OptionsModule: React.FC<{
                 </div>
                 <input
                   type="range"
-                  min={1}
-                  max={Math.max(30, activeExpiry?.daysToExpiry ?? 60)}
+                  min={0}
+                  max={Math.max(0, labMarket.days - 1)}
                   value={simDaysLeft}
                   onChange={(e) => setSimDaysLeft(Number(e.target.value))}
                   className="w-full accent-[#22C55E] cursor-pointer"
@@ -5381,7 +4864,7 @@ export const OptionsModule: React.FC<{
                   min={-20}
                   max={20}
                   value={simIvShift}
-                  onChange={(e) => setSimIvShift(Number(e.target.value))}
+                  onChange={e => { const ivShift = Number(e.target.value); changeDraft(d => ({ ...d, ivShift })); }}
                   className="w-full accent-[#38BDF8] cursor-pointer"
                 />
               </div>
@@ -5395,19 +4878,19 @@ export const OptionsModule: React.FC<{
                 </div>
                 <input
                   type="range"
-                  min={10}
-                  max={80}
+                  min={Math.min(0, Number.isFinite(simTlr) ? simTlr : 0)}
+                  max={Math.max(80, Number.isFinite(simTlr) ? simTlr : 80)}
                   step={0.5}
-                  value={Number.isFinite(simTlr) ? simTlr : 30}
-                  onChange={(e) => setSimTlr(Number(e.target.value))}
+                  disabled={!Number.isFinite(simTlr)} value={Number.isFinite(simTlr) ? simTlr : ''}
+                  onChange={e => { const ratePct = Number(e.target.value); changeDraft(d => ({ ...d, ratePct })); }}
                   className="w-full accent-[#A855F7] cursor-pointer"
                 />
               </div>
             </div>
           </div>
-
-          {/* C) ESCENARIOS DE ESTRÉS (-20% A +20%) Y MATRIZ DE GRIEGAS REALES */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              </details>
+              <details className="plan-expand">
+                <summary>Escenarios de estrés</summary>
             <div className="lg:col-span-6 rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-3">
               <h3 className="text-[14.5px] font-bold text-[#FFFFFF]">
                 Escenarios de Estrés del Subyacente (-20% a +20%)
@@ -5464,7 +4947,9 @@ export const OptionsModule: React.FC<{
                 </table>
               </div>
             </div>
-
+              </details>
+              <details className="plan-expand">
+                <summary>Griegas, cobertura y ticket</summary>
             <div className="lg:col-span-6 rounded-[12px] bg-[#12141A] border border-[#232733] p-5 flex flex-col justify-between gap-4">
               <div className="space-y-3">
                 <h3 className="text-[14.5px] font-bold text-[#FFFFFF]">
@@ -5541,9 +5026,9 @@ export const OptionsModule: React.FC<{
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={!Number.isFinite(displaySpot) || displaySpot <= 0}
+                    disabled={!Number.isFinite(hedgeQty)}
                     onClick={() => {
-                      const hedgeQty = Math.max(1, Math.abs(Math.round(builderAnalytics.delta.global)));
+                      if (!Number.isFinite(hedgeQty)) return;
                       setLegs((prev) => [
                         ...prev,
                         {
@@ -5562,8 +5047,8 @@ export const OptionsModule: React.FC<{
                     className="p-2.5 rounded-[8px] bg-[#161B26] hover:bg-[#1E2536] border border-[#2A3246] text-left cursor-pointer transition-colors disabled:opacity-50"
                   >
                     <div className="font-mono-num text-[12px] font-bold text-[#38BDF8]">
-                      {builderAnalytics.delta.global >= 0 ? 'Vender' : 'Comprar'}{' '}
-                      {Math.max(1, Math.abs(Math.round(builderAnalytics.delta.global)))} acc. {upperUnderlying}
+                      {Number.isFinite(hedgeQty)
+                        ? `${builderAnalytics.delta.global >= 0 ? 'Vender' : 'Comprar'} ${hedgeQty} acc. ${upperUnderlying}` : '—'}
                     </div>
                     <div className="text-[10.5px] text-[#787B86]">Cobertura lineal sin alterar Gamma/Vega</div>
                   </button>
@@ -5574,20 +5059,21 @@ export const OptionsModule: React.FC<{
                     const perLotDelta =
                       putRow && Number.isFinite(optType === 'Put' ? putRow.putDelta : putRow.callDelta)
                         ? Math.abs((optType === 'Put' ? putRow.putDelta : putRow.callDelta) * LOT)
-                        : 40;
-                    const hedgeLots = Math.max(1, Math.round(Math.abs(builderAnalytics.delta.global) / Math.max(1, perLotDelta)));
+                        : Number.NaN;
+                    const hedgeLots = hedgeSize(builderAnalytics.delta.global, perLotDelta);
                     return (
                       <button
                         type="button"
-                        disabled={!putRow}
+                        disabled={!putRow || !Number.isFinite(hedgeLots)}
                         onClick={() => {
-                          if (!putRow) return;
+                          if (!putRow || !Number.isFinite(hedgeLots)) return;
                           setLegs((prev) => [...prev, legFromRow(putRow, optType, 'Compra', hedgeLots)]);
                         }}
                         className="p-2.5 rounded-[8px] bg-[#161B26] hover:bg-[#1E2536] border border-[#2A3246] text-left cursor-pointer transition-colors disabled:opacity-50"
                       >
                         <div className="font-mono-num text-[12px] font-bold text-[#C084FC]">
-                          Comprar {hedgeLots} lotes {optType.toUpperCase()} {putRow ? `Base ${fk(putRow.strike)}` : '—'}
+                          {putRow && Number.isFinite(hedgeLots)
+                            ? `Comprar ${hedgeLots} lotes ${optType.toUpperCase()} Base ${fk(putRow.strike)}` : '—'}
                         </div>
                         <div className="text-[10.5px] text-[#787B86]">Neutraliza Δ y suma Gamma positivo</div>
                       </button>
@@ -5598,13 +5084,13 @@ export const OptionsModule: React.FC<{
 
               <button
                 type="button"
-                disabled={legs.length === 0}
+                disabled={legs.length === 0 || !Number.isFinite(builderAnalytics.netCash)}
                 onClick={() =>
                   onOpenOrderTicket({
                     ticker: `COMBO-${upperUnderlying}`,
                     side: builderAnalytics.netCash >= 0 ? 'Venta' : 'Compra',
-                    price: Math.abs(builderAnalytics.netCash) / LOT,
-                    qty: legs[0]?.qty ?? 1,
+                    price: Math.abs(builderAnalytics.netCash),
+                    qty: 1,
                     instrumentLabel: `Estrategia Personalizada (${legs.length} patas en ${upperUnderlying})`,
                   })
                 }
@@ -5613,7 +5099,519 @@ export const OptionsModule: React.FC<{
                 <Send className="w-4 h-4" /> Enviar Estrategia al Ticket de Orden
               </button>
             </div>
+              </details>
+            </>
+          )}
+          <details className="plan-expand plan-comparison" open={compareOpen} onToggle={e => setCompareOpen(e.currentTarget.open)}>
+            <summary>Comparación por familia y objetivo</summary>
+            {compareOpen && (
+        <div className="space-y-6">
+          <div className="rounded-[12px] bg-[#101218] border border-[#232733] p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center bg-[#0B0D12] border border-[#232733] rounded-full p-1">
+                <button
+                  type="button"
+                  onClick={() => setStrategyMode('familia')}
+                  className={`px-4 py-2 rounded-full text-[13px] font-bold cursor-pointer transition-all ${
+                    strategyMode === 'familia'
+                      ? 'bg-[#EAECEF] text-[#0B0E14]'
+                      : 'text-[#9CA3AF] hover:text-white'
+                  }`}
+                >
+                  Por familia
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStrategyMode('objetivo')}
+                  className={`px-4 py-2 rounded-full text-[13px] font-bold cursor-pointer transition-all ${
+                    strategyMode === 'objetivo'
+                      ? 'bg-[#EAECEF] text-[#0B0E14]'
+                      : 'text-[#9CA3AF] hover:text-white'
+                  }`}
+                >
+                  Por objetivo
+                </button>
+              </div>
+              <button type="button" onClick={() => onSelectStock(canonicalUnderlyingKey)} className="cursor-pointer hover:underline flex items-center gap-2 px-3 py-1.5 rounded-[10px] bg-[#0B0D12] border border-[#1E222D]">
+                <CompanyLogo ticker={canonicalUnderlyingKey} name={stockName} size="sm" />
+                <span className="font-mono-num text-[12px] font-bold text-[#FFFFFF]">
+                  {upperUnderlying}
+                </span>
+                <span className="text-[11px] text-[#787B86] hidden sm:inline">
+                  · {stockName}
+                </span>
+              </button>
+            </div>
+
+            {strategyMode === 'familia' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-1.5 text-[13px] text-[#9CA3AF]">
+                  <span>Clickeá una familia o filtrá por sesgo para evaluar estrategias sobre la cadena viva.</span>
+                  <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedFamily('sugeridas')}
+                  className={`w-full py-2.5 rounded-[8px] font-bold text-[13.5px] transition-colors cursor-pointer ${
+                    selectedFamily === 'sugeridas'
+                      ? 'bg-[#EAECEF] text-[#0B0E14]'
+                      : 'bg-[#161922] text-[#D1D4DC] hover:bg-[#1E222E]'
+                  }`}
+                >
+                  Sugeridas
+                </button>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-y-3 gap-x-4 px-2 py-2">
+                  {STRATEGY_FAMILIES.map((fam) => {
+                    const isSelected = selectedFamily === fam.id;
+                    return (
+                      <button
+                        key={fam.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedFamily((prev) => (prev === fam.id ? 'sugeridas' : fam.id))
+                        }
+                        className={`inline-flex items-center gap-2.5 py-1.5 px-2 rounded-[8px] text-[13px] transition-colors cursor-pointer text-left ${
+                          isSelected
+                            ? 'bg-[#1E2330] text-[#FFFFFF] font-bold'
+                            : 'text-[#9CA3AF] hover:text-[#FFFFFF]'
+                        }`}
+                      >
+                        <svg width="20" height="14" viewBox="0 0 20 14" className="shrink-0">
+                          <path
+                            d={fam.svgPath}
+                            fill="none"
+                            stroke={isSelected ? '#22C55E' : '#787B86'}
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        <span className="truncate">{fam.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <span className="text-[13px] text-[#9CA3AF]">Tu lectura del papel:</span>
+                  {(['Alcista', 'Lateral', 'Bajista', 'Se mueve'] as const).map((bias) => (
+                    <button
+                      key={bias}
+                      type="button"
+                      onClick={() => setMarketBias(bias)}
+                      className={`px-3.5 py-1.5 rounded-full text-[13px] font-bold transition-all cursor-pointer ${
+                        marketBias === bias
+                          ? 'bg-[#EAECEF] text-[#0B0E14]'
+                          : 'text-[#9CA3AF] hover:text-white'
+                      }`}
+                    >
+                      {bias}
+                    </button>
+                  ))}
+                  <span className="text-[13px] text-[#9CA3AF] ml-2">
+                    {Number.isFinite(activeAtmIvDec) && Number.isFinite(HIST_MEDIAN_IV) ? (
+                      activeAtmIvDec > HIST_MEDIAN_IV ? (
+                        <>
+                          Primas <strong className="text-[#EAB308]">caras vs. historia</strong>: VI ATM{' '}
+                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(HIST_MEDIAN_IV * 100, 1)}%.
+                        </>
+                      ) : (
+                        <>
+                          Primas <strong className="text-[#22C55E]">accesibles vs. historia</strong>: VI ATM{' '}
+                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(HIST_MEDIAN_IV * 100, 1)}%.
+                        </>
+                      )
+                    ) : (
+                      'Diagnóstico VI vs. historia: —'
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {strategyMode === 'objetivo' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-1.5 text-[13px] text-[#9CA3AF]">
+                  <span>Las figuras que sirven para tu precio, rankeadas para compararlas rápido.</span>
+                  <HelpCircle className="w-3.5 h-3.5 text-[#6D7282]" />
+                </div>
+
+                <div className="rounded-[12px] bg-[#0E1015] border border-[#232733] p-5 space-y-5">
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#161922] p-1.5 rounded-full">
+                    {(
+                      [
+                        { id: 'Muy bajista', icon: '↓↓', mult: 0.85 },
+                        { id: 'Bajista', icon: '↓', mult: 0.93 },
+                        { id: 'Lateral', icon: '→', mult: 1.0 },
+                        { id: 'Se mueve', icon: '↔', mult: 1.15 },
+                        { id: 'Alcista', icon: '↑', mult: 1.1 },
+                        { id: 'Muy alcista', icon: '↑↑', mult: 1.2 },
+                      ] as const
+                    ).map((preset) => {
+                      const active = objectiveBias === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setObjectiveBias(preset.id);
+                            if (Number.isFinite(displaySpot) && displaySpot > 0) {
+                              setTargetPrice(Number((displaySpot * preset.mult).toFixed(2)));
+                            }
+                          }}
+                          className={`py-2 px-3 rounded-full text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                            active ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
+                          }`}
+                        >
+                          <span className="font-mono-num text-[11px]">{preset.icon}</span>
+                          <span>{preset.id}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 text-[13px]">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-[#9CA3AF]">termina en</span>
+                      <input
+                        type="number"
+                        step="any"
+                        value={Number.isFinite(targetPrice) ? targetPrice : ''}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setTargetPrice(Number.isFinite(v) && v > 0 ? v : Number.NaN);
+                        }}
+                        className="w-28 px-3 py-1.5 rounded-[8px] bg-[#181B24] border border-[#2D3242] font-mono-num font-bold text-[#FFFFFF] text-right outline-none focus:border-[#EAECEF]"
+                      />
+                      <span className="font-mono-num font-semibold text-[#22C55E]">
+                        {targetSuggestedPct !== '—'
+                          ? `${Number(targetSuggestedPct.replace(',', '.')) >= 0 ? '+' : ''}${targetSuggestedPct}% objetivo`
+                          : '—'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-[#9CA3AF]">arriesgo hasta</span>
+                      <input
+                        type="text"
+                        value={maxRiskInput}
+                        onChange={(e) => setMaxRiskInput(e.target.value)}
+                        className="w-28 px-3 py-1.5 rounded-[8px] bg-[#181B24] border border-[#2D3242] font-mono-num text-[#9CA3AF] text-right outline-none focus:border-[#EAECEF]"
+                      />
+                      <span className="text-[#9CA3AF]">por lote</span>
+                    </div>
+
+                    <div className="flex items-center gap-3 flex-1 min-w-[240px]">
+                      <span className="text-[#9CA3AF] whitespace-nowrap">más retorno</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={probabilityWeight}
+                        onChange={(e) => setProbabilityWeight(Number(e.target.value))}
+                        className="flex-1 accent-[#EAECEF] cursor-pointer"
+                      />
+                      <span className="text-[#9CA3AF] whitespace-nowrap">más probable</span>
+                    </div>
+                  </div>
+
+                  <p className="text-[12.5px] text-[#9CA3AF]">
+                    {activeExpiry && Number.isFinite(headerOneSigmaAbs)
+                      ? `Vencimiento elegido: ${activeExpiry.label} (${activeExpiry.daysToExpiry === 0 ? '0DTE — vence hoy' : `${String(activeExpiry.daysToExpiry)} días`}). Desvío esperado 1σ = $${fmtNum(headerOneSigmaAbs, 0)}.`
+                      : 'Esperando cotizaciones reales de opciones para calcular 1σ.'}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
+
+          {visiblePayoffCards.length === 0 ? (
+            <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-6 text-[13px] text-[#9CA3AF]">
+              Sin estrategias evaluables todavía para {upperUnderlying} con el filtro actual. Esperando cadena de opciones en vivo...
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {visiblePayoffCards.map((card) => (
+                  <PayoffStrategyCard
+                    key={card.id}
+                    card={card}
+                    isSelected={focusedStrategyCard?.id === card.id}
+                    onInspect={(c) => setSelectedStrategyInspectorId(c.id)}
+                    onExecute={(c) => {
+                      loadIntoBuilder(c.pricedLegs, 1, c.title);
+                    }}
+                  />
+                ))}
+              </div>
+
+              {focusedStrategyCard && (() => {
+                const { legs: whatIfLegs, horizonDte } = buildWhatIfLegsFromPricedLegs(
+                  focusedStrategyCard.pricedLegs,
+                  activeDays,
+                  activeAtmIvDec,
+                );
+                if (whatIfLegs.length === 0) return null;
+                return (
+                  <div className="rounded-[12px] bg-[#101218] border border-[#38BDF8]/35 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10.5px] font-mono-num uppercase tracking-wider text-[#38BDF8]">
+                          INSPECTOR ACTIVO · ESTRATEGIA SELECCIONADA
+                        </div>
+                        <div className="text-[14px] font-bold text-[#FFFFFF]">
+                          {focusedStrategyCard.title}{' '}
+                          <span className="text-[12px] font-normal text-[#9CA3AF]">
+                            — {focusedStrategyCard.subtitle}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadIntoBuilder(focusedStrategyCard.pricedLegs, 1, focusedStrategyCard.title)}
+                        className="px-3 py-1 rounded bg-[#38BDF8]/20 border border-[#38BDF8]/50 text-[#38BDF8] hover:bg-[#38BDF8]/30 text-[11.5px] font-semibold cursor-pointer"
+                      >
+                        Usar en el editor →
+                      </button>
+                    </div>
+                    <WhatIfPayoffSimulator
+                      key={`strat-whatif-${upperUnderlying}-${focusedStrategyCard.id}-${String(horizonDte)}-${isZeroDte ? '0dte' : 'dte'}`}
+                      structureLabel={focusedStrategyCard.title}
+                      spot={displaySpot}
+                      rate={Number.isFinite(effectiveRateDec) ? effectiveRateDec : 0}
+                      dividendYield={activeDividendYield}
+                      horizonDte={horizonDte}
+                      zeroDte={isZeroDte}
+                      legs={whatIfLegs}
+                      currencyPrefix={isUsMarket ? 'US$' : '$'}
+                      contractMultiplier={Number.isFinite(contractMultiplier) && contractMultiplier > 0 ? contractMultiplier : LOT}
+                      callWallStrike={Number.isFinite(dealerGammaReport.callWallStrike) ? dealerGammaReport.callWallStrike : null}
+                      putWallStrike={Number.isFinite(dealerGammaReport.putWallStrike) ? dealerGammaReport.putWallStrike : null}
+                      zeroGammaSpot={Number.isFinite(dealerGammaReport.zeroGammaSpot) ? dealerGammaReport.zeroGammaSpot : null}
+                    />
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* OPTIMITZADOR CUANTITATIVO — LAS 3 MANERAS DE JUGARLA (PIEZA 18) */}
+          {!(strategyMode === 'familia' && selectedFamily === 'calendarios') && (() => {
+            const qe = activeQuantEngines;
+            const optRes =
+              optimizerDir === 'BEARISH'
+                ? qe?.structureOptimizerBearish ?? null
+                : qe?.structureOptimizerBullish ?? null;
+            const costPct = qe?.structureCostPercentile ?? null;
+            const picked = optRes
+              ? [
+                  { role: 'Mayor Probabilidad (PoP ℙ)', tone: '#22C55E', item: optRes.bestByPop },
+                  { role: 'Mayor Valor Esperado (+EV)', tone: '#38BDF8', item: optRes.bestByExpectedValue },
+                  { role: 'Mayor Asimetría / Convexidad', tone: '#C084FC', item: optRes.bestByConvexity },
+                ]
+              : [];
+            return (
+              <div className="rounded-[12px] bg-[#12141A] border border-[#232733] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-[15px] font-extrabold text-[#FFFFFF] tracking-tight">
+                        Las 3 Maneras de Jugarla — Optimizador Neto Bid/Ask + Fricciones (Motor 10)
+                      </h3>
+                      {costPct && costPct.status === 'OK' && (
+                        <span className="px-2 py-0.5 rounded bg-[#0B0E14] border border-[#232733] font-mono-num text-[10.5px] text-[#EAB308]">
+                          Costo P{costPct.percentile != null ? fmtNum(costPct.percentile, 0) : '—'} ({costPct.regime})
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] text-[#9CA3AF]">
+                      Rankeado sobre distribución empírica ℙ, descontando puntas Bid/Ask reales, aranceles BYMA/OPRA e IVA.
+                    </p>
+                  </div>
+
+                  <div className="inline-flex items-center bg-[#0B0D12] border border-[#232733] rounded-full p-1 text-[12px]">
+                    {(['BULLISH', 'BEARISH'] as const).map((dir) => (
+                      <button
+                        key={dir}
+                        type="button"
+                        onClick={() => setOptimizerDir(dir)}
+                        className={`px-3 py-1 rounded-full font-bold cursor-pointer transition-colors ${
+                          optimizerDir === dir ? 'bg-[#EAECEF] text-[#0B0E14]' : 'text-[#9CA3AF] hover:text-white'
+                        }`}
+                      >
+                        {dir === 'BULLISH' ? 'Alcista' : 'Bajista'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {!optRes || optRes.status !== 'OK' || picked.every((p) => p.item === null) ? (
+                  <div className="text-[12px] font-mono-num text-[#787B86] p-3 rounded bg-[#0B0E14] border border-[#1E222D]">
+                    NO_DATA — Se requieren puntas Bid/Ask ejecutables y distribución empírica ℙ válida para {upperUnderlying}.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                    {picked.map((slot) => {
+                      const s = slot.item;
+                      const opening = presentMetric('EvaluatedOptionStructureDto.netDebitOrCredit', s?.netDebitOrCredit, {
+                        currency: isUsMarket ? 'USD' : 'ARS',
+                      });
+                      return (
+                        <div
+                          key={slot.role}
+                          className="p-4 rounded-[10px] bg-[#0B0E14] border border-[#1E222D] flex flex-col justify-between gap-3"
+                        >
+                          <div className="space-y-2">
+                            <div className="text-[10.5px] font-mono-num font-bold uppercase tracking-wider" style={{ color: slot.tone }}>
+                              {slot.role}
+                            </div>
+                            <div className="text-[14px] font-bold text-[#FFFFFF]">
+                              {s ? s.label : '—'}
+                            </div>
+                            {s && (
+                              <div className="space-y-1 text-[11px] font-mono-num text-[#9CA3AF]">
+                                {s.legs.map((lg, i) => (
+                                  <div key={`${lg.strike ?? i}-${lg.contractType}-${lg.side}`} className="flex justify-between">
+                                    <span>
+                                      {lg.side === 'BUY' ? '+1x' : '-1x'} {lg.contractType.toUpperCase()} {lg.strike ?? '—'} (×{lg.quantity})
+                                    </span>
+                                    <span className="text-[#FFFFFF]">
+                                      @ {lg.executionPrice != null ? `$${fmtNum(lg.executionPrice, 2)}` : '—'}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {s ? (
+                            <div className="pt-2.5 border-t border-[#1E222D] grid grid-cols-2 gap-y-1.5 gap-x-2 text-[11.5px] font-mono-num">
+                              <div className="text-[#9CA3AF]">{opening.definition.shortLabel}</div>
+                              <div title={opening.tooltip} className={`text-right font-bold ${
+                                opening.sign === 'negative' ? 'text-[#22C55E]'
+                                  : opening.sign === 'positive' ? 'text-[#EF4444]' : 'text-[#9CA3AF]'
+                              }`}>
+                                {opening.text}
+                              </div>
+                              <div className="text-[#9CA3AF]">PoP (ℙ) / +EV</div>
+                              <div className="text-right text-[#FFFFFF]">
+                                {s.pop != null ? `${fmtNum(s.pop * 100, 1)}%` : '—'} ·{' '}
+                                {s.expectedValue != null ? `$${fmtNum(s.expectedValue, 0)}` : '—'}
+                              </div>
+                              <div className="text-[#9CA3AF]">Fricciones (Ar.+IVA)</div>
+                              <div className="text-right text-[#D1D4DC]">
+                                {s.totalFriction != null ? `$${fmtNum(s.totalFriction, 0)}` : '—'}
+                              </div>
+                              <div className="text-[#9CA3AF]">Convexidad / BE</div>
+                              <div className="text-right text-[#38BDF8]">
+                                {s.convexityScore != null ? fmtNum(s.convexityScore, 2) : '—'} ·{' '}
+                                {s.breakevenPrices[0] != null ? `$${fmtNum(s.breakevenPrices[0], 1)}` : '—'}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-[11.5px] text-[#787B86] font-mono-num">Sin candidato líquido (—).</div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* TABLA COMPARATIVA */}
+          <div className="rounded-[12px] bg-[#101218] border border-[#232733] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-right text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#232733] bg-[#0D1017] text-[11.5px] font-medium text-[#787B86]">
+                    <th className="py-3 px-4 text-left">estrategia</th>
+                    <th className="py-3 px-3">caja</th>
+                    <th className="py-3 px-3">máx gan</th>
+                    <th className="py-3 px-3">máx pérd</th>
+                    <th className="py-3 px-3">gana/pierde</th>
+                    <th className="py-3 px-3">crece</th>
+                    <th className="py-3 px-3">prob</th>
+                    <th className="py-3 px-3">Δ</th>
+                    <th className="py-3 px-3">$ por día</th>
+                    <th className="py-3 px-3">relación</th>
+                    <th className="py-3 px-4">empates</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1E222D] font-mono-num">
+                  {comparisonRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="py-6 text-center text-[#787B86]">
+                        Sin estrategias disponibles para comparar.
+                      </td>
+                    </tr>
+                  ) : (
+                    comparisonRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#171B26] transition-colors">
+                        <td className="py-3.5 px-4 text-left font-sans">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-[#FFFFFF] text-[13.5px]">{row.name}</span>
+                            <button
+                              type="button"
+                              aria-label={`Operar ${row.name}`}
+                              disabled={!Number.isFinite(row.cajaNum)}
+                              onClick={() => onOpenOrderTicket({
+                                ticker: row.name,
+                                side: row.cajaNum >= 0 ? 'Venta' : 'Compra',
+                                price: Math.abs(row.cajaNum) / LOT,
+                                qty: 1,
+                                instrumentLabel: `${row.name} (${upperUnderlying})`,
+                              })}
+                              className="px-2 py-1 text-[11px] rounded-full border border-[var(--border-subtle)] hover:bg-[var(--surface-2)] cursor-pointer disabled:opacity-50 disabled:cursor-default"
+                            >
+                              Operar
+                            </button>
+                            {row.tag && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#1F2433] text-[#9CA3AF] font-mono-num text-[10.5px]">
+                                {row.tag}
+                              </span>
+                            )}
+                            {row.bidAskPctOfMid !== undefined && Number.isFinite(row.bidAskPctOfMid) && (
+                              <span
+                                title={`Bid-Ask % del Mid: ${fmtNum(row.bidAskPctOfMid, 1)}% (${row.liquiditySemaphore ?? '—'})`}
+                                className={`px-1.5 py-0.5 rounded-full border font-mono-num text-[10px] font-semibold ${getLiquiditySemaphoreBadgeStyle(row.liquiditySemaphore)}`}
+                              >
+                                ● {fmtNum(row.bidAskPctOfMid, 1)}% Mid
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11.5px] text-[#787B86] mt-0.5">{row.desc}</div>
+                        </td>
+                        <td className={`py-3.5 px-3 font-semibold ${row.cajaNum >= 0 ? 'text-[#22C55E]' : 'text-[#EF4444]'}`}>
+                          {row.caja}
+                        </td>
+                        <td className="py-3.5 px-3 text-[#22C55E] font-semibold">{row.maxGan}</td>
+                        <td className="py-3.5 px-3 text-[#EF4444] font-semibold">{row.maxPerd}</td>
+                        <td className="py-3.5 px-3 text-[#FFFFFF]">{row.ganaPierde}</td>
+                        <td className={`py-3.5 px-3 ${row.crece.startsWith('-') ? 'text-[#EF4444]' : 'text-[#787B86]'}`}>
+                          {row.crece}
+                        </td>
+                        <td className="py-3.5 px-3 text-[#FFFFFF] font-semibold">{row.prob}</td>
+                        <td className="py-3.5 px-3 text-[#FFFFFF]">{row.delta}</td>
+                        <td className="py-3.5 px-3 text-[#22C55E] font-semibold">{row.porDia}</td>
+                        <td className="py-3.5 px-3 text-[#FFFFFF]">{row.relacion}</td>
+                        <td className="py-3.5 px-4 text-[#9CA3AF] text-[12px] leading-tight">
+                          <div>{row.empates[0]}</div>
+                          {row.empates[1] && <div>{row.empates[1]}</div>}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+            )}
+          </details>
         </div>
       )}
 

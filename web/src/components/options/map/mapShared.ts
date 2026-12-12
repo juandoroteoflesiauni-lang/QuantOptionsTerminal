@@ -19,10 +19,12 @@ export interface MapGeometry {
   xToDay: (x: number) => number;
 }
 
-/** Posición del puntero dentro del futuro del mapa. */
+/** Posición SVG y anclaje relativo al contenedor HTML de la misma lectura. */
 export interface MapPointer {
   x: number;
   y: number;
+  anchorX: number;
+  anchorY: number;
   price: number;
   elapsed: number;
 }
@@ -44,24 +46,18 @@ export interface PointerStore {
 }
 
 /**
- * Store externo del puntero: los movimientos se agrupan en un frame (requestAnimationFrame)
- * y solo re-renderizan la mira y el tooltip, nunca el gráfico ni el contenedor.
+ * El SVG agrupa los movimientos antes de leer su geometría. Publicar en ese
+ * mismo cuadro evita retrasar la mira y el tooltip un segundo frame.
  */
 export function createPointerStore(): PointerStore {
   let state: MapPointer | null = null;
-  let pending: MapPointer | null = null;
-  let raf = 0;
   const subs = new Set<() => void>();
   return {
     get: () => state,
     set: (p) => {
-      pending = p;
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        state = pending;
-        subs.forEach((fn) => fn());
-      });
+      if (state === p) return;
+      state = p;
+      subs.forEach((fn) => fn());
     },
     subscribe: (fn) => {
       subs.add(fn);

@@ -4,9 +4,8 @@ import { fmtNum } from '../../../data/marketData';
 import { FX_EASE, fk, signedMoney } from '../engine';
 import { MapGeometry, PointerStore, TooltipInfo, usePointer } from './mapShared';
 
-const pctTxt = (p: number) => `${Math.round(p * 100)}%`;
-const moveTxt = (m: number) => `${m >= 0 ? '+' : '-'}${fmtNum(Math.abs(m), 1)}%`;
-const snapMapPrice = (p: number) => (p < 1000 ? Math.round(p * 2) / 2 : Math.round(p / 10) * 10);
+const pctTxt = (p: number) => Number.isFinite(p) ? `${Math.round(p * 100)}%` : '—';
+const moveTxt = (m: number) => Number.isFinite(m) ? `${m >= 0 ? '+' : '-'}${fmtNum(Math.abs(m), 1)}%` : '—';
 
 /** Capa SVG: mira horizontal/vertical, ícono de cursor y badge punteado en el eje. */
 export const MapCrosshair: React.FC<{ store: PointerStore; geo: MapGeometry }> = memo(({ store, geo }) => {
@@ -16,16 +15,18 @@ export const MapCrosshair: React.FC<{ store: PointerStore; geo: MapGeometry }> =
     <g pointerEvents="none">
       <line x1={geo.L} y1={p.y} x2={geo.xStrip} y2={p.y} stroke="rgba(255,255,255,0.32)" strokeDasharray="2 3" />
       <line x1={p.x} y1={geo.T} x2={p.x} y2={geo.B} stroke="rgba(255,255,255,0.14)" strokeDasharray="2 3" />
-      <circle cx={p.x} cy={p.y} r="6" fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth="1.2" />
+      <circle data-testid="planning-map-crosshair" cx={p.x} cy={p.y} r="6" fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth="1.2" />
       <line x1={p.x - 10} y1={p.y} x2={p.x - 3} y2={p.y} stroke="rgba(255,255,255,0.75)" />
       <line x1={p.x + 3} y1={p.y} x2={p.x + 10} y2={p.y} stroke="rgba(255,255,255,0.75)" />
       <line x1={p.x} y1={p.y - 10} x2={p.x} y2={p.y - 3} stroke="rgba(255,255,255,0.75)" />
       <line x1={p.x} y1={p.y + 3} x2={p.x} y2={p.y + 10} stroke="rgba(255,255,255,0.75)" />
-      <g transform={`translate(${geo.xAxis - 58}, ${p.y - 10})`}>
-        <rect width="58" height="20" rx="5" fill="#0B0E14" stroke="rgba(255,255,255,0.6)" strokeDasharray="3 2" />
-        <text x="29" y="14" textAnchor="middle" fill="#FFFFFF" fontSize="11.5" fontWeight="700" className="font-mono-num">
-          {fk(snapMapPrice(p.price))}
-        </text>
+      <g transform={`translate(${geo.xAxis}, ${p.y})`}>
+        <g className="max-sm:scale-[1.4]">
+          <rect x="-58" y="-10" width="58" height="20" rx="5" fill="#0B0E14" stroke="rgba(255,255,255,0.6)" strokeDasharray="3 2" />
+          <text x="-29" y="4" textAnchor="middle" fill="#FFFFFF" fontSize="11.5" fontWeight="700" className="font-mono-num">
+            {fk(p.price)}
+          </text>
+        </g>
       </g>
     </g>
   );
@@ -39,37 +40,39 @@ export const MapTooltip: React.FC<{
   inspect: (price: number, elapsed: number) => TooltipInfo;
 }> = memo(({ store, geo, inspect }) => {
   const p = usePointer(store);
-  const info = p ? inspect(p.price, p.elapsed) : null;
-  const flip = p ? p.x > geo.W * 0.62 : false;
+  const info = p && p.x >= geo.xToday ? inspect(p.price, p.elapsed) : null;
+  const flip = p ? p.anchorX > 0.5 : false;
   return (
     <AnimatePresence>
       {p && info && (
         <motion.div
           key="map-tip"
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
+          data-testid="planning-map-tooltip"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: FX_EASE }}
-          className="pointer-events-none absolute z-20 bg-[rgba(13,17,23,0.94)] border border-white/10 p-2.5 rounded-lg shadow-2xl text-[12px] leading-[18px] whitespace-nowrap"
+          className="pointer-events-none absolute z-20 w-max bg-[var(--qot-panel)] border border-[var(--qot-line)] p-2.5 rounded-lg shadow-2xl text-[12px] leading-[18px]"
           style={{
-            left: `${(p.x / geo.W) * 100}%`,
-            top: `${(p.y / geo.H) * 100}%`,
-            transform: `translate(${flip ? 'calc(-100% - 18px)' : '18px'}, -50%)`,
+            maxWidth: `calc(${(flip ? p.anchorX : 1 - p.anchorX) * 100}% - 18px)`,
+            left: `${p.anchorX * 100}%`,
+            top: `${p.anchorY * 100}%`,
+            transform: `translate(${flip ? 'calc(-100% - 14px)' : '14px'}, ${-100 * p.anchorY}%)`,
           }}
         >
-          <div className="text-[#D1D4DC]">
-            <span className="font-mono-num font-bold text-white">{fk(snapMapPrice(info.price))}</span> el{' '}
+          <div className="text-[var(--qot-fg)]">
+            <span className="font-mono-num font-bold">{fk(info.price)}</span> el{' '}
             {info.date}{' '}
             <span className={`font-mono-num ${info.movePct >= 0 ? 'text-[var(--fx-gain-2)]' : 'text-[var(--fx-loss-2)]'}`}>
               {moveTxt(info.movePct)}
             </span>
           </div>
-          <div className="text-[#9CA3AF]">
-            <span className="font-mono-num font-bold text-white">{pctTxt(info.prob)}</span> a terminar{' '}
+          <div className="text-[var(--qot-muted)]">
+            <span className="font-mono-num font-bold text-[var(--qot-fg)]">{pctTxt(info.prob)}</span> a terminar{' '}
             {info.above ? 'arriba' : 'abajo'} · la historia, <span className="font-mono-num">{pctTxt(info.probHist)}</span>
           </div>
           {info.strat && (
-            <div className="text-[#9CA3AF]">
+            <div className="text-[var(--qot-muted)]">
               «{info.strat.label}»:{' '}
               <span
                 className={`font-mono-num font-bold ${
@@ -78,7 +81,7 @@ export const MapTooltip: React.FC<{
               >
                 {signedMoney(info.strat.pnl)}
               </span>
-              {info.strat.pctOfRisk != null && (
+              {info.strat.pctOfRisk != null && Number.isFinite(info.strat.pctOfRisk) && (
                 <span className="font-mono-num ml-1.5">
                   {info.strat.pctOfRisk >= 0 ? '+' : '-'}
                   {fmtNum(Math.abs(info.strat.pctOfRisk) * 100, 0)}%
@@ -100,11 +103,11 @@ export const MapReadout: React.FC<{
   fallback: React.ReactNode;
 }> = memo(({ store, inspect, fallback }) => {
   const p = usePointer(store);
-  if (!p) return <>{fallback}</>;
+  if (!p || p.elapsed === 0) return <>{fallback}</>;
   const i = inspect(p.price, p.elapsed);
   return (
     <>
-      {fk(snapMapPrice(i.price))} el {i.date}, {moveTxt(i.movePct)}:{' '}
+      {fk(i.price)} el {i.date}, {moveTxt(i.movePct)}:{' '}
       <strong className="text-white">{pctTxt(i.prob)}</strong> de terminar {i.above ? 'arriba' : 'abajo'} (la historia,{' '}
       {pctTxt(i.probHist)}).
       {i.strat && (

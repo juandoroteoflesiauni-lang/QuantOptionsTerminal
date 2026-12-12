@@ -29,6 +29,7 @@ import { useMarketViewScope } from './api/useMarketLiveStream';
 import { parseOptionsUnderlyingKey } from './data/optionsUnderlying';
 import { resolveStockDetailRoute } from './components/stock-detail/stockDetailRouting';
 import { HomeDashboard } from './components/HomeDashboard';
+import type { PlanningBook } from './components/options/planningDraft';
 import type { OptionsSubView } from './components/OptionsModule';
 import type { MonitorSubPanel } from './components/MarketModules';
 import { MarketTickerBar } from './components/MarketTickerBar';
@@ -150,7 +151,7 @@ const SIDEBAR_PREFETCH: Record<DeferredPageId, ReturnType<typeof createPrefetchH
 function createOptionsSubViewPrefetchHandlers(subId: OptionsSubView) {
   const base = createPrefetchHandlers('opciones');
   const subModule: RoutedModuleId | null =
-    subId === 'mapa'
+    subId === 'planificacion'
       ? 'opciones:mapa'
       : subId === 'cadena'
         ? 'opciones:cadena'
@@ -188,13 +189,11 @@ function createOptionsSubViewPrefetchHandlers(subId: OptionsSubView) {
 }
 
 const OPTIONS_SIDEBAR_SUB_PREFETCH: Record<OptionsSubView, ReturnType<typeof createPrefetchHandlers>> = {
-  mapa: createOptionsSubViewPrefetchHandlers('mapa'),
-  estrategias: createOptionsSubViewPrefetchHandlers('estrategias'),
+  planificacion: createOptionsSubViewPrefetchHandlers('planificacion'),
   spreads: createOptionsSubViewPrefetchHandlers('spreads'),
   flujo: createOptionsSubViewPrefetchHandlers('flujo'),
   cadena: createOptionsSubViewPrefetchHandlers('cadena'),
   volatilidad: createOptionsSubViewPrefetchHandlers('volatilidad'),
-  armado: createOptionsSubViewPrefetchHandlers('armado'),
 };
 
 function fallbackVariantForPage(page: DeferredPageId): FallbackLayoutVariant {
@@ -226,7 +225,8 @@ export default function App() {
   const chartNavRef = useRef<HTMLDialogElement>(null);
   const isChartFirstStockDetail = activePage === 'acciones';
   const [monitorPanel, setMonitorPanel] = useState<MonitorSubPanel>('acciones');
-  const [optionsSubView, setOptionsSubView] = useState<OptionsSubView>('estrategias');
+  const [optionsSubView, setOptionsSubView] = useState<OptionsSubView>('planificacion');
+  const planningSession = useRef<PlanningBook>({});
   const [selectedTicker, setSelectedTicker] = useState<string>('AR:GGAL');
   const [selectedOptionsUnderlying, setSelectedOptionsUnderlying] = useState<string>('GGAL');
 
@@ -648,13 +648,11 @@ export default function App() {
                   <div className="pl-7 pr-1 py-1 space-y-0.5">
                     {(
                       [
-                        { id: 'mapa', label: 'Mapa' },
-                        { id: 'estrategias', label: 'Estrategias' },
+                        { id: 'planificacion', label: 'Planificación' },
                         { id: 'spreads', label: 'Spreads' },
                         { id: 'flujo', label: 'Flujo' },
                         { id: 'cadena', label: 'Cadena completa' },
                         { id: 'volatilidad', label: 'Volatilidad' },
-                        { id: 'armado', label: 'Armado a mano' },
                       ] as const
                     ).map((sub) => (
                       <button
@@ -763,6 +761,7 @@ export default function App() {
         isChartFirstStockDetail ? 'qot-terminal qot-app-chart' : 'min-h-screen'
       } flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]`}
       data-immersive={isChartFirstStockDetail}
+      data-planning={activePage === 'opciones' && optionsSubView === 'planificacion' || undefined}
     >
       <a href="#qot-main" className="qot-skip-link">Ir al contenido principal</a>
       {/* BARRA SUPERIOR DE MERCADO CON MARQUEE INFINITO (`MarketTickerBar`) */}
@@ -882,6 +881,7 @@ export default function App() {
 
                     {activePage === 'opciones' && (
                       <LazyOptionsModule.Component
+                        planningSession={planningSession}
                         activeSubView={optionsSubView}
                         onSelectSubView={setOptionsSubView}
                         selectedUnderlying={selectedOptionsUnderlying}
