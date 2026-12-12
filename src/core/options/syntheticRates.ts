@@ -308,8 +308,8 @@ export function computeSyntheticImpliedRates(
       continue;
     }
 
+    const syntheticForward = discSpot * (pair.strike / discStrike);
     if (isShortDteBlocked) {
-      const syntheticForward = (pair.strike * pair.strike) / discStrike;
       if (!Number.isFinite(syntheticForward)) {
         continue;
       }
@@ -326,7 +326,6 @@ export function computeSyntheticImpliedRates(
     }
 
     const impliedRateContinuous = -Math.log(discStrike / pair.strike) / timeToExpiry;
-    const syntheticForward = pair.strike * Math.exp(impliedRateContinuous * timeToExpiry);
     const impliedTna = Math.expm1(impliedRateContinuous * timeToExpiry) / timeToExpiry;
     if (
       !Number.isFinite(impliedRateContinuous) ||

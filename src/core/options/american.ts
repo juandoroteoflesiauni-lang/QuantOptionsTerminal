@@ -68,7 +68,7 @@ const BS2002_DENOM = new Float64Array(
   Array.from(BS2002_SN, (sn) => 1 - sn * sn),
 );
 
-const NAN_GREEKS_RESULT: OptionGreeksResult = {
+const NAN_GREEKS_RESULT: OptionGreeksResult = Object.freeze({
   price: Number.NaN,
   delta: Number.NaN,
   gamma: Number.NaN,
@@ -79,7 +79,11 @@ const NAN_GREEKS_RESULT: OptionGreeksResult = {
   rho: Number.NaN,
   vanna: Number.NaN,
   charm: Number.NaN,
-};
+  vomma: Number.NaN,
+  speed: Number.NaN,
+  zomma: Number.NaN,
+  color: Number.NaN,
+});
 
 /**
  * Single discrete cash dividend scheduled before option expiration.
@@ -106,7 +110,7 @@ export interface CrrDiscreteAmericanInput extends BsmInput {
 /**
  * Options for finite-difference/analytical American option Greeks.
  */
-export interface AmericanGreeksOptions {
+export interface AmericanGreeksOptions extends Pick<CrrDiscreteAmericanInput, 'discreteDividends' | 'steps' | 'maxSteps'> {
   /** Relative spot step for Delta/Gamma/Vanna/Charm finite differences (default `1e-4`). */
   readonly spotRelStep?: number;
   /** Relative volatility step for Vega/Vanna finite differences (default `1e-4`). */
@@ -118,7 +122,7 @@ export interface AmericanGreeksOptions {
   /** Activa `dS` adaptativo explícitamente (por defecto solo en régimen corto `T <= 7/365`). */
   readonly adaptiveSpotStep?: boolean;
   /**
-   * Activa el atajo asintótico deep ITM/OTM (`|S-K| > 4·S·σ·√T` o 0DTE agotado). Por
+   * Activa el atajo asintótico deep ITM/OTM (`|ln(S/K)| > 6·σ·√T`). Por
    * defecto `true`; `false` preserva la métrica FD legacy para motores calibrados
    * (p. ej. pinning BYMA Pieza 20).
    */
@@ -543,13 +547,11 @@ function bjerksund2002CallCore(
  * `P(S, K, T, r, q) = C(K, S, T, q, r)` and exact European equivalence when early exercise
  * is suboptimal (`r >= 0, q <= 0` for calls; `r <= 0, q >= 0` for puts).
  *
- * Returns `Number.NaN` on invalid inputs or when the transformed domestic rate is negative
- * (`r < 0` for calls or `q < 0` for puts outside the Merton zero-early-exercise domain).
+ * Negative implied yield on a positive-rate put requires CRR after the dual transform.
  */
-export function priceAmericanBjerksund2002(input: BsmInput): number {
-  if (!isValidBsmInput(input)) {
-    return Number.NaN;
-  }
+export function priceAmericanBjerksund2002(input: CrrDiscreteAmericanInput): number {
+  if (!isValidBsmInput(input)) return Number.NaN;
+  if (requiresCrr(input)) return priceAmericanCrrDiscrete(input);
 
   const europeanPrice = priceBsm(input);
   if (!Number.isFinite(europeanPrice)) {
@@ -583,19 +585,28 @@ export function priceAmericanBjerksund2002(input: BsmInput): number {
   );
 }
 
-function computeSpotGammaFd(input: BsmInput, dS: number): {
+function requiresCrr(input: CrrDiscreteAmericanInput): boolean {
+  return (input.discreteDividends !== undefined && input.discreteDividends.length > 0) ||
+    (input.contractType === 'put' && input.rate > 0 && input.dividendYield < 0);
+}
+
+function computeSpotGammaFd(
+  input: CrrDiscreteAmericanInput,
+  dS: number,
+  priceAt = priceAmericanBjerksund2002,
+): {
   readonly price: number;
   readonly dS: number;
   readonly vUpS: number;
   readonly vDnS: number;
   readonly gamma: number;
 } | null {
-  const price = priceAmericanBjerksund2002(input);
+  const price = priceAt(input);
   if (!Number.isFinite(price) || !isPositiveFinite(dS)) {
     return null;
   }
-  const vUpS = priceAmericanBjerksund2002({ ...input, spot: input.spot + dS });
-  const vDnS = priceAmericanBjerksund2002({ ...input, spot: input.spot - dS });
+  const vUpS = priceAt({ ...input, spot: input.spot + dS });
+  const vDnS = priceAt({ ...input, spot: input.spot - dS });
   return {
     price,
     dS,
@@ -614,11 +625,20 @@ function computeSpotGammaFd(input: BsmInput, dS: number): {
  * adaptativo (motores calibrados al paso relativo legacy, p. ej. pinning BYMA).
  */
 function resolveAmericanFdSpotStep(
-  input: BsmInput,
+  input: CrrDiscreteAmericanInput,
   options?: Pick<AmericanGreeksOptions, 'spotRelStep' | 'adaptiveSpotStep'>,
 ): number {
   if (options?.spotRelStep !== undefined) {
     return input.spot * options.spotRelStep;
+  }
+  if (requiresCrr(input)) {
+    // A full CRR node spacing avoids differentiating a single payoff kink.
+    const steps = input.steps === undefined ? DEFAULT_CRR_STEPS : input.steps;
+    const width = input.volatility * Math.sqrt(input.timeToExpiry / steps);
+    const prepaid = input.spot - validateAndComputePvDividends0(
+      input.discreteDividends, input.rate, input.timeToExpiry,
+    );
+    return prepaid * Math.min(0.25, Math.sinh(2 * width));
   }
   const adaptive =
     options?.adaptiveSpotStep === true ||
@@ -635,42 +655,42 @@ function resolveAmericanFdSpotStep(
   return input.spot * DEFAULT_FD_SPOT_REL_STEP;
 }
 
-/**
- * Pieza 50.3: atajo asintótico exacto para colas deep ITM/OTM (`|S - K| > 4·S·σ·√T`) o
- * 0DTE agotado (`T <= 0.001` y extrínseco `<= 0.01`), donde las diferencias finitas
- * quedaban expuestas al kink de ejercicio temprano de BS2002 (Delta -0.66/-0.70 espurias).
- * Se evalúa SIEMPRE después de `isMertonZeroEarlyExercise` para preservar la equivalencia
- * BSM exacta del régimen Merton. Devuelve `null` si no aplica.
- */
+/** Lognormal tails and European continuation. Cash distributions require the full tree. */
 function evaluateDeepAsymptoticAmericanGreeks(
   input: BsmInput,
   price: number,
 ): OptionGreeksResult | null {
-  const isCall = input.contractType === 'call';
-  const intrinsic = isCall
-    ? Math.max(0, input.spot - input.strike)
-    : Math.max(0, input.strike - input.spot);
-  const extrinsic = price - intrinsic;
-  const isStrictItm = isCall ? input.spot > input.strike : input.strike > input.spot;
-  const isStrictOtm = isCall ? input.spot < input.strike : input.strike < input.spot;
-  const sigmaMove = input.spot * input.volatility * Math.sqrt(input.timeToExpiry);
-  const isFourSigmaTail = Math.abs(input.spot - input.strike) > 4 * sigmaMove;
-  const isZeroDteExhausted =
-    input.timeToExpiry <= 0.001 && Number.isFinite(extrinsic) && extrinsic <= 0.01;
-  if (!((isFourSigmaTail || isZeroDteExhausted) && (isStrictItm || isStrictOtm))) {
+  const { spot, strike, volatility, timeToExpiry: t, rate, dividendYield: q } = input;
+  if (!Number.isFinite(price)) return null;
+  const sign = input.contractType === 'call' ? 1 : -1;
+  const intrinsic = Math.max(sign * (spot - strike), 0);
+  const continuing = price - intrinsic > 1e-9;
+  if (Math.abs(Math.log(spot / strike)) <= 6 * volatility * Math.sqrt(t) ||
+      (intrinsic === 0 && continuing)) {
+    // Differencing a negligible exercise premium magnifies numerical noise.
+    if (continuing && Math.abs(price - priceBsm(input)) <= 1e-9) {
+      return { ...greeksBsm(input), price };
+    }
     return null;
   }
+  const delta = intrinsic === 0 ? 0 : continuing ? sign * Math.exp(-q * t) : sign;
+  const strikePv = continuing ? sign * strike * Math.exp(-rate * t) : 0;
+  const theta = continuing ? q * spot * delta - rate * strikePv : 0;
   return {
     price,
-    delta: isStrictItm ? (isCall ? 1.0 : -1.0) : 0.0,
+    delta,
     gamma: 0,
-    theta: 0,
-    thetaDaily: 0,
+    theta,
+    thetaDaily: theta / 365,
     vega: 0,
     vegaPer1Pct: 0,
-    rho: 0,
+    rho: t * strikePv,
     vanna: 0,
-    charm: 0,
+    charm: continuing ? q * delta : 0,
+    vomma: 0,
+    speed: 0,
+    zomma: 0,
+    color: 0,
   };
 }
 
@@ -679,20 +699,23 @@ function evaluateDeepAsymptoticAmericanGreeks(
  * Merton regime or central spot finite differences on `priceAmericanBjerksund2002`.
  */
 export function gammaAmericanFiniteDiffOrAnalytical(
-  input: BsmInput,
+  input: CrrDiscreteAmericanInput,
   options?: Pick<AmericanGreeksOptions, 'spotRelStep' | 'adaptiveSpotStep' | 'deepAsymptotic'>,
 ): number {
   if (!isValidBsmInput(input)) {
     return Number.NaN;
+  }
+  if (requiresCrr(input)) {
+    const fd = computeSpotGammaFd(input, resolveAmericanFdSpotStep(input, options), priceAmericanCrrDiscrete);
+    return fd !== null && Number.isFinite(fd.gamma) ? fd.gamma : Number.NaN;
   }
   if (isMertonZeroEarlyExercise(input)) {
     return greeksBsm(input).gamma;
   }
   if (options?.deepAsymptotic !== false) {
     const price = priceAmericanBjerksund2002(input);
-    if (evaluateDeepAsymptoticAmericanGreeks(input, price) !== null) {
-      return 0;
-    }
+    const analytical = evaluateDeepAsymptoticAmericanGreeks(input, price);
+    if (analytical !== null) return analytical.gamma;
   }
   const dS = resolveAmericanFdSpotStep(input, options);
   if (!isPositiveFinite(dS)) {
@@ -710,18 +733,22 @@ export function gammaAmericanFiniteDiffOrAnalytical(
  * finite differences on `priceAmericanBjerksund2002` otherwise.
  */
 export function greeksAmericanFiniteDiffOrAnalytical(
-  input: BsmInput,
+  market: CrrDiscreteAmericanInput,
   options?: AmericanGreeksOptions,
 ): OptionGreeksResult {
+  const input = { ...market, ...options };
+  // Keep one model throughout the stencil, even when rate bumps cross zero.
+  const useCrr = requiresCrr(input);
+  const priceAt = useCrr ? priceAmericanCrrDiscrete : priceAmericanBjerksund2002;
   if (!isValidBsmInput(input)) {
     return NAN_GREEKS_RESULT;
   }
 
-  if (isMertonZeroEarlyExercise(input)) {
+  if (!useCrr && isMertonZeroEarlyExercise(input)) {
     return greeksBsm(input);
   }
 
-  if (options?.deepAsymptotic !== false) {
+  if (!useCrr && options?.deepAsymptotic !== false) {
     const asymptoticPrice = priceAmericanBjerksund2002(input);
     const deepAsymptotic = evaluateDeepAsymptoticAmericanGreeks(input, asymptoticPrice);
     if (deepAsymptotic !== null) {
@@ -744,11 +771,20 @@ export function greeksAmericanFiniteDiffOrAnalytical(
   }
 
   const dSig = Math.min(input.volatility * volRelStep, 0.25 * input.volatility);
-  const dT = Math.min(requestedTimeStep, 0.25 * input.timeToExpiry);
+  // Keep cash dates and amounts fixed. At an expiry payment no symmetric
+  // time stencil exists, but spot, volatility and rate bumps remain valid.
+  let margin = input.timeToExpiry;
+  if (input.discreteDividends !== undefined) {
+    for (const div of input.discreteDividends) {
+      margin = Math.min(margin, input.timeToExpiry - div.time);
+    }
+  }
+  const dT = Math.min(requestedTimeStep, 0.25 * input.timeToExpiry, margin);
+  const hasTimeStep = dT > 0 && input.timeToExpiry - dT < input.timeToExpiry;
   const dR = rateStep;
 
-  const spotFd = computeSpotGammaFd(input, dS);
-  if (spotFd === null || !isPositiveFinite(dSig) || !isPositiveFinite(dT)) {
+  const spotFd = computeSpotGammaFd(input, dS, priceAt);
+  if (spotFd === null || !isPositiveFinite(dSig)) {
     return NAN_GREEKS_RESULT;
   }
   const { price, vUpS, vDnS, gamma } = spotFd;
@@ -759,22 +795,14 @@ export function greeksAmericanFiniteDiffOrAnalytical(
     rate: number,
     volatility: number,
   ): number =>
-    priceAmericanBjerksund2002({
-      spot,
-      strike: input.strike,
-      timeToExpiry,
-      rate,
-      dividendYield: input.dividendYield,
-      volatility,
-      contractType: input.contractType,
-    });
+    priceAt({ ...input, spot, timeToExpiry, rate, volatility });
 
   const delta = (vUpS - vDnS) / (2 * dS);
 
   const vUpT = evalAt(input.spot, input.timeToExpiry + dT, input.rate, input.volatility);
   const vDnT = evalAt(input.spot, input.timeToExpiry - dT, input.rate, input.volatility);
   // Theta matches Black-Scholes convention: -dV/dT (+dV/dt_calendar).
-  const theta = (vDnT - vUpT) / (2 * dT);
+  const theta = hasTimeStep ? (vDnT - vUpT) / (2 * dT) : Number.NaN;
   const thetaDaily = theta / 365;
 
   const vUpV = evalAt(input.spot, input.timeToExpiry, input.rate, input.volatility + dSig);
@@ -783,7 +811,7 @@ export function greeksAmericanFiniteDiffOrAnalytical(
   const vegaPer1Pct = vega / 100;
 
   let rho: number;
-  if (input.contractType === 'call' && input.rate - dR < 0) {
+  if (!useCrr && input.contractType === 'call' && input.rate - dR < 0) {
     // One-sided forward difference at r = 0 boundary where BS2002 requires r >= 0.
     const vUpR = evalAt(input.spot, input.timeToExpiry, input.rate + dR, input.volatility);
     const vUp2R = evalAt(
@@ -825,27 +853,31 @@ export function greeksAmericanFiniteDiffOrAnalytical(
   );
   const vanna = (vUpSUpV - vUpSDnV - vDnSUpV + vDnSDnV) / (4 * dS * dSig);
 
-  const deltaUpT =
-    (evalAt(input.spot + dS, input.timeToExpiry + dT, input.rate, input.volatility) -
-      evalAt(input.spot - dS, input.timeToExpiry + dT, input.rate, input.volatility)) /
-    (2 * dS);
-  const deltaDnT =
-    (evalAt(input.spot + dS, input.timeToExpiry - dT, input.rate, input.volatility) -
-      evalAt(input.spot - dS, input.timeToExpiry - dT, input.rate, input.volatility)) /
-    (2 * dS);
+  const upUp = evalAt(input.spot + dS, input.timeToExpiry + dT, input.rate, input.volatility);
+  const downUp = evalAt(input.spot - dS, input.timeToExpiry + dT, input.rate, input.volatility);
+  const upDown = evalAt(input.spot + dS, input.timeToExpiry - dT, input.rate, input.volatility);
+  const downDown = evalAt(input.spot - dS, input.timeToExpiry - dT, input.rate, input.volatility);
+  const deltaUpT = (upUp - downUp) / (2 * dS);
+  const deltaDnT = (upDown - downDown) / (2 * dS);
+  const vomma = (vUpV - 2 * price + vDnV) / (dSig * dSig);
+  const speed = (priceAt({ ...input, spot: input.spot + 2 * dS }) - 2 * vUpS +
+    2 * vDnS - priceAt({ ...input, spot: input.spot - 2 * dS })) / (2 * dS ** 3);
+  const zomma = ((vUpSUpV - 2 * vUpV + vDnSUpV) -
+    (vUpSDnV - 2 * vDnV + vDnSDnV)) / (2 * dSig * dS ** 2);
+  const color = ((upDown - 2 * vDnT + downDown) -
+    (upUp - 2 * vUpT + downUp)) / (2 * dT * dS ** 2);
   // Charm = -dDelta/dT (+dDelta/dt_calendar).
-  const charm = (deltaDnT - deltaUpT) / (2 * dT);
+  const charm = hasTimeStep ? (deltaDnT - deltaUpT) / (2 * dT) : Number.NaN;
 
   if (
     !Number.isFinite(delta) ||
     !Number.isFinite(gamma) ||
-    !Number.isFinite(theta) ||
-    !Number.isFinite(thetaDaily) ||
+    (hasTimeStep && (!Number.isFinite(theta) || !Number.isFinite(thetaDaily))) ||
     !Number.isFinite(vega) ||
     !Number.isFinite(vegaPer1Pct) ||
     !Number.isFinite(rho) ||
     !Number.isFinite(vanna) ||
-    !Number.isFinite(charm)
+    (hasTimeStep && !Number.isFinite(charm))
   ) {
     return NAN_GREEKS_RESULT;
   }
@@ -861,6 +893,10 @@ export function greeksAmericanFiniteDiffOrAnalytical(
     rho,
     vanna,
     charm,
+    vomma: Number.isFinite(vomma) ? vomma : Number.NaN,
+    speed: Number.isFinite(speed) ? speed : Number.NaN,
+    zomma: Number.isFinite(zomma) ? zomma : Number.NaN,
+    color: Number.isFinite(color) ? color : Number.NaN,
   };
 }
 
@@ -1065,6 +1101,7 @@ export function solveImpliedVolAmerican(input: SolveImpliedVolAmericanInput): nu
   }
 
   const useLattice =
+    (contractType === 'put' && rate > 0 && dividendYield < 0) ||
     (discreteDividends !== undefined && discreteDividends.length > 0) ||
     steps !== undefined ||
     maxSteps !== undefined;

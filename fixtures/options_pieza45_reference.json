@@ -286,7 +286,7 @@
             "strike": 580.0,
             "callMid": 5.1,
             "putMid": 0.37,
-            "syntheticForward": 579.7301256311717,
+            "syntheticForward": 584.7277991279922,
             "impliedRateContinuous": null,
             "impliedTna": null,
             "absLogMoneyness": 0.008583743691391442
@@ -304,7 +304,7 @@
             "strike": 590.0,
             "callMid": 0.21,
             "putMid": 5.48,
-            "syntheticForward": 589.7301235028038,
+            "syntheticForward": 584.7324105917631,
             "impliedRateContinuous": null,
             "impliedTna": null,
             "absLogMoneyness": 0.00851068966790861
@@ -351,7 +351,7 @@
             "strike": 500.0,
             "callMid": 3.15,
             "putMid": 1.54,
-            "syntheticForward": 499.610303962909,
+            "syntheticForward": 501.60874517876056,
             "impliedRateContinuous": null,
             "impliedTna": null,
             "absLogMoneyness": 0.00399202126953745
@@ -369,7 +369,7 @@
             "strike": 505.0,
             "callMid": 0.74,
             "putMid": 4.13,
-            "syntheticForward": 504.6103009556976,
+            "syntheticForward": 501.61261599952513,
             "impliedRateContinuous": null,
             "impliedTna": null,
             "absLogMoneyness": 0.005958309583630625
@@ -416,7 +416,7 @@
             "strike": 580.0,
             "callMid": 6.45,
             "putMid": 1.21,
-            "syntheticForward": 580.3363514226767,
+            "syntheticForward": 585.243038761129,
             "impliedRateContinuous": 0.04232161564708506,
             "impliedTna": 0.04233388595759075,
             "absLogMoneyness": 0.008583743691391442
@@ -425,7 +425,7 @@
             "strike": 585.0,
             "callMid": 3.22,
             "putMid": 2.98,
-            "syntheticForward": 585.3363497555426,
+            "syntheticForward": 585.2401379896432,
             "impliedRateContinuous": 0.04195978845868438,
             "impliedTna": 0.04197184983694869,
             "absLogMoneyness": 0.0
@@ -434,7 +434,7 @@
             "strike": 590.0,
             "callMid": 1.18,
             "putMid": 5.93,
-            "syntheticForward": 590.3463596913467,
+            "syntheticForward": 585.2472115109596,
             "impliedRateContinuous": 0.042842099670858586,
             "impliedTna": 0.04285467367509012,
             "absLogMoneyness": 0.00851068966790861

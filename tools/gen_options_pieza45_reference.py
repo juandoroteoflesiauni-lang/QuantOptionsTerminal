@@ -192,7 +192,7 @@ def compute_synthetic_rates_ref(inp: dict[str, Any]) -> dict[str, Any]:
             continue
         abs_log_m = abs(math.log(k / spot))
         if is_blocked:
-            fwd = (k * k) / disc_k
+            fwd = disc_spot * k / disc_k
             strikes_out.append(
                 {
                     "strike": k,
@@ -206,7 +206,7 @@ def compute_synthetic_rates_ref(inp: dict[str, Any]) -> dict[str, Any]:
             )
         else:
             r_impl = -math.log(disc_k / k) / t
-            fwd = k * math.exp(r_impl * t)
+            fwd = disc_spot * math.exp(r_impl * t)
             tna = math.expm1(r_impl * t) / t
             strikes_out.append(
                 {
@@ -1017,7 +1017,7 @@ def main() -> None:
     }
 
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "options_pieza45_reference.json"
-    out_path.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8")
+    out_path.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {out_path}")
 
 

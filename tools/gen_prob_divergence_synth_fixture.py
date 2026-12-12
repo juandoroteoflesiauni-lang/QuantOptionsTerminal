@@ -338,7 +338,7 @@ def synth_rates_reference(
                 "strike": p["strike"],
                 "callMid": p["callMid"],
                 "putMid": p["putMid"],
-                "syntheticForward": p["strike"] * math.exp(r_impl * tau),
+                "syntheticForward": disc_spot * math.exp(r_impl * tau),
                 "impliedRateContinuous": r_impl,
                 "impliedTna": math.expm1(r_impl * tau) / tau,
                 "absLogMoneyness": abs(math.log(p["strike"] / spot)),
@@ -806,7 +806,7 @@ def main() -> None:
     }
 
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "prob_divergence_synth_reference.json"
-    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {out_path}")
     print("Q1 status:", q_res_1["status"], "meanQ:", round(q_res_1["meanQ"], 4), "rawArea:", round(q_res_1["rawArea"], 6))
     print("P H=1 tailEvents:", p_h1_res["tailEventsCount"], "onShare:", round(p_h1_res["overnightVarianceShare"], 4))

@@ -102,7 +102,7 @@ def breaker(dte, spot, put_wall, net_gex):
 
 # ---- 5. sigma ----
 def expected_move(spot, iv, t):
-    return spot * iv * math.sqrt(max(t, 1.0 / (252 * 6.5)))
+    return spot * iv * math.sqrt(max(t, 1.0 / (365 * 24)))
 
 
 def nearest(strikes, target):
@@ -292,7 +292,7 @@ def main():
     fx["hoursToYears"] = [{"h": h, "t": h / (365 * 24)} for h in (0.0, 0.25, 3.5, 6.5)]
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as fh:
+    with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(fx, fh, indent=1)
     print("written", OUT)
 

@@ -2,14 +2,16 @@
  * Pieza 46.1: correcciones de precisión 0DTE / escala ORATS / griegas ITM / densidad BL.
  * Funciones puras, sin red ni interfaz, sin mutar argumentos. Un valor no calculable es NaN o null.
  */
-import { greeksBsm, priceBsm } from './blackScholes.js';
+import { MAX_TIME_SECONDS } from '../sessions.js';
+import { CANONICAL_OPRA_ROOT_SPECS } from './contractStyle.js';
+import { greeksBsm, priceBsm, SECONDS_PER_YEAR_365 } from './blackScholes.js';
 
 export const IV_CAP_DECIMAL = 9.99;
 export const EXTRINSIC_EPS = 0.01;
 export const ORATS_PERCENT_DETECTION_THRESHOLD = 5;
 export const MIN_ANNUALIZATION_DTE = 3;
 export const MIN_RATIO_PREMIUM = 0.005;
-export const MIN_EXPECTED_MOVE_T_YEARS = 1 / (252 * 6.5);
+export const MIN_EXPECTED_MOVE_T_YEARS = 3600 / SECONDS_PER_YEAR_365;
 
 // ---------------------------------------------------------------------------
 // 1. Escala ORATS
@@ -279,12 +281,21 @@ export function formatDteLabel(dte: number): string {
   return dte === 0 ? '0DTE' : `${String(dte)}d`;
 }
 
-/**
- * Pieza 50.1: instante UTC (segundos) de las 16:00 ET del día de vencimiento
- * `YYYY-MM-DD`, resolviendo EST/EDT con `America/New_York`. Formato o fecha
- * inválidos → `NaN` (sin fallbacks inventados).
- */
-export function etExpiryUtcSecFromDate(expiryDate: string): number {
+export interface ExpiryEtOptions {
+  readonly root?: string;
+  readonly settlementStyle?: 'AM' | 'PM';
+  readonly isEarlyClose?: boolean;
+}
+
+/** Explicit settlement overrides the OPRA root. Unspecified equity expiries default to PM. */
+export function etExpiryUtcSecFromDate(expiryDate: string, options: ExpiryEtOptions = {}): number {
+  const root = options.root?.trim().toUpperCase();
+  const canonical = root === undefined ? undefined : CANONICAL_OPRA_ROOT_SPECS[root];
+  const am = options.settlementStyle === undefined
+    ? canonical?.expirationSettlementStyle === 'AM'
+    : options.settlementStyle === 'AM';
+  const hour = am ? 9 : options.isEarlyClose === true ? 13 : 16;
+  const minute = am && root !== 'VIX' && root !== 'VIXW' ? 30 : 0;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expiryDate);
   if (m === null) return Number.NaN;
   const year = Number(m[1]);
@@ -293,15 +304,15 @@ export function etExpiryUtcSecFromDate(expiryDate: string): number {
   if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
     return Number.NaN;
   }
-  // 16:00 ET = 20:00 UTC (EDT) o 21:00 UTC (EST).
-  for (const utcHour of [20, 21]) {
-    const candidateMs = Date.UTC(year, month - 1, day, utcHour, 0, 0);
+  for (const utcHour of [hour + 4, hour + 5]) {
+    const candidateMs = Date.UTC(year, month - 1, day, utcHour, minute, 0);
     const parts = easternParts(candidateMs);
     if (
       parts !== null &&
       parts.date === expiryDate &&
-      parts.hour === 16 &&
-      parts.minute === 0
+      parts.hour === hour &&
+      parts.minute === minute &&
+      Math.abs(candidateMs / 1000) <= MAX_TIME_SECONDS
     ) {
       return Math.floor(candidateMs / 1_000);
     }
@@ -315,6 +326,25 @@ export function hoursToCloseEt(nowMs: number): number {
   if (p === null) return Number.NaN;
   const elapsed = p.hour + p.minute / 60 + p.second / 3600;
   return Math.max(0, 16 - elapsed);
+}
+
+function validUtcSec(seconds: number): boolean {
+  return Number.isInteger(seconds) && Math.abs(seconds) <= MAX_TIME_SECONDS;
+}
+
+export function todayEtDate_UtcSec(nowUtcSec: number): string | null {
+  return validUtcSec(nowUtcSec) ? todayEtDate(nowUtcSec * 1000) : null;
+}
+
+export function calendarDteEt_UtcSec(expiryDate: string, nowUtcSec: number): number {
+  if (!validUtcSec(nowUtcSec) || !Number.isFinite(etExpiryUtcSecFromDate(expiryDate))) {
+    return Number.NaN;
+  }
+  return calendarDteEt(expiryDate, nowUtcSec * 1000);
+}
+
+export function hoursToCloseEt_UtcSec(nowUtcSec: number): number {
+  return validUtcSec(nowUtcSec) ? hoursToCloseEt(nowUtcSec * 1000) : Number.NaN;
 }
 
 export type ShortPremiumBreakerStatus = 'OK' | 'NO_SHORT_PREMIUM_RISK';

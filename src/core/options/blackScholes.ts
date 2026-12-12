@@ -25,6 +25,10 @@ const NAN_GREEKS_RESULT: OptionGreeksResult = Object.freeze({
   rho: Number.NaN,
   vanna: Number.NaN,
   charm: Number.NaN,
+  vomma: Number.NaN,
+  speed: Number.NaN,
+  zomma: Number.NaN,
+  color: Number.NaN,
 });
 
 const NAN_ARBITRAGE_BOUNDS: ArbitrageBounds = Object.freeze({
@@ -289,6 +293,11 @@ function evaluateGeneralizedGreeks(
       (2 * (rate - carryRate) * timeToExpiry - k.d2 * k.volSqrtT) / charmDenom;
   }
 
+  // charmDriftRatio = d(d1)/dT. Color measures calendar decay of gamma.
+  const vomma = pdfD1 === 0 ? 0 : vega * k.d1 * k.d2 / volatility;
+  const speed = pdfD1 === 0 ? 0 : -gamma * (1 + k.d1 / k.volSqrtT) / underlier;
+  const zomma = pdfD1 === 0 ? 0 : gamma * (k.d1 * k.d2 - 1) / volatility;
+  const color = pdfD1 === 0 ? 0 : gamma * (carryRate + 0.5 / timeToExpiry + k.d1 * charmDriftRatio);
   const charmCommon = pdfD1 === 0 ? 0 : k.discUnderlierFactor * pdfD1 * charmDriftRatio;
   const charm =
     contractType === 'call'
@@ -320,6 +329,10 @@ function evaluateGeneralizedGreeks(
     rho,
     vanna,
     charm,
+    vomma: Number.isFinite(vomma) ? vomma : Number.NaN,
+    speed: Number.isFinite(speed) ? speed : Number.NaN,
+    zomma: Number.isFinite(zomma) ? zomma : Number.NaN,
+    color: Number.isFinite(color) ? color : Number.NaN,
   };
 }
 

@@ -307,6 +307,10 @@ const NAN_GREEKS: OptionGreeksResult = Object.freeze({
   rho: Number.NaN,
   vanna: Number.NaN,
   charm: Number.NaN,
+  vomma: Number.NaN,
+  speed: Number.NaN,
+  zomma: Number.NaN,
+  color: Number.NaN,
 });
 
 function isRuntimeArray(value: unknown): boolean {

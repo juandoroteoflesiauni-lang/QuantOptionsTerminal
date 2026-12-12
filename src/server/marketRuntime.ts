@@ -9211,6 +9211,10 @@ export class MarketRuntime {
         greeks = {
           price: intrinsic, delta: c.contractType === 'call' ? 1 : -1, gamma: 0,
           theta: 0, thetaDaily: 0, vega: 0, vegaPer1Pct: 0, rho: 0, vanna: 0, charm: 0,
+          vomma: 0,
+          speed: 0,
+          zomma: 0,
+          color: 0,
         };
       } else if (!boundRejected || itmRescue.iv !== null) {
         const vol = useFallback ? fallbackAtmIv : engineIv;

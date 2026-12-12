@@ -527,7 +527,6 @@ def build_fixtures() -> dict[str, Any]:
     # Invalid domain cases for BS2002
     bs02_invalid = [
         {"name": "call_negative_rate_with_div", "spot": 100.0, "strike": 100.0, "timeToExpiry": 0.5, "rate": -0.02, "dividendYield": 0.03, "volatility": 0.25, "contractType": "call"},
-        {"name": "put_negative_div_with_pos_rate", "spot": 100.0, "strike": 100.0, "timeToExpiry": 0.5, "rate": 0.04, "dividendYield": -0.02, "volatility": 0.25, "contractType": "put"},
         {"name": "zero_sigma", "spot": 100.0, "strike": 100.0, "timeToExpiry": 0.5, "rate": 0.04, "dividendYield": 0.01, "volatility": 0.0, "contractType": "put"},
         {"name": "negative_time", "spot": 100.0, "strike": 100.0, "timeToExpiry": -0.1, "rate": 0.04, "dividendYield": 0.01, "volatility": 0.25, "contractType": "call"},
     ]
@@ -550,6 +549,7 @@ def build_fixtures() -> dict[str, Any]:
         ]),
         ("call_continuous_plus_discrete", 500.0, 500.0, 0.5, 0.05, 0.012, 0.18, "call", 150, [{"time": 0.30, "amount": 1.5}]),
         ("put_negative_rate_crr_supported", 100.0, 100.0, 0.5, -0.01, 0.0, 0.25, "put", 200, [{"time": 0.25, "amount": 1.0}]),
+        ("put_negative_div_with_pos_rate", 100.0, 100.0, 0.5, 0.04, -0.02, 0.25, "put", 200, []),
     ]
     crr_cases = []
     for name, S, K, T, r, q, sig, contract, steps, divs in crr_specs:
@@ -624,7 +624,7 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     out_path = root / "fixtures" / "options_american_reference.json"
     fixture = build_fixtures()
-    out_path.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8")
+    out_path.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"Generated {out_path} successfully.")
 
 

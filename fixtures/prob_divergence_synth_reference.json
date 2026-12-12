@@ -1841,7 +1841,7 @@
             "strike": 5800.0,
             "callMid": 837.243774,
             "putMid": 40.0,
-            "syntheticForward": 6014.34424662008,
+            "syntheticForward": 6626.706638846652,
             "impliedRateContinuous": 0.29434740625329675,
             "impliedTna": 0.2997534483384257,
             "absLogMoneyness": 0.09844007281325252
@@ -1850,7 +1850,7 @@
             "strike": 6000.0,
             "callMid": 724.537059,
             "putMid": 120.0,
-            "syntheticForward": 6221.913409546694,
+            "syntheticForward": 6626.896205660004,
             "impliedRateContinuous": 0.2945794333487552,
             "impliedTna": 0.29999405364645704,
             "absLogMoneyness": 0.06453852113757118
@@ -1859,7 +1859,7 @@
             "strike": 6200.0,
             "callMid": 611.830344,
             "putMid": 200.0,
-            "syntheticForward": 6429.482581999484,
+            "syntheticForward": 6627.0735521752995,
             "impliedRateContinuous": 0.2947964969632189,
             "impliedTna": 0.30021914849394804,
             "absLogMoneyness": 0.0317486983145803
@@ -1868,7 +1868,7 @@
             "strike": 6400.0,
             "callMid": 499.123629,
             "putMid": 280.0,
-            "syntheticForward": 6637.051763086065,
+            "syntheticForward": 6627.239823154417,
             "impliedRateContinuous": 0.294999999377573,
             "impliedTna": 0.30043018585560255,
             "absLogMoneyness": 0.0
@@ -1877,7 +1877,7 @@
             "strike": 6600.0,
             "callMid": 386.416915,
             "putMid": 360.0,
-            "syntheticForward": 6844.620953097641,
+            "syntheticForward": 6627.396025746243,
             "impliedRateContinuous": 0.295191174237848,
             "impliedTna": 0.3006284440425554,
             "absLogMoneyness": 0.030771658666753687
@@ -1886,7 +1886,7 @@
             "strike": 6800.0,
             "callMid": 273.7102,
             "putMid": 440.0,
-            "syntheticForward": 7052.190149191162,
+            "syntheticForward": 6627.543045666035,
             "impliedRateContinuous": 0.2953711063972652,
             "impliedTna": 0.30081504723782376,
             "absLogMoneyness": 0.06062462181643484
@@ -1895,7 +1895,7 @@
             "strike": 7000.0,
             "callMid": 161.003485,
             "putMid": 520.0,
-            "syntheticForward": 7259.759351829021,
+            "syntheticForward": 6627.681670422104,
             "impliedRateContinuous": 0.29554076037497595,
             "impliedTna": 0.3009909949764859,
             "absLogMoneyness": 0.08961215868968714
@@ -1962,7 +1962,7 @@
             "strike": 5800.0,
             "callMid": 816.519608,
             "putMid": 40.0,
-            "syntheticForward": 5992.142278514934,
+            "syntheticForward": 6602.2441333090765,
             "impliedRateContinuous": 0.26434981535635294,
             "impliedTna": 0.26870471899598075,
             "absLogMoneyness": 0.09844007281325252
@@ -1971,7 +1971,7 @@
             "strike": 6000.0,
             "callMid": 703.098267,
             "putMid": 120.0,
-            "syntheticForward": 6198.944545140766,
+            "syntheticForward": 6602.432303583448,
             "impliedRateContinuous": 0.2645809864888887,
             "impliedTna": 0.26894355176436974,
             "absLogMoneyness": 0.06453852113757118
@@ -1980,7 +1980,7 @@
             "strike": 6200.0,
             "callMid": 589.676926,
             "putMid": 200.0,
-            "syntheticForward": 6405.746821187709,
+            "syntheticForward": 6602.608343550758,
             "impliedRateContinuous": 0.2647972493195895,
             "impliedTna": 0.26916698829216407,
             "absLogMoneyness": 0.0317486983145803
@@ -1989,7 +1989,7 @@
             "strike": 6400.0,
             "callMid": 476.255584,
             "putMid": 280.0,
-            "syntheticForward": 6612.549104705693,
+            "syntheticForward": 6602.773388480107,
             "impliedRateContinuous": 0.26499999965085863,
             "impliedTna": 0.2693764695054788,
             "absLogMoneyness": 0.0
@@ -1998,7 +1998,7 @@
             "strike": 6600.0,
             "callMid": 362.834243,
             "putMid": 360.0,
-            "syntheticForward": 6819.351397054068,
+            "syntheticForward": 6602.928439236612,
             "impliedRateContinuous": 0.2651904679698217,
             "impliedTna": 0.2695732657398485,
             "absLogMoneyness": 0.030771658666753687
@@ -2007,7 +2007,7 @@
             "strike": 6800.0,
             "callMid": 249.412902,
             "putMid": 440.0,
-            "syntheticForward": 7026.1536964809,
+            "syntheticForward": 6603.074376012608,
             "impliedRateContinuous": 0.26536973635585903,
             "impliedTna": 0.26975849416839365,
             "absLogMoneyness": 0.06062462181643484
@@ -2016,7 +2016,7 @@
             "strike": 7000.0,
             "callMid": 135.99156,
             "putMid": 520.0,
-            "syntheticForward": 7232.956001312225,
+            "syntheticForward": 6603.211978478208,
             "impliedRateContinuous": 0.2655387632658817,
             "impliedTna": 0.2699331443776583,
             "absLogMoneyness": 0.08961215868968714
@@ -2083,7 +2083,7 @@
             "strike": 5800.0,
             "callMid": 778.32565,
             "putMid": 40.0,
-            "syntheticForward": 5951.651299798084,
+            "syntheticForward": 6557.630485258062,
             "impliedRateContinuous": 0.2093542089061488,
             "impliedTna": 0.21207940393218813,
             "absLogMoneyness": 0.09844007281325252
@@ -2092,7 +2092,7 @@
             "strike": 6000.0,
             "callMid": 663.587276,
             "putMid": 120.0,
-            "syntheticForward": 6157.054946196694,
+            "syntheticForward": 6557.816121064231,
             "impliedRateContinuous": 0.2095838179610787,
             "impliedTna": 0.21231501985849321,
             "absLogMoneyness": 0.06453852113757118
@@ -2101,7 +2101,7 @@
             "strike": 6200.0,
             "callMid": 548.848902,
             "putMid": 200.0,
-            "syntheticForward": 6362.458601826715,
+            "syntheticForward": 6557.989789881888,
             "impliedRateContinuous": 0.20979861941303588,
             "impliedTna": 0.21253544683423198,
             "absLogMoneyness": 0.0317486983145803
@@ -2110,7 +2110,7 @@
             "strike": 6400.0,
             "callMid": 434.110527,
             "putMid": 280.0,
-            "syntheticForward": 6567.862264770224,
+            "syntheticForward": 6558.152611701118,
             "impliedRateContinuous": 0.20999999964004443,
             "impliedTna": 0.2127421063928182,
             "absLogMoneyness": 0.0
@@ -2119,7 +2119,7 @@
             "strike": 6600.0,
             "callMid": 319.372153,
             "putMid": 360.0,
-            "syntheticForward": 6773.265936373427,
+            "syntheticForward": 6558.305573916168,
             "impliedRateContinuous": 0.21018918082060076,
             "impliedTna": 0.21293625177205766,
             "absLogMoneyness": 0.030771658666753687
@@ -2128,7 +2128,7 @@
             "strike": 6800.0,
             "callMid": 204.633779,
             "putMid": 440.0,
-            "syntheticForward": 6978.669614912547,
+            "syntheticForward": 6558.449544872133,
             "impliedRateContinuous": 0.21036723772721785,
             "impliedTna": 0.213118985108104,
             "absLogMoneyness": 0.06062462181643484
@@ -2137,7 +2137,7 @@
             "strike": 7000.0,
             "callMid": 89.895404,
             "putMid": 520.0,
-            "syntheticForward": 7184.073298740212,
+            "syntheticForward": 6558.5852937444215,
             "impliedRateContinuous": 0.21053512234442362,
             "impliedTna": 0.21329128266722966,
             "absLogMoneyness": 0.08961215868968714
