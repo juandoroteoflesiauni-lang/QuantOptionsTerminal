@@ -5,7 +5,22 @@ import type { ComboPricing } from './comboPricing.js';
 import { isLegSide, isOrderAction, isPriceType } from './types.js';
 import type { LegIntentInput, OrderAction, PriceType, ResolvedLegDto, RiskWarning } from './types.js';
 
+/** Only a verified long calendar or diagonal can offset a nearer short. */
+export function definedTimeSpread(legs: readonly LegIntentInput[], closing = false): 'CALENDAR' | 'DIAGONAL' | null {
+  if (legs.length !== 2) return null;
+  const long = legs.find(l => l.side === (closing ? 'sell' : 'buy'));
+  const short = legs.find(l => l.side === (closing ? 'buy' : 'sell'));
+  if (!long || !short || !Number.isSafeInteger(long.ratioQty) || !Number.isSafeInteger(short.ratioQty)
+      || short.ratioQty < 1 || long.ratioQty < short.ratioQty) return null;
+  const a = parseOccSymbol(long.symbol);
+  const b = parseOccSymbol(short.symbol);
+  if (!a || !b || a.underlying !== b.underlying || a.optionType !== b.optionType
+      || a.expiration <= b.expiration) return null;
+  return a.strikeMicros === b.strikeMicros ? 'CALENDAR' : 'DIAGONAL';
+}
+
 export interface DefinedRiskInput {
+  readonly timeSpread?: 'CALENDAR' | 'DIAGONAL' | null;
   readonly action: OrderAction;
   readonly strategyId?: string | null;
   readonly qty: number;
@@ -28,7 +43,8 @@ export interface ExactBreakeven {
 
 export interface ExpirationPayoff {
   readonly maxLossMicros: bigint;
-  /** A positive slope on the final call segment gives unlimited profit. */
+  /** Null for unlimited profit or undetermined time value at the first expiry. */
+  readonly profitIndeterminate?: boolean;
   readonly maxProfitMicros: bigint | null;
   readonly breakevens: readonly ExactBreakeven[];
   readonly zeroPayoffIntervals: readonly { readonly fromMicros: bigint; readonly toMicros: bigint | null }[];
@@ -226,8 +242,23 @@ export function evaluateDefinedRisk(input: DefinedRiskInput): DefinedRiskResult 
       positionIntent: opening ? (buys ? 'buy_to_open' : 'sell_to_open') : (buys ? 'buy_to_close' : 'sell_to_close') });
   }
 
-  if (opening && positionGroups.size !== 1) return { ok: false, reason: 'MIXED_OPEN_UNDERLYING_OR_EXPIRATION' };
-  if (isNakedAfterOrder(holdings, changes, opening)) return { ok: false, reason: 'NAKED_SHORT_OR_UNPROTECTED_WING' };
+  const timed = input.timeSpread != null && input.timeSpread === definedTimeSpread(input.legs, !opening);
+  if (opening && !timed && positionGroups.size !== 1) return { ok: false, reason: 'MIXED_OPEN_UNDERLYING_OR_EXPIRATION' };
+  if (timed) {
+    // Check each expiry suffix so a long cannot cover two shorts or expire before either one.
+    const first = changes.values().next().value;
+    const byDate = new Map<string, bigint>();
+    for (const { option, qty } of [...holdings.values(), ...changes.values()]) {
+      if (option.underlying !== first?.option.underlying || option.optionType !== first.option.optionType) continue;
+      byDate.set(option.expiration, (byDate.get(option.expiration) ?? 0n) + qty);
+    }
+    let residual = 0n;
+    for (const date of [...byDate.keys()].sort().reverse()) {
+      residual += byDate.get(date) ?? 0n;
+      if (residual < 0n) return { ok: false, reason: 'NAKED_SHORT_OR_UNPROTECTED_WING' };
+    }
+  }
+  if (!timed && isNakedAfterOrder(holdings, changes, opening)) return { ok: false, reason: 'NAKED_SHORT_OR_UNPROTECTED_WING' };
   let buyingPowerAfterMicros = input.buyingPowerMicros;
   let riskPctOfEquity: number | null = null;
   let payoff: ExpirationPayoff | null = null;
@@ -240,6 +271,9 @@ export function evaluateDefinedRisk(input: DefinedRiskInput): DefinedRiskResult 
     const premium = input.limitPriceAbsMicros * BigInt(input.qty);
     payoff = evaluateExpirationPayoff([...changes.values()], input.priceType === 'CREDIT' ? premium : -premium);
     if (payoff === null) return { ok: false, reason: 'NAKED_SHORT_OR_UNPROTECTED_WING' };
+    // Intrinsic value at the first expiry bounds loss. It cannot determine
+    // profit or breakevens while the long still has time to maturity.
+    if (timed) payoff = { ...payoff, profitIndeterminate: payoff.maxProfitMicros !== null, maxProfitMicros: null, breakevens: [], zeroPayoffIntervals: [] };
     if (payoff.maxProfitMicros === 0n) return { ok: false, reason: 'NON_POSITIVE_MAX_PROFIT' };
     if (payoff.maxLossMicros > input.buyingPowerMicros) return { ok: false, reason: 'INSUFFICIENT_BUYING_POWER' };
     if (payoff.maxLossMicros * 100n * MICROS_PER_DOLLAR > riskCap * input.equityMicros) {

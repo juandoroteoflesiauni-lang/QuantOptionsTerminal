@@ -7,7 +7,10 @@ import { compareSpreads, creditRow, debitRow, rankSpreads, toggleSpreadPin,
 import { SpreadPayoff, curveColors } from './SpreadPayoff';
 import './spreads.css';
 
+import { protectionScore, protectionSummary, type ProtectionContext } from '../execution/alpacaExecViewModel';
+
 interface Props {
+  protection: ProtectionContext;
   mode: SpreadExecutionMode;
   currency: string;
   spot: number;
@@ -46,13 +49,24 @@ export function SpreadWorkspace(props: Props) {
     ? credits.allCandidates.map(c => creditRow(c, multiplier))
     : Array.from(debits.values(), c => debitRow(c, multiplier)),
     [credit, credits, debits, multiplier]);
+  const scores = useMemo(() => new Map(credits.allCandidates.map((c, i) => {
+    const row = rows[i];
+    const bonus = credit && row ? protectionScore(row.legs, props.protection).bonus : NaN;
+    // compositeScore is in unit fractions. A missing bonus leaves engine order intact.
+    return [c.id, Number.isFinite(bonus) ? c.compositeScore + bonus/100 : c.compositeScore];
+  })), [credit, credits, rows, props.protection]);
   const ranked = useMemo(() => {
     const subset = kind === 'ALL' ? rows : rows.filter(row => row.kind === kind);
-    return sort === 'engine' ? subset.filter(row => row.eligibleForAutoRanking) : rankSpreads(subset, sort);
-  }, [rows, sort, kind]);
+    if (sort !== 'engine') return rankSpreads(subset, sort);
+    return subset.filter(row => row.eligibleForAutoRanking).sort((a,b) => {
+      const left = scores.get(a.id);
+      const right = scores.get(b.id);
+      return left !== undefined && right !== undefined && Number.isFinite(left) && Number.isFinite(right) ? right-left : 0;
+    });
+  }, [rows, sort, kind, scores]);
   const pages = Math.max(1, Math.ceil(ranked.length / pageSize));
   const current = Math.min(page, pages - 1);
-  const best = credit ? (credits.bestIronCondor ?? credits.bestBullPut ?? credits.bestBearCall)?.id
+  const best = credit ? ranked[0]?.id
     : initialDebit ? debitRow(initialDebit, multiplier).id : null;
   const selected = rows.find(row => row.id === (chosen ?? best) && (kind === 'ALL' || row.kind === kind));
   const active = selected ?? ranked[0] ?? null;
@@ -101,6 +115,7 @@ export function SpreadWorkspace(props: Props) {
           {active && props.renderExecution(active)}
         </header>
         {active ? <>
+          <p className="font-mono-num tabular-nums text-xs">{protectionSummary(protectionScore(active.legs, props.protection), credit)}</p>
           <SpreadPayoff rows={compared} spot={spot} />
           <div className="sp-compare" data-testid="spread-compare">
             {compared.map((row, i) => <div key={row.id} style={{ borderColor: curveColors[i] }}>

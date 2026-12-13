@@ -123,7 +123,9 @@ import {
   type V22ChartOverlay,
   type V22OverlayMode,
 } from './stock-detail/v22PromotedViewModel';
-import { openAlpacaTicket, useAlpacaExec } from '../data/alpacaExecStore';
+import { setUsBarsMemoryEntry } from '../data/usBarsMemoryCache';
+import { useLiveOptionsSlice } from '../data/liveRuntimeBridge';
+import { openAlpacaTicket, useAlpacaExec, useOptionsDesk, updateOptionsDesk } from '../data/alpacaExecStore';
 import type { ExecutionContextSnapshot } from '../../../src/core/execution/types';
 import { contextDecimal, formatExecValue, readGammaRegime } from './execution/alpacaExecViewModel';
 const V22PromotedVolatilityPanel = React.lazy(
@@ -813,9 +815,25 @@ export const StockDetailView: React.FC<{
   // Pieza 50.3: lectura aislada por mercado (`AR:<ticker>` vs `US:<ticker>`).
   const arOptions = runtime.arOptions;
   const usSnap = runtime.usSnap;
+  const deskKey = (isArMarket ? 'AR:' : 'US:') + cleanTicker;
+  const desk = useOptionsDesk(deskKey);
+  const { options: deskOptions } = useLiveOptionsSlice(deskKey);
+  const localExposure = (isArMarket ? arOptions : deskOptions)?.exposureSummaryByExpiry?.[desk.expiry];
+  const scopedAr = desk.aggregate ? arOptions?.exposureSummary : localExposure;
+  const scopedUs = desk.aggregate ? usSnap?.exposureSummary : localExposure;
+  const projection = useMemo(() => !desk.project ? [] : [
+    ...new Set(desk.strikes), ...new Set(desk.breakevens),
+  ].filter(price => Number.isFinite(price) && price > 0).map(price => ({
+    price, title: desk.breakevens.includes(price) ? 'BE' : 'Strike',
+  })), [desk]);
   const usBarsResp = !isArMarket ? usBarsByKey[`${currentStockKey}:${timeframe}`] : undefined;
   // Pieza 50.4: `1W` se deriva de las velas `1D` ya cargadas (sin request propio).
   const usBars1dResp = !isArMarket ? usBarsByKey[`${currentStockKey}:1D`] : undefined;
+  useEffect(() => {
+    if (usBars1dResp?.symbol === cleanTicker && usBars1dResp.timeframe === '1D') {
+      setUsBarsMemoryEntry(cleanTicker, '1D', usBars1dResp);
+    }
+  }, [cleanTicker, usBars1dResp]);
   // Pieza 38 / 43: velas reales ARS servidas por /api/bars?market=AR (fallback automático a 1D).
   const arBarsResp = isArMarket ? arBarsByKey[`${currentStockKey}:${timeframe}`] : undefined;
   const arBars1dResp = isArMarket ? arBarsByKey[`${currentStockKey}:1D`] : undefined;
@@ -1327,7 +1345,7 @@ export const StockDetailView: React.FC<{
     const fallbackAtr = normalizeFiniteOrNull(atrSeries.at(-1));
     if (isArMarket) {
       const engines = stockDetail?.institutionalEngines;
-      const exposure = arOptions?.exposureSummary;
+      const exposure = scopedAr;
       const activeVp = pickActiveVpProfile(
         arBarsResp?.volumeProfilesByHorizon,
         engines?.volumeProfilesByHorizon,
@@ -1388,7 +1406,7 @@ export const StockDetailView: React.FC<{
       };
     }
     const engines = usSnap?.terminalEngines;
-    const exposure = usSnap?.exposureSummary;
+    const exposure = scopedUs;
     const activeVp = pickActiveVpProfile(
       usBarsResp?.volumeProfilesByHorizon,
       engines?.volumeProfilesByHorizon,
@@ -1446,12 +1464,19 @@ export const StockDetailView: React.FC<{
       fvgs: engines?.fvgs?.activeFvgs ?? [],
       orderBlocks: engines?.orderBlocks?.freshOrderBlocks ?? [],
     };
-  }, [arOptions, arBarsResp, cleanTicker, chartBundle.bars, isArMarket, stockDetail, usBarsResp, usSnap, vpHorizon]);
+  }, [scopedAr, scopedUs, arOptions, arBarsResp, cleanTicker, chartBundle.bars, isArMarket, stockDetail, usBarsResp, usSnap, vpHorizon]);
 
   // Pieza 50.9: trazabilidad del insumo de exposición. Hora de evaluación ≠ hora de
   // cotización ≠ precio live; un tick del subyacente no mueve niveles ni spot.
-  const exposureTraceInfo = useMemo(() => {
+  const aggregateExposure = useMemo(() => {
     const exposure = isArMarket ? arOptions?.exposureSummary : usSnap?.exposureSummary;
+    return exposure;
+  }, [arOptions?.exposureSummary, isArMarket, usSnap?.exposureSummary]);
+
+  // Si falta la traza del vencimiento elegido, no atribuirle la del agregado.
+  const traceExposure = desk.aggregate ? aggregateExposure : localExposure;
+  const exposureTraceInfo = useMemo(() => {
+    const exposure = traceExposure;
     const trace = exposure?.trace;
     const coverage = trace?.coverage ?? 'unknown';
     const coverageLabel =
@@ -1523,7 +1548,7 @@ export const StockDetailView: React.FC<{
             : status === 'indeterminate'
               ? 'cruce indeterminado'
               : '—';
-    const arExposure = isArMarket ? arOptions?.exposureSummary : null;
+    const arExposure = isArMarket ? scopedAr : null;
     const gexStatus = arExposure?.gexStatus;
     const gexLabel =
       gexStatus === 'UNAVAILABLE_MISSING_OI' ? '— · sin OI verificable'
@@ -1541,7 +1566,7 @@ export const StockDetailView: React.FC<{
       { label: 'Supuesto', text: 'calls +1 · puts −1 (modelo teórico)', title: undefined },
       ...(isArMarket ? [{ label: 'OI / GEX', text: gexLabel, title: undefined }] : []),
     ];
-  }, [arOptions?.exposureSummary, isArMarket, usSnap?.exposureSummary]);
+  }, [traceExposure, isArMarket, scopedAr]);
 
   // Pieza 50.4: etiqueta determinista de la ventana del Volume Profile (ancho reservado,
   // sin CLS). Si el backend no informa la ventana, explicita el contrato 1Y · 252R.
@@ -1664,7 +1689,7 @@ export const StockDetailView: React.FC<{
   const { gexProfileStrikes, expectedMoveInfo } = useMemo(() => {
     const spot = contextInfo.spot;
     if (isArMarket) {
-      const exposure = arOptions?.exposureSummary;
+      const exposure = scopedAr;
       const byStrike: readonly GexStrikeProfileItem[] = (exposure?.byStrike ?? []).map((strike) => ({
         strike: strike.strike,
         callOi: normalizeFiniteOrNull(strike.callOi),
@@ -1703,7 +1728,7 @@ export const StockDetailView: React.FC<{
       return { gexProfileStrikes: byStrike, expectedMoveInfo: moveInfo };
     }
 
-    const exposure = usSnap?.exposureSummary;
+    const exposure = scopedUs;
     const byStrike: readonly GexStrikeProfileItem[] = (exposure?.byStrike ?? []).map((strike) => ({
       strike: strike.strike,
       callOi: normalizeFiniteOrNull(strike.callOi),
@@ -1713,8 +1738,8 @@ export const StockDetailView: React.FC<{
       netGex: normalizeFiniteOrNull(strike.netGex),
     }));
     const frontSlice = usSnap?.volSurfaceSummary?.frontSlice;
-    const moveAbs = exposure?.expectedMove?.straddleMove ?? exposure?.expectedMove?.formulaMove ?? null;
-    const movePct = exposure?.expectedMove?.straddleMovePct ?? exposure?.expectedMove?.formulaMovePct ?? null;
+    const moveAbs = desk.aggregate ? usSnap?.exposureSummary?.expectedMove?.straddleMove ?? usSnap?.exposureSummary?.expectedMove?.formulaMove ?? null : null;
+    const movePct = desk.aggregate ? usSnap?.exposureSummary?.expectedMove?.straddleMovePct ?? usSnap?.exposureSummary?.expectedMove?.formulaMovePct ?? null : null;
     const moveInfo: ExpectedMoveOverlayInfo | null =
       spot !== null && spot > 0 && moveAbs !== null && moveAbs > 0
         ? {
@@ -1728,7 +1753,7 @@ export const StockDetailView: React.FC<{
           }
         : null;
     return { gexProfileStrikes: byStrike, expectedMoveInfo: moveInfo };
-  }, [arOptions, contextInfo.spot, isArMarket, lowerPaneVolAndBench.ivAtmPct, stockDetail, usSnap]);
+  }, [scopedAr, scopedUs, desk.aggregate, arOptions, contextInfo.spot, isArMarket, lowerPaneVolAndBench.ivAtmPct, stockDetail, usSnap]);
 
   const executionDeck: StockExecutionDeckData = useMemo(() => {
     if (isArMarket) {
@@ -2130,7 +2155,7 @@ export const StockDetailView: React.FC<{
 
   const snapshotTime = displayAsOf != null && displayAsOf > 0 && displayAsOf <= 4_102_444_800
     ? formatMarketTime(displayAsOf) : '—';
-  const netGamma = isArMarket ? arOptions?.exposureSummary?.netGex : usSnap?.exposureSummary?.netGex;
+  const netGamma = isArMarket ? scopedAr?.netGex : scopedUs?.netGex;
   const guardrail = isArMarket ? stockDetail?.preTradeGuardrail : null;
 
   return (
@@ -2164,6 +2189,7 @@ export const StockDetailView: React.FC<{
           quantFocusedAnchorId={institutionalAvwapVm.focusedBands.focusedAnchorId}
           quantBandsVisible={institutionalAvwapVm.focusedBands.visible}
           quantCurveEnabled={quantCurveEnabled}
+          projection={projection}
           institutionalAvwapPriceLines={quantInstitutionalPriceLines}
           onAnchorCandleClick={handleAnchorCandleClick}
           onLogicalRangeSync={handleMainRangeSync}
@@ -2658,6 +2684,12 @@ export const StockDetailView: React.FC<{
                     Estructura de Opciones y Liquidez
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <ToolbarChip active={desk.project} label="Strikes y BE"
+                      onClick={() => updateOptionsDesk(deskKey, { project: !desk.project })} />
+                    <ToolbarChip active={!desk.aggregate} label={'Vencimiento Activo · ' + (desk.expiry || '—')}
+                      onClick={() => updateOptionsDesk(deskKey, { aggregate: false })} />
+                    <ToolbarChip active={desk.aggregate} label="Agregado Total"
+                      onClick={() => updateOptionsDesk(deskKey, { aggregate: true })} />
                     <ToolbarChip
                       active={overlays.optionWalls}
                       label="Walls"
@@ -3312,6 +3344,7 @@ const PanoramicPriceChart: React.FC<{
   readonly quantFocusedAnchorId?: string | null;
   readonly quantBandsVisible?: boolean;
   readonly quantCurveEnabled?: Readonly<Record<string, boolean>>;
+  readonly projection?: readonly { price: number; title: string }[];
   readonly institutionalAvwapPriceLines?: readonly InstitutionalAvwapChartPriceLine[];
   readonly onAnchorCandleClick: (timeSec: number) => void;
   readonly onLogicalRangeSync: (range: LogicalRangeAlias | null) => void;
@@ -3343,6 +3376,7 @@ const PanoramicPriceChart: React.FC<{
   quantFocusedAnchorId = null,
   quantBandsVisible = false,
   quantCurveEnabled = EMPTY_QUANT_CURVE_ENABLED,
+  projection,
   institutionalAvwapPriceLines = EMPTY_INSTITUTIONAL_AVWAP_PRICE_LINES,
   onAnchorCandleClick,
   onLogicalRangeSync,
@@ -4115,6 +4149,18 @@ const PanoramicPriceChart: React.FC<{
     updateSlot('maxPain', slots.maxPain, hasBars && overlays.optionWalls, keyLevels.maxPain ?? null, `MAX PAIN ${prefix}${fmtNum(keyLevels.maxPain, 2)}`, false);
     updateSlot('zeroGamma', slots.zeroGamma, hasBars && overlays.optionWalls, keyLevels.zeroGamma, `ZERO-GAMMA ${prefix}${fmtNum(keyLevels.zeroGamma, 2)}`, highlightedLevel === 'ZERO_GAMMA');
   }, [bundle.barsAvailable, currencySymbol, highlightedLevel, keyLevels, overlays.optionWalls, overlays.volumeProfile, showVpNodes, vpHorizon]);
+
+  useEffect(() => {
+    const candles = candleRef.current;
+    if (!candles || !bundle.barsAvailable || !projection?.length) return;
+    const lines = projection.map(({ price, title }) => candles.createPriceLine({
+      price, title, lineWidth: 1, color: title === 'BE' ? '#2DD4BF' : '#C084FC',
+      lineStyle: LineStyle.Dashed, axisLabelVisible: true, lineVisible: true,
+    }));
+    return () => {
+      if (candles === candleRef.current) for (const line of lines) candles.removePriceLine(line);
+    };
+  }, [bundle.barsAvailable, projection]);
 
   // Fase 2C: proyección liviana de referencias horizontales AVWAP institucionales (contexto y bandas en foco).
   useEffect(() => {

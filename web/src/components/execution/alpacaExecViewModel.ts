@@ -6,6 +6,82 @@ import type { ComboPositionViewDto, LegIntentInput, LegSide, LimitWalkerConfigDt
 
 import type { ExecPreview, ExecRule, ExecRuleFields, RuleBranch, RuleStructure } from '../../api/alpacaExecClient.js';
 
+import type { ExecPositions } from '../../api/alpacaExecClient.js';
+import type { ArOptionsResponse, ArOptionContractDto } from '../../data/liveTypes.js';
+import type { ExecutionContextSnapshot } from '../../../../src/core/execution/types.js';
+
+import { predictV22BgkEodTouch } from '../../../../src/core/volatility/v22PromotedEngine.js';
+import type { V22PromotedBundleDto } from '../../../../src/core/volatility/context/v22PromotedBridge.js';
+
+export function independentZone(ids: readonly string[]) {
+  return ids.some(id => !id.includes('avwap') && !id.startsWith('f4b_'));
+}
+
+export interface ProtectionContext {
+  spot: number;
+  atr: number;
+  zones: readonly number[];
+  avwap: readonly number[];
+  callWall: number;
+  putWall: number;
+  forecasts: V22PromotedBundleDto | null;
+}
+interface ProtectionLeg {
+  strike: number; contractType: 'call' | 'put'; quantity: number; expiry?: string;
+}
+export function protectionScore(legs: readonly ProtectionLeg[], ctx: ProtectionContext) {
+  const { spot, atr, forecasts } = ctx;
+  const net = new Map<string, ProtectionLeg>();
+  for (const leg of legs) {
+    const key = [leg.contractType, leg.strike, leg.expiry].join('/');
+    net.set(key, { ...leg, quantity: (net.get(key)?.quantity ?? 0) + leg.quantity });
+  }
+  const shorts = [...net.values()].filter(l => l.quantity < 0);
+  const longs = [...net.values()].filter(l => l.quantity > 0).sort((a,b) => (a.expiry ?? '').localeCompare(b.expiry ?? ''));
+  const details = shorts.sort((a,b) => (b.expiry ?? '').localeCompare(a.expiry ?? '')).map(leg => {
+    const { strike, contractType } = leg;
+    const call = contractType === 'call';
+    const side = call ? 1 : -1;
+    let pending = -leg.quantity;
+    for (const hedge of longs) {
+      if (hedge.contractType !== contractType || (hedge.expiry ?? '') < (leg.expiry ?? '')
+          || (hedge.strike === strike && hedge.expiry === leg.expiry) || !(hedge.strike > 0)) continue;
+      const used = Math.min(pending, hedge.quantity);
+      hedge.quantity -= used;
+      pending -= used;
+    }
+    const wall = call ? ctx.callWall : ctx.putWall;
+    const groups = [ctx.zones, ctx.avwap, [wall]].map(levels => levels.filter(p => Number.isFinite(p) && p > 0));
+    let distance = Infinity;
+    for (let i = 0; i < groups.length; i++) {
+      for (const a of groups[i] ?? []) for (const others of groups.slice(i+1)) for (const b of others) {
+        if (Math.abs(a-b) >= 0.25*atr || side*(a-spot) <= 0 || side*(b-spot) <= 0
+            || side*(strike-a) < 0 || side*(strike-b) < 0) continue;
+        distance = Math.min(distance, Math.abs(strike-(a+b)/2)/atr);
+      }
+    }
+    const valid = [spot, atr, strike].every(v => Number.isFinite(v) && v > 0)
+      && groups.filter(g => g.length).length >= 2;
+    const bonus = !valid ? NaN : pending === 0 && distance < 0.25 ? 10*(1-4*distance) : 0;
+    const touch = (n: 2 | 5) => {
+      if (!forecasts || !['VALID','DEGRADED'].includes(forecasts.status)) return NaN;
+      const f = n === 2 ? forecasts.h2 : forecasts.h5;
+      return f.staleness_flag || f.value == null || !(f.value > 0) ? NaN
+        : predictV22BgkEodTouch(spot, strike, Math.sqrt(n*f.value), n);
+    };
+    return { strike, bonus, distanceAtr: Number.isFinite(distance) && valid ? distance : NaN, h2: touch(2), h5: touch(5) };
+  });
+  const bonus = details.length ? details.reduce((sum, l) => sum + l.bonus, 0) / details.length : NaN;
+  return { bonus, details };
+}
+
+export function protectionSummary(reading: ReturnType<typeof protectionScore>, credit: boolean) {
+  const fmt = (v: number, suffix = '') => Number.isFinite(v) ? v.toFixed(2) + suffix : '—';
+  return reading.details.map(l => 'K ' + fmt(l.strike) + ' · DR-7 / AVWAP / Walls ' + fmt(l.distanceAtr, ' ATR')
+    + ' · Protección ' + fmt(l.bonus, '/10') + (credit ? ' · BGK_ZERO P(touch) cierre 2R ' + fmt(l.h2*100, '%')
+      + ' · 5R ' + fmt(l.h5*100, '%') : '')).join(' | ');
+}
+
 export const EMPTY_VALUE = '—';
 export interface FloatingPosition { readonly x: number; readonly y: number }
 export interface FloatingSize { readonly width: number; readonly height: number }
@@ -49,6 +125,8 @@ export function previewSeconds(expires: number | null, now: number): number | nu
     : Math.max(0, Math.ceil((expires - now) / 1000));
 }
 
+import { definedTimeSpread } from '../../../../src/core/execution/riskGate.js';
+
 type OptionKind = 'C' | 'P';
 export interface SeedLeg {
   readonly symbol?: string;
@@ -69,7 +147,6 @@ export function createBridgeLegs(underlying: string, candidates: readonly SeedLe
   const qty = gcdPositiveInts(candidates.map(leg => leg.qty));
   if (qty === 0) return null;
   const expiry = candidates[0]?.expiration;
-  if (candidates.some(leg => leg.expiration !== expiry)) return null;
   const legs: LegIntentInput[] = [];
   const seen = new Set<string>();
   for (const candidate of candidates) {
@@ -84,6 +161,7 @@ export function createBridgeLegs(underlying: string, candidates: readonly SeedLe
     seen.add(symbol);
     legs.push({ symbol, side: candidate.side, ratioQty: candidate.qty / qty });
   }
+  if (candidates.some(leg => leg.expiration !== expiry) && !definedTimeSpread(legs)) return null;
   return { legs, qty };
 }
 
@@ -100,6 +178,110 @@ export function templateSlots(template: StrategyType): readonly Slot[] {
 }
 
 const ET_DATE = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+
+export function brokenWingStrike(call: boolean, long: number, short: number, strikes: readonly number[]) {
+  const sign = call ? 1 : -1;
+  if (!(sign * (short - long) > 0)) return NaN;
+  const valid = strikes.filter(k => Number.isFinite(k) && k > 0 && sign * (k - short) > 0
+    && Math.abs(k - 2 * short + long) > 1e-9);
+  return valid.sort((a, b) => sign * (a - b))[0] ?? NaN;
+}
+
+export interface PositionLeg { symbol: string; quantity: number }
+
+export function portfolioLots(positions: ExecPositions | null, underlying: string): Map<string, number> | null {
+  if (!positions) return null;
+  const lots = new Map<string, number>();
+  const add = (raw: string, qty: number) => {
+    const symbol = canonicalOptionSymbol(raw);
+    if (!symbol || !Number.isSafeInteger(qty)) return false;
+    if (parseOccSymbol(symbol)?.underlying === underlying) lots.set(symbol, (lots.get(symbol) ?? 0) + qty);
+    return true;
+  };
+  for (const combo of positions.combos) {
+    for (const leg of combo.legs) {
+      if (!add(leg.symbol, combo.openQty * leg.ratioQty * (leg.side === 'buy' ? 1 : -1))) return null;
+    }
+  }
+  for (const leg of positions.ungroupedOptions) if (!add(leg.symbol, leg.signedQty)) return null;
+  for (const asset of positions.collateral) {
+    if (asset.symbol === underlying) lots.set(underlying, asset.signedQty.trim() ? Number(asset.signedQty) : NaN);
+  }
+  return lots;
+}
+
+export function chainHoldings(lots: ReadonlyMap<string, number> | null, options: ArOptionsResponse | undefined) {
+  const result = new Map<string, number>();
+  for (const expiry of options?.expiries ?? []) {
+    for (const contract of [...expiry.calls, ...expiry.puts]) {
+      const key = contract.symbol.trim().toUpperCase();
+      const occ = canonicalOptionSymbol(key);
+      result.set(key, !lots || !occ ? NaN : lots.get(occ) ?? 0);
+    }
+  }
+  return result;
+}
+
+export function portfolioGreeks(underlying: string, options: ArOptionsResponse | undefined,
+  lots: ReadonlyMap<string, number> | null, candidate: readonly PositionLeg[]) {
+  const quotes = new Map<string, ArOptionContractDto>();
+  if (options && options.feedStatus !== 'NO_DATA') {
+    for (const exp of options.expiries) for (const c of [...exp.calls, ...exp.puts]) {
+      const occ = canonicalOptionSymbol(c.symbol);
+      if (occ) quotes.set(occ, c);
+    }
+  }
+  const sum = (positions: readonly PositionLeg[] | null) => {
+    const total = (field: 'delta' | 'gamma' | 'thetaDaily' | 'vegaPer1Pct') => {
+      if (!positions) return NaN;
+      let value = 0;
+      for (const { symbol, quantity } of positions) {
+        if (quantity === 0) continue;
+        if (!Number.isFinite(quantity)) return NaN;
+        if (symbol === underlying) {
+          if (field === 'delta') value += quantity;
+          continue;
+        }
+        const quote = quotes.get(canonicalOptionSymbol(symbol) ?? '');
+        const unit = quote?.contractMultiplier ?? options?.lotSize;
+        const greek = quote?.[field];
+        if (unit == null || !Number.isFinite(unit) || unit <= 0 || greek == null || !Number.isFinite(greek)) return NaN;
+        value += quantity * unit * greek;
+      }
+      return value;
+    };
+    return { delta: total('delta'), gamma: total('gamma'), thetaDaily: total('thetaDaily'), vegaPer1Pct: total('vegaPer1Pct') };
+  };
+  const current = lots ? Array.from(lots, ([symbol, quantity]) => ({ symbol, quantity })) : null;
+  return { current: sum(current), candidate: sum(candidate), combined: sum(current && [...current, ...candidate]) };
+}
+
+export function greekSummary(g: ReturnType<typeof portfolioGreeks>['combined']) {
+  const format = (n: number) => Number.isFinite(n) ? n.toFixed(3) : '—';
+  return 'Δ ' + format(g.delta) + ' · Γ ' + format(g.gamma) + ' · Θ/d ' + format(g.thetaDaily) + ' · Vega/pp ' + format(g.vegaPer1Pct);
+}
+
+export interface OcoSuggestion {
+  anchor: RuleStructure['anchor']; direction: RuleStructure['direction']; level: string; label: string;
+}
+export function suggestOco(legs: readonly LegIntentInput[], context: ExecutionContextSnapshot | null) {
+  const suggestions: OcoSuggestion[] = [];
+  if (!context) return suggestions;
+  const add = (anchor: OcoSuggestion['anchor'], level: string | null, label: string, direction: OcoSuggestion['direction']) => {
+    if (level && positiveMicros(level) !== null) suggestions.push({ anchor, level, label, direction });
+  };
+  if (context.spot && positiveMicros(context.spot) !== null) {
+    add('ZERO_GAMMA', context.zeroGamma, 'Zero-Gamma', Number(context.zeroGamma) > Number(context.spot) ? 'ABOVE' : 'BELOW');
+  }
+  add('CALL_WALL', context.callWall, 'Call Wall', 'ABOVE');
+  add('PUT_WALL', context.putWall, 'Put Wall', 'BELOW');
+  for (const leg of legs) {
+    const option = parseOccSymbol(leg.symbol);
+    if (leg.side === 'sell' && option) add('SHORT_STRIKE', formatMicrosToDecimal(option.strikeMicros),
+      'Short Strike ' + option.optionType, option.optionType === 'C' ? 'ABOVE' : 'BELOW');
+  }
+  return suggestions;
+}
 
 export function comboDte(expiration: string, nowMs: number): number | null {
   if (!Number.isFinite(nowMs)) return null;

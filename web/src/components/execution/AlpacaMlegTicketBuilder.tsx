@@ -137,19 +137,28 @@ function useOptionRows(underlying: string, expiration: string) {
 
 function blankLeg(side: 'buy' | 'sell' = 'buy'): LegIntentInput { return { symbol: '', side, ratioQty: 1 }; }
 
+import { useLiveOptionsSlice } from '../../data/liveRuntimeBridge';
+import { portfolioGreeks, portfolioLots, greekSummary } from './alpacaExecViewModel';
+import { definedTimeSpread } from '../../../../src/core/execution/riskGate';
+
 export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showPreview?: boolean }) {
   const draft = useAlpacaExec(s => s.draftTicket);
   const env = useAlpacaExec(s => s.env);
   const health = useAlpacaExec(s => s.health);
   const busy = useAlpacaExec(s => s.busy);
+  const positions = useAlpacaExec(s => s.positions?.env === s.env && s.rest === 'online' ? s.positions : null);
+  const { options } = useLiveOptionsSlice(draft.underlying ? 'US:' + draft.underlying : null);
+  const greeks = portfolioGreeks(draft.underlying, options, portfolioLots(positions, draft.underlying),
+    draft.legs.map(leg => ({ symbol: leg.symbol, quantity: draft.qty * leg.ratioQty * (leg.side === 'buy' ? 1 : -1) })));
   const { expiration } = draft;
   const { expirations, rows, error } = useOptionRows(draft.underlying, expiration);
   const quote = useAlpacaComboQuote(draft.legs, env !== null);
   const price = quote?.pricing;
+  const timed = draft.strategyType === 'CUSTOM_DEFINED' ? definedTimeSpread(draft.legs) : null;
   const valid = draft.legs.length >= 2 && draft.legs.length <= 4
     && draft.legs.every(leg => {
       const parsed = parseOccSymbol(leg.symbol);
-      return parsed?.underlying === draft.underlying && parsed.expiration === expiration
+      return parsed?.underlying === draft.underlying && (parsed.expiration === expiration || timed !== null)
         && Number.isSafeInteger(leg.ratioQty) && leg.ratioQty > 0;
     }) && new Set(draft.legs.map(leg => leg.symbol)).size === draft.legs.length
     && Number.isSafeInteger(draft.qty) && draft.qty > 0 && parsePositiveDecimalToMicros(draft.limitPriceAbs) !== null;
@@ -209,6 +218,11 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
           {' · DR-1 '}{formatExecValue(context.dr1VrpSpreadPts, ' pp')}
           {' · v2-2 '}{context.v22VrpRegime ?? '—'} / {formatExecValue(context.v22Sigma2dPct, '%')}
         </p>}
+        {draft.legs.length > 0 && <div className="grid gap-1 text-xs font-mono-num tabular-nums">
+          <span>Portfolio {draft.underlying} · {greekSummary(greeks.current)}</span>
+          <strong>Portfolio + candidata · {greekSummary(greeks.combined)}</strong>
+        </div>}
+        {timed && <p className="text-xs">{timed} · Riesgo al primer vencimiento por valor intrínseco. Beneficio y equilibrios indeterminados.</p>}
         {draft.legs.map((leg, index) => {
           const slot = slots[index];
           const available = rows.filter(row => row.expirationDate === expiration && (slot === undefined

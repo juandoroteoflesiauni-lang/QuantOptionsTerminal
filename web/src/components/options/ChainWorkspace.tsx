@@ -21,6 +21,7 @@ interface Props {
   expiries: readonly OptionExpiryGroup[];
   spot: number;
   rate: number;
+  holdingsAvailable?: boolean;
   holdings: ReadonlyMap<string, number>;
   marketState: string;
   density: VirtualizedOptionChainTableProps['density'];
@@ -133,6 +134,7 @@ export function ChainWorkspace(props: Props) {
   return <div className="oc-root" data-ticket={ticket}>
     <header className="oc-between oc-controls">
       <h2>Cadena completa</h2>
+      {props.currency === 'USD' && <small>Tenencias Alpaca · {props.holdingsAvailable ? 'sincronizadas' : '—'}</small>}
       <div className="oc-switch" role="group" aria-label="Columnas de la cadena">
         {modes.map(([value, label]) => <button type="button" key={value} aria-pressed={mode === value}
           onClick={() => { setMode(value); setTicket(false); }}>{label}</button>)}

@@ -29,6 +29,7 @@ export interface ExportSnapshotExpiryOption {
 }
 
 export interface ExportSnapshotModalProps {
+  readonly portfolioGreeks?: ExportUsOptionsSnapshotRequest['portfolioGreeks'];
   readonly open: boolean;
   readonly onClose: () => void;
   readonly ticker: string;
@@ -64,6 +65,7 @@ const ExportSnapshotModal: React.FC<ExportSnapshotModalProps> = ({
   activeExpiryDate,
   availableExpirations,
   initialChartTimeframe,
+  portfolioGreeks,
 }) => {
   const cleanTicker = ticker.trim().toUpperCase();
   const [mode, setMode] = useState<SnapshotMode>(() =>
@@ -141,6 +143,7 @@ const ExportSnapshotModal: React.FC<ExportSnapshotModalProps> = ({
 
     const req: ExportUsOptionsSnapshotRequest = {
       ticker: cleanTicker,
+      ...(portfolioGreeks ? { portfolioGreeks } : {}),
       expirations: selectedExpirations,
       mode,
       format: 'markdown',
@@ -175,7 +178,7 @@ const ExportSnapshotModal: React.FC<ExportSnapshotModalProps> = ({
       }
       setRunning(false);
     }
-  }, [cleanTicker, selectedExpirations, mode, initialChartTimeframe, swingFilter, confirmOversized]);
+  }, [cleanTicker, selectedExpirations, mode, initialChartTimeframe, swingFilter, confirmOversized, portfolioGreeks]);
 
   const handleCopyMarkdown = useCallback(async () => {
     const result = lastResult ?? (await runExport());
@@ -241,7 +244,7 @@ const ExportSnapshotModal: React.FC<ExportSnapshotModalProps> = ({
                 Exportar Snapshot US — {cleanTicker} (USD)
               </h2>
               <p className="text-[11px] text-[#8E95B3]">
-                Dossier cuantitativo congelado · Pieza EXPORT-1 (Markdown UTF-8)
+                SVI · Event Vol · P_t condicional v2-2 · Portfolio Greeks (Markdown UTF-8)
               </p>
             </div>
           </div>

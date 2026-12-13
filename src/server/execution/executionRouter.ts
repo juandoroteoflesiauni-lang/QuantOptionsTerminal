@@ -83,7 +83,7 @@ function structural(value: unknown): NonNullable<SyntheticRuleInput['structural'
   const timeframe = choice(row['timeframe'] ?? '1h', ['5m','15m','1h','1H']);
   const level = opt(row['level'], price);
   return { timeframe: timeframe === '1H' ? '1h' : timeframe,
-    anchor: choice(row['anchor'], ['ZERO_GAMMA','PUT_WALL','CALL_WALL','SMA_200']),
+    anchor: choice(row['anchor'], ['ZERO_GAMMA','PUT_WALL','CALL_WALL','SMA_200','SHORT_STRIKE']),
     direction: choice(row['direction'], ['ABOVE','BELOW']), ...(level === null ? {} : { level }) };
 }
 

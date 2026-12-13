@@ -271,7 +271,7 @@ function Workspace({
         <Metric field="vrpPp" label="Prima IV − RV" metric={view.spread} tone="vol-mark" detail={'IV ATM − ' + activeVrp.rvReferenceLabel} />
         <div><dt>Movimiento diario</dt><dd>{num(cone?.dailyMoveAbs,2,'','±' + currencyPrefix)}</dd><small>{num(cone?.dailyMovePct,2,'% del spot')}</small></div>
         <div><dt>Rango / percentil</dt><dd>{view.rank.text} / {view.percentile.text}</dd><small>vs. RV · {num(hist?.barsUsed,0,' ruedas')}</small></div>
-        <div><dt>Sesgo 25Δ</dt><dd>{signed(skewRegime.rr25Pts,1,' pp')}</dd><small>IV put − IV call</small></div>
+        <div><dt>25Δ Skew (Put - Call)</dt><dd>{signed(skewRegime.rr25Pts,1,' pp')}</dd><small>IV put − IV call</small></div>
       </dl>
       <details data-testid="vol-sources" className="vol-sources">
         <summary>Curvatura, ranking anual y fuentes <span>{us ? health : 'BYMA'} · {formatMarketDateTime(liveOptions.asOfUtcSec)}</span></summary>

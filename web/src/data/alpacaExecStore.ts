@@ -10,6 +10,32 @@ import { AlpacaExecRequestError, alpacaExecClient, alpacaExecSocketUrl } from '.
 import type { ExecAccount, ExecOrder, ExecPositions, ExecPreview, ExecRule, ExecRuleFields } from '../api/alpacaExecClient';
 import type { FloatingPosition } from '../components/execution/alpacaExecViewModel';
 
+interface OptionsDesk {
+  readonly expiry: string;
+  readonly aggregate: boolean;
+  readonly project: boolean;
+  readonly strikes: readonly number[];
+  readonly breakevens: readonly number[];
+}
+const emptyDesk: OptionsDesk = { expiry: '', aggregate: true, project: false, strikes: [], breakevens: [] };
+const desks = new Map<string, OptionsDesk>();
+const deskListeners = new Set<() => void>();
+function subscribeDesk(listener: () => void) {
+  deskListeners.add(listener);
+  return () => { deskListeners.delete(listener); };
+}
+export function useOptionsDesk(key: string) {
+  return useSyncExternalStore(subscribeDesk, () => desks.get(key) ?? emptyDesk, () => emptyDesk);
+}
+export function updateOptionsDesk(key: string, patch: Partial<OptionsDesk>) {
+  const prev = desks.get(key) ?? emptyDesk;
+  const next = { ...prev, ...patch };
+  if (prev.expiry === next.expiry && prev.aggregate === next.aggregate && prev.project === next.project
+      && prev.strikes.join() === next.strikes.join() && prev.breakevens.join() === next.breakevens.join()) return;
+  desks.set(key, next);
+  for (const listener of deskListeners) listener();
+}
+
 export type FloatingMode = 'CLOSED' | 'MINIMIZED' | 'EXPANDED';
 export interface ExecDraft {
   readonly underlying: string;
@@ -58,6 +84,7 @@ export interface ExecState {
   readonly ticketRequest: number;
   readonly position: FloatingPosition;
   readonly draftTicket: ExecDraft;
+  readonly ocoStrategyId?: string | null;
   readonly preview: ExecPreview | null;
   readonly busy: string | null;
   readonly error: string | null;
@@ -141,7 +168,7 @@ function adoptEnv(env: EnvMode): void {
   operation++;
   rulesRevision++;
   seenRuleEvents.clear();
-  update({ rules: null, ruleTriggers: [], env, account: null, positions: null, orders: null, walkers: {}, preview: null, health: null, busy: null });
+  update({ ocoStrategyId: null, rules: null, ruleTriggers: [], env, account: null, positions: null, orders: null, walkers: {}, preview: null, health: null, busy: null });
 }
 
 export async function refreshAlpacaExec(): Promise<void> {
@@ -312,7 +339,8 @@ export function setFloatingPosition(position: FloatingPosition): void {
 export function setExecDraft(patch: Partial<ExecDraft>): void {
   if (state.busy !== null) return;
   operation++;
-  update({ draftTicket: { ...state.draftTicket, ...patch }, preview: null, error: null, busy: null, notice: null });
+  update({ ...(patch.legs || patch.underlying || patch.contextSnapshot !== undefined ? { ocoStrategyId: null } : {}),
+    draftTicket: { ...state.draftTicket, ...patch }, preview: null, error: null, busy: null, notice: null });
 }
 export function openAlpacaTicket(seed?: Partial<ExecDraft> & Pick<ExecDraft, 'underlying'>): void {
   if (seed !== undefined && state.busy !== null && state.busy !== 'preview' && state.busy !== 'close-preview') {
@@ -322,13 +350,13 @@ export function openAlpacaTicket(seed?: Partial<ExecDraft> & Pick<ExecDraft, 'un
   }
   if (seed !== undefined) {
     operation++;
-    const expiration = seed.expiration ?? parseOccSymbol(seed.legs?.[0]?.symbol ?? '')?.expiration ?? '';
+    const expiration = seed.expiration ?? seed.legs?.map(l => parseOccSymbol(l.symbol)?.expiration).sort()[0] ?? '';
     const draftTicket = { ...freshDraft(seed.underlying), ...seed, expiration };
-    update({ draftTicket, preview: null, error: null, busy: null, notice: null });
+    update({ draftTicket, ocoStrategyId: null, preview: null, error: null, busy: null, notice: null });
     const context = draftTicket.contextSnapshot;
     if (context !== null && context.sma200_1h === null) {
       void requestTerminalBars(draftTicket.underlying, '1h', { market: 'US', visibleBars: 2 }).then(bars => {
-        if (state.draftTicket.contextSnapshot !== context || state.preview !== null || state.busy !== null) return;
+        if (state.ocoStrategyId || state.draftTicket.contextSnapshot !== context || state.preview !== null || state.busy !== null) return;
         const sma200_1h = contextDecimal(bars?.movingAverages?.values.sma200.at(-1));
         if (sma200_1h !== null) setExecDraft({ contextSnapshot: { ...context, sma200_1h } });
       }).catch(() => { /* The context keeps its original missing value when unavailable. */ });
@@ -389,7 +417,8 @@ export function submitAlpacaPreview(): Promise<void> {
       || (env === 'LIVE' && (state.ws !== 'connected' || health?.isLiveArmed !== true))) return Promise.resolve();
   const token = preview.previewToken;
   return perform('submit', () => alpacaExecClient.submit(token, env), result => {
-    update({ preview: null, notice: 'Orden enviada · ' + result.orderId });
+    update({ ...(preview.action === 'OPEN' ? { ocoStrategyId: preview.strategyId } : {}),
+      preview: null, notice: 'Orden enviada · ' + result.orderId });
     queueRefresh();
   });
 }

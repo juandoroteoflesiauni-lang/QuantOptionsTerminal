@@ -3,7 +3,7 @@
  *
  * Garantías de diseño (`AGENTS.md` / `SPEC.md`):
  *  - Funciones 100 % puras: cero red, cero E/S, cero UI y cero mutación de argumentos.
- *  - Reutiliza exclusivamente el núcleo BSM (`greeksBsm`, `evaluateOptionAtExpiry`,
+ *  - Reutiliza los núcleos americanos y BSM (`greeksBsm`, `evaluateOptionAtExpiry`,
  *    `SECONDS_PER_YEAR_365`) sin duplicar fórmulas.
  *  - Degradación honesta: ante inputs inválidos o no finitos devuelve `NaN` sin
  *    fabricar valores de respaldo; si un desplazamiento negativo de IV lleva una pata
@@ -16,7 +16,9 @@ import {
   greeksBsm,
   SECONDS_PER_YEAR_365,
 } from './blackScholes.js';
-import type { OptionContractType } from './types.js';
+import { greeksAmericanFiniteDiffOrAnalytical, priceAmericanBjerksund2002,
+  priceAmericanCrrDiscrete, type DiscreteCashDividend } from './american.js';
+import type { BsmInput, OptionContractType } from './types.js';
 
 const SECONDS_PER_DAY = 86_400;
 export const DEFAULT_WHAT_IF_MIN_IV = 0.005;
@@ -24,7 +26,16 @@ export const DEFAULT_US_OPTION_MULTIPLIER = 100;
 export const WHAT_IF_HEATMAP_SIGMA_STEPS = [-2, -1.33, -0.67, 0, 0.67, 1.33, 2] as const;
 export const WHAT_IF_HEATMAP_IV_SHIFT_STEPS = [-15, -10, -5, 0, 5, 10, 15] as const;
 
+interface PricingMode {
+  readonly model?: 'american' | 'european';
+  readonly stickyMode?: 'STICKY_STRIKE' | 'STICKY_DELTA';
+  /** Pure reference smile indexed by signed BSM spot delta, before the parallel shift. */
+  readonly smileIv?: (delta: number, leg: WhatIfOptionLeg) => number;
+}
+
 export interface WhatIfOptionLeg {
+  readonly discreteDividends?: readonly DiscreteCashDividend[];
+  readonly steps?: number;
   readonly id?: string;
   readonly label?: string;
   readonly contractType: OptionContractType;
@@ -52,7 +63,7 @@ export interface WhatIfGreeksSummary {
   readonly vegaPer1PctUsd: number;
 }
 
-export interface WhatIfEvaluationInput {
+export interface WhatIfEvaluationInput extends PricingMode {
   readonly spot: number;
   readonly legs: readonly WhatIfOptionLeg[];
   readonly rate: number;
@@ -88,7 +99,7 @@ export interface WhatIfPointResult {
   readonly ivClampedLegs: number;
 }
 
-export interface WhatIfSurfaceInput {
+export interface WhatIfSurfaceInput extends PricingMode {
   readonly referenceSpot: number;
   readonly legs: readonly WhatIfOptionLeg[];
   readonly rate: number;
@@ -124,6 +135,7 @@ export interface WhatIfSurfaceResult {
   readonly netEntryDebitPerUnit: number;
   readonly netEntryDebitUsd: number;
   readonly maxGainExpiry: number;
+  readonly unlimitedLossExpiry: boolean | null;
   readonly maxLossExpiry: number;
   readonly maxGainTn: number;
   readonly maxLossTn: number;
@@ -132,6 +144,9 @@ export interface WhatIfSurfaceResult {
 }
 
 interface LegEvalOutput {
+  readonly vomma: number;
+  readonly vanna: number;
+  readonly charm: number;
   readonly price: number;
   readonly delta: number;
   readonly gamma: number;
@@ -141,6 +156,9 @@ interface LegEvalOutput {
 }
 
 interface PortfolioSnapshot {
+  readonly vomma: number;
+  readonly vanna: number;
+  readonly charm: number;
   readonly valuePerUnit: number;
   readonly pnlUsd: number;
   readonly deltaPerUnit: number;
@@ -167,6 +185,37 @@ function buildNanGreeksSummary(): WhatIfGreeksSummary {
   };
 }
 
+// The CRR clock advances with the valuation date, including the ex-dividend schedule.
+function americanKernel(b: BsmInput, leg: WhatIfOptionLeg) {
+  const schedule = leg.discreteDividends;
+  const lattice = !!schedule?.length || leg.steps !== undefined;
+  const noEarlyExercise = b.contractType === 'call'
+    ? b.rate >= 0 && b.dividendYield <= 0 : b.rate <= 0 && b.dividendYield >= 0;
+  if (!lattice && noEarlyExercise) return greeksBsm(b);
+  const price = (spot: number, volatility: number, timeToExpiry: number) => {
+    const params = { ...b, spot, volatility, timeToExpiry };
+    if (!lattice) return priceAmericanBjerksund2002(params);
+    const elapsed = leg.timeToExpiry - timeToExpiry;
+    const discreteDividends = (schedule ?? []).filter(d => d.time > elapsed)
+      .map(d => ({ time: d.time-elapsed, amount: d.amount }));
+    return priceAmericanCrrDiscrete({ ...params, discreteDividends,
+      ...(leg.steps !== undefined ? { steps: leg.steps } : {}) });
+  };
+  const { spot: s, timeToExpiry: t, volatility: v } = b;
+  const ds = s*1e-3, dv = v*1e-3, dt = Math.min(t/2, 1/3650);
+  const mid = price(s,v,t), up = price(s,v+dv,t), down = price(s,v-dv,t);
+  const vomma = (up+down-2*mid)/(dv*dv);
+  if (!lattice) return { ...greeksAmericanFiniteDiffOrAnalytical(b), vomma };
+  const delta = (vol: number, time: number) => (price(s+ds,vol,time)-price(s-ds,vol,time))/(2*ds);
+  return {
+    price: mid, delta: delta(v,t), gamma: (price(s+ds,v,t)+price(s-ds,v,t)-2*mid)/(ds*ds),
+    thetaDaily: (price(s,v,t-dt)-price(s,v,t+dt))/(730*dt),
+    vegaPer1Pct: (up-down)/(200*dv), vomma,
+    vanna: (delta(v+dv,t)-delta(v-dv,t))/(2*dv),
+    charm: (delta(v,t-dt)-delta(v,t+dt))/(2*dt),
+  };
+}
+
 function evaluateSingleLeg(
   spot: number,
   leg: WhatIfOptionLeg,
@@ -175,6 +224,7 @@ function evaluateSingleLeg(
   remainingTimeYears: number,
   ivShiftDecimal: number,
   minVolatility: number,
+  mode: PricingMode,
 ): LegEvalOutput | null {
   if (
     !isPositiveFinite(spot)
@@ -182,6 +232,8 @@ function evaluateSingleLeg(
     || !Number.isFinite(leg.quantity)
     || leg.quantity === 0
     || !isPositiveFinite(leg.iv)
+    || (mode.model === 'american' && leg.discreteDividends?.some(d =>
+      !isPositiveFinite(d.time) || d.time > leg.timeToExpiry || !Number.isFinite(d.amount) || d.amount < 0))
     || !Number.isFinite(leg.timeToExpiry)
     || leg.timeToExpiry < 0
     || !Number.isFinite(leg.entryPrice)
@@ -205,7 +257,7 @@ function evaluateSingleLeg(
       terminalDelta = spot < leg.strike ? -1 : spot > leg.strike ? 0 : -0.5;
     }
     return {
-      price: intrinsic,
+      price: intrinsic, vomma: 0, vanna: 0, charm: 0,
       delta: terminalDelta,
       gamma: 0,
       thetaDaily: 0,
@@ -214,18 +266,29 @@ function evaluateSingleLeg(
     };
   }
 
-  const shifted = leg.iv + ivShiftDecimal;
+  const params = { spot, strike: leg.strike, timeToExpiry: remainingTimeYears, rate,
+    dividendYield, contractType: leg.contractType };
+  let shifted = leg.iv + ivShiftDecimal;
+  if (mode.stickyMode === 'STICKY_DELTA') {
+    if (!mode.smileIv) return null;
+    for (let i = 0; ; i++) {
+      const delta = greeksBsm({ ...params, volatility: Math.max(minVolatility, shifted) }).delta;
+      if (!Number.isFinite(delta) || i >= 100) return null;
+      const iv = mode.smileIv(delta, leg);
+      if (!isPositiveFinite(iv)) return null;
+      const next = iv+ivShiftDecimal;
+      if (Math.abs(next-shifted) <= 1e-14) { shifted = next; break; }
+      shifted = (shifted+next)/2;
+    }
+  }
   const ivClamped = shifted < minVolatility;
   const effectiveIv = ivClamped ? minVolatility : shifted;
-  const res = greeksBsm({
-    spot,
-    strike: leg.strike,
-    timeToExpiry: remainingTimeYears,
-    rate,
-    dividendYield,
-    volatility: effectiveIv,
-    contractType: leg.contractType,
-  });
+  const bsm = { ...params, volatility: effectiveIv };
+  const res = mode.model === 'american' ? americanKernel(bsm,leg) : greeksBsm(bsm);
+  const sd = effectiveIv*Math.sqrt(remainingTimeYears);
+  const d1 = (Math.log(spot/leg.strike)+(rate-dividendYield)*remainingTimeYears)/sd+sd/2;
+  const vomma = 'vomma' in res && typeof res.vomma === 'number'
+    ? res.vomma : res.vegaPer1Pct*100*d1*(d1-sd)/effectiveIv;
 
   if (
     !Number.isFinite(res.price)
@@ -238,7 +301,7 @@ function evaluateSingleLeg(
   }
 
   return {
-    price: res.price,
+    price: res.price, vomma, vanna: res.vanna, charm: res.charm,
     delta: res.delta,
     gamma: res.gamma,
     thetaDaily: res.thetaDaily,
@@ -257,11 +320,13 @@ function evaluatePortfolioAtState(
   netEntryDebitPerUnit: number,
   positionScale: number,
   minVolatility: number,
+  mode: PricingMode,
 ): PortfolioSnapshot | null {
   if (legs.length === 0 || !Number.isFinite(netEntryDebitPerUnit)) {
     return null;
   }
 
+  let vomma = 0, vanna = 0, charm = 0;
   let valuePerUnit = 0;
   let deltaPerUnit = 0;
   let gammaPerUnit = 0;
@@ -279,10 +344,14 @@ function evaluatePortfolioAtState(
       remainingTime,
       ivShiftDecimal,
       minVolatility,
+      mode,
     );
     if (out === null) {
       return null;
     }
+    vomma += leg.quantity*out.vomma;
+    vanna += leg.quantity*out.vanna;
+    charm += leg.quantity*out.charm;
     valuePerUnit += leg.quantity * out.price;
     deltaPerUnit += leg.quantity * out.delta;
     gammaPerUnit += leg.quantity * out.gamma;
@@ -295,7 +364,7 @@ function evaluatePortfolioAtState(
 
   const pnlUsd = (valuePerUnit - netEntryDebitPerUnit) * positionScale;
   return {
-    valuePerUnit,
+    valuePerUnit, vomma, vanna, charm,
     pnlUsd,
     deltaPerUnit,
     gammaPerUnit,
@@ -322,6 +391,23 @@ function toGreeksSummary(
     thetaDailyUsd: snapshot.thetaDailyPerUnit * positionScale,
     vegaPer1PctUsd: snapshot.vegaPer1PctPerUnit * positionScale,
   };
+}
+
+// Calendar DTE is an integer day label. Anchor it to the nearest expiry
+// within that day, retaining the exact separation between calendar legs.
+function expiryClock(input: WhatIfEvaluationInput | WhatIfSurfaceInput, secondsPerYear: number) {
+  const day = SECONDS_PER_DAY / secondsPerYear;
+  const horizon = input.horizonDte * day;
+  let distance = day;
+  let expiry = horizon;
+  for (const leg of input.legs) {
+    const diff = Math.abs(leg.timeToExpiry - horizon);
+    if (diff < distance || (diff === distance && leg.timeToExpiry < expiry)) {
+      expiry = leg.timeToExpiry;
+      distance = diff;
+    }
+  }
+  return expiry;
 }
 
 function computeNetEntryDebitPerUnit(legs: readonly WhatIfOptionLeg[]): number {
@@ -382,7 +468,6 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
 
   const clampedElapsedDays = Math.min(Math.max(input.elapsedDays, 0), input.horizonDte);
   const elapsedYearsTn = (clampedElapsedDays * SECONDS_PER_DAY) / secondsPerYear;
-  const horizonYears = (input.horizonDte * SECONDS_PER_DAY) / secondsPerYear;
   const ivShiftDecimal = input.ivShiftPts / 100;
 
   const snapT0Zero = evaluatePortfolioAtState(
@@ -395,6 +480,7 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
+    input,
   );
   const snapTnZero = evaluatePortfolioAtState(
     input.spot,
@@ -406,6 +492,7 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
+    input,
   );
   const snapTnShifted = evaluatePortfolioAtState(
     input.spot,
@@ -417,17 +504,19 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
+    input,
   );
   const snapExpiry = evaluatePortfolioAtState(
     input.spot,
     input.legs,
     input.rate,
     input.dividendYield,
-    horizonYears,
+    expiryClock(input, secondsPerYear),
     ivShiftDecimal,
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
+    input,
   );
 
   if (snapT0Zero === null || snapTnZero === null || snapTnShifted === null || snapExpiry === null) {
@@ -481,6 +570,7 @@ export function simulateWhatIfPayoffSurface(input: WhatIfSurfaceInput): WhatIfSu
   const positionScale = contracts * contractMultiplier;
 
   const atSpot = evaluateWhatIfPoint({
+    ...input,
     spot: input.referenceSpot,
     legs: input.legs,
     rate: input.rate,
@@ -510,6 +600,7 @@ export function simulateWhatIfPayoffSurface(input: WhatIfSurfaceInput): WhatIfSu
       netEntryDebitPerUnit: atSpot.netEntryDebitPerUnit,
       netEntryDebitUsd: Number.NaN,
       maxGainExpiry: Number.NaN,
+      unlimitedLossExpiry: null,
       maxLossExpiry: Number.NaN,
       maxGainTn: Number.NaN,
       maxLossTn: Number.NaN,
@@ -545,6 +636,13 @@ export function simulateWhatIfPayoffSurface(input: WhatIfSurfaceInput): WhatIfSu
     }
   }
 
+  // Surviving calendar calls retain their carry in the high-spot limit.
+  const expiry = expiryClock(input, secondsPerYear);
+  const callSlope = input.legs.reduce((sum, leg) => {
+    if (leg.contractType !== 'call') return sum;
+    const carry = Math.exp(-input.dividendYield * Math.max(0,leg.timeToExpiry-expiry));
+    return sum + leg.quantity * (input.model === 'american' ? Math.max(1,carry) : carry);
+  }, 0);
   const sortedSpots = [...spotValues].sort((a, b) => a - b);
   const curve: WhatIfCurvePoint[] = [];
   let maxGainExpiry = -Infinity;
@@ -554,6 +652,7 @@ export function simulateWhatIfPayoffSurface(input: WhatIfSurfaceInput): WhatIfSu
 
   for (const spot of sortedSpots) {
     const pt = evaluateWhatIfPoint({
+      ...input,
       spot,
       legs: input.legs,
       rate: input.rate,
@@ -591,7 +690,8 @@ export function simulateWhatIfPayoffSurface(input: WhatIfSurfaceInput): WhatIfSu
     netEntryDebitPerUnit: atSpot.netEntryDebitPerUnit,
     netEntryDebitUsd: atSpot.netEntryDebitPerUnit * positionScale,
     maxGainExpiry: Number.isFinite(maxGainExpiry) ? maxGainExpiry : Number.NaN,
-    maxLossExpiry: Number.isFinite(maxLossExpiry) ? maxLossExpiry : Number.NaN,
+    unlimitedLossExpiry: callSlope < 0,
+    maxLossExpiry: callSlope < 0 ? -Infinity : Number.isFinite(maxLossExpiry) ? maxLossExpiry : Number.NaN,
     maxGainTn: Number.isFinite(maxGainTn) ? maxGainTn : Number.NaN,
     maxLossTn: Number.isFinite(maxLossTn) ? maxLossTn : Number.NaN,
     atSpot,
@@ -599,7 +699,7 @@ export function simulateWhatIfPayoffSurface(input: WhatIfSurfaceInput): WhatIfSu
   };
 }
 
-export interface WhatIfHeatmapInput {
+export interface WhatIfHeatmapInput extends PricingMode {
   readonly referenceSpot: number;
   readonly legs: readonly WhatIfOptionLeg[];
   readonly rate: number;
@@ -646,6 +746,10 @@ export interface WhatIfGreekPnlAttribution {
   readonly vegaPnl: number;
   /** totalBsmPnl - (deltaPnl + gammaPnl + thetaPnl + vegaPnl) (Vanna/Volga/Charm/orden superior). */
   readonly residualPnl: number;
+  readonly vommaPnl: number;
+  readonly vannaPnl: number;
+  readonly charmPnl: number;
+  readonly extendedResidualPnl: number;
 }
 
 export interface WhatIfHeatmapAndAttributionResult {
@@ -675,6 +779,7 @@ function buildNanHeatmapAttribution(): WhatIfGreekPnlAttribution {
     thetaPnl: Number.NaN,
     vegaPnl: Number.NaN,
     residualPnl: Number.NaN,
+    vommaPnl: NaN, vannaPnl: NaN, charmPnl: NaN, extendedResidualPnl: NaN,
   };
 }
 
@@ -782,6 +887,7 @@ export function buildWhatIfHeatmapAndAttribution(
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
+    input,
   );
   const targetSnap = evaluatePortfolioAtState(
     targetSpot,
@@ -793,6 +899,7 @@ export function buildWhatIfHeatmapAndAttribution(
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
+    input,
   );
 
   if (baseT0 === null || targetSnap === null) {
@@ -818,6 +925,7 @@ export function buildWhatIfHeatmapAndAttribution(
         netEntryDebitPerUnit,
         positionScale,
         minVolatility,
+        input,
       );
       const pnlUsd = snapshot !== null ? snapshot.pnlUsd : Number.NaN;
       const ivClampedLegs = snapshot !== null ? snapshot.ivClampedLegs : Number.NaN;
@@ -850,6 +958,9 @@ export function buildWhatIfHeatmapAndAttribution(
   const vegaPnl = baseT0.vegaPer1PctPerUnit * positionScale * deltaIvPts;
   const totalBsmPnl = targetSnap.pnlUsd - baseT0.pnlUsd;
   const totalPositionPnl = targetSnap.pnlUsd;
+  const vommaPnl = 0.5*baseT0.vomma*positionScale*(deltaIvPts/100)**2;
+  const vannaPnl = baseT0.vanna*positionScale*deltaSpot*deltaIvPts/100;
+  const charmPnl = baseT0.charm*positionScale*deltaSpot*elapsedYearsTn;
   const residualPnl = totalBsmPnl - (deltaPnl + gammaPnl + thetaPnl + vegaPnl);
 
   return {
@@ -873,7 +984,8 @@ export function buildWhatIfHeatmapAndAttribution(
       gammaPnl,
       thetaPnl,
       vegaPnl,
-      residualPnl,
+      residualPnl, vommaPnl, vannaPnl, charmPnl,
+      extendedResidualPnl: residualPnl-vommaPnl-vannaPnl-charmPnl,
     },
   };
 }

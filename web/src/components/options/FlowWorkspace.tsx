@@ -8,6 +8,8 @@ import { FlowChart } from './FlowChart';
 import './flow.css';
 
 interface FlowProps {
+  aggregate?: boolean;
+  onScope?: (aggregate: boolean) => void;
   market: 'US' | 'AR';
   expiryCode: string | undefined;
   expiryLabel: string | undefined;
@@ -35,7 +37,7 @@ const partial = (flag: boolean) => flag ? ' · parcial' : '';
 const price = (n: number | null | undefined) => n != null && n > 0 ? fmtNum(n) : '—';
 const validShare = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
 
-export function FlowWorkspace({ market, expiryCode, expiryLabel, options, rows, spot, gamma,
+export function FlowWorkspace({ aggregate, onScope, market, expiryCode, expiryLabel, options, rows, spot, gamma,
   usEngines, integrityWarning }: FlowProps) {
   const [period, setPeriod] = useState<typeof periods[number]>('Hoy');
   const [strike, select] = useState<number | null>(null);
@@ -49,8 +51,8 @@ export function FlowWorkspace({ market, expiryCode, expiryLabel, options, rows, 
 
   // The root exposure is aggregated. The root AR flow is for the primary
   // expiry, while the US adapter copies a single snapshot into several terms.
-  const expiryExposure = expiryCode ? options?.exposureSummaryByExpiry?.[expiryCode] : undefined;
-  const exposure = available ? expiryExposure ?? options?.exposureSummary : null;
+  const expiryExposure = !aggregate && expiryCode ? options?.exposureSummaryByExpiry?.[expiryCode] : undefined;
+  const exposure = available ? expiryExposure ?? (aggregate === false ? null : options?.exposureSummary) : null;
   const exposureScope = !exposure ? 'Sin exposición' : expiryExposure ? expiry : 'Global del activo';
   const status = exposure?.gexStatus;
   const unavailable = !exposure || status === 'UNAVAILABLE_MISSING_OI' || status === 'INVALID_DATA_OR_MODEL';
@@ -112,6 +114,10 @@ export function FlowWorkspace({ market, expiryCode, expiryLabel, options, rows, 
   return <div className="flow-root">
     <header className="flow-between flow-heading">
       <div><h2>Flujo</h2><span data-close={closing}>{feedLabel}</span></div>
+      {onScope && <div role="group" aria-label="Alcance de exposición" className="flow-switch">
+        <button type="button" aria-pressed={!aggregate} onClick={() => onScope(false)}>Vencimiento Activo</button>
+        <button type="button" aria-pressed={aggregate} onClick={() => onScope(true)}>Agregado Total</button>
+      </div>}
       <div role="group" aria-label="Período de actividad" className="flow-switch">
         {periods.map(p => <button type="button" key={p} aria-pressed={p === period}
           onClick={() => setPeriod(p)}>{p}</button>)}

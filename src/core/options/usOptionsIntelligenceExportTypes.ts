@@ -86,7 +86,14 @@ export const PRECISION_POLICY = Object.freeze({
   ratio: 2,
 });
 
+export interface SnapshotGreeks {
+  readonly delta: number;
+  readonly gamma: number;
+  readonly thetaDaily: number;
+  readonly vegaPer1Pct: number;
+}
 export interface ExportUsOptionsSnapshotRequest {
+  readonly portfolioGreeks?: Readonly<Record<'current' | 'candidate' | 'combined', SnapshotGreeks>>;
   readonly ticker: string;
   readonly expirations: readonly string[];
   readonly mode: SnapshotMode;
@@ -389,6 +396,7 @@ export interface RawExpiryInputBundle {
 }
 
 export interface RawUsOptionsSnapshotInput {
+  readonly dailyBars?: readonly import('../types.js').Bar[];
   readonly request: ExportUsOptionsSnapshotRequest;
   readonly capturedAtUtcSec: number;
   readonly usSnapshot: ExportUsSnapshotInputDto;
@@ -498,6 +506,7 @@ export interface ExportFlowSummaryBlock {
 }
 
 export interface ExportTermStructurePoint {
+  readonly event?: ReturnType<typeof import('./eventVol.js').eventVol>;
   readonly expirationDate: string;
   readonly daysToExpiry: number;
   readonly ivAtmPct: number;
@@ -637,6 +646,11 @@ export interface ExportFilteredChainSide {
 }
 
 export interface UsOptionsIntelligenceSnapshotV1 {
+  readonly portfolioGreeks?: ExportUsOptionsSnapshotRequest['portfolioGreeks'];
+  readonly svi?: readonly { readonly expirationDate: string; readonly params: import('../ggal/dualDensity.js').SviParams | null;
+    readonly rmse: number; readonly butterflyFree: boolean; readonly calendarFree: boolean }[];
+  readonly conditionalPt?: readonly { readonly horizon: number; readonly horizonSigma: number;
+    readonly strikes: readonly number[]; readonly binMass: readonly number[]; readonly sampleSize: number }[];
   readonly schemaVersion: typeof US_OPTIONS_EXPORT_SCHEMA_VERSION;
   readonly snapshotId: string;
   readonly meta: {

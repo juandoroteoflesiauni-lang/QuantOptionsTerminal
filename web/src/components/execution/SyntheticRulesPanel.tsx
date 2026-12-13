@@ -7,7 +7,7 @@ import { execErrorMessage, mutateSyntheticRule, refreshSyntheticRules, useAlpaca
 import { requestTerminalBars } from '../../data/liveRuntimeBridge';
 import { action, control, panel } from './AlpacaMlegTicketBuilder';
 import { creditPreset, displayRuleTimeframe, formatExecValue, ruleDraft, storedRuleWalker,
-  structuralChips, triggerBranchLabel, validateRuleDraft } from './alpacaExecViewModel';
+  suggestOco, type OcoSuggestion, structuralChips, triggerBranchLabel, validateRuleDraft } from './alpacaExecViewModel';
 import type { RuleDraft } from './alpacaExecViewModel';
 
 type Levels = Partial<Record<RuleStructure['anchor'], number | string | null>>;
@@ -60,11 +60,13 @@ function DecimalField({ children, value, change }: {
   </label>;
 }
 
-function RuleEditor({ combo, initial, activate, pending, save, cancel }: {
+function RuleEditor({ combo, initial, activate, pending, save, cancel, suggestion }: {
+  readonly suggestion?: OcoSuggestion;
   readonly combo: ComboPositionViewDto; readonly initial?: ExecRule; readonly activate: boolean;
   readonly pending: boolean; readonly save: (fields: ExecRuleFields) => void; readonly cancel: () => void;
 }) {
-  const [draft, setDraft] = useState(() => ({ ...ruleDraft(combo.strategyId, initial), ...(activate ? { enabled: true } : {}) }));
+  const [draft, setDraft] = useState(() => ({ ...ruleDraft(combo.strategyId, initial), ...(activate ? { enabled: true } : {}),
+    ...(suggestion ? { ...suggestion, enabled: false, structuralEnabled: true } : {}) }));
   const [error, setError] = useState<string | null>(null);
   const levels = useStructuralLevels(combo.underlying);
   const chips = structuralChips(levels);
@@ -135,6 +137,7 @@ function RuleEditor({ combo, initial, activate, pending, save, cancel }: {
         <label className="grid gap-1">Referencia
           <select className={control} value={draft.anchor}
             onChange={event => { set('anchor', event.target.value as RuleStructure['anchor']); }}>
+            <option value="SHORT_STRIKE">Short Strike</option>
             {chips.map(chip => <option value={chip.anchor} key={chip.anchor}>{chip.label}</option>)}
           </select>
         </label>
@@ -216,8 +219,11 @@ function RuleCard({ rule, combo, edit, toggle, remove, pending }: {
 function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: string | undefined }) {
   const rules = useAlpacaExec(state => state.rules);
   const positions = useAlpacaExec(state => state.positions);
+  const ticket = useAlpacaExec(state => state.draftTicket);
+  const linked = useAlpacaExec(state => state.ocoStrategyId);
+  const suggestions = suggestOco(ticket.legs, ticket.contextSnapshot);
   const [selected, setSelected] = useState('');
-  const [editor, setEditor] = useState<{ rule?: ExecRule; strategyId: string; activate: boolean } | null>(null);
+  const [editor, setEditor] = useState<{ rule?: ExecRule; suggestion?: OcoSuggestion; strategyId: string; activate: boolean } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const combos = positions?.env === env ? positions.combos.filter(combo => combo.openQty > 0) : [];
@@ -241,6 +247,13 @@ function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: st
   };
 
   return <div className="grid gap-3">
+    {suggestions.length > 0 && (scope === undefined || scope === linked) && <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span>OCO sugerida · {ticket.underlying} · {combos.some(c => c.strategyId === linked) ? 'sin activar' : 'pendiente de apertura'}</span>
+      {suggestions.map((item, i) => <button key={i} type="button" className={action + ' font-mono-num tabular-nums'}
+        disabled={pending || !combos.some(c => c.strategyId === linked)} onClick={() => {
+          if (linked) { setSelected(linked); setEditor({ strategyId: linked, activate: false, suggestion: item }); }
+        }}>{item.label} {item.direction === 'ABOVE' ? '≥' : '≤'} {item.level}</button>)}
+    </div>}
     <div className="flex flex-wrap items-end gap-2">
       {scope === undefined && <label className="grid min-w-48 gap-1 text-[12px]">Combo abierto
         <select className={control} value={selectedCombo?.strategyId ?? ''} disabled={pending || combos.length === 0}
@@ -265,7 +278,8 @@ function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: st
     </div>
     {error !== null && <p role="alert" className="text-[12px] text-red-400">{error}</p>}
     {editor !== null && (editCombo === undefined ? <p role="status" className="text-[12px] text-amber-300">El combo ya no está abierto.</p>
-      : <RuleEditor key={(editor.rule?.rule_id ?? 'new') + '/' + editCombo.strategyId + '/' + String(editor.activate)}
+      : <RuleEditor key={(editor.rule?.rule_id ?? 'new') + '/' + editCombo.strategyId + '/' + String(editor.activate) + JSON.stringify(editor.suggestion)}
+        {...(editor.suggestion ? { suggestion: editor.suggestion } : {})}
         combo={editCombo} {...(editor.rule === undefined ? {} : { initial: editor.rule })} activate={editor.activate} pending={pending}
         cancel={() => { setEditor(null); }} save={fields => {
           void mutate(editor.rule === undefined ? { kind: 'create', fields } : { kind: 'update', id: editor.rule.rule_id, fields }, true);

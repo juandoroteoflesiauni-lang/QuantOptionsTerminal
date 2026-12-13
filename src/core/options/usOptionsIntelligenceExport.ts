@@ -1,3 +1,7 @@
+import { calibrateSviSurface } from './sviSurface.js';
+import { conditionalPhysicalDensity } from './conditionalPhysicalDensity.js';
+import { usHistoricalSession } from '../usHistorical.js';
+import { classifyForward } from './eventVol.js';
 /**
  * Pieza EXPORT-1: núcleo cuantitativo puro de US Options Intelligence Export Engine.
  *
@@ -811,6 +815,54 @@ function findKeyLevelPrice(
 /**
  * Construye el DTO canónico congelado `UsOptionsIntelligenceSnapshotV1` desde datos ya recolectados.
  */
+export function snapshotQuantFields(input: RawUsOptionsSnapshotInput, spot: number) {
+  const { usSnapshot: snap, capturedAtUtcSec } = input;
+  const suite = snap.terminalEngines?.volAnalyticsSuite;
+  const terms = [...input.expiries].sort((a,b) => a.expiryUtcSec-b.expiryUtcSec);
+  const surface = calibrateSviSurface('US', terms.map(exp => {
+    const timeToExpiryYears = (exp.expiryUtcSec-capturedAtUtcSec)/(365*86400);
+    const rate = exp.volSlice?.rate ?? suite?.rateContinuous ?? NaN;
+    const dividend = exp.volSlice?.dividendYield ?? suite?.dividendYield ?? NaN;
+    const forwardPrice = spot*Math.exp((rate-dividend)*timeToExpiryYears);
+    const nodes = exp.contracts.filter(c => c.expirationDate === exp.expirationDate &&
+      c.contractType === (c.strike >= forwardPrice ? 'call' : 'put') && c.ivSource !== 'ATM_FALLBACK')
+      .map(c => ({ strike: c.strike, ivDecimal: c.ownIv ?? c.providerIv ?? NaN }));
+    return { timeToExpiryYears, forwardPrice, nodes };
+  }));
+  const svi = surface.slices.map((s,i) => ({ expirationDate: terms[i]?.expirationDate ?? '',
+    params: s.svi, rmse: s.rmse, butterflyFree: s.butterflyFree, calendarFree: surface.calendarFree }));
+  const forecasts = snap.v22PromotedVolatility;
+  // Daily providers use different opening stamps for the same US trading date.
+  // Keep all rows so duplicate days and absent closes still invalidate the sample.
+  const bars = (input.dailyBars ?? []).filter(b => Number.isSafeInteger(b.time)
+    && b.time >= 1577923200 && b.time <= capturedAtUtcSec && b.time < 1861920000).map(b => {
+    const session = usHistoricalSession(Math.floor(b.time / 86400)*86400 + 43200);
+    return { ...b, time: session?.open ?? NaN };
+  });
+  const first = bars[0]?.time;
+  const sessions: { time: number; closeUtcSec: number }[] = [];
+  if (first !== undefined && Number.isSafeInteger(first) && first >= 1577923200 && capturedAtUtcSec < 1861920000) {
+    // Noon UTC belongs to the same NY session date, including DST changes.
+    const start = Date.parse(getMarketParts(first, 'EQUITY').dateKey + 'T12:00:00Z')/1000;
+    for (let t = start; t <= capturedAtUtcSec; t += 86400) {
+      const session = usHistoricalSession(t);
+      if (session && session.close <= capturedAtUtcSec) sessions.push({ time: session.open, closeUtcSec: session.close });
+    }
+  }
+  const strikes = [...new Set(terms.flatMap(e => e.contracts.map(c => c.strike)))]
+    .filter(k => Number.isFinite(k) && k > 0).sort((a,b) => a-b);
+  const conditionalPt = ([2,5] as const).map(horizon => {
+    const f = horizon === 2 ? forecasts?.h2 : forecasts?.h5;
+    const eligible = forecasts && ['VALID','DEGRADED'].includes(forecasts.status) && f && !f.staleness_flag
+      && f.model_version === 'v2-2/Pool_C_C_ORATS_FULL_CLEAN' && f.value != null && f.as_of_utc <= capturedAtUtcSec;
+    const density = conditionalPhysicalDensity({ bars, sessions, asOfUtcSec: capturedAtUtcSec,
+      horizonSessions: horizon, strikes, ...(eligible ? { promoted: { horizon, asOfUtcSec: f.as_of_utc,
+        dailyVariance: f.value } } : {}) });
+    return { horizon, horizonSigma: density.horizonSigma, strikes, binMass: density.binMass, sampleSize: density.sampleSize };
+  });
+  return { svi, conditionalPt, portfolioGreeks: input.request.portfolioGreeks };
+}
+
 export function buildUsOptionsIntelligenceSnapshot(
   input: RawUsOptionsSnapshotInput,
 ): UsOptionsIntelligenceSnapshotV1 {
@@ -1592,9 +1644,30 @@ export function buildUsOptionsIntelligenceSnapshot(
       });
     }
   }
-  const termStructureTop6 = [...termMap.values()]
+  const termPoints = [...termMap.values()]
     .sort((a, b) => a.daysToExpiry - b.daysToExpiry)
     .slice(0, MAX_TERM_STRUCTURE_ROWS);
+
+  const source = usSnapshot.catalysts;
+  const availableCatalysts = source && Number.isSafeInteger(source.asOfUtcSec) &&
+    source.asOfUtcSec > 0 && source.asOfUtcSec <= capturedAtUtcSec ? source : null;
+  const context = {
+    asOfUtcSec: capturedAtUtcSec,
+    sigmaDiff: toFiniteOrNaN(suite?.rvWindows?.rv20?.currentPct ?? suite?.historicalConditional?.latestRv20Pct) / 100,
+    expirySeconds: new Map(Object.values(metadataByExpiry).map(m => [m.expirationDate, m.expiryUtcSec])),
+    nextEarnings: availableCatalysts?.nextEarnings,
+    macroEvents: availableCatalysts?.macroEvents,
+  };
+  const termStructureTop6 = termPoints.map((pt, i) => {
+    const near = termPoints.slice(0,i).reverse().find(row => row.daysToExpiry > 0 && isPositiveFinite(row.ivAtmPct));
+    if (!near || !isPositiveFinite(pt.ivAtmPct)) return pt;
+    const { event } = classifyForward({
+      nearIv: near.ivAtmPct/100, farIv: pt.ivAtmPct/100,
+      nearTimeToExpiry: near.daysToExpiry/365, farTimeToExpiry: pt.daysToExpiry/365,
+      nearExpiryCode: near.expirationDate, farExpiryCode: pt.expirationDate,
+    }, context);
+    return { ...pt, event };
+  });
 
   const flowGlobal = buildFlowBlock({
     scope: 'GLOBAL',
@@ -1609,9 +1682,9 @@ export function buildUsOptionsIntelligenceSnapshot(
   const catalystWindow = evaluateCatalystWindow({
     asOfUtcSec: capturedAtUtcSec,
     activeExpiryUtcSec: primaryMeta?.expiryUtcSec ?? null,
-    nextEarnings: usSnapshot.catalysts?.nextEarnings ?? null,
-    lastEarnings: usSnapshot.catalysts?.lastEarnings ?? null,
-    macroEvents: usSnapshot.catalysts?.macroEvents ?? [],
+    nextEarnings: availableCatalysts?.nextEarnings ?? null,
+    lastEarnings: availableCatalysts?.lastEarnings ?? null,
+    macroEvents: availableCatalysts?.macroEvents ?? [],
   });
 
   const traceMinQ = usSnapshot.exposureSummary?.trace?.quoteTimes?.minUpdatedAtSec;
@@ -1651,6 +1724,7 @@ export function buildUsOptionsIntelligenceSnapshot(
 
   return {
     schemaVersion: US_OPTIONS_EXPORT_SCHEMA_VERSION,
+    ...snapshotQuantFields(input, valuationSpot),
     snapshotId,
     meta: {
       ticker,
@@ -1679,7 +1753,7 @@ export function buildUsOptionsIntelligenceSnapshot(
       volSurfaceAsOf: optionalDualTimestamp(usVolSurface?.asOfUtcSec ?? usSnapshot.asOfUtcSec),
       oratsTradeDate,
       barsAsOf: optionalDualTimestamp(barsAsOfUtcSec ?? barsResponse?.asOfUtcSec),
-      catalystsAsOf: optionalDualTimestamp(usSnapshot.catalysts?.asOfUtcSec),
+      catalystsAsOf: optionalDualTimestamp(availableCatalysts?.asOfUtcSec),
       clockSkewWarnings: [],
     },
     technical: {

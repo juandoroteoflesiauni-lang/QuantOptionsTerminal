@@ -82,6 +82,8 @@ const et = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', year
 const structuralAnchorKeys = {
   ZERO_GAMMA: 'zeroGamma', PUT_WALL: 'putWall', CALL_WALL: 'callWall', SMA_200: 'sma200_1h',
 } as const;
+import { definedTimeSpread } from '../../core/execution/riskGate.js';
+
 const strategies = new Set(['BULL_PUT_CREDIT', 'BEAR_CALL_CREDIT', 'BULL_CALL_DEBIT', 'BEAR_PUT_DEBIT', 'IRON_CONDOR', 'CUSTOM_DEFINED']);
 const terminal = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'DONE_FOR_DAY']);
 const transitional = new Set(['accepted', 'pending_new', 'pending_cancel', 'pending_replace']);
@@ -440,7 +442,8 @@ export class ExecutionService {
       const entry = combo.entryNetPriceSigned === null ? null : toMoney(combo.entryNetPriceSigned);
       if (entry === null || entry === 0n) { total = null; break; }
       const ceiling = 10n ** 40n;
-      const risk = evaluateDefinedRisk({ action: 'OPEN', qty: combo.openQty, legs: combo.legs,
+      const risk = evaluateDefinedRisk({ action: 'OPEN',
+        timeSpread: combo.strategyType === 'CUSTOM_DEFINED' ? definedTimeSpread(combo.legs) : null, qty: combo.openQty, legs: combo.legs,
         priceType: entry > 0n ? 'CREDIT' : 'DEBIT', limitPriceAbsMicros: entry < 0n ? -entry : entry,
         todayEt: et.format(this.now()), openPositionsBySymbol: new Map(), equityMicros: ceiling,
         buyingPowerMicros: ceiling, maxRiskPerTradePct: '100' });
@@ -523,7 +526,8 @@ export class ExecutionService {
       if (symbol === undefined || openPositionsBySymbol.has(symbol)) throw new ExecutionError(502, 'INVALID_BROKER_OPTION');
       openPositionsBySymbol.set(symbol, signedQuantity(row));
     }
-    return evaluateDefinedRisk({ action: intent.action, strategyId: intent.strategyId ?? null, qty: intent.qty,
+    return evaluateDefinedRisk({ action: intent.action,
+      timeSpread: intent.strategyType === 'CUSTOM_DEFINED' ? definedTimeSpread(intent.legs, intent.action !== 'OPEN') : null, strategyId: intent.strategyId ?? null, qty: intent.qty,
       legs: intent.legs, priceType: intent.priceType, limitPriceAbsMicros: toMoney(intent.limitPriceAbs, 400),
       todayEt: et.format(this.now()), openPositionsBySymbol, buyingPowerMicros: toMoney(account['buying_power']),
       equityMicros: toMoney(account['equity']),
@@ -601,7 +605,7 @@ export class ExecutionService {
       priceType: intent.priceType, limitPriceAbs: intent.limitPriceAbs, signedAlpacaLimit: order?.limit_price ?? null,
       maxLoss: payoff === null ? null : formatMicrosToDecimal(payoff.maxLossMicros),
       maxProfit: payoff?.maxProfitMicros == null ? null : formatMicrosToDecimal(payoff.maxProfitMicros),
-      unlimitedProfit: payoff !== null && payoff.maxProfitMicros === null,
+      unlimitedProfit: payoff !== null && payoff.maxProfitMicros === null && !payoff.profitIndeterminate,
       breakevens: payoff?.breakevens.map(x => formatMicrosToDecimal(roundQuotient(x.numeratorMicros, x.denominator))) ?? [],
       buyingPowerAfter: risk.ok ? formatMicrosToDecimal(risk.buyingPowerAfterMicros) : null,
       riskPctOfEquity: risk.ok ? risk.riskPctOfEquity : null, warnings: risk.ok ? risk.warnings : [],
@@ -710,7 +714,7 @@ export class ExecutionService {
         if (existing !== undefined && existing['status'] !== 'PENDING_OPEN') {
           throw new ExecutionError(409, 'EXECUTION_STRATEGY_ALREADY_EXISTS');
         }
-        const expiry = parseOccSymbol(intent.legs[0]?.symbol ?? '')?.expiration;
+        const expiry = intent.legs.map(leg => parseOccSymbol(leg.symbol)?.expiration).sort()[0];
         if (expiry === undefined) throw new ExecutionError(409, 'INVALID_PREVIEW');
         this.opts.journal.upsertStrategy({ env, strategyId, source: 'LEDGER', strategyType: intent.strategyType,
           underlying: intent.underlying, expiration: expiry, initialQty: intent.qty, openQty: 0,
@@ -1233,7 +1237,8 @@ export class ExecutionService {
     else {
       const rawContext = this.opts.journal.getStrategy(session.env, rule.strategyId)?.['context_json'];
       const context = typeof rawContext === 'string' ? asRecord(JSON.parse(rawContext) as unknown) : undefined;
-      const value = structural.level ?? context?.[structuralAnchorKeys[structural.anchor]];
+      const value = structural.level ?? (structural.anchor === 'SHORT_STRIKE'
+        ? undefined : context?.[structuralAnchorKeys[structural.anchor]]);
       if (typeof value !== 'string' || toMoney(value, 400) <= 0n) {
         throw new ExecutionError(400, 'STRUCTURAL_LEVEL_UNAVAILABLE');
       }

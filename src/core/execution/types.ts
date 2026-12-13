@@ -139,7 +139,7 @@ export interface SyntheticRuleDto {
   readonly debounceSeconds: number;
   readonly structural: {
     readonly timeframe: '5m' | '15m' | '1h';
-    readonly anchor: 'ZERO_GAMMA' | 'PUT_WALL' | 'CALL_WALL' | 'SMA_200';
+    readonly anchor: 'ZERO_GAMMA' | 'PUT_WALL' | 'CALL_WALL' | 'SMA_200' | 'SHORT_STRIKE';
     readonly direction: 'ABOVE' | 'BELOW';
   } | null;
   readonly autoExecConfirmedAtUtcMs: number | null;

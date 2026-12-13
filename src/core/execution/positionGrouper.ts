@@ -63,6 +63,8 @@ function toDecimal(value: bigint | null): string | null {
   return value === null ? null : formatMicrosToDecimal(value);
 }
 
+import { definedTimeSpread } from './riskGate.js';
+
 function matchLedger(input: LedgerComboInput, lots: ReadonlyMap<string, OptionLot>): Allocation[] | null {
   if (!Number.isSafeInteger(input.openQty) || input.openQty < 1 || input.legs.length < 2 || input.legs.length > 4) {
     return null;
@@ -83,7 +85,7 @@ function matchLedger(input: LedgerComboInput, lots: ReadonlyMap<string, OptionLo
     expirations.add(expiryGroup(option));
     allocations.push({ lot, side: leg.side, ratioQty: leg.ratioQty });
   }
-  return expirations.size === 1 ? allocations : null;
+  return expirations.size === 1 || (input.strategyType === 'CUSTOM_DEFINED' && definedTimeSpread(input.legs) !== null) ? allocations : null;
 }
 
 function candidateVerticals(lots: readonly OptionLot[], optionType: 'P' | 'C'): Vertical[] {
@@ -221,7 +223,9 @@ export function groupOptionPositions(
     const allocations = matchLedger(input, lots);
     const first = allocations?.[0];
     if (allocations === null || first === undefined) continue;
-    const { underlying, expiration } = first.lot.option;
+    const { underlying } = first.lot.option;
+    const expiration = allocations.reduce((date, a) => a.lot.option.expiration < date ? a.lot.option.expiration : date,
+      first.lot.option.expiration);
     const entryNetPriceSigned = toDecimal(canonicalMicros(input.entryNetPriceSigned, true));
     const legs = applyAllocation(input.openQty, allocations);
     combos.push({ strategyId: input.strategyId, strategyType: input.strategyType, source: 'LEDGER',

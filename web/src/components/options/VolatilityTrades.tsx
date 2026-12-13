@@ -8,6 +8,7 @@ import {
   fmtNullableNumber,
   fmtSignedNullable,
 } from './optionsDerived';
+import { brokenWingStrike } from '../execution/alpacaExecViewModel';
 import { quotedStructure, ratioLegs, structureLegs } from './volatilityReading';
 import './volatilityTrades.css';
 
@@ -230,6 +231,11 @@ export const Tab5EstructurasCosto: React.FC<ExpiryProps & {
                 </tr></thead>
                 <tbody>{rows.map(({ row, legs }) => {
                   const quoted = quotedStructure(legs, raw, active);
+                  const strikes = (call ? raw?.calls : raw?.puts)?.filter(c =>
+                    Number.isFinite(c.ask) && c.ask !== null && c.ask > 0 && (c.bid === null || c.bid <= c.ask)).map(c => c.strike);
+                  const outer = brokenWingStrike(call, row.longStrike, row.shortStrike, strikes ?? []);
+                  const butterfly = Number.isFinite(outer)
+                    ? quotedStructure([...legs, { type: call ? 'C' : 'P', side: 1, ratio: 1, K: outer }], raw, active) : [];
                   return <tr key={row.longStrike + '-' + row.shortStrike}>
                     <th scope="row">
                       {fmtNullableNumber(row.longStrike, 2, '', currencyPrefix)}
@@ -244,6 +250,10 @@ export const Tab5EstructurasCosto: React.FC<ExpiryProps & {
                     <td>
                       <button type="button" disabled={!quoted.length}
                         onClick={() => onSendToBuilder(quoted, 'Ratio ' + side + ' 1×2')}>Armar 1×2</button>
+                      <button type="button" className="font-mono-num tabular-nums" disabled={butterfly.length !== 3}
+                        onClick={() => onSendToBuilder(butterfly, 'Broken-Wing Butterfly ' + side + ' 1×2×1')}>
+                        Broken-Wing 1×2×1 · {butterfly.length === 3 ? outer : '—'}
+                      </button>
                       <small>{quoted.length ? row.priceSource : 'Sin cotización válida'}</small>
                     </td>
                   </tr>;

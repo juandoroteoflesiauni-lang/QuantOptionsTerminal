@@ -159,8 +159,8 @@ import {
 import { validateChainIntegrity } from '../../../src/core/options/chainIntegrity';
 import type { WhatIfOptionLeg } from '../../../src/core/options/whatIfPayoff';
 import type { PriceType } from '../../../src/core/execution/types';
-import { openAlpacaTicket } from '../data/alpacaExecStore';
-import { contextDecimal, createBridgeLegs, readGammaRegime } from './execution/alpacaExecViewModel';
+import { openAlpacaTicket, useAlpacaExec, useOptionsDesk, updateOptionsDesk } from '../data/alpacaExecStore';
+import { independentZone, protectionScore, protectionSummary, type ProtectionContext, portfolioLots, chainHoldings, portfolioGreeks, greekSummary, contextDecimal, createBridgeLegs, readGammaRegime } from './execution/alpacaExecViewModel';
 import type { SeedLeg } from './execution/alpacaExecViewModel';
 import { WhatIfPayoffSimulator } from './options/WhatIfPayoffSimulator';
 import { ChainWorkspace } from './options/ChainWorkspace';
@@ -947,7 +947,7 @@ export const OptionsModule: React.FC<{
   const [compareOpen, setCompareOpen] = useState(false);
   const planningRoot = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (isUsMarket || typeof window === 'undefined') return;
     const onRefreshHoldings = () => setHoldingsRefreshTick((n) => n + 1);
     window.addEventListener('storage', onRefreshHoldings);
     window.addEventListener('focus', onRefreshHoldings);
@@ -955,11 +955,13 @@ export const OptionsModule: React.FC<{
       window.removeEventListener('storage', onRefreshHoldings);
       window.removeEventListener('focus', onRefreshHoldings);
     };
-  }, []);
+  }, [isUsMarket]);
 
+  const positions = useAlpacaExec(s => isUsMarket && s.positions?.env === s.env && s.rest === 'online' ? s.positions : null);
+  const lots = useMemo(() => portfolioLots(positions, upperUnderlying), [positions, upperUnderlying]);
   const optionHoldingsMap = useMemo(
-    () => readOptionHoldingsFromStorage(),
-    [holdingsRefreshTick, activeSubView, upperUnderlying]
+    () => isUsMarket ? chainHoldings(lots, liveOptions) : readOptionHoldingsFromStorage(),
+    [isUsMarket, lots, liveOptions, holdingsRefreshTick, activeSubView, upperUnderlying]
   );
 
   // Pieza 50.3: lectura estrictamente por subyacente seleccionado (`market:symbol`).
@@ -1457,11 +1459,12 @@ export const OptionsModule: React.FC<{
       expiryId = activeExpiry.id): SeedLeg => {
       const expiry = expiryId === activeExpiry.id ? activeExpiry : liveOptions?.expiries.find(item => item.expiryCode === expiryId);
       const expiration = expiry === undefined ? '' : 'expiryDate' in expiry ? expiry.expiryDate : expiry.expirationDate;
-      const row = expiryId === activeExpiry.id ? safeActiveRows.find(item => item.strike === strike) : undefined;
+      const row = activeExpiries.find(item => item.id === expiryId)?.rows.find(item => item.strike === strike);
       const symbol = row === undefined ? '' : optionType === 'C' ? row.callTicker : row.putTicker;
       return { strike, optionType, side, qty, expiration, symbol };
     };
-    const priceType: PriceType | null = structure?.mode ?? null;
+    const cost = legs.reduce((sum, leg) => sum + (leg.side === 'Compra' ? 1 : -1) * leg.premium * leg.qty, 0);
+    const priceType: PriceType | null = structure?.mode ?? (Number.isFinite(cost) && cost !== 0 ? cost > 0 ? 'DEBIT' : 'CREDIT' : null);
     const candidates = structure
       ? structure.legs.map(leg => seed(leg.strike, leg.contractType === 'call' ? 'C' : 'P',
           leg.quantity > 0 ? 'buy' : 'sell', Math.abs(leg.quantity)))
@@ -1759,8 +1762,10 @@ export const OptionsModule: React.FC<{
     };
   }, [liveOptions?.forwardIvSegments, activeExpiries]);
 
+  const desk = useOptionsDesk(canonicalUnderlyingKey);
+  const flowExposure = desk.aggregate ? liveOptions?.exposureSummary : liveOptions?.exposureSummaryByExpiry?.[activeExpiry?.id ?? ''];
   const dealerGammaReport = useMemo(() => {
-    const expSum = activeExposureSummary;
+    const expSum = activeSubView === 'flujo' ? flowExposure : activeExposureSummary;
     if (!expSum || expSum.gexStatus === 'UNAVAILABLE_MISSING_OI' || expSum.gexStatus === 'INVALID_DATA_OR_MODEL' ||
         expSum.netGex === null || !Number.isFinite(expSum.netGex)) {
       return classifyDealerGammaRegimeFromSummary({
@@ -1802,7 +1807,7 @@ export const OptionsModule: React.FC<{
       usableContracts,
       usableOpenInterest,
     });
-  }, [activeSubView, activeExposureSummary, displaySpot, activeQuantEngines?.flowAdjustedGex]);
+  }, [activeSubView, activeExposureSummary, flowExposure, displaySpot, activeQuantEngines?.flowAdjustedGex]);
 
   const focusedStrategyCard = useMemo(() => {
     if (visiblePayoffCards.length === 0) return null;
@@ -1814,6 +1819,30 @@ export const OptionsModule: React.FC<{
   }, [visiblePayoffCards, selectedStrategyInspectorId]);
 
   const selectedExpiryCode = activeExpiry?.id;
+
+  const planGreeks = useMemo(() => portfolioGreeks(upperUnderlying, liveOptions, lots, legs.map(leg => {
+    const row = activeExpiries.find(e => e.id === (leg.expiryCode ?? selectedExpiryCode))?.rows.find(r => r.strike === leg.strike);
+    const symbol = leg.type === 'Subyacente' ? upperUnderlying : leg.type === 'Call' ? row?.callTicker : row?.putTicker;
+    return { symbol: symbol ?? '', quantity: (leg.side === 'Compra' ? 1 : -1) * leg.qty };
+  })), [upperUnderlying, liveOptions, lots, legs, activeExpiries, selectedExpiryCode]);
+
+  const protection = useMemo<ProtectionContext>(() => {
+    const snap = usSnapshot?.symbol === upperUnderlying ? usSnapshot : null;
+    const dr = snap?.dr7Confluence;
+    const zones = dr?.pitValid && dr.dagValid && dr.status !== 'ABSTAIN' && dr.visualZones.status === 'VALID'
+      ? [...dr.visualZones.tacticalZones, ...dr.visualZones.macroZones].filter(z =>
+        independentZone(z.memberZoneIds)) : [];
+    const avwap = snap?.institutionalAvwapContext?.anchors?.filter(a =>
+      ['ACTIVE_PRIMARY', 'ACTIVE_SECONDARY', 'PINCH_PAIR'].includes(a.lifecycleState)) ?? [];
+    return { spot: displaySpot, atr: snap?.terminalEngines?.atr14d ?? NaN, zones: zones.map(z => z.centerPrice),
+      avwap: avwap.map(a => a.avwap ?? NaN), callWall: activeExposureSummary?.callWallStrike ?? NaN,
+      putWall: activeExposureSummary?.putWallStrike ?? NaN, forecasts: snap?.v22PromotedVolatility ?? null };
+  }, [usSnapshot, upperUnderlying, displaySpot, activeExposureSummary]);
+  const planningProtection = protectionScore(legs.filter(l => l.type !== 'Subyacente').map(l => ({
+    strike: l.strike, contractType: l.type === 'Call' ? 'call' : 'put', quantity: l.qty * (l.side === 'Compra' ? 1 : -1),
+    expiry: l.expiryCode ?? selectedExpiryCode ?? '',
+  })), protection);
+  const shortPremium = legs.reduce((sum, l) => sum + l.qty * l.premium * (l.side === 'Venta' ? 1 : -1), 0) > 0;
 
   const builderExerciseStyle = useMemo(
     () => resolveDefaultExerciseStyle(upperUnderlying, underlyingMeta.market),
@@ -1854,6 +1883,16 @@ export const OptionsModule: React.FC<{
       builderExerciseStyle,
     ]
   );
+
+  useEffect(() => {
+    if (!selectedExpiryCode) return;
+    const strikes = isActiveChainCorrupt ? [] : legs.filter(l => l.type !== 'Subyacente').map(l => l.strike);
+    const unchanged = desk.expiry === selectedExpiryCode && desk.strikes.join() === strikes.join();
+    updateOptionsDesk(canonicalUnderlyingKey, {
+      expiry: selectedExpiryCode, strikes,
+      breakevens: builderAnalytics?.breakevens ?? (unchanged && activeSubView !== 'planificacion' ? desk.breakevens : []),
+    });
+  }, [canonicalUnderlyingKey, selectedExpiryCode, legs, builderAnalytics, activeSubView, isActiveChainCorrupt, desk]);
 
   const hedgeQty = hedgeSize(builderAnalytics?.delta.global ?? Number.NaN, 1);
   const formatStrike = (value: number): string =>
@@ -2131,7 +2170,19 @@ export const OptionsModule: React.FC<{
                               <option value="Subyacente">ACCIÓN</option>
                             </select>
                           </td>
-                          <td data-field="Vencimiento" className="px-2.5 text-[#9CA3AF]">{leg.type === 'Subyacente' ? '—' : leg.expiryLabel ?? activeExpiry?.label ?? '—'}</td>
+                          <td data-field="Vencimiento" className="px-2.5 text-[#9CA3AF]">{leg.type === 'Subyacente' ? '—' : isUsMarket ?
+                            <select className="bg-transparent font-mono-num tabular-nums" aria-label="Vencimiento de pata"
+                              value={leg.expiryCode ?? selectedExpiryCode} onChange={event => {
+                                const exp = activeExpiries.find(e => e.id === event.target.value);
+                                const row = exp?.rows.find(r => r.strike === leg.strike);
+                                if (!exp || !row || leg.type === 'Subyacente') return;
+                                const next = legFromRow(row, leg.type, leg.side, leg.qty);
+                                setLegs(prev => prev.map(l => l.id === leg.id ? { ...next, id: l.id, expiryCode: exp.id,
+                                  expiryLabel: exp.label, days: exp.daysToExpiry } : l));
+                              }}>
+                              {activeExpiries.map(exp => <option key={exp.id} value={exp.id}
+                                disabled={!exp.rows.some(r => r.strike === leg.strike)}>{exp.label}</option>)}
+                            </select> : leg.expiryLabel ?? activeExpiry?.label ?? '—'}</td>
                           <td data-field="Cantidad" className="px-2.5">
                             <input
                               type="number"
@@ -2618,7 +2669,13 @@ export const OptionsModule: React.FC<{
               );
             })}
           </div>
-          {activeSubView === 'planificacion' && renderAlpaca()}
+          {activeSubView === 'planificacion' && <>
+            <button type="button" className="shrink-0 rounded border px-2 py-1 text-xs aria-pressed:text-sky-300"
+              aria-pressed={desk.project} onClick={() => updateOptionsDesk(canonicalUnderlyingKey, { project: !desk.project })}>
+              Chart-First · Strikes y BE {desk.project ? '✓' : ''}
+            </button>
+            {renderAlpaca()}
+          </>}
           <span className="text-[11px] font-mono-num text-[#787B86] hidden lg:inline">
             {activeSubView === 'volatilidad' ? null : Number.isFinite(headerOneSigmaAbs) && Number.isFinite(headerOneSigmaPct) && activeExpiry
               ? `1σ hoy = $${formatSigma(headerOneSigmaAbs)} (±${fmtNum(headerOneSigmaPct, 1)}% al ${activeExpiry.label})`
@@ -2698,6 +2755,7 @@ export const OptionsModule: React.FC<{
             </div>
           </div>
             <SpreadWorkspace
+              protection={protection}
               renderExecution={renderAlpaca}
               key={spreadModeToken + activeSpreadMode}
               mode={activeSpreadMode}
@@ -2998,8 +3056,14 @@ export const OptionsModule: React.FC<{
       {/* =====================================================================
           4. MÓDULO 3: FLUJO DE DINERO EN OPCIONES
           ===================================================================== */}
+      {activeSubView === 'planificacion' && isUsMarket && <div className="flex flex-wrap gap-x-5 px-3 text-xs font-mono-num tabular-nums">
+        <span>Portfolio {upperUnderlying} · {greekSummary(planGreeks.current)}</span>
+        <strong>Portfolio + candidata · {greekSummary(planGreeks.combined)}</strong>
+        <span>{protectionSummary(planningProtection, shortPremium)}</span>
+      </div>}
       {activeSubView === 'flujo' && (
         <FlowWorkspace
+          aggregate={desk.aggregate} onScope={aggregate => updateOptionsDesk(canonicalUnderlyingKey, { aggregate })}
           key={canonicalUnderlyingKey + ':' + selectedExpiryCode}
           market={isUsMarket ? 'US' : 'AR'}
           expiryCode={selectedExpiryCode}
@@ -3028,7 +3092,7 @@ export const OptionsModule: React.FC<{
           key={canonicalUnderlyingKey + ':' + selectedExpiryCode + (liveOptions?.feedStatus === 'NO_DATA' ? ':offline' : '')}
           instrument={canonicalUnderlyingKey} currency={isUsMarket ? 'USD' : 'ARS'}
           options={liveOptions} active={activeExpiry} expiries={activeExpiries}
-          spot={displaySpot} rate={effectiveRateDec} holdings={optionHoldingsMap}
+          spot={displaySpot} rate={effectiveRateDec} holdings={optionHoldingsMap} holdingsAvailable={!isUsMarket || lots !== null}
           marketState={liveMarket.marketStateLabel} density={density} loading={loadingOptionExpiries}
           Table={LazyVirtualizedOptionChainTable.Component} IntegrityBanner={ChainIntegrityBanner}
           onSelectExpiry={handleSelectExpiry}
@@ -4159,6 +4223,7 @@ export const OptionsModule: React.FC<{
         <Suspense fallback={null}>
           <LazyExportSnapshotModal
             open={exportModalOpen}
+            portfolioGreeks={planGreeks}
             onClose={() => setExportModalOpen(false)}
             ticker={upperUnderlying}
             activeExpiryDate={activeExpiry?.expiryDate ?? activeExpiry?.id ?? null}

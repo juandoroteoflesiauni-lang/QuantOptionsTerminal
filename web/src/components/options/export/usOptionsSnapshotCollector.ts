@@ -84,7 +84,7 @@ function buildCanonicalExportKey(request: ExportUsOptionsSnapshotRequest): strin
   const ticker = request.ticker.trim().toUpperCase();
   const exps = request.expirations.map((e) => e.trim()).join(',');
   const tfs = (request.chartTimeframes ?? []).join(',');
-  return `${ticker}|${request.mode}|${exps}|${request.format}|${String(request.includeCharts)}|${request.swingChainFilter ?? 'DELTA_005_055'}|${tfs}`;
+  return `${ticker}|${request.mode}|${exps}|${request.format}|${String(request.includeCharts)}|${request.swingChainFilter ?? 'DELTA_005_055'}|${tfs}|${JSON.stringify(request.portfolioGreeks)}`;
 }
 
 export function getActiveExportJobsCount(): number {
@@ -254,7 +254,6 @@ export async function collectSnapshotData(
   if (!ticker || ticker.startsWith('AR:')) {
     throw new Error(`Ticker US inválido para exportación: ${request.ticker}`);
   }
-  const capturedAtUtcSec = Math.floor(deps.nowMs() / 1_000);
   let additionalRequestsCount = 0;
 
   let mktState = deps.getMarketSnapshot();
@@ -314,7 +313,7 @@ export async function collectSnapshotData(
     });
     throwIfAborted(signal);
     if (fetchedBars !== null) {
-      deps.setBarsEntry(ticker, apiTf, fetchedBars, capturedAtUtcSec);
+      deps.setBarsEntry(ticker, apiTf, fetchedBars, Math.floor(deps.nowMs() / 1_000));
       barsResponse = fetchedBars;
       barsTimeframe = targetTf;
       barsAsOfUtcSec = fetchedBars.asOfUtcSec;
@@ -323,9 +322,16 @@ export async function collectSnapshotData(
 
   // Freeze state snapshot synchronously after targeted fetches complete
   const frozenMkt = deps.getMarketSnapshot();
-  const frozenSnap = frozenMkt.usSnapshotsBySymbol[ticker] ?? usSnapshot;
+  const base = frozenMkt.usSnapshotsBySymbol[ticker] ?? usSnapshot;
+  const capturedAtUtcSec = Math.floor(deps.nowMs() / 1_000);
+  const catalysts = [base.catalysts, frozenMkt.optionsCatalystsBySymbol?.[ticker]]
+    .filter((x): x is NonNullable<typeof x> => !!x && Number.isSafeInteger(x.asOfUtcSec) &&
+      x.asOfUtcSec > 0 && x.asOfUtcSec <= capturedAtUtcSec)
+    .sort((a,b) => b.asOfUtcSec-a.asOfUtcSec)[0];
+  const frozenSnap = { ...base, catalysts: catalysts ?? null };
   const frozenOpts = deps.getOptionsSlice(`US:${ticker}`).options;
   const frozenVolSurface = frozenMkt.usVolSurfaceBySymbol[ticker] ?? null;
+  const daily = deps.getBarsEntry(ticker, '1D')?.response;
   const frozenAtomicSpot = deps.getAtomicQuote('US', ticker);
 
   const expiries: RawExpiryInputBundle[] = [];
@@ -380,6 +386,8 @@ export async function collectSnapshotData(
     request,
     capturedAtUtcSec,
     usSnapshot: frozenSnap,
+    dailyBars: daily?.symbol === ticker && daily.timeframe === '1D' && daily.asOfUtcSec <= capturedAtUtcSec
+      ? daily.bars.map(({ time, open, high, low, close, volume }) => ({ time, open, high, low, close, volume })) : [],
     expiries,
     barsResponse,
     barsTimeframe,

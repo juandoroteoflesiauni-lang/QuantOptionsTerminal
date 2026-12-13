@@ -214,6 +214,28 @@ export function renderUsOptionsSnapshotMarkdown(
   lines.push(`- Estacionalidad del mes actual (${vol.currentMonthSeasonality?.monthLabel ?? 'N/D'}): ${vol.currentMonthSeasonality ? `ret. prom=${fmtPct(vol.currentMonthSeasonality.avgMonthlyReturnPct, true)}, vol=${fmtPct(vol.currentMonthSeasonality.annualizedVolPct)}, meses positivos=${fmtPct(vol.currentMonthSeasonality.positiveMonthRatePct)} (${String(vol.currentMonthSeasonality.monthsSampled)} años)` : 'N/D'}`);
   lines.push(`- Costo relativo de estructuras (BS2002): ${primVol && primVol.relativeStructureCosts.length > 0 ? primVol.relativeStructureCosts.map((c) => `${escapeMarkdownCell(c.name)}=${fmtPct(c.costPctOfMaxProfit)} del máx. beneficio (P${fmtNum(c.historicalPercentile, 0)} vs mediana ${fmtPct(c.historicalMedianPct)}, n=${String(c.obs)})`).join(' | ') : 'N/D'}`);
   lines.push('');
+  lines.push('### SVI · Event Vol · P_t condicional v2-2 · Portfolio Greeks');
+  for (const slice of s.svi ?? []) {
+    const p = slice.params;
+    lines.push('- SVI ' + slice.expirationDate + ' (a, b, ρ, m, σ) ' +
+      (p ? [p.a,p.b,p.rho,p.m,p.sigma].map(v => fmtNum(v,8)).join(', ') : '—') +
+      ' · RMSE ' + fmtNum(slice.rmse,8) + ' · Butterfly ' + String(slice.butterflyFree) + ' · Calendar ' + String(slice.calendarFree));
+  }
+  for (const point of vol.termStructureTop6) {
+    if (point.event) lines.push('- Event Vol ' + point.expirationDate + ' · ' + point.event.status +
+      ' · Movimiento implícito ' + fmtPct(point.event.impliedEventMovePct));
+  }
+  for (const p of s.conditionalPt ?? []) {
+    lines.push('- P_t condicional v2-2 ' + String(p.horizon) + 'R · σ ' + fmtPct(100*p.horizonSigma)
+      + ' · n ' + String(p.sampleSize) + ' · Masas por intervalo (extremo derecho incluido) ' +
+      (p.sampleSize ? p.binMass.map((mass,i) => String(p.strikes[i] ?? '∞') + '=' + fmtNum(mass,6)).join(' | ') : '—'));
+  }
+  for (const key of ['current','candidate','combined'] as const) {
+    const g = s.portfolioGreeks?.[key];
+    lines.push('- Portfolio Greeks ' + key + ' (Δ, Γ, Θ/d, Vega/pp) ' +
+      (g ? [g.delta,g.gamma,g.thetaDaily,g.vegaPer1Pct].map(v => fmtNum(v,4)).join(', ') : '—'));
+  }
+  lines.push('');
   lines.push('### Estructura temporal');
   lines.push('');
   lines.push('| Vto | DTE | IV ATM | EM 1σ USD | EM 1σ % | Skew | Calidad |');
@@ -226,6 +248,16 @@ export function renderUsOptionsSnapshotMarkdown(
     }
   }
   lines.push('');
+
+  for (const pt of vol.termStructureTop6) {
+    const e = pt.event;
+    if (!e || e.status === 'INVALID' || (e.status === 'NORMAL' && !e.events.length)) continue;
+    const label = e.status === 'CALENDAR_ARB' ? 'Arbitraje de calendario'
+      : e.status === 'EVENT_INVERSION' ? 'Inversión de IV compatible con evento'
+      : e.status === 'IV_INVERSION' ? 'Inversión de IV sin atribución' : 'Evento';
+    const move = Number.isFinite(e.impliedEventMovePct) ? fmtPct(e.impliedEventMovePct) : '—';
+    lines.push(`- ${pt.expirationDate} · ${label} · Movimiento del tramo (RV20): ${move}`);
+  }
 
   // ## 4. Cadena de opciones unificada
   lines.push('## 4. Cadena de opciones unificada');
