@@ -2,7 +2,7 @@
 from decimal import Decimal as D
 from pathlib import Path
 import json
-from math import erf, sqrt
+from math import erf, sqrt, log
 import sys
 
 
@@ -34,6 +34,10 @@ empty = (None,) * 5
 two = (2, 2, 4, 50, 50)
 # Closed-form identity for one at-the-money, zero-carry European contract.
 atm_theo = 100 * erf(.20 / (2 * sqrt(2)))
+# Zero rates and dividends: integrate the lognormal first moment above 100.
+width = .24 * sqrt(45 / 365)
+z = log(1.0375) / width
+call = (103.75 * (1+erf((z+width/2)/sqrt(2))) - 100 * (1+erf((z-width/2)/sqrt(2)))) / 2
 answers = {
     "full": case(full_lots, full_cash, 23, pain_strike, volatility=24, estimated=True),
     "server": case(full_lots, full_cash, 23, 110, volatility=24, estimated=True),
@@ -50,7 +54,7 @@ answers = {
     "book": {"callTradeLast": 4, "putTradeLast": None, "callMark": None, "putMark": D("3.1"),
              "callHoldings": -2, "putHoldings": 3,
              "callBidSize": 0, "callAskSize": 7, "callChangePct": 0, "putChangePct": -2.5,
-             "callTheoreticalPrice": D("4.45"), "putTheoreticalPrice": 0},
+             "callTheoreticalPrice": call, "putTheoreticalPrice": call - 3.75},
 }
 blob = (json.dumps(answers, default=float, allow_nan=False, indent=2) + "\n").encode()
 if "--stdout" in sys.argv:

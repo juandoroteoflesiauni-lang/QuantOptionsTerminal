@@ -8,7 +8,6 @@ import {
 } from '../../../data/liveRuntimeBridge';
 import {
   FX_EASE,
-  HIST_VOL,
   Market,
   MapGoal,
   MapMode,
@@ -76,6 +75,7 @@ export const InteractiveOptionPriceMap: React.FC<{
   onGoToSheet: () => void;
 }> = ({ mkt, draft, changeDraft, horizon: targetDate, canPlan, exerciseStyle, dividendYield,
   ratePct, panelOpen, onPanelToggle, editor, onGoToBuilder, onGoToSheet }) => {
+  const historicalVol = mkt.snapshot?.historicalVol ?? NaN;
   const { goal, timing, budget, customBudget: isCustom, legs, ivShift } = draft;
   const setGoal = useCallback((next: MapGoal) =>
     { setSelectedId(null); changeDraft(current => ({ ...current, goal: next, pending: null })); }, [changeDraft]);
@@ -85,7 +85,7 @@ export const InteractiveOptionPriceMap: React.FC<{
     setSelectedId(null);
     changeDraft(current => ({
     ...current, timing: mode, pending: null,
-    targetDate: mode === 'antes' ? Math.max(1, Math.round(mkt.days / 2)) : mkt.days,
+    targetDate: mode === 'antes' ? (mkt.days < 1 ? mkt.days / 2 : Math.max(1, Math.round(mkt.days / 2))) : mkt.days,
     }));
   };
   const [showPayoff, setShowPayoff] = useState(true);
@@ -112,8 +112,8 @@ export const InteractiveOptionPriceMap: React.FC<{
     mkt.spot > 0 &&
     Number.isFinite(mkt.days) &&
     mkt.days > 0 &&
-    Number.isFinite(atmIv(mkt.days)) &&
-    atmIv(mkt.days) > 0 &&
+    Number.isFinite(atmIv(mkt.days, mkt.snapshot)) &&
+    atmIv(mkt.days, mkt.snapshot) > 0 &&
     mkt.strikes.length >= 2;
 
   /* --------- Ranking de candidatas (diferido: no bloquea el arrastre) --------- */
@@ -145,17 +145,17 @@ export const InteractiveOptionPriceMap: React.FC<{
 
   const chartEv = useMemo(() => canPlan ? evaluatePlanningLegs(mkt, legs,
     goalReady(dGoal) ? goalCenter(mkt, dGoal) : Number.NaN,
-    elapsed, ivShift, ratePct, dividendYield, exerciseStyle, atmIv(mkt.days), HIST_VOL) : null,
+    elapsed, ivShift, ratePct, dividendYield, exerciseStyle, atmIv(mkt.days, mkt.snapshot), historicalVol) : null,
     [mkt, legs, dGoal, elapsed, ivShift, ratePct, dividendYield, exerciseStyle, canPlan]);
   const estimated = elapsed < mkt.days || legs.some(leg => leg.days !== undefined && leg.days > mkt.days);
 
   const inspect = useCallback(
     (price: number, elapsed: number): TooltipInfo => {
-      const sig = atmIv(mkt.days);
+      const sig = atmIv(mkt.days, mkt.snapshot);
       const above = price >= mkt.spot;
-      const pa = Number.isFinite(sig) && sig > 0 ? probAbove(mkt, price, elapsed, sig, mkt.rate) : Number.NaN;
+      const pa = Number.isFinite(sig) && sig > 0 ? probAbove(mkt, price, elapsed, sig, mkt.rate - dividendYield) : Number.NaN;
       const ph =
-        Number.isFinite(HIST_VOL) && HIST_VOL > 0 ? probAbove(mkt, price, elapsed, HIST_VOL, 0) : Number.NaN;
+        Number.isFinite(historicalVol) && historicalVol > 0 ? probAbove(mkt, price, elapsed, historicalVol, 0) : Number.NaN;
       const info: TooltipInfo = {
         price,
         date: dateAt(mkt, elapsed),
@@ -179,7 +179,7 @@ export const InteractiveOptionPriceMap: React.FC<{
     if (!mapMarketReady) {
       return <span className="text-[#6B7280]">Esperando cotizaciones reales de opciones para {mkt.ticker}.</span>;
     }
-    const sig = atmIv(mkt.days);
+    const sig = atmIv(mkt.days, mkt.snapshot);
     const pctT = (p: number) => (Number.isFinite(p) ? `${Math.round(p * 100)}%` : '—');
     if (goal.mode === 'precio' && goal.price != null) {
       const el = timing === 'antes' ? targetDate : mkt.days;
@@ -204,10 +204,10 @@ export const InteractiveOptionPriceMap: React.FC<{
     }
     if (goal.mode === 'rango' && goal.range && goal.range[1] > goal.range[0]) {
       const [lo, hi] = goal.range;
-      const pin = probAbove(mkt, lo, mkt.days, sig, mkt.rate) - probAbove(mkt, hi, mkt.days, sig, mkt.rate);
+      const pin = probAbove(mkt, lo, mkt.days, sig, mkt.rate - dividendYield) - probAbove(mkt, hi, mkt.days, sig, mkt.rate - dividendYield);
       const hin =
-        Number.isFinite(HIST_VOL) && HIST_VOL > 0
-          ? probAbove(mkt, lo, mkt.days, HIST_VOL, 0) - probAbove(mkt, hi, mkt.days, HIST_VOL, 0)
+        Number.isFinite(historicalVol) && historicalVol > 0
+          ? probAbove(mkt, lo, mkt.days, historicalVol, 0) - probAbove(mkt, hi, mkt.days, historicalVol, 0)
           : Number.NaN;
       return (
         <>
@@ -219,10 +219,10 @@ export const InteractiveOptionPriceMap: React.FC<{
     if (goal.mode === 'mueve' && goal.move != null) {
       const m = goal.move;
       const p =
-        probAbove(mkt, mkt.spot + m, mkt.days, sig, mkt.rate) + 1 - probAbove(mkt, mkt.spot - m, mkt.days, sig, mkt.rate);
+        probAbove(mkt, mkt.spot + m, mkt.days, sig, mkt.rate - dividendYield) + 1 - probAbove(mkt, mkt.spot - m, mkt.days, sig, mkt.rate - dividendYield);
       const h =
-        Number.isFinite(HIST_VOL) && HIST_VOL > 0
-          ? probAbove(mkt, mkt.spot + m, mkt.days, HIST_VOL, 0) + 1 - probAbove(mkt, mkt.spot - m, mkt.days, HIST_VOL, 0)
+        Number.isFinite(historicalVol) && historicalVol > 0
+          ? probAbove(mkt, mkt.spot + m, mkt.days, historicalVol, 0) + 1 - probAbove(mkt, mkt.spot - m, mkt.days, historicalVol, 0)
           : Number.NaN;
       return (
         <>
@@ -322,7 +322,7 @@ export const InteractiveOptionPriceMap: React.FC<{
                   >
                     Ganás o perdés
                   </button>
-                  {goal.mode === 'precio' && mkt.days > 1 && (
+                  {goal.mode === 'precio' && mkt.days > 0 && (
                     <>
                       <span className="w-px h-5 bg-[var(--fx-line-strong)] mx-1.5" />
                       <Seg on={timing === 'vto'} layoutId="vm-timing" onClick={() => setTiming('vto')}>
@@ -395,7 +395,7 @@ export const InteractiveOptionPriceMap: React.FC<{
         ) : (
           <div role="status" className="plan-empty">
             <strong>Mapa sin datos suficientes</strong>
-            <span>{mkt.days === 0 && canPlan ? 'El mapa necesita al menos un día hasta el vencimiento.' :
+            <span>{mkt.days === 0 && canPlan ? 'El contrato ya venció.' :
               'Se necesita precio, vencimiento vigente, una cadena válida y volatilidad implícita.'}</span>
             <button type="button" className="plan-import" onClick={onGoToSheet}>Ver cadena completa</button>
           </div>

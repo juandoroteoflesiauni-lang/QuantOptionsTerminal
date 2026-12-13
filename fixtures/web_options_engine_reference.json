@@ -7,19 +7,20 @@
           220.52541
         ],
         "breakevensCount": 1,
-        "effectiveSigma": 0.45,
-        "pop": 5.4428285526375575e-06,
+        "effectiveSigma": 0.2475,
+        "pop": 1.5543122344752192e-15,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 2.541,
         "winningIntervals": [
           {
             "hi": null,
             "lo": 220.52541,
-            "probability": 5.4428285526375575e-06
+            "probability": 1.5543122344752192e-15
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 60.0,
         "dividendYield": 0.02,
         "legs": [
@@ -43,19 +44,20 @@
           24.782576
         ],
         "breakevensCount": 1,
-        "effectiveSigma": 0.5,
-        "pop": 4.929818922119307e-12,
+        "effectiveSigma": 0.2475,
+        "pop": 2.7843567491944183e-44,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 1.7424,
         "winningIntervals": [
           {
             "hi": 24.782576,
             "lo": 0.0,
-            "probability": 4.929818922119307e-12
+            "probability": 2.7843567491944183e-44
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 60.0,
         "dividendYield": 0.015,
         "legs": [
@@ -80,19 +82,20 @@
           110.934875
         ],
         "breakevensCount": 2,
-        "effectiveSigma": 0.2375,
-        "pop": 0.8632544054410328,
+        "effectiveSigma": 0.2475,
+        "pop": 0.8468765052119659,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 1.5125,
         "winningIntervals": [
           {
             "hi": 110.934875,
             "lo": 89.065125,
-            "probability": 0.8632544054410328
+            "probability": 0.8468765052119659
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 35.0,
         "dividendYield": 0.018,
         "legs": [
@@ -141,19 +144,20 @@
           105.454262
         ],
         "breakevensCount": 2,
-        "effectiveSigma": 0.24666666666666667,
-        "pop": 0.5598360189478785,
+        "effectiveSigma": 0.2475,
+        "pop": 0.5582975040312784,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 4.5738,
         "winningIntervals": [
           {
             "hi": 105.454262,
             "lo": 94.545738,
-            "probability": 0.5598360189478785
+            "probability": 0.5582975040312784
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 30.0,
         "dividendYield": 0.012,
         "legs": [
@@ -194,19 +198,20 @@
           114.9879
         ],
         "breakevensCount": 2,
-        "effectiveSigma": 0.26,
-        "pop": 0.9183335494807322,
+        "effectiveSigma": 0.2475,
+        "pop": 0.9322383938770813,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 1.21,
         "winningIntervals": [
           {
             "hi": 114.9879,
             "lo": 85.01209999999999,
-            "probability": 0.9183335494807322
+            "probability": 0.9322383938770813
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 40.0,
         "dividendYield": 0.02,
         "legs": [
@@ -239,24 +244,25 @@
           111.0121
         ],
         "breakevensCount": 2,
-        "effectiveSigma": 0.25,
-        "pop": 0.1825956338392375,
+        "effectiveSigma": 0.2475,
+        "pop": 0.17826255610715125,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 1.21,
         "winningIntervals": [
           {
             "hi": 88.98790000000001,
             "lo": 0.0,
-            "probability": 0.07994779963182863
+            "probability": 0.07773824894473357
           },
           {
             "hi": null,
             "lo": 111.0121,
-            "probability": 0.10264783420740886
+            "probability": 0.10052430716241767
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 40.0,
         "dividendYield": 0.02,
         "legs": [
@@ -290,24 +296,25 @@
           138.194622
         ],
         "breakevensCount": 3,
-        "effectiveSigma": 0.27,
-        "pop": 0.4106686868260996,
+        "effectiveSigma": 0.2475,
+        "pop": 0.4419663908714568,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 9.4622,
         "winningIntervals": [
           {
             "hi": 103.402689,
             "lo": 93.194622,
-            "probability": 0.4103637016140318
+            "probability": 0.44187081833708136
           },
           {
             "hi": null,
             "lo": 138.194622,
-            "probability": 0.0003049852120677876
+            "probability": 9.557253437542101e-05
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 45.0,
         "dividendYield": 0.025,
         "legs": [
@@ -350,29 +357,30 @@
           135.39801
         ],
         "breakevensCount": 4,
-        "effectiveSigma": 0.2775,
-        "pop": 0.392256837093569,
+        "effectiveSigma": 0.2475,
+        "pop": 0.42112626616542137,
         "popMeasure": "RISK_NEUTRAL_Q",
         "totalCommission": 9.801,
         "winningIntervals": [
           {
             "hi": 80.60199,
             "lo": 0.0,
-            "probability": 0.018688857596129746
+            "probability": 0.009495499428639332
           },
           {
             "hi": 103.300995,
             "lo": 93.39801,
-            "probability": 0.37207223563944625
+            "probability": 0.41117527530117376
           },
           {
             "hi": null,
             "lo": 135.39801,
-            "probability": 0.0014957438579930038
+            "probability": 0.00045549143560830174
           }
         ]
       },
       "input": {
+        "atmIvDec": 0.2475,
         "days": 50.0,
         "dividendYield": 0.02,
         "legs": [

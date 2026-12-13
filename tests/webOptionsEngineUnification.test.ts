@@ -81,6 +81,7 @@ interface BuilderCase {
     readonly spot: number;
     readonly days: number;
     readonly rateCont: number;
+    readonly atmIvDec: number;
     readonly dividendYield: number;
     readonly legs: readonly BuilderLegSpec[];
   };
@@ -126,6 +127,7 @@ interface EngineModuleApi {
     K: number,
     days: number,
     options?: {
+      readonly snapshot?: object;
       readonly slice?: VolSlice;
       readonly surface?: VolSurface;
       readonly expiryCode?: string;
@@ -215,7 +217,7 @@ interface EngineModuleApi {
     target: number,
   ) => { readonly pop: number };
   readonly syncOptionEngineMarket: (res: Record<string, unknown>) => void;
-  readonly TERM_STRUCTURE: { days: number; label: string; atm: number }[];
+  readonly createMarketSnapshot: (source: object, days0: number) => { termStructure: readonly unknown[] };
 }
 
 interface BuilderDerivedModuleApi {
@@ -255,6 +257,7 @@ interface BuilderDerivedModuleApi {
     options?: {
       readonly dividendYield?: number;
       readonly rateCont?: number;
+      readonly atmIvDec?: number;
       readonly exerciseStyle?: 'EUROPEAN' | 'AMERICAN';
     },
   ) => {
@@ -658,7 +661,7 @@ describe('Pieza P1-5 — Unificación del Motor Web de Opciones y Transparencia 
   });
 
   it('resuelve smileIv sobre PCHIP en log-moneyness forward k = ln(K/F) y devuelve NaN sin parábola sintética', () => {
-    engine.syncOptionEngineMarket({
+    const snapshot = engine.createMarketSnapshot({
       asOfUtcSec: 1_792_089_000,
       feedStatus: 'LIVE',
       underlying: 'GGAL',
@@ -678,11 +681,10 @@ describe('Pieza P1-5 — Unificación del Motor Web de Opciones y Transparencia 
       termStructure: [{ days: 30, label: '30d', expiryCode: 'DI', atm: 0.52 }],
       expiries: [],
       exposureSummary: null,
-    });
-    // Aunque TERM_STRUCTURE tenga un nodo ATM, sin cadena ni VolSlice/VolSurface real debe ser NaN.
-    expect(engine.TERM_STRUCTURE.length).toBe(1);
-    expect(engine.smileIv(6400, 6400, 30)).toBeNaN();
-    expect(engine.smileIv(6400, 7200, 30)).toBeNaN();
+    }, NaN);
+    expect(snapshot.termStructure.length).toBe(1);
+    expect(engine.smileIv(6400, 6400, 30, { snapshot })).toBeNaN();
+    expect(engine.smileIv(6400, 7200, 30, { snapshot })).toBeNaN();
 
     const spot = 100;
     const rate = 0.05;
@@ -852,6 +854,7 @@ describe('Pieza P1-5 — Unificación del Motor Web de Opciones y Transparencia 
         0,
         {
           rateCont: bc.input.rateCont,
+          atmIvDec: bc.input.atmIvDec,
           dividendYield: bc.input.dividendYield,
           exerciseStyle: 'EUROPEAN',
         },
@@ -910,10 +913,12 @@ describe('Pieza P1-5 — Unificación del Motor Web de Opciones y Transparencia 
     ];
     const analyticsQ0 = derived.computeBuilderAnalytics(singleCall, 100, 90, 0, 0, 100, 90, [], 0, {
       rateCont: 0.05,
+      atmIvDec: .25,
       dividendYield: 0,
     });
     const analyticsQHigh = derived.computeBuilderAnalytics(singleCall, 100, 90, 0, 0, 100, 90, [], 0, {
       rateCont: 0.05,
+      atmIvDec: .25,
       dividendYield: 0.06,
     });
     expect(analyticsQHigh.pop).toBeLessThan(analyticsQ0.pop);
@@ -938,7 +943,7 @@ describe('Pieza P1-5 — Unificación del Motor Web de Opciones y Transparencia 
         [],
         0,
         {
-          rateCont,
+          rateCont, atmIvDec: .25,
           dividendYield: inv.input.dividendYield,
         },
       );

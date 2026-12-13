@@ -52,7 +52,7 @@ debit = 2 * (800 - 325)
 debit_fee = 2 * (800 + 325) * .00242
 paid = debit + debit_fee
 bull = fixed("bull spread", [call, cap], -debit, debit_fee, [2200 - paid, paid],
-             100 + paid/200, True, .22, 1400 - paid)
+             100 + paid/200, True, .26, 1400 - paid)
 
 stock = leg("Subyacente", "Compra", 100, 97.5, 97.5, 0)
 sold = leg("Call", "Venta", 1, 110, 3.9, 24)
@@ -64,7 +64,7 @@ covered = fixed("covered call", [stock, sold], -9360, covered_fee, [11000-cost, 
 put = leg("Put", "Compra", 1, 105, 6.3, 23)
 outlay = 630 * 1.00242
 long_put = fixed("long put", [put], -630, 630 * .00242, [10500-outlay, outlay],
-                 105-outlay/100, False, .25, -outlay)
+                 105-outlay/100, False, .26, -outlay)
 
 short = leg("Subyacente", "Venta", 42, 102, 102, 0)
 credit = 42 * 102
@@ -75,10 +75,12 @@ short_shares = fixed("short shares", [short], credit, credit * .000968, [receive
 near = leg("Call", "Venta", 1, 100, 2.9, 20, expiryCode="FRONT", days=30)
 far = leg("Call", "Compra", 1, 100, 5.8, 23, expiryCode="BACK", days=75)
 net_cost = 290 + 870 * .00242
+# Remaining standard deviation after stripping the first 30 days of ATM variance.
+forward = sqrt((75 * .25**2 - 30 * .26**2) / 45)
 calendar = dict(name="calendar", legs=[near, far], elapsed=30,
-                gain=100*(euro(TARGET, 100, 45, .25)-7)-net_cost,
+                gain=100*(euro(TARGET, 100, 45, forward)-7)-net_cost,
                 cash=-290, commission=870 * .00242,
-                atSpot=100*euro(SPOT, 100, 45, .25)-net_cost,
+                atSpot=100*euro(SPOT, 100, 45, forward)-net_cost,
                 earlier=100*(euro(TARGET, 100, 60, .25)-euro(TARGET, 100, 15, .22))-net_cost,
                 atSpotEarlier=100*(euro(SPOT, 100, 60, .25)-euro(SPOT, 100, 15, .22))-net_cost)
 
@@ -104,12 +106,13 @@ for label, code, expiry, remaining in [
                       elapsed=DAYS-remaining, expected=f"{point.day} {months[point.month-1]}"))
 
 # One spread per unit. Two rates make cross-scenario cache reuse observable.
+us_debit = 475 + .04 + .04 + .00279 + 325 * .0000206
 rankings = []
 for rate in (RATE, 0.12):
     value = euro(TARGET, 100, 15, .22, rate=rate) - euro(TARGET, 111, 15, .18, rate=rate)
-    rankings.append(dict(rate=rate, gain=100 * value - paid / 2, expiryGain=(1400 - paid) / 2))
+    rankings.append(dict(rate=rate, gain=100 * value - us_debit, expiryGain=700 - us_debit))
 
-fixture = dict(rankings=rankings, dates=dates, spot=SPOT, days=DAYS, ratePct=5, yieldDec=Q, target=TARGET, ivShift=SHIFT,
+fixture = dict(usPut=dict(maxGain=10500-630.04, maxLoss=630.04), rankings=rankings, dates=dates, spot=SPOT, days=DAYS, ratePct=5, yieldDec=Q, target=TARGET, ivShift=SHIFT,
                historical=HIST, atm=.24, fixed=[bull, covered, long_put, short_shares],
                calendar=calendar, before=before)
 result = (json.dumps(fixture, indent=2, allow_nan=False) + "\n").encode("utf8")

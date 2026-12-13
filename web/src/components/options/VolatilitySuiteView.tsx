@@ -1,3 +1,4 @@
+import { pricingDays } from './engine';
 import { memo, useMemo, useState, useLayoutEffect, useRef } from 'react';
 import { type OptionExpiryGroup } from '../../data/marketData';
 import type { ArOptionsResponse, UsSnapshotResponseDto, UsVolSurfaceResponseDto } from '../../data/liveTypes';
@@ -189,10 +190,8 @@ function Workspace({
 
     return computeActiveExpirySkewAndIvRegime({
       spot: displaySpot,
-      timeToExpiryYears:
-        activeExpiry !== null && activeExpiry.daysToExpiry > 0
-          ? activeExpiry.daysToExpiry / 365
-          : Number.NaN,
+      timeToExpiryYears: pricingDays(activeExpiry?.daysToExpiry ?? NaN, liveOptions.asOfUtcSec,
+        liveOptions.market ?? 'AR', raw?.expiryUtcSec) / 365,
       rate: rateDec,
       dividendYield: liveOptions?.dividendYield ?? Number.NaN,
       contracts,
@@ -226,12 +225,13 @@ function Workspace({
     const points = expiries.map(e => {
       const iv = ivByExpiry.get(e.id);
       const value = iv != null && Number.isFinite(iv) && iv > 0 ? iv : e.atmIV;
-      return { expiryCode: e.id, dte: e.daysToExpiry, timeToExpiry: e.daysToExpiry / 365, atmIv: value / 100 };
+      return { expiryCode: e.id, dte: e.daysToExpiry, timeToExpiry: pricingDays(e.daysToExpiry,
+        liveOptions.asOfUtcSec, liveOptions.market ?? 'AR', liveOptions.expiries.find(x => x.expiryCode === e.id)?.expiryUtcSec) / 365, atmIv: value / 100 };
     });
     const fwd = computeForwardIvTermStructure(points.filter(p =>
-      Number.isFinite(p.atmIv) && p.atmIv > 0 && Number.isFinite(p.dte) && p.dte > 0));
+      Number.isFinite(p.atmIv) && p.atmIv > 0 && Number.isFinite(p.dte) && p.timeToExpiry > 0));
     return points.map((p, i) => ({ ...p, exp: expiries[i], forward: fwd.find(f => f.farExpiryCode === p.expiryCode) }));
-  }, [curve, expiries]);
+  }, [curve, expiries, liveOptions]);
 
   const { reference: quant, context, rates } = scopeVolatilityEngines(
     us, code, front, resolveUnifiedQuantEngines(liveOptions.quantEngines ?? null, usSnapshot),

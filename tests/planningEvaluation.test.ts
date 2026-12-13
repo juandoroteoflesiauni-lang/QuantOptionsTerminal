@@ -26,6 +26,7 @@ const oracle = JSON.parse(source.toString('utf8')) as {
   spot: number; days: number; ratePct: number; yieldDec: number; target: number;
   atm: number; historical: number; ivShift: number;
   fixed: FixedPosition[];
+  usPut: { maxGain: number; maxLoss: number };
   rankings: { rate: number; gain: number; expiryGain: number }[];
   dates: { label: string; code: string; asOf: number; iso: string; elapsed: number; expected: string }[];
   calendar: Position & { earlier: number; atSpot: number; atSpotEarlier: number };
@@ -37,10 +38,10 @@ const engineModule = '../web/src/components/options/engine';
 type TestMarket = { expiryDate: Date; rate: number; dividendYield?: number };
 type Goal = { mode: 'precio'; price: number; range: null; move: null };
 type Ranked = Projection & { strategy: { id: string } };
-const { makeMarket, dateAt, syncOptionEngineMarket, evaluatePlanningCandidates, evaluate } = (await import(/* @vite-ignore */ engineModule)) as {
+const { makeMarket, dateAt, createMarketSnapshot, evaluatePlanningCandidates, evaluate } = (await import(/* @vite-ignore */ engineModule)) as {
   makeMarket: (ticker: string, spot: number, days: number, rate: number, label: string,
     code: string, strikes: number[], market: 'US', asOf?: number) => TestMarket;
-  syncOptionEngineMarket: (data: object) => void;
+  createMarketSnapshot: (data: object, days0: number) => object;
   evaluatePlanningCandidates: (mkt: TestMarket, goal: Goal, horizon: number) => Ranked[];
   evaluate: (mkt: TestMarket, strategy: Ranked['strategy'], target: number, horizon: number) => Ranked;
   dateAt: (market: { expiryDate: Date }, elapsed: number) => string;
@@ -117,7 +118,7 @@ describe('Planificación · cantidades totales y plazos del editor en el mapa', 
     check(ev?.pnlAt(spot, 15), calendar.atSpotEarlier);
     check(ev?.pnlAt(spot, days), calendar.atSpot);
     const rows = computeBuilderAnalytics(
-      calendar.legs, spot, 15, ivShift, ratePct, spot, days, [], 0, { dividendYield: yieldDec },
+      calendar.legs, spot, 15, ivShift, ratePct, spot, days, [], 0, { dividendYield: yieldDec, atmIvDec: atm },
     ).stressRows;
     const center = rows.find(row => row.stepPct === 0);
     check(center?.finishPnl, calendar.atSpot);
@@ -159,7 +160,8 @@ describe('Planificación · fechas civiles del objetivo', () => {
 
 it('comparte precios solo dentro de un mismo cálculo sin modificar las propuestas', () => {
   const goal: Goal = Object.freeze({ mode: 'precio', price: target, range: null, move: null });
-  syncOptionEngineMarket({
+  const snapshot = createMarketSnapshot({
+    asOfUtcSec: 1771423200, lotSize: 100,
     underlying: 'SPX', market: 'US', spot, dividendYield: yieldDec, realizedVol20d: historical,
     termStructure: [{ days, label: '20 mar', atm }],
     expiries: [{ days, expiryCode: 'FRONT', puts: [
@@ -168,11 +170,11 @@ it('comparte precios solo dentro de un mismo cálculo sin modificar las propuest
       { strike: 100, iv: .22, bid: 7.9, ask: 8 },
       { strike: 111, iv: .18, bid: 3.25, ask: 3.4 },
     ] }],
-  });
+  }, NaN);
   for (const scenario of oracle.rankings) {
     const mkt = Object.freeze({
       ...makeMarket('SPX', spot, days, scenario.rate, '2026-03-20', 'FRONT', [100, 111], 'US'),
-      dividendYield: yieldDec,
+      dividendYield: yieldDec, snapshot,
     });
     for (const elapsed of [15, days]) {
       const batch = evaluatePlanningCandidates(mkt, goal, elapsed);
@@ -188,11 +190,10 @@ it('comparte precios solo dentro de un mismo cálculo sin modificar las propuest
     }
   }
   const bearish = { ...goal, price: 95 };
-  const mkt = makeMarket('SPX', spot, days, .04, '2026-03-20', 'FRONT', [100, 105], 'US');
+  const mkt = { ...makeMarket('SPX', spot, days, .04, '2026-03-20', 'FRONT', [100, 105], 'US'), snapshot, dividendYield: yieldDec };
   const ranked = evaluatePlanningCandidates(mkt, bearish, days);
   const put = ranked.find(row => row.strategy.id === 'lp-105');
-  const expected = oracle.fixed.find(c => c.name === 'long put');
-  if (!expected) throw new Error('Falta referencia de put a vencimiento');
+  const expected = oracle.usPut;
   check(put?.maxGain, expected.maxGain);
   check(put?.maxLoss, expected.maxLoss);
   check(put?.pnl(0), expected.maxGain);
