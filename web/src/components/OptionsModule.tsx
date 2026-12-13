@@ -1,3 +1,4 @@
+import { classifyForward, type EventContext } from '../../../src/core/options/eventVol';
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
@@ -1696,7 +1697,8 @@ export const OptionsModule: React.FC<{
 
 
   const catalystWindow = useMemo(() => {
-    const rawCat = isUsMarket ? catalysts ?? null : null;
+    const rawCat = isUsMarket && catalysts && liveOptions && catalysts.asOfUtcSec > 0 &&
+      catalysts.asOfUtcSec <= liveOptions.asOfUtcSec ? catalysts : null;
     const activeExpDto = liveOptions?.expiries.find((e) => e.expiryCode === activeExpiry?.id);
     const activeExpUtcSec =
       activeExpDto && Number.isFinite(activeExpDto.expiryUtcSec) && activeExpDto.expiryUtcSec > 0
@@ -1704,7 +1706,7 @@ export const OptionsModule: React.FC<{
         : liveOptions?.asOfUtcSec && activeDays > 0
           ? liveOptions.asOfUtcSec + Math.round(activeDays * 86_400)
           : null;
-    const nowSec = rawCat?.asOfUtcSec ?? liveOptions?.asOfUtcSec ?? Math.floor(Date.now() / 1_000);
+    const nowSec = liveOptions?.asOfUtcSec ?? rawCat?.asOfUtcSec ?? Math.floor(Date.now() / 1_000);
     return evaluateCatalystWindow({
       asOfUtcSec: nowSec,
       activeExpiryUtcSec: activeExpUtcSec,
@@ -1720,6 +1722,15 @@ export const OptionsModule: React.FC<{
     activeExpiry?.id,
     activeDays,
   ]);
+
+  const eventContext = useMemo<EventContext | undefined>(() => isUsMarket && liveOptions ? {
+    asOfUtcSec: liveOptions.asOfUtcSec,
+    sigmaDiff: (activeVolSuite?.rvWindows?.rv20?.currentPct ??
+      activeVolSuite?.historicalConditional?.latestRv20Pct ?? NaN) / 100,
+    expirySeconds: new Map(liveOptions.expiries.map(e => [e.expiryCode, e.expiryUtcSec])),
+    ...(catalysts && catalysts.asOfUtcSec > 0 && catalysts.asOfUtcSec <= liveOptions.asOfUtcSec
+      ? { nextEarnings: catalysts.nextEarnings, macroEvents: catalysts.macroEvents } : {}),
+  } : undefined, [isUsMarket, liveOptions, activeVolSuite, catalysts]);
 
   const { forwardIvSegments, forwardSegmentByFarCode } = useMemo(() => {
     const localSegments = computeForwardIvTermStructure(
@@ -1757,10 +1768,10 @@ export const OptionsModule: React.FC<{
       }
     }
     return {
-      forwardIvSegments: localSegments,
-      forwardSegmentByFarCode: map,
+      forwardIvSegments: localSegments.map(s => classifyForward(s, eventContext)),
+      forwardSegmentByFarCode: new Map([...map].map(([code, s]) => [code, classifyForward(s, eventContext)])),
     };
-  }, [liveOptions?.forwardIvSegments, activeExpiries]);
+  }, [liveOptions?.forwardIvSegments, activeExpiries, eventContext]);
 
   const desk = useOptionsDesk(canonicalUnderlyingKey);
   const flowExposure = desk.aggregate ? liveOptions?.exposureSummary : liveOptions?.exposureSummaryByExpiry?.[activeExpiry?.id ?? ''];
@@ -2353,7 +2364,7 @@ export const OptionsModule: React.FC<{
                   )}
                   {(isUsMarket || catalystWindow.status !== 'NO_DATA') && (
                     <span
-                      title={catalystWindow.detailLabel}
+                      title={catalystWindow.status === 'NO_DATA' ? 'Sin datos de eventos para este snapshot' : catalystWindow.detailLabel}
                       className={`rounded-full border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
                         catalystWindow.severity === 'DANGER'
                           ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
@@ -2362,7 +2373,7 @@ export const OptionsModule: React.FC<{
                             : 'border-[#232733] bg-[#0B0E14] text-[#9CA3AF]'
                       }`}
                     >
-                      {catalystWindow.badgeLabel}
+                      {catalystWindow.status === 'NO_DATA' ? '—' : catalystWindow.badgeLabel}
                     </span>
                   )}
                 </div>
@@ -2403,7 +2414,7 @@ export const OptionsModule: React.FC<{
                   if (fwdSeg.forwardIv !== null && Number.isFinite(fwdSeg.forwardIv)) {
                     return (
                       <span className="rounded border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-1.5 py-0.2 text-[9.5px] font-semibold text-[#38BDF8]">
-                        Fwd {fmtNum(fwdSeg.forwardIv * 100, 1)}%
+                        {fwdSeg.event.status === 'EVENT_INVERSION' && 'Inversión por evento · '}Fwd {fmtNum(fwdSeg.forwardIv * 100, 1)}%
                       </span>
                     );
                   }
@@ -2476,7 +2487,7 @@ export const OptionsModule: React.FC<{
                                       </span>
                                     ) : fwdSeg.forwardIv !== null && Number.isFinite(fwdSeg.forwardIv) ? (
                                       <span className="text-[10px] text-[#38BDF8]">
-                                        Fwd {fmtNum(fwdSeg.forwardIv * 100, 1)}%
+                                        {fwdSeg.event.status === 'EVENT_INVERSION' && 'Inversión por evento · '}Fwd {fmtNum(fwdSeg.forwardIv * 100, 1)}%
                                       </span>
                                     ) : (
                                       <span className="text-[10px] text-[#6D7282]">Fwd —</span>
@@ -3153,7 +3164,7 @@ export const OptionsModule: React.FC<{
                     />
                   }
                 >
-                  <LazyVolatilitySuiteView.Component
+                  <LazyVolatilitySuiteView.Component eventContext={eventContext}
                     underlying={upperUnderlying}
                     stockName={stockName}
                     spot={displaySpot}

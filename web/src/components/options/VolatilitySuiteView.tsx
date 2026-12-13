@@ -1,3 +1,4 @@
+import { classifyForward, type EventContext } from '../../../../src/core/options/eventVol';
 import { memo, useMemo, useState, useLayoutEffect, useRef } from 'react';
 import { type OptionExpiryGroup } from '../../data/marketData';
 import type { ArOptionsResponse, UsSnapshotResponseDto, UsVolSurfaceResponseDto } from '../../data/liveTypes';
@@ -27,6 +28,7 @@ export type VolatilitySubTabId =
 
 
 export interface VolatilitySuiteViewProps {
+  readonly eventContext?: EventContext | undefined;
   readonly underlying: string;
   readonly stockName: string;
   readonly spot: number;
@@ -112,6 +114,7 @@ export const VolatilitySuiteView = memo(function VolatilitySuiteView(props: Vola
 });
 
 function Workspace({
+  eventContext,
   underlying, stockName, market, spot, activeExpiry, expiries, onSelectExpiry, effectiveTlrPct,
   liveOptions, activeVolSuite, usSnapshot, usVolSurface: response, onSendToBuilder, loading, surfaceStatus,
 }: VolatilitySuiteViewProps & { liveOptions: ArOptionsResponse }) {
@@ -229,9 +232,9 @@ function Workspace({
       return { expiryCode: e.id, dte: e.daysToExpiry, timeToExpiry: e.daysToExpiry / 365, atmIv: value / 100 };
     });
     const fwd = computeForwardIvTermStructure(points.filter(p =>
-      Number.isFinite(p.atmIv) && p.atmIv > 0 && Number.isFinite(p.dte) && p.dte > 0));
+      Number.isFinite(p.atmIv) && p.atmIv > 0 && Number.isFinite(p.dte) && p.dte > 0)).map(s => classifyForward(s, eventContext));
     return points.map((p, i) => ({ ...p, exp: expiries[i], forward: fwd.find(f => f.farExpiryCode === p.expiryCode) }));
-  }, [curve, expiries]);
+  }, [curve, expiries, eventContext]);
 
   const { reference: quant, context, rates } = scopeVolatilityEngines(
     us, code, front, resolveUnifiedQuantEngines(liveOptions.quantEngines ?? null, usSnapshot),
@@ -259,7 +262,7 @@ function Workspace({
         <strong>{exp.expiryDate || exp.label}</strong> {formatDteLabel(exp.daysToExpiry)}
         <span>{loading && code === exp.id ? 'Cargando…' : exp.loaded === false ? 'Cargar' : 'IV ' + num(atmIv > 0 ? atmIv * 100 : null, 1, '%')}</span>
         {forward && <span title={'Desde ' + forward.nearExpiryCode}>
-          {forward.calendarArbFlag ? 'Inversión de varianza' : 'Fwd ' + num(forward.forwardIv == null ? null : forward.forwardIv * 100, 1, '%')}
+          {forward.calendarArbFlag ? 'Arbitraje de calendario' : (forward.event.status === 'EVENT_INVERSION' ? 'Inversión por evento · ' : '') + 'Fwd ' + num(forward.forwardIv == null ? null : forward.forwardIv * 100, 1, '%')}
         </span>}
       </button>)}
     </div>
@@ -295,7 +298,7 @@ function Workspace({
       {activeTab === 'resumen' && <VolatilitySummary model={model} quant={quant} context={context}
         rates={rates} currency={currency} spot={displaySpot} term={curve} />}
       {activeTab === 'sonrisa' && suite &&
-        <Tab2SonrisaMatriz suite={suite} expirySuite={expirySuite} spot={displaySpot} currencyPrefix={currencyPrefix}
+        <Tab2SonrisaMatriz eventContext={eventContext} suite={suite} expirySuite={expirySuite} spot={displaySpot} currencyPrefix={currencyPrefix}
           onlyOtm={onlyOtm} onToggleOnlyOtm={setOnlyOtm} xAxisMode={smileXAxis} onChangeXAxisMode={setSmileXAxis}
           showPriorSmile={showPriorSmile} onTogglePriorSmile={setShowPriorSmile} onSelectExpiry={onSelectExpiry} />}
       {activeTab === 'historica' && suite &&

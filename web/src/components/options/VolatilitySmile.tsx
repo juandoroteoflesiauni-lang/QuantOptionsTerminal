@@ -1,3 +1,4 @@
+import { classifyForward, type EventContext } from '../../../../src/core/options/eventVol';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmtNum } from '../../data/marketData';
 import { computeForwardIvTermStructure } from '../../../../src/core/options/volSurface';
@@ -173,6 +174,7 @@ export const Tab2SonrisaMatriz: React.FC<{
   readonly onChangeXAxisMode: (next: SmileXAxisMode) => void;
   readonly showPriorSmile: boolean;
   readonly onTogglePriorSmile: (next: boolean) => void;
+  readonly eventContext?: EventContext | undefined;
   readonly onSelectExpiry: (expiryId: string) => void;
 }> = ({
   suite,
@@ -185,7 +187,7 @@ export const Tab2SonrisaMatriz: React.FC<{
   onChangeXAxisMode,
   showPriorSmile,
   onTogglePriorSmile,
-  onSelectExpiry,
+  onSelectExpiry, eventContext,
 }) => {
   const rawSmile = onlyOtm ? expirySuite?.smileOtmOnly : expirySuite?.smileAll;
   const smile = suite.status === 'OK' && rawSmile?.status === 'OK' ? rawSmile : null;
@@ -209,8 +211,8 @@ export const Tab2SonrisaMatriz: React.FC<{
       row.atmIvPct !== null && row.atmIvPct > 0 && row.daysToExpiry > 0
         ? [{ expiryCode: row.expiryCode, dte: row.daysToExpiry, timeToExpiry: row.daysToExpiry / 365, atmIv: row.atmIvPct / 100 }]
         : []));
-    return { lines: [line], forward };
-  }, [matrix]);
+    return { lines: [line], forward: forward.map(s => classifyForward(s, eventContext)) };
+  }, [matrix, eventContext]);
   return <div className="vs-root" data-testid="vol-smile">
     <div className="vs-layout">
       <section className="vs-card">
@@ -273,8 +275,10 @@ export const Tab2SonrisaMatriz: React.FC<{
             {terms.forward.map(segment =>
               <li key={segment.nearExpiryCode + '-' + segment.farExpiryCode}>
                 <span>{segment.nearExpiryCode} → {segment.farExpiryCode}</span>
-                {segment.calendarArbFlag ? <strong>Arbitraje de calendario · varianza ≤ 0</strong>
-                  : <b>{fmtNullableNumber(segment.forwardIv == null ? null : segment.forwardIv * 100, 1, '%')}</b>}
+                {segment.calendarArbFlag ? <strong>Arbitraje de calendario · Δw &lt; 0</strong>
+                  : <b>{segment.event.status === 'EVENT_INVERSION' && 'Inversión por evento · '}
+                    {segment.event.events.length > 0 && <>Evento (RV20) {fmtNullableNumber(segment.event.impliedEventMovePct, 2, '%')} · </>}
+                    {fmtNullableNumber(segment.forwardIv == null ? null : segment.forwardIv * 100, 1, '%')}</b>}
               </li>)}
           </ul>
           : <p className="vs-help">Se necesitan dos plazos positivos distintos con IV ATM.</p>}
