@@ -834,14 +834,15 @@ export function snapshotQuantFields(input: RawUsOptionsSnapshotInput, spot: numb
   const forecasts = snap.v22PromotedVolatility;
   // Daily providers use different opening stamps for the same US trading date.
   // Keep all rows so duplicate days and absent closes still invalidate the sample.
-  const bars = (input.dailyBars ?? []).filter(b => Number.isSafeInteger(b.time)
+  const cache = input.dailyCache;
+  const bars = (cache ? cache.bars : input.dailyBars ?? []).filter(b => Number.isSafeInteger(b.time)
     && b.time >= 1577923200 && b.time <= capturedAtUtcSec && b.time < 1861920000).map(b => {
     const session = usHistoricalSession(Math.floor(b.time / 86400)*86400 + 43200);
     return { ...b, time: session?.open ?? NaN };
   });
-  const first = bars[0]?.time;
+  const first = bars.reduce((earliest, bar) => Math.min(earliest, bar.time), Infinity);
   const sessions: { time: number; closeUtcSec: number }[] = [];
-  if (first !== undefined && Number.isSafeInteger(first) && first >= 1577923200 && capturedAtUtcSec < 1861920000) {
+  if (Number.isSafeInteger(first) && first >= 1577923200 && capturedAtUtcSec < 1861920000) {
     // Noon UTC belongs to the same NY session date, including DST changes.
     const start = Date.parse(getMarketParts(first, 'EQUITY').dateKey + 'T12:00:00Z')/1000;
     for (let t = start; t <= capturedAtUtcSec; t += 86400) {
@@ -851,9 +852,17 @@ export function snapshotQuantFields(input: RawUsOptionsSnapshotInput, spot: numb
   }
   const strikes = [...new Set(terms.flatMap(e => e.contracts.map(c => c.strike)))]
     .filter(k => Number.isFinite(k) && k > 0).sort((a,b) => a-b);
+  const close = sessions.at(-1)?.closeUtcSec;
+  const covered = close !== undefined && (cache
+    ? input.dailyBars === undefined && Number.isSafeInteger(cache.asOfUtcSec)
+      && Number.isSafeInteger(cache.cachedAtUtcSec) && close <= cache.asOfUtcSec
+      && cache.asOfUtcSec <= cache.cachedAtUtcSec && cache.cachedAtUtcSec <= capturedAtUtcSec
+      // Opening-stamp normalization must not hide observations newer than the response.
+      && cache.bars.every(b => Number.isSafeInteger(b.time) && b.time > 0 && b.time <= cache.asOfUtcSec)
+    : capturedAtUtcSec === close);
   const conditionalPt = ([2,5] as const).map(horizon => {
     const f = horizon === 2 ? forecasts?.h2 : forecasts?.h5;
-    const eligible = forecasts && ['VALID','DEGRADED'].includes(forecasts.status) && f && !f.staleness_flag
+    const eligible = covered && forecasts && ['VALID','DEGRADED'].includes(forecasts.status) && f && !f.staleness_flag
       && f.model_version === 'v2-2/Pool_C_C_ORATS_FULL_CLEAN' && f.value != null && f.as_of_utc <= capturedAtUtcSec;
     const density = conditionalPhysicalDensity({ bars, sessions, asOfUtcSec: capturedAtUtcSec,
       horizonSessions: horizon, strikes, ...(eligible ? { promoted: { horizon, asOfUtcSec: f.as_of_utc,

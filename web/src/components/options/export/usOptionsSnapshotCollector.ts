@@ -331,7 +331,8 @@ export async function collectSnapshotData(
   const frozenSnap = { ...base, catalysts: catalysts ?? null };
   const frozenOpts = deps.getOptionsSlice(`US:${ticker}`).options;
   const frozenVolSurface = frozenMkt.usVolSurfaceBySymbol[ticker] ?? null;
-  const daily = deps.getBarsEntry(ticker, '1D')?.response;
+  const dailyEntry = deps.getBarsEntry(ticker, '1D');
+  const daily = dailyEntry?.response;
   const frozenAtomicSpot = deps.getAtomicQuote('US', ticker);
 
   const expiries: RawExpiryInputBundle[] = [];
@@ -386,8 +387,14 @@ export async function collectSnapshotData(
     request,
     capturedAtUtcSec,
     usSnapshot: frozenSnap,
-    dailyBars: daily?.symbol === ticker && daily.timeframe === '1D' && daily.asOfUtcSec <= capturedAtUtcSec
-      ? daily.bars.map(({ time, open, high, low, close, volume }) => ({ time, open, high, low, close, volume })) : [],
+    ...(dailyEntry && daily?.symbol === ticker && daily.timeframe === '1D' && daily.status === 'OK'
+      && (daily.effectiveTimeframe === undefined || daily.effectiveTimeframe === '1D')
+      && daily.asOfUtcSec <= capturedAtUtcSec && dailyEntry.cachedAtUtcSec <= capturedAtUtcSec
+      ? { dailyCache: {
+          asOfUtcSec: daily.asOfUtcSec,
+          cachedAtUtcSec: dailyEntry.cachedAtUtcSec,
+          bars: daily.bars.map(({ time, open, high, low, close, volume }) => ({ time, open, high, low, close, volume })),
+        } } : {}),
     expiries,
     barsResponse,
     barsTimeframe,
