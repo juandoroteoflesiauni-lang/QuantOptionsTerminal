@@ -71,6 +71,7 @@ import {
 import {
   DailySessionHistogramCache,
   computeMultiHorizonVolumeProfile,
+  enumerateRecentUsSessions,
   serializeMultiHorizonVolumeProfile,
   type MultiHorizonVpLiveSeed,
   type VolumeProfilesByHorizonPayloadDto,
@@ -242,6 +243,9 @@ import {
   isValidVolatilityUtcSec,
   toDr1VolatilityContextDto,
   V22_PRE_HOLDOUT_2026_05_28,
+  V22_PRE_HOLDOUT_SYMBOL_LEVELS,
+  V22_PRODUCTION_2026_11_24,
+  V22_PRODUCTION_SYMBOL_LEVELS,
   type Dr1VolatilityContextDto,
   type VolatilityBarInput,
   type VolatilityUniverse,
@@ -8171,8 +8175,11 @@ export class MarketRuntime {
       if (oldest !== undefined) this.usV22OratsHistoryCache.delete(oldest);
     }
     // A fresh observation belongs to a snapshot whose clock includes its receipt.
-    if (Math.floor(history.fetchedAtMs / 1_000) > snapshotAsOfUtc) {
-      this.snapshotCache.invalidate('snapshot:' + canonicalSymbol);
+    const key = 'snapshot:' + canonicalSymbol;
+    // Even in the same second, the first detail snapshot may only have the short chart window.
+    if (Math.floor(history.fetchedAtMs / 1_000) > snapshotAsOfUtc ||
+        this.snapshotCache.peek(key)?.value.v22PromotedVolatility?.status === 'INSUFFICIENT_HISTORY') {
+      this.snapshotCache.invalidate(key);
     }
   }
 
@@ -9426,6 +9433,7 @@ export class MarketRuntime {
     };
 
     const loadCachedSnapshotBars = (req: {
+      readonly requiredRth?: { close: number; missing: ReadonlySet<number> };
       readonly symbol: string;
       readonly timeframe: Timeframe;
       readonly visibleBars: number;
@@ -9433,13 +9441,24 @@ export class MarketRuntime {
       readonly maxPages: number;
       readonly rthOnly?: boolean;
     }) => {
-      const ttlMs = req.timeframe === '1D' || req.timeframe === '4h' ? 60_000 : 15_000;
-      const cacheKey = `snapBars:massive:${req.symbol}:${req.timeframe}:${String(req.visibleBars)}:${String(req.warmupBars)}:${req.rthOnly === true ? 'rth' : 'all'}`;
+      const ttlMs = req.requiredRth ? US_VOL_SURFACE_TTL_MS : (req.timeframe === '1D' || req.timeframe === '4h' ? 60_000 : 15_000);
+      const cacheKey = `snapBars:massive:${req.symbol}:${req.timeframe}:${String(req.visibleBars)}:${String(req.warmupBars)}:${req.rthOnly === true ? 'rth' : 'all'}`
+        + (req.requiredRth ? `:${String(req.requiredRth.close)}` : '');
+      const coversMissingRth = (bars: readonly Bar[]) => {
+        const pending = new Set(req.requiredRth?.missing);
+        for (const bar of bars) {
+          if (Number.isFinite(bar.close) && bar.close > 0) pending.delete(bar.time);
+        }
+        return pending.size === 0;
+      };
+      // The chart window can change while the same session's prefix is cached.
+      const cached = req.requiredRth && this.snapshotBarsAuxCache.peek(cacheKey);
+      if (cached && !coversMissingRth(cached.value.bars)) this.snapshotBarsAuxCache.invalidate(cacheKey);
       return this.snapshotBarsAuxCache
         .getOrCompute(
           cacheKey,
-          () =>
-            this.loadBarsFn({
+          async () => {
+            const result = await this.loadBarsFn({
               provider: 'massive',
               symbol: req.symbol,
               timeframe: req.timeframe,
@@ -9449,7 +9468,16 @@ export class MarketRuntime {
               maxPages: req.maxPages,
               now: nowSec,
               ...stocksTransport,
-            }),
+            });
+            if (req.requiredRth) {
+              // A resolved loader error or a partial prefix must not consume the long cache TTL.
+              if (result.report.providerError !== null || result.report.malformedResponse) {
+                throw new Error('Unavailable Massive RTH prefix');
+              }
+              if (!coversMissingRth(result.bars)) throw new Error('Incomplete Massive RTH prefix');
+            }
+            return result;
+          },
           {
             ...(this.snapshotBarsAuxUseFixedTtl ? { ttlMs } : {}),
             ...(options.forceRefresh === true ? { forceRefresh: true } : {}),
@@ -11692,10 +11720,47 @@ export class MarketRuntime {
     const cachedV22Bars = [vpIntradaySourcesSnap, cachedV22Rth].flatMap(source =>
       source?.adjustmentBasis5m === 'SPLIT_ADJUSTED' ? [source.bars5m] : [],
     );
+    const v22History = this.usV22OratsHistoryCache.get(canonicalSymbol);
+    const v22Daily = cachedV22Bars.every(source => source.length === 0) ? closedDailyUs : [];
     const v22ByTime = new Map<number, Bar>();
     for (const source of [...cachedV22Bars, bars5mRes.bars]) {
       for (const bar of source) {
         if (isValidVolatilityUtcSec(bar.time) && bar.time + 300 <= evalSecUs) v22ByTime.set(bar.time, bar);
+      }
+    }
+    // Extended hours can hide gaps in the 22 completed RTH sessions and prior close.
+    const levels = evalSecUs >= V22_PRODUCTION_2026_11_24[2].calibratedThroughUtcSec
+      ? V22_PRODUCTION_SYMBOL_LEVELS : V22_PRE_HOLDOUT_SYMBOL_LEVELS;
+    if (!isIndex && Number.isFinite(levels[canonicalSymbol]) && v22CacheVisibleAt(v22History, evalSecUs) &&
+        evalSecUs * 1_000 - v22History.fetchedAtMs < ORATS_V22_HISTORY_TTL_MS) {
+      const sessions = enumerateRecentUsSessions(evalSecUs, 24, true, 300)
+        .filter(session => session.close <= evalSecUs).slice(-23);
+      const latest = sessions.at(-1);
+      const prior = sessions.at(-2);
+      const hasLaggedIv = latest && prior && v22History.rows.some(row =>
+        row.tradeDate === prior.dateKey && (row.updatedAtUtcSec === null || row.updatedAtUtcSec <= latest.open)
+        && Number.isFinite(row.orIvXern20dDec) && row.orIvXern20dDec > 0);
+      const requiredRth = new Set<number>();
+      if (hasLaggedIv && sessions.length === 23) {
+        for (const [index, session] of sessions.entries()) {
+          if (index === 0 && v22Daily.some(bar =>
+            Math.floor(bar.time / 86_400) === Math.floor(session.open / 86_400))) continue;
+          for (let t = index === 0 ? session.close - 300 : session.open; t < session.close; t += 300) {
+            if (!v22ByTime.has(t)) requiredRth.add(t);
+          }
+        }
+      }
+      if (latest && requiredRth.size > 0) {
+        // Include room for 40 prior 20-session VRP observations. Recent snapshot bars win.
+        const prefix = await loadCachedSnapshotBars({
+          symbol: canonicalSymbol, timeframe: '5m', visibleBars: 5_000, warmupBars: 0,
+          rthOnly: true, maxPages: 5, requiredRth: { close: latest.close, missing: requiredRth },
+        }).catch(() => null);
+        for (const bar of prefix?.bars ?? []) {
+          if (isValidVolatilityUtcSec(bar.time) && bar.time + 300 <= evalSecUs && !v22ByTime.has(bar.time)) {
+            v22ByTime.set(bar.time, bar);
+          }
+        }
       }
     }
     const v22Bars5m = [...v22ByTime.values()].sort((a, b) => a.time - b.time);
@@ -11722,10 +11787,9 @@ export class MarketRuntime {
       universe: classifyDr1UsVolatilityUniverse(canonicalSymbol, isIndex),
       spot: envelope.snapshot.metrics.spot ?? Number.NaN,
       bars5m: v22Bars5m,
-      dailyBars: cachedV22Bars.every(source => source.length === 0) ? closedDailyUs : [],
+      dailyBars: v22Daily,
       calendar: v22Calendar,
     };
-    const v22History = this.usV22OratsHistoryCache.get(canonicalSymbol);
     const v22PromotedVolatility = this.evaluateUsV22PromotedVolatility(v22Input, v22History);
 
     const response: TerminalSnapshotResponse = {

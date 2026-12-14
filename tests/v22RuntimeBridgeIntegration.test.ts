@@ -594,6 +594,121 @@ describe('v2-2 ORATS history', () => {
 });
 
 describe('v2-2 snapshot HTTP, offline', () => {
+  it('hydrates DR-1 and both v2-2 horizons on ticker entry without a chart or options chain warmup', async () => {
+    const asOfUtc = fixture.postCalibration.asOfUtc;
+    const nowMsFn = () => asOfUtc * 1_000;
+    const { daily, intraday, sessions } = httpBars(asOfUtc, 107);
+    const history = mockOratsHistory(sessions, nowMsFn);
+    const market = mockDeepMarket(daily, intraday, nowMsFn);
+    const runtime = new MarketRuntime({
+      apiKey: '', massiveEnv: { MASSIVE_KEY_2: 'offline-stock-key' }, fmpConfig: resolveFmpConfig({}),
+      fetchFn: market.fetchFn, nowMsFn, enableWs: false, oratsClient: history.client,
+    });
+    await runtime.getSnapshot('QQQ', { prefetch: false });
+    expect(history.calls).toHaveLength(0);
+    await runtime.getUsVolSurface('QQQ');
+    const detail = await runtime.getSnapshot('QQQ', { prefetch: false });
+    expect(detail.dr1VolatilityContext?.vrpDual.impliedVolAnn).toBeCloseTo(0.32, 9);
+    expect(detail.v22PromotedVolatility?.status).toBe(fixture.postCalibration.knownStatus);
+    expect(detail.v22PromotedVolatility?.h2.value).toBeGreaterThan(0);
+    expect(detail.v22PromotedVolatility?.h5.value).toBeGreaterThan(0);
+    expect(history.calls).toHaveLength(5);
+  });
+
+  it.each(['complete', 'daily', 'hole', 'moving', 'error', 'empty', 'partial', 'malformed', 'missing ORATS'] as const)(
+    'bounds RTH hydration and recovers after an incomplete response (%s)', async scenario => {
+      const asOf = Date.UTC(2027, 10, 26, 18) / 1_000;
+      let clock = asOf * 1_000;
+      const complete = scenario === 'complete' || scenario === 'daily';
+      const nowMsFn = () => clock;
+      const { daily, intraday, sessions } = httpBars(asOf, 107);
+      const history = mockOratsHistory(sessions, nowMsFn);
+      if (scenario === 'missing ORATS') history.disableHistory();
+      const latest = sessions.at(-1);
+      const gap = sessions.at(-22)?.open;
+      if (!latest || !gap) throw new Error('Missing reference sessions');
+      expect(latest.close).toBe(asOf);
+      expect(latest.close - latest.open).toBe(42 * 300);
+      const requests: number[] = [];
+      const external: FetchFn = () => httpOk({ status: 'OK', results: [] });
+      const createRuntime = (withoutGap = false) => new MarketRuntime({
+        apiKey: 'offline', nowMsFn, enableWs: false, fetchFn: external, oratsClient: history.client,
+        loadBarsFn: async request => {
+          const empty = await loadBars({ ...request, fetchFn: external });
+          if (request.timeframe === '1D') return { ...empty, bars: daily };
+          if (request.symbol !== 'QQQ' || request.timeframe !== '5m') return empty;
+          if (request.rthOnly !== true) {
+            // An extra extended-hours bar must not compensate for a missing RTH opening.
+            const bars = scenario === 'daily' ? intraday.filter(b => b.time >= gap)
+              : complete || withoutGap ? intraday
+                : intraday.filter(b => b.time !== (scenario === 'moving' && requests.length ? gap + 300 : gap));
+            return { ...empty, bars: [...bars, bar([latest.close, 200, 201])] };
+          }
+          requests.push(request.visibleBars);
+          if (requests.length === 1 && scenario === 'error') {
+            return { ...empty, report: { ...empty.report, stoppedReason: 'providerError' as const,
+              providerError: { code: 503, message: 'offline' } } };
+          }
+          if (requests.length === 1 && scenario === 'empty') return empty;
+          if (requests.length === 1 && scenario === 'moving') {
+            return { ...empty, bars: intraday.filter(b => b.time !== gap + 300) };
+          }
+          if (requests.length === 1 && scenario === 'partial') return { ...empty, bars: intraday.slice(-300) };
+          if (requests.length === 1 && scenario === 'malformed') {
+            return { ...empty, bars: intraday, report: { ...empty.report, malformedResponse: true } };
+          }
+          // The prefix must fill the gap without overwriting a fresher closing price.
+          return { ...empty, bars: intraday.map(b => b.time === latest.close - 300 ? { ...b, close: 1 } : b) };
+        },
+      });
+      const runtime = createRuntime();
+      const cold = await runtime.getSnapshot('QQQ', { prefetch: false });
+      expect(requests).toEqual([]);
+      expect(history.calls).toHaveLength(0);
+      await runtime.getUsVolSurface('QQQ');
+      const count = history.calls.length;
+      const read = async () => (await runtime.getSnapshot('QQQ', { prefetch: false })).v22PromotedVolatility;
+      const first = await read();
+      if (scenario === 'missing ORATS') {
+        expect(requests).toEqual([]);
+        expect(first?.h2.value).toBeNull();
+        expect(first?.h5.value).toBeNull();
+        return;
+      }
+      const retry = ['error', 'empty', 'partial', 'malformed'].includes(scenario);
+      if (retry) {
+        expect(first).toMatchObject({ status: 'INSUFFICIENT_HISTORY', h2: { value: null }, h5: { value: null } });
+      } else {
+        expect(first?.status).toBe('VALID');
+      }
+      expect(requests).toEqual(complete ? [] : [5_000]);
+      clock += 16_000;
+      const recovered = await read();
+      expect(recovered?.status).toBe('VALID');
+      if (complete) expect(cold.v22PromotedVolatility?.status).toBe('DEGRADED');
+      clock += 16_000;
+      const warm = await read();
+      expect(warm?.h2.value).toEqual(recovered?.h2.value);
+      expect(warm?.h5.value).toEqual(recovered?.h5.value);
+      const expectedLoads = complete ? 0 : retry || scenario === 'moving' ? 2 : 1;
+      expect(requests).toHaveLength(expectedLoads);
+      if (scenario === 'hole') {
+        const reference = createRuntime(true);
+        await reference.getUsVolSurface('QQQ');
+        const full = (await reference.getSnapshot('QQQ', { prefetch: false })).v22PromotedVolatility;
+        expect(full?.status).toBe('VALID');
+        expect(warm?.h2.value).toEqual(full?.h2.value);
+        expect(warm?.h5.value).toEqual(full?.h5.value);
+      }
+      clock += 600_000;
+      const expired = await read();
+      expect(expired?.h2.value).toBeNull();
+      expect(expired?.h5.value).toBeNull();
+      expect(requests).toHaveLength(expectedLoads);
+      if (scenario !== 'hole') expect(history.calls).toHaveLength(count);
+    },
+  );
+
   it('excludes the FMP-native chart cache from the Massive snapshot history', async () => {
     const asOfUtc = V22_PRODUCTION_2026_11_24[2].calibratedThroughUtcSec;
     const nowMsFn = () => asOfUtc * 1_000;
