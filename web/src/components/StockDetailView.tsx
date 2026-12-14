@@ -393,20 +393,33 @@ function toWeeklyResampleBars(bars: readonly MinimalOhlcvBar[]): {
   }));
 }
 
-/** Pieza 50.4: etiqueta de la ventana efectiva del Volume Profile (`1Y · 252R` por defecto). */
-function resolveVpWindowTag(windowBars: number | null): string {
-  return windowBars !== null && windowBars > 0
-    ? windowBars >= 252
-      ? `1Y · ${String(windowBars)}R`
-      : `${String(windowBars)}R`
-    : '1Y · 252R';
+type VpDisplayLevels = Pick<ChartKeyLevels, 'volumeProfileWindowBars' | 'vpCoverageStatus' | 'vpMethodology'>;
+
+export function resolveVpWindowTag(
+  keyLevels: VpDisplayLevels,
+  horizon: VolumeProfileHorizon,
+  coverage = keyLevels.vpCoverageStatus,
+): string {
+  const bars = keyLevels.volumeProfileWindowBars;
+  if (coverage === 'UNAVAILABLE' || !coverage) {
+    return `${horizon} · n/d`;
+  }
+  const windowLabel = horizon === '252R' && bars != null && bars > 0
+    ? `${bars >= 252 ? '1Y · ' : ''}${String(bars)}R`
+    : horizon;
+  return coverage === 'PARTIAL' ? `${windowLabel} · parcial` : windowLabel;
 }
 
-/** Pieza 50.4: tooltip determinista de la ventana del Volume Profile (252 ruedas). */
-function resolveVpWindowTooltip(windowBars: number | null): string {
-  return windowBars !== null && windowBars > 0
-    ? `Volume Profile (POC / VAH / VAL) sobre las últimas ${String(windowBars)} ruedas diarias cerradas (${resolveVpWindowTag(windowBars)})`
-    : 'Volume Profile (POC / VAH / VAL) sobre el último año operativo (1Y · 252R)';
+export function resolveVpWindowTooltip(keyLevels: VpDisplayLevels, horizon: VolumeProfileHorizon, rthOnly: boolean) {
+  const methodology = keyLevels.vpMethodology === 'OHLCV_TRIANGULAR_VW_HYBRID'
+    ? 'VP (OHLCV híbrido)'
+    : keyLevels.vpMethodology === 'OHLCV_UNIFORM_BIN' ? 'VP (OHLCV uniforme)' : 'VP (n/d)';
+  const tag = resolveVpWindowTag(keyLevels, horizon);
+  const session = horizon === '252R' ? 'barras diarias 1D cerradas' : rthOnly ? 'RTH' : 'RTH+ETH';
+  const bars = keyLevels.volumeProfileWindowBars;
+  const count = horizon !== '252R' && bars != null && bars > 0 && keyLevels.vpCoverageStatus !== 'UNAVAILABLE'
+    ? ` · ${String(bars)} ${bars === 1 ? 'rueda' : 'ruedas'}` : '';
+  return { methodology, tag, tooltip: `${methodology} · ${tag} · ${session}${count}` };
 }
 
 const AVWAP_DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
@@ -1578,17 +1591,8 @@ export const StockDetailView: React.FC<{
 
   // Pieza 50.4: etiqueta determinista de la ventana del Volume Profile (ancho reservado,
   // sin CLS). Si el backend no informa la ventana, explicita el contrato 1Y · 252R.
-  const vpWindowBars = keyLevels.volumeProfileWindowBars ?? null;
-  const vpWindowTag =
-    vpHorizon === '252R'
-      ? resolveVpWindowTag(vpWindowBars)
-      : keyLevels.vpCoverageStatus === 'UNAVAILABLE'
-        ? `${vpHorizon} · n/d`
-        : vpHorizon;
-  const vpTooltip =
-    vpHorizon === '252R'
-      ? `${resolveVpWindowTooltip(vpWindowBars)} · VP (OHLCV uniforme)`
-      : `VP (OHLCV híbrido) · horizonte ${vpHorizon} (${keyLevels.vpCoverageStatus === 'UNAVAILABLE' ? 'sin cobertura intradiaria suficiente' : `${String(vpWindowBars ?? 0)} ruedas`})`;
+  const { methodology: vpMethodLabel, tag: vpWindowTag, tooltip: vpTooltip } =
+    resolveVpWindowTooltip(keyLevels, vpHorizon, vpRthOnly);
 
   // Pieza 50.4: fecha visible del ancla AVWAP (`DD/MM/YY` en 1D/1W; `DD/MM HH:mm` intradiario).
   const avwapAnchorIncludeTime =
@@ -2446,7 +2450,7 @@ export const StockDetailView: React.FC<{
                       Volumen, AVWAP y Sesión
                     </span>
                     <span className="font-mono-num tabular-nums text-[10px] text-[#7C8398]">
-                      VP (OHLCV uniforme)
+                      {vpMethodLabel}
                     </span>
                   </div>
 
@@ -2634,11 +2638,12 @@ export const StockDetailView: React.FC<{
                     <ToolbarChip
                       active={overlays.nakedPocs}
                       label="nPOC"
-                      title="Tres POC de sesión sin mitigar más recientes"
+                      title="Referencia descriptiva: hasta 3 POC de sesión 5m RTH sin mitigar (sin señal operativa)"
                       onClick={() => handleToggleOverlay('nakedPocs')}
                     />
                     {!isArMarket && (
                       <select aria-label="Sesión de Volume Profile" disabled={vpHorizon === '252R'}
+                        title={vpHorizon === '252R' ? '252R se calcula sobre barras diarias 1D. La selección de sesión está deshabilitada.' : 'Sesión intradiaria del Volume Profile'}
                         value={vpRthOnly ? 'RTH' : 'ETH'} onChange={e => setVpRthOnly(e.target.value === 'RTH')}
                         className="h-6 rounded border border-[var(--qot-line)] bg-[#11111A] px-1.5 text-[11px] text-[#CBD0E4] disabled:opacity-50">
                         <option value="RTH">RTH</option>
@@ -2723,7 +2728,7 @@ export const StockDetailView: React.FC<{
                       <ToolbarChip
                         active={intradayTriggersEnabled}
                         label="Sweeps/FVG"
-                        title="Gatillos causales OHLCV sobre velas cerradas (Liquidity Sweeps + FVG/IFVG)"
+                        title="Marcadores estructurales causales OHLCV sobre velas cerradas (Sweeps + FVG/IFVG · referencia descriptiva)"
                         className="h-6 font-mono-num tabular-nums"
                         onClick={() => setIntradayTriggersEnabled((v) => !v)}
                       />
@@ -4192,10 +4197,7 @@ const PanoramicPriceChart: React.FC<{
       const activeHvn = useOverride ? override.hvnZones : (keyLevels.hvnZones ?? []);
       const activeLvn = useOverride ? override.lvnZones : (keyLevels.lvnZones ?? []);
       const activeTick = useOverride ? override.tickSize : (keyLevels.vpTickSize ?? null);
-      const vpTag =
-        vpHorizon === '252R'
-          ? resolveVpWindowTag(keyLevels.volumeProfileWindowBars ?? null)
-          : (useOverride ? vpHorizon : (keyLevels.vpCoverageStatus === 'UNAVAILABLE' ? `${vpHorizon} · n/d` : vpHorizon));
+      const vpTag = resolveVpWindowTag(keyLevels, vpHorizon, useOverride ? override.coverageStatus : keyLevels.vpCoverageStatus);
       updateSlot('poc', slots.poc, hasBars && overlays.volumeProfile, activePoc, `POC ${prefix}${fmtNum(activePoc, 2)} (${vpTag})`, highlightedLevel === 'POC');
       updateSlot('vah', slots.vah, hasBars && overlays.volumeProfile, activeVah, 'VAH', highlightedLevel === 'VAH');
       updateSlot('val', slots.val, hasBars && overlays.volumeProfile, activeVal, 'VAL', highlightedLevel === 'VAL');
@@ -4314,7 +4316,7 @@ const PanoramicPriceChart: React.FC<{
     };
   }, [market, providerSymbol, vpHorizon, vpLiveSeed]);
 
-  // S2-3: gatillos opcionales OHLCV (Sweeps + FVG/IFVG) en velas cerradas solo para 1m/5m (OFF por defecto; cero en ticks).
+  // S2-3: marcadores estructurales opcionales OHLCV (Sweeps + FVG/IFVG) en velas cerradas solo para 1m/5m (OFF por defecto; cero en ticks).
   useEffect(() => {
     const tfSupported = timeframe === '1m' || timeframe === '5m';
     if (!intradayTriggersEnabled || !tfSupported || !bundle.barsAvailable || bundle.bars.length === 0) {

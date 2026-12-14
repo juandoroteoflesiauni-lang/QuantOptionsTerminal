@@ -51,7 +51,7 @@ observe('bias', readings(loading=True), '—', 'Cargando')
 avwap = dict(available=True, gammaBadge=dict(kind='SHORT_GAMMA_BOUNCE_HAZARD'),
              dominantConfluence='BREAKOUT', bounceScore=12, breakoutScore=36)
 observe('institutional', readings(institutional=avwap), 'Gamma negativa', 'Disponible',
-        contains='Gamma negativa · Riesgo de amplificación · Puntuación de ruptura 36')
+        contains='Gamma negativa teórica · Índice espacial ruptura/rebote (no calibrado) · Puntuación de ruptura 36 · Puntuación de rebote 12')
 observe('institutional', readings(market='AR', institutional=avwap), '—', 'Sin datos suficientes')
 book = dict(bids=[{}, {}], asks=[{}], asOfUtcSec=at, source='BYMA')
 observe('institutional', readings(market='AR', book=book), 'Libro BYMA', 'Disponible', contains='Compras en 2 niveles')

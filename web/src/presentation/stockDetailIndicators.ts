@@ -66,7 +66,7 @@ function bias({ dr7, loading, asOf }: StockIndicatorInput): StockIndicator {
     status: !valid ? pending(loading) : stale || partial ? 'Parcial' : 'Disponible',
     tone: !valid ? 'muted' : partial || stale ? 'alert' : direction > 0 ? 'up' : direction < 0 ? 'down' : 'plain',
     detail: valid ? value + ' · Intensidad ' + intensity + ' · ' + String(v.observedFamiliesCount) + ' de ' + String(v.applicableFamiliesCount) +
-      ' familias. Señales alcistas ' + String(v.bullishFamiliesCount) + ', bajistas ' + String(v.bearishFamiliesCount) + '.'
+      ' familias. Familias con lectura positiva ' + String(v.bullishFamiliesCount) + ', negativa ' + String(v.bearishFamiliesCount) + '.'
       : 'Faltan observaciones válidas o el motor se abstuvo de emitir una lectura.',
     source: 'Confluencia de familias · DR-7', updated: time(dr7 ? dr7.emitUtcSec : asOf), unit: 'Intensidad de 0 a 100',
     limitation: (stale ? 'La fuente de liquidez está vencida. ' : '') + 'La intensidad mide fuerza media. No expresa una probabilidad.',
@@ -97,7 +97,7 @@ function context(input: StockIndicatorInput): StockIndicator {
   return { ...base, value, status: !vm.available ? pending(loading) : value === '—' ? 'Parcial' : 'Disponible',
     tone: hazard ? 'risk' : positive ? 'positive' : negative ? 'negative' : 'muted',
     source: 'VWAP anclado y exposición gamma', updated: time(asOf), unit: 'Puntos de 0 a 100',
-    detail: vm.available ? [hazard ? 'Gamma negativa · Riesgo de amplificación' : value, ...scores].join(' · ')
+    detail: vm.available ? [negative ? 'Gamma negativa teórica' : value, 'Índice espacial ruptura/rebote (no calibrado)', ...scores].join(' · ')
       : 'Falta el contexto institucional de este instrumento.',
     limitation: 'Las puntuaciones comparan la confluencia de niveles. No son probabilidades de movimiento.' };
 }
