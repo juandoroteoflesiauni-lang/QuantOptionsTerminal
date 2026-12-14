@@ -191,9 +191,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     contractMultiplier,
   ]);
 
-  // Pieza 50: matriz 7×7 Spot × ΔIV + atribución de Taylor. `selectedCell` se pasa
-  // dentro del input para que la función resuelva spotGrid[col] / ivShiftGridPts[row]
-  // sin dependencia circular con este mismo useMemo.
+  // Each cell carries its own breakdown. Moving between cells never reprices the grid.
   const heatmapData = useMemo(
     () =>
       buildWhatIfHeatmapAndAttribution({
@@ -208,7 +206,6 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
         targetIvShiftPts: ivShiftPts,
         contracts,
         contractMultiplier,
-        selectedCell: viewMode === 'heatmap' ? selectedCell : null,
       }),
     [
       spot,
@@ -221,7 +218,6 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
       ivShiftPts,
       contracts,
       contractMultiplier,
-      selectedCell, viewMode,
     ],
   );
 
@@ -366,8 +362,11 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     setHoveredCell(null);
   };
 
-  // Atribución de Griegas (Taylor 2.º orden) del punto objetivo.
-  const attribution = heatmapData.attribution;
+  const focus = viewMode === 'heatmap' ? hoveredCell ?? selectedCell : null;
+  const focusCellInfo = focus ? heatmapData.cells[focus.row]?.[focus.col] : undefined;
+  const preview = viewMode === 'heatmap' && hoveredCell !== null &&
+    (hoveredCell.row !== selectedCell?.row || hoveredCell.col !== selectedCell?.col);
+  const attribution = focusCellInfo?.attribution ?? heatmapData.attribution;
   const attributionComponents: readonly {
     readonly key: string;
     readonly value: number;
@@ -377,7 +376,10 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     { key: 'Gamma', value: attribution.gammaPnl, swatch: 'bg-emerald-400' },
     { key: 'Theta', value: attribution.thetaPnl, swatch: 'bg-amber-400' },
     { key: 'Vega', value: attribution.vegaPnl, swatch: 'bg-cyan-300' },
-    { key: 'Residuo', value: attribution.residualPnl, swatch: 'bg-fuchsia-400' },
+    { key: 'Vanna', value: attribution.vannaPnl, swatch: 'bg-violet-400' },
+    { key: 'Vomma', value: attribution.vommaPnl, swatch: 'bg-orange-400' },
+    { key: 'Charm', value: attribution.charmPnl, swatch: 'bg-teal-400' },
+    { key: 'Residuo', value: attribution.extendedResidualPnl, swatch: 'bg-fuchsia-400' },
   ];
   const attributionDenominator = attributionComponents.reduce(
     (acc, component) => acc + Math.abs(component.value),
@@ -387,13 +389,6 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     Math.abs(heatmapData.minPnlUsd),
     Math.abs(heatmapData.maxPnlUsd),
   );
-  const selectedCellInfo =
-    selectedCell !== null
-      ? (heatmapData.cells[selectedCell.row]?.[selectedCell.col] ?? null)
-      : null;
-  const hoveredCellInfo =
-    hoveredCell !== null ? (heatmapData.cells[hoveredCell.row]?.[hoveredCell.col] ?? null) : null;
-  const focusCellInfo = hoveredCellInfo ?? selectedCellInfo;
 
   return (
     <div className="space-y-3 rounded-lg border border-slate-800/90 bg-[#090D14] p-3">
@@ -433,7 +428,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
               <button
                 key={mode}
                 type="button"
-                onClick={() => setViewMode(mode)}
+                onClick={() => { setHoveredSpot(null); setHoveredCell(null); setViewMode(mode); }}
                 className={`rounded px-2 py-0.5 font-mono transition ${
                   viewMode === mode
                     ? 'border border-cyan-500/60 bg-cyan-500/20 text-cyan-200'
@@ -612,7 +607,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
                 {heatmapData.attribution.elapsedDays.toFixed(2)}d
               </span>
               <span className="text-slate-500">
-                Clic en una celda para fijar el punto de atribución · clic de nuevo para soltar
+                Clic para fijar o soltar · Pasá el cursor para previsualizar otra celda
               </span>
             </div>
             <div
@@ -653,7 +648,8 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
                         data-col={cell.colIndex}
                         style={heatmapCellStyle(cell.pnlUsd, heatmapMaxAbs)}
                         className={`flex min-h-9 cursor-pointer select-none flex-col items-center justify-center px-1 py-1 ${
-                          isSelected ? 'outline outline-2 -outline-offset-2 outline-cyan-300' : ''
+                          isSelected ? 'outline outline-2 -outline-offset-2 outline-cyan-300'
+                            : preview && focusCellInfo === cell ? 'outline outline-2 -outline-offset-2 outline-amber-300' : ''
                         }`}
                       >
                         <span
@@ -951,14 +947,16 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
         </div>
       )}
 
-      {/* Pieza 50: Atribución de Griegas (Taylor 2.º orden) — visible en curvas y matriz */}
+      {/* El desglose sigue el escenario activo en ambas vistas. */}
       <div className="rounded border border-slate-800/80 bg-[#0D131D] px-3 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
           <span className="font-semibold text-slate-300">
-            Atribución de Griegas (Taylor 2.º orden)
+            P&amp;L Explain · Cambio desde T+0
+            {preview ? <span className="text-amber-300"> · Vista previa</span>
+              : focusCellInfo && <span className="text-cyan-300"> · Celda fijada</span>}
           </span>
           <span className="font-mono text-slate-400 tabular-nums">
-            Objetivo: Spot {fmtStrike(attribution.targetSpot)} · ΔIV{' '}
+            Spot {fmtStrike(attribution.referenceSpot)} → {fmtStrike(attribution.targetSpot)} · ΔIV{' '}
             {fmtGreek(attribution.deltaIvPts, 1, 'p')} · T+{Number.isFinite(attribution.elapsedDays) ? attribution.elapsedDays.toFixed(2) : '—'}d
           </span>
         </div>
@@ -975,7 +973,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
             ) : null,
           )}
         </div>
-        <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums sm:grid-cols-5">
+        <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums sm:grid-cols-4">
           {attributionComponents.map((component) => (
             <div
               key={component.key}
@@ -993,16 +991,20 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
         </div>
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 tabular-nums">
           <span>
-            Total {modelLabel}:{' '}
+            Griegas {fmtSignedMoney(attribution.explainedPnl, currencyPrefix)} · Total {modelLabel}:{' '}
             <span className={pnlToneClass(attribution.totalBsmPnl)}>
               {fmtSignedMoney(attribution.totalBsmPnl, currencyPrefix)}
             </span>{' '}
-            · P&amp;L posición:{' '}
+            · P&amp;L inicial {fmtSignedMoney(attribution.basePositionPnl, currencyPrefix)} · P&amp;L posición:{' '}
             <span className={pnlToneClass(attribution.totalPositionPnl)}>
               {fmtSignedMoney(attribution.totalPositionPnl, currencyPrefix)}
             </span>
           </span>
-          <span className="text-slate-500">Residuo ≈ Vanna/Volga/Charm y orden superior</span>
+          <span className="text-slate-400">
+            {Number.isFinite(attribution.extendedResidualPnl)
+              ? 'Las griegas usan la IV inicial. El residuo incluye efectos no capturados por la expansión.'
+              : 'Desglose no disponible para este escenario (—).'}
+          </span>
         </div>
       </div>
     </div>
