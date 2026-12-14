@@ -46,6 +46,7 @@ import {
   type WelfordState,
 } from '../../core/avwap/index.js';
 import { getUsEquitySessionPhase, sessionKey } from '../../core/sessions.js';
+import { sanitizeSummaryField } from '../../core/volatility/v22PromotedEngine.js';
 import { getWelfordOutput, updateWelford } from '../../core/welford.js';
 import type { TradierStreamTick } from '../tradierAdapter.js';
 import type { UsHistoricalService } from '../usHistoricalService.js';
@@ -1357,6 +1358,15 @@ export class InstitutionalAvwapRuntime {
     return this.catalystProvider?.peekCachedSpyIv30dDec() ?? null;
   }
 
+  /** Una fila de summaries tiene prioridad incluso si contiene un centinela. */
+  public getCachedSummaryContango(rawSymbol: string, contextValue: number | null = null): number | null {
+    const summary = this.states.get(rawSymbol.trim().toUpperCase())?.catalystBundle?.summary;
+    const raw = summary === undefined || summary === null ? contextValue : summary.contango;
+    if (raw === null) return null;
+    const value = sanitizeSummaryField(raw);
+    return Number.isFinite(value) ? value : null;
+  }
+
   public async refreshSpyIv30dDec(): Promise<number | null> {
     if (this.catalystProvider === null) {
       return null;
@@ -1673,7 +1683,7 @@ export class InstitutionalAvwapRuntime {
     const gexFields = this.resolveEffectiveGexFields(st, ctx);
     const effectiveSpyIv = ctx.spyIv30dDec ?? this.getCachedSpyIv30dDec();
     const effectiveContango = derivativesSupported
-      ? (ctx.contango ?? st.catalystBundle?.summary?.contango ?? st.catalystBundle?.cores?.contango ?? null)
+      ? this.getCachedSummaryContango(symbol, ctx.contango)
       : null;
 
     const confluence = computeConfluenceContext({
@@ -1907,7 +1917,7 @@ export class InstitutionalAvwapRuntime {
     const cleanOrIv = orIvXern !== null && Number.isFinite(orIvXern) && orIvXern > 0 ? orIvXern : null;
     const effectiveSpyIv = ctx.spyIv30dDec ?? this.getCachedSpyIv30dDec();
     const effectiveContango = derivativesSupported
-      ? (ctx.contango ?? st.catalystBundle?.summary?.contango ?? st.catalystBundle?.cores?.contango ?? null)
+      ? this.getCachedSummaryContango(symbol, ctx.contango)
       : null;
 
     const sorted = st.committedAnchors

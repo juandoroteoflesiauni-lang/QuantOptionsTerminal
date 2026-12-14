@@ -14,6 +14,7 @@
 
 import { getMarketParts, MAX_TIME_SECONDS } from '../sessions.js';
 import type { Bar } from '../types.js';
+import { usHistoricalSession, type UsSession } from '../usHistorical.js';
 import {
   assertValidUtcSeconds,
   computeEmpiricalPercentile,
@@ -30,9 +31,11 @@ export const DEFAULT_VOLUME_PROFILE_LOOKBACK_BARS = 252;
 const BIN_EPS = 1e-12;
 
 export type AmtStatus = 'OK' | 'NO_DATA';
+export type VolumeAllocationMode = 'TRIANGULAR_VW_HYBRID' | 'UNIFORM_BIN';
 export type VolumeNodeClassification = 'HVN' | 'LVN' | 'NORMAL';
 
 export interface VolumeProfileAmtOptions {
+  readonly allocationMode?: VolumeAllocationMode;
   /** Instante de evaluación sin look-ahead en segundos UTC enteros (`bar.time + barSeconds <= asOfUtcSec`). */
   readonly asOfUtcSec: number;
   /** Duración de cada barra en segundos UTC enteros (`> 0`). */
@@ -84,13 +87,15 @@ export interface VolumeProfileAmtResult {
 }
 
 export interface TrackNakedPocsOptions {
+  readonly allocationMode?: VolumeAllocationMode;
+  readonly maxActiveNakedPocs?: number;
   /** Instante de evaluación sin look-ahead en segundos UTC enteros. */
   readonly asOfUtcSec: number;
   /** Duración de cada barra en segundos UTC enteros (`> 0`). */
   readonly barSeconds: number;
   /** Tamaño discreto de bin de precio (`> 0`). */
   readonly tickSize: number;
-  /** Tolerancia de toque sobre `sessionPoc` (`>= 0`; por defecto `tickSize * 0.5`). */
+  /** Tolerancia de toque sobre `sessionPoc` (`>= 0`; por defecto un tick). */
   readonly touchTolerance?: number;
   /** Fracción de área de valor objetivo en `(0, 1]` (por defecto `0.70`). */
   readonly valueAreaPct?: number;
@@ -268,10 +273,40 @@ function expandValueAreaIndices(
   return { lowIdx, highIdx, coveredVolume };
 }
 
+/**
+ * Mezcla una masa uniforme y un triángulo discreto de igual masa. El pico es el
+ * bin de VW/HLC3, limitado al rango. Los ceros están un tick fuera del soporte,
+ * de modo que la suma de alturas es (n + 1) / 2 incluso con un pico en el borde.
+ */
+export function allocateBarVolume(
+  bar: Bar, tickSize: number, lowIdx: number, highIdx: number, mode: VolumeAllocationMode,
+): readonly number[] {
+  const n = highIdx - lowIdx + 1;
+  const uniform = bar.volume / n;
+  if (mode === 'UNIFORM_BIN' || n === 1) return new Array<number>(n).fill(uniform);
+  const center = bar.vw !== undefined && Number.isFinite(bar.vw) && bar.vw > 0
+    ? bar.vw : (bar.high + bar.low + bar.close) / 3;
+  const peak = Math.min(n - 1, Math.max(0, priceToBinIndex(center, tickSize) - lowIdx));
+  return Array.from({ length: n }, (_, k) => {
+    const height = k <= peak ? (k + 1) / (peak + 1) : (n - k) / (n - peak);
+    return 0.5 * uniform + bar.volume * (height / (n + 1));
+  });
+}
+
+/** Corrige solo el redondeo de la suma de izquierda a derecha, sin tocar los bins de entrada. */
+export function conserveHybridVolume(bins: readonly number[], total: number): number[] {
+  if (bins.length === 0 || bins.some(v => !Number.isFinite(v) || v < 0)) return bins.slice();
+  const corrected = bins.slice(0, -1);
+  const remainder = total - corrected.reduce((sum, v) => sum + v, 0);
+  corrected.push(remainder >= 0 ? remainder : Number.NaN);
+  return corrected;
+}
+
 function buildRawHistogram(
   bars: readonly Bar[],
   tickSize: number,
   valueAreaPct: number,
+  allocationMode: VolumeAllocationMode = 'UNIFORM_BIN',
 ): RawHistogram | null {
   let minPrice = Number.POSITIVE_INFINITY;
   let maxPrice = Number.NEGATIVE_INFINITY;
@@ -308,7 +343,7 @@ function buildRawHistogram(
   }
 
   const binCount = maxBinIndex - minBinIndex + 1;
-  const binVolumes = new Array<number>(binCount).fill(0);
+  const accumulated = new Array<number>(binCount).fill(0);
   let totalVolume = 0;
 
   for (const bar of bars) {
@@ -320,12 +355,10 @@ function buildRawHistogram(
         ? priceToBinIndex(bar.close, tickSize)
         : priceToBinIndex(bar.low, tickSize);
     const highIdx = bar.high === bar.low ? lowIdx : priceToBinIndex(bar.high, tickSize);
-    const coveredBins = highIdx - lowIdx + 1;
-    const volumePerBin = bar.volume / coveredBins;
-    for (let idx = lowIdx; idx <= highIdx; idx += 1) {
-      const arrayIdx = idx - minBinIndex;
-      binVolumes[arrayIdx] = (binVolumes[arrayIdx] ?? 0) + volumePerBin;
-    }
+    allocateBarVolume(bar, tickSize, lowIdx, highIdx, allocationMode).forEach((volume, offset) => {
+      const idx = lowIdx - minBinIndex + offset;
+      accumulated[idx] = (accumulated[idx] ?? 0) + volume;
+    });
     totalVolume += bar.volume;
   }
 
@@ -333,6 +366,8 @@ function buildRawHistogram(
     return null;
   }
 
+  const binVolumes = allocationMode === 'TRIANGULAR_VW_HYBRID'
+    ? conserveHybridVolume(accumulated, totalVolume) : accumulated;
   const activeBinVolumes: number[] = [];
   for (const vol of binVolumes) {
     if (vol > 0) {
@@ -467,7 +502,7 @@ export function computeVolumeProfileAmt(
     );
   }
 
-  const histogram = buildRawHistogram(windowedClosed, tickSize, valueAreaPct);
+  const histogram = buildRawHistogram(windowedClosed, tickSize, valueAreaPct, options.allocationMode);
   if (histogram === null) {
     return emptyVolumeProfileResult(
       options.asOfUtcSec,
@@ -595,21 +630,18 @@ export function trackNakedPocs(
   }
   validateOhlcvBars(bars, 'bars');
 
-  const { closed, excludedFutureCount } = filterClosedBars(
-    bars,
-    options.barSeconds,
-    options.asOfUtcSec,
-  );
-
+  const { closed, excludedFutureCount } = filterClosedBars(bars, options.barSeconds, options.asOfUtcSec);
   const tickSize = options.tickSize;
-  const touchTolerance =
-    options.touchTolerance === undefined ? tickSize * 0.5 : options.touchTolerance;
+  const maxActive = options.maxActiveNakedPocs ?? 8;
+  const touchTolerance = options.touchTolerance === undefined ? tickSize : options.touchTolerance;
   const valueAreaPct =
     options.valueAreaPct === undefined ? DEFAULT_VALUE_AREA_PCT : options.valueAreaPct;
 
   if (
     !Number.isFinite(tickSize) ||
     tickSize <= 0 ||
+    options.barSeconds >= 86_400 ||
+    !Number.isSafeInteger(maxActive) || maxActive < 1 ||
     !Number.isFinite(touchTolerance) ||
     touchTolerance < 0 ||
     !Number.isFinite(valueAreaPct) ||
@@ -635,8 +667,17 @@ export function trackNakedPocs(
   const orderedSessionDates: string[] = [];
   const barsBySession = new Map<string, Bar[]>();
 
+  let session: UsSession | null = null;
+  let lastDate = '';
   for (const bar of closed) {
-    const sessionDate = getMarketParts(bar.time, 'EQUITY').dateKey;
+    const { dateKey: sessionDate, year } = getMarketParts(bar.time, 'EQUITY');
+    if (year < 2020 || year > 2028 || !isUsableBar(bar)) continue;
+    if (lastDate !== sessionDate) {
+      session = usHistoricalSession(bar.time);
+      lastDate = sessionDate;
+    }
+    if (session === null || bar.time < session.open || bar.time + options.barSeconds > session.close ||
+        (bar.time - session.open) % options.barSeconds !== 0) continue;
     barsWithSession.push({ bar, sessionDate });
     const existing = barsBySession.get(sessionDate);
     if (existing === undefined) {
@@ -648,34 +689,21 @@ export function trackNakedPocs(
   }
 
   const completedPriorDates = orderedSessionDates.filter((d) => d < asOfSessionDate);
-  if (completedPriorDates.length === 0) {
-    return {
-      status: 'NO_DATA',
-      asOfUtcSec: options.asOfUtcSec,
-      barSeconds: options.barSeconds,
-      tickSize,
-      touchTolerance,
-      closedBarCount: closed.length,
-      excludedFutureCount,
-      sessions: [],
-      activeNakedPocs: [],
-    };
-  }
-
   const sessions: NakedPocRecord[] = [];
   const activeNakedPocs: NakedPocRecord[] = [];
 
   for (const sessionDate of completedPriorDates) {
     const sessionBars = barsBySession.get(sessionDate);
-    if (sessionBars === undefined) {
+    if (sessionBars === undefined || sessionBars.length < 2) {
       continue;
     }
-    const histogram = buildRawHistogram(sessionBars, tickSize, valueAreaPct);
+    const histogram = buildRawHistogram(sessionBars, tickSize, valueAreaPct, options.allocationMode);
     if (histogram === null) {
       continue;
     }
 
     const pocPrice = histogram.poc;
+    const rounding = 4 * Number.EPSILON * Math.max(1, Math.abs(pocPrice), touchTolerance);
     let testedAtTime: number | null = null;
     let testedSessionDate: string | null = null;
 
@@ -683,12 +711,9 @@ export function trackNakedPocs(
       if (entry.sessionDate <= sessionDate) {
         continue;
       }
-      if (!Number.isFinite(entry.bar.low) || !Number.isFinite(entry.bar.high)) {
-        continue;
-      }
       if (
-        entry.bar.low <= pocPrice + touchTolerance &&
-        entry.bar.high >= pocPrice - touchTolerance
+        entry.bar.low <= pocPrice + touchTolerance + rounding &&
+        entry.bar.high >= pocPrice - touchTolerance - rounding
       ) {
         testedAtTime = entry.bar.time;
         testedSessionDate = entry.sessionDate;
@@ -715,29 +740,15 @@ export function trackNakedPocs(
     }
   }
 
-  if (sessions.length === 0) {
-    return {
-      status: 'NO_DATA',
-      asOfUtcSec: options.asOfUtcSec,
-      barSeconds: options.barSeconds,
-      tickSize,
-      touchTolerance,
-      closedBarCount: closed.length,
-      excludedFutureCount,
-      sessions: [],
-      activeNakedPocs: [],
-    };
-  }
-
   return {
-    status: 'OK',
+    status: sessions.length === 0 ? 'NO_DATA' : 'OK',
     asOfUtcSec: options.asOfUtcSec,
     barSeconds: options.barSeconds,
     tickSize,
     touchTolerance,
-    closedBarCount: closed.length,
+    closedBarCount: barsWithSession.length,
     excludedFutureCount,
     sessions,
-    activeNakedPocs,
+    activeNakedPocs: activeNakedPocs.slice(-maxActive),
   };
 }
