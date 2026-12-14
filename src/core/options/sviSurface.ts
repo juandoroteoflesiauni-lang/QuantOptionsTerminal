@@ -10,52 +10,91 @@ export interface SviExpiry {
   readonly nodes: readonly OptionSliceIvNode[];
 }
 
-type Poly = readonly number[]; // ascending powers
-function plus(a: Poly, b: Poly, factor = 1): number[] {
+type Poly = readonly bigint[];
+type Scaled = { readonly a: bigint; readonly b: bigint; readonly m: bigint;
+  readonly rho: bigint; readonly sigma: bigint };
+
+// A finite binary64 is an integer times a power of two. Align all parameters to
+// one denominator q, so even a subnormal input survives polynomial products.
+function scale(slices: readonly SviParams[]) {
+  const view = new DataView(new ArrayBuffer(8));
+  const parts = slices.map(s => [s.a, s.b, s.m, s.rho, s.sigma].map(value => {
+    view.setFloat64(0, value);
+    const bits = view.getBigUint64(0);
+    const exponent = Number((bits >> 52n) & 2047n);
+    const fraction = bits & ((1n << 52n) - 1n);
+    const significand = exponent === 0 ? fraction : fraction + (1n << 52n);
+    return { mantissa: value < 0 ? -significand : significand,
+      power: value === 0 ? 0 : Math.max(1, exponent) - 1075 };
+  }));
+  const shift = -Math.min(0, ...parts.flat().map(v => v.power));
+  const q = 1n << BigInt(shift);
+  const scaled = parts.map(row => {
+    const [a, b, m, rho, sigma] = row.map(v => v.mantissa << BigInt(v.power + shift));
+    if (a === undefined || b === undefined || m === undefined || rho === undefined || sigma === undefined)
+      throw new Error('Incomplete SVI coordinates');
+    return { a, b, m, rho, sigma };
+  });
+  return { scaled, q };
+}
+
+function inDomain({ a, b, m, rho, sigma }: SviParams): boolean {
+  return [a,b,m,rho,sigma].every(Number.isFinite) && sigma > 0 && b >= 0 && Math.abs(rho) < 1;
+}
+
+function admissible({ a, b, rho, sigma }: Scaled, q: bigint): boolean {
+  // Strict wing slope and positive minimum total variance. Only square when a <= 0.
+  const q2 = q*q;
+  return b*(q + (rho < 0n ? -rho : rho)) < 2n*q2 &&
+    (a > 0n || b*b*sigma*sigma*(q2-rho*rho) > a*a*q2*q2);
+}
+
+function plus(a: Poly, b: Poly, factor = 1n): bigint[] {
   return Array.from({ length: Math.max(a.length, b.length) },
-    (_, i) => (a[i] ?? 0) + factor * (b[i] ?? 0));
+    (_, i) => (a[i] ?? 0n) + factor * (b[i] ?? 0n));
 }
 
 function product(...terms: Poly[]): Poly {
   return terms.reduce((a, b) => {
-    const c = Array<number>(a.length + b.length - 1).fill(0);
+    const c = Array<bigint>(a.length + b.length - 1).fill(0n);
     a.forEach((u, i) => {
-      b.forEach((v, j) => { c[i+j] = (c[i+j] ?? NaN) + u*v; });
+      b.forEach((v, j) => { c[i+j] = (c[i+j] ?? 0n) + u*v; });
     });
     return c;
   });
 }
 
-// x = exp(asinh((k-m)/sigma)) spans (0,+inf). K = 2x k, W = 2x w.
-// Under x=t/(1-t), multiplying by (1-t)^n gives a Bernstein polynomial.
-function coordinates({ a, b, m, rho, sigma }: SviParams) {
+// x = exp(asinh((k-m)/sigma)) spans (0,+inf). K/q = 2x k, W/q³ = 2x w.
+function coordinates({ a, b, m, rho, sigma }: Scaled, q: bigint) {
   return {
-    K: [-sigma, 2*m, sigma],
-    W: [b*sigma*(1-rho), 2*a, b*sigma*(1+rho)],
+    K: [-sigma, 2n*m, sigma],
+    W: [b*sigma*(q-rho), 2n*a*q*q, b*sigma*(q+rho)],
   };
 }
 
-function bernstein(p: Poly): number[] {
-  let choose = 1;
+// x=t/(1-t). Multiply all Bernstein coefficients by n! to avoid division.
+function bernstein(p: Poly): bigint[] {
+  let weight = 1n;
+  for (let i = 2; i < p.length; i++) weight *= BigInt(i);
   return p.map((v, i) => {
-    if (i > 0) choose *= (p.length-i)/i;
-    return v/choose;
+    if (i > 0) weight = weight*BigInt(i)/BigInt(p.length-i);
+    return v*weight;
   });
 }
 
-// Certify p>=0 OR q>=0 pointwise by convex hulls and de Casteljau.
-// Fail closed if a sign cannot be resolved, including overflow.
+// Certify p>=0 OR q>=0 pointwise. At each de Casteljau split we omit the
+// divisions by two and align each child to the common positive factor 2^n.
 function certify(polys: readonly Poly[], depth = 0): boolean {
-  if (polys.some(p => !p.every(Number.isFinite))) return false;
-  if (polys.some(p => p.every(v => v >= 0))) return true;
-  if (depth >= 48 || polys.every(p => (p[0] ?? NaN) < 0)) return false;
+  if (polys.some(p => p.every(v => v >= 0n))) return true;
+  if (depth >= 48 || polys.every(p => (p[0] ?? 0n) < 0n)) return false;
   const halves = polys.map(p => {
     let row = [...p];
     const left = [], right = [];
     while (row.length) {
-      left.push((row[0] ?? NaN));
-      right.unshift((row[row.length-1] ?? NaN));
-      row = row.slice(1).map((v, i) => (v+(row[i] ?? NaN))/2);
+      const shift = BigInt(row.length-1);
+      left.push((row[0] ?? 0n) << shift);
+      right.unshift((row[row.length-1] ?? 0n) << shift);
+      row = row.slice(1).map((v, i) => v+(row[i] ?? 0n));
     }
     return { left, right };
   });
@@ -63,29 +102,35 @@ function certify(polys: readonly Poly[], depth = 0): boolean {
 }
 
 export function sviButterflyFree(s: SviParams): boolean {
-  const { a, b, rho, sigma, m } = s;
-  if (![a,b,rho,sigma,m].every(Number.isFinite) || sigma <= 0 || b < 0 ||
-      Math.abs(rho) >= 1 || b*(1+Math.abs(rho)) >= 2 ||
-      a+b*sigma*Math.sqrt(1-rho*rho) <= 0) return false;
-  const { K, W } = coordinates(s);
-  const D = [1,0,1], P = [b*(rho-1),0,b*(rho+1)]; // w' = P/D
-  // Numerator of 16 W² D³ g(k)
-  const A = plus(product([2],W,D), product(K,P), -1);
-  const g = plus(plus(product([4],A,A,D), product(P,P,W,plus(W,[0,8]),D), -1),
-    product([0,0,0,64*b/sigma],W,W));
+  if (!inDomain(s)) return false;
+  const { scaled: [slice], q } = scale([s]);
+  if (!slice || !admissible(slice,q)) return false;
+  const { b, rho, sigma } = slice;
+  if (b === 0n) return true;
+  const { K, W } = coordinates(slice,q);
+  const D = [1n,0n,1n], P = [b*(rho-q),0n,b*(rho+q)]; // w' = P/(q² D)
+  // Clear denominators in 16 (2x w)² D³ g(k) by multiplying by sigma*q^10.
+  const A = plus(product([2n],W,D), product(K,P), -1n);
+  const q4 = q**4n;
+  const g = plus(plus(product([4n*sigma*q4],A,A,D),
+    product([sigma],P,P,W,plus(W,[0n,8n*q**3n]),D), -1n),
+    product([0n,0n,0n,64n*b*q4],W,W));
   return certify([bernstein(g)]);
 }
 
 export function sviCalendarFree(near: SviParams, far: SviParams): boolean {
-  if (near.b === far.b && near.m === far.m && near.sigma === far.sigma && near.rho === far.rho)
-    return near.a <= far.a;
-  const { K, W } = coordinates(near);
-  const { a,b,m,sigma,rho } = far;
-  const y = plus(K,[0,2*m],-1);
-  // 2x (w_far-w_near) = L + b sqrt(y²+(2x sigma)²).
-  const L = plus(plus([0,2*a],y,b*rho),W,-1);
-  const squared = plus(product([b*b],plus(product(y,y),[0,0,4*sigma*sigma])),product(L,L),-1);
-  return b >= 0 && sigma > 0 && certify([bernstein(L),bernstein(squared)]);
+  if (!inDomain(near) || !inDomain(far)) return false;
+  const { scaled: [n,f], q } = scale([near,far]);
+  if (!n || !f || !admissible(n,q) || !admissible(f,q)) return false;
+  if (n.b === f.b && n.m === f.m && n.sigma === f.sigma && n.rho === f.rho)
+    return n.a <= f.a;
+  const { K, W } = coordinates(n,q);
+  const { a,b,m,sigma,rho } = f;
+  const y = plus(K,[0n,2n*m],-1n);
+  // 2x q³ (w_far-w_near) = L + b*q sqrt(y²+(2x sigma)²).
+  const L = plus(plus([0n,2n*a*q*q],y,b*rho),W,-1n);
+  const squared = plus(product([b*b*q*q],plus(product(y,y),[0n,0n,4n*sigma*sigma])),product(L,L),-1n);
+  return certify([bernstein(L),bernstein(squared)]);
 }
 
 export function calibrateSviSurface(market: 'US' | 'BYMA', expiries: readonly SviExpiry[]) {
