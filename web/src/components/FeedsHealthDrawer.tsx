@@ -51,7 +51,7 @@ function stateStyles(state: FeedProviderState): { readonly bg: string; readonly 
   if (state === 'ARMED_OUT_OF_SESSION') {
     return { bg: 'bg-[#281E0E]', text: 'text-[#F5B544]', border: 'border-[#59411A]' };
   }
-  if (state === 'STANDBY_TRADIER_FMP_PRIMARY') {
+  if (state === 'STANDBY_TRADIER_FMP_PRIMARY' || state === 'STANDBY_MASSIVE_PRIMARY') {
     return { bg: 'bg-[#101B33]', text: 'text-[#60A5FA]', border: 'border-[#22406F]' };
   }
   if (state === 'AUTH_INVALID') {

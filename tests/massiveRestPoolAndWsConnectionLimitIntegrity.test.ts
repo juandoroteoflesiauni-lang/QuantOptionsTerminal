@@ -650,7 +650,7 @@ describe('Pieza 0A — §6 WS connection-limit circuit breaker & cluster policy'
   it('blocks /futures WS cluster at construction time and documents candidate/excluded envs', () => {
     expect(MASSIVE_WS_STOCKS_FUTURE_CANDIDATE_ENV).toBe('MASSIVE_KEY_2');
     expect(MASSIVE_WS_EXCLUDED_KEY_ENVS).toContain('MASSIVE_KEY_1');
-    expect(MASSIVE_WS_EXCLUDED_KEY_ENVS).toContain('MASSIVE_KEY_3');
+    expect(MASSIVE_WS_EXCLUDED_KEY_ENVS).not.toContain('MASSIVE_KEY_3');
 
     const harness = createMockWsHarness();
     expect(
@@ -759,20 +759,26 @@ describe('Pieza 0A — §6 WS connection-limit circuit breaker & cluster policy'
     expect(sleep2.delays).toEqual([]);
     expect(err2.some((e) => e.code === 'ws_policy_violation_1008')).toBe(true);
 
-    // /stocks cluster recovery is explicitly blocked by policy even without cooldown wait
+    // /stocks cluster recovery still blocks during active cooldown (without force), then recovers cleanly once cooldown elapses
     const harness3 = createMockWsHarness();
     const c3 = new MassiveWsClient({
       apiKey: SYNTH_KEY_2,
       cluster: 'stocks',
       autoReconnect: true,
+      nowMsFn: clock.now,
+      connectionLimitCooldownMs: DEFAULT_CONNECTION_LIMIT_COOLDOWN_MS,
       socketFactory: harness3.factory,
       sleep: createControlledSleep().sleep,
     });
     void c3.connect().catch(() => undefined);
     harness3.sockets[0]?.triggerClose(1008, 'Maximum number of connections exceeded');
     expect(() => {
-      c3.authorizeCircuitRecovery({ force: true });
-    }).toThrow(/stocks.*(?:disabled|standby|closed)/i);
+      c3.authorizeCircuitRecovery();
+    }).toThrow(/cooldown/i);
+    expect(c3.getSnapshot().circuitBreakerOpen).toBe(true);
+    clock.advance(DEFAULT_CONNECTION_LIMIT_COOLDOWN_MS + 1_000);
+    c3.authorizeCircuitRecovery();
+    expect(c3.getSnapshot().circuitBreakerOpen).toBe(false);
   });
 
   it('preserves >= 15s exponential backoff on transient 1006 close without false circuit break', async () => {
@@ -982,9 +988,9 @@ describe('Pieza 0A — MarketRuntime end-to-end integration (pools, WS standby &
 
     await runtime.startWs();
 
-    // startWs never opens /stocks or /futures WS under STANDBY_TRADIER_FMP_PRIMARY
-    expect(wsClustersOpened).toEqual([]);
-    expect(() => runtime.reconnectMassiveStocksWs()).toThrow(/MASSIVE_WS_STOCKS_STANDBY_TRADIER_FMP_PRIMARY/);
+    // startWs opens /stocks WS with dedicated key chain (never KEY_1 or futures) under MASSIVE_STOCKS_ENABLED
+    expect(wsClustersOpened).toEqual([`stocks:${SYNTH_WS_STOCKS}`]);
+    expect(wsClustersOpened).not.toContain(`stocks:${SYNTH_KEY_1}`);
 
     // Router status contains zero secret material
     const routerStatus = runtime.getMassiveKeyRouterStatus();
@@ -997,20 +1003,26 @@ describe('Pieza 0A — MarketRuntime end-to-end integration (pools, WS standby &
       SYNTH_WS_STOCKS,
       SYNTH_LEGACY_REST,
     ]);
-    expect(routerStatus.wsStocks.policyState).toBe('STANDBY_TRADIER_FMP_PRIMARY');
+    expect(routerStatus.wsStocks.policyState).toBe('MASSIVE_STOCKS_ENABLED');
+    expect(routerStatus.wsStocks.envName).toBe('MASSIVE_WS_STOCKS_KEY');
+    expect(routerStatus.wsStocks.excludedEnvs).toContain('MASSIVE_KEY_1');
     expect(routerStatus.wsFutures.policyState).toBe('CLOSED_DISABLED');
     expect(routerStatus.wsOptions.envName).toBe('MASSIVE_API_KEY');
 
     // Tradier health method remains completely functional
     expect(runtime.getTradierFeedHealth().configured).toBe(false);
 
-    // getSnapshot subscribes /options WS using exclusively SYNTH_API_KEY
+    // getSnapshot subscribes /options WS using exclusively SYNTH_API_KEY while /stocks uses dedicated key
     await runtime.getSnapshot('SPY', { forceRefresh: true, prefetch: false });
     await Promise.resolve();
     await new Promise<void>((r) => {
       setTimeout(r, 15);
     });
-    expect(wsClustersOpened).toEqual([`options:${SYNTH_API_KEY}`]);
+    expect(wsClustersOpened).toEqual([`stocks:${SYNTH_WS_STOCKS}`, `options:${SYNTH_API_KEY}`]);
+
+    // reconnectMassiveStocksWs works while active under MASSIVE_STOCKS_ENABLED
+    await expect(runtime.reconnectMassiveStocksWs()).resolves.toBe('MASSIVE_WS_STOCKS_RECONNECT_ACCEPTED');
+    await runtime.getMassiveWsReconnectPromise();
 
     // getUnusualTrades (OPTIONS_REST) uses ONLY SYNTH_API_KEY
     requestedUrls.length = 0;

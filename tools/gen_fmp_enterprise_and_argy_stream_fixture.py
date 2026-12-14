@@ -142,7 +142,7 @@ def main() -> None:
         },
         "massiveStocksMode": {
             "cases": [
-                {"env": {"MASSIVE_API_KEY": "mk"}, "expected": "MASSIVE_STOCKS_ENABLED"},
+                {"env": {"MASSIVE_API_KEY": "mk"}, "expected": "STANDBY_TRADIER_FMP_PRIMARY"},
                 {"env": {"FMP_API_KEY": "fk"}, "expected": "STANDBY_TRADIER_FMP_PRIMARY"},
                 {"env": {"FMP_KEY_QUOTES": "fq"}, "expected": "STANDBY_TRADIER_FMP_PRIMARY"},
                 {"env": {"FMP_KEY_MARKET": "fm"}, "expected": "STANDBY_TRADIER_FMP_PRIMARY"},
@@ -325,7 +325,7 @@ def main() -> None:
     }
 
     path = Path(__file__).resolve().parents[1] / "fixtures" / "fmp_enterprise_and_argy_stream_reference.json"
-    path.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(f"fixture: {path}")
 
 

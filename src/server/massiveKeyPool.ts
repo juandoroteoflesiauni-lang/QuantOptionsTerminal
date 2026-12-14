@@ -74,21 +74,33 @@ export const MASSIVE_SECRET_ENV_NAMES = [
 ] as const;
 
 /**
- * Política futura WS de stocks (documentación explícita, deshabilitada por defecto):
- * `MASSIVE_KEY_2` es la única candidata futura para `/stocks` WS bajo autorización expresa.
- * `MASSIVE_KEY_1` y `MASSIVE_KEY_3` quedan excluidas permanentemente de cualquier uso WS.
+ * Política WS de stocks (Pieza WS-MASSIVE-STOCKS-1):
+ * `MASSIVE_WS_STOCKS_KEY -> MASSIVE_KEY_2 -> MASSIVE_KEY_3` (con `MASSIVE_API_KEY`
+ * únicamente como último recurso si ninguna clave dedicada está configurada).
+ * `MASSIVE_KEY_1`, `MASSIVE_REST_KEY`, `MASSIVE_REST_KEYS` y `MASSIVE_KEY_FUTURES`
+ * quedan excluidas permanentemente de cualquier WebSocket.
  */
 export const MASSIVE_WS_STOCKS_FUTURE_CANDIDATE_ENV = 'MASSIVE_KEY_2' as const;
 export const MASSIVE_WS_EXCLUDED_KEY_ENVS = [
   'MASSIVE_KEY_1',
-  'MASSIVE_KEY_3',
   'MASSIVE_REST_KEY',
   'MASSIVE_REST_KEYS',
   'MASSIVE_KEY_FUTURES',
 ] as const;
 
-/** Cadena legacy de resolución WS stocks (`MASSIVE_WS_STOCKS_KEY` -> `MASSIVE_API_KEY`). */
-const WS_STOCKS_ENV_CHAIN = ['MASSIVE_WS_STOCKS_KEY', 'MASSIVE_API_KEY'] as const;
+const WS_STOCKS_DEDICATED_ENV_NAMES = new Set<string>([
+  'MASSIVE_WS_STOCKS_KEY',
+  'MASSIVE_KEY_2',
+  'MASSIVE_KEY_3',
+]);
+
+/** Cadena de resolución WS stocks (`MASSIVE_WS_STOCKS_KEY -> MASSIVE_KEY_2 -> MASSIVE_KEY_3 -> MASSIVE_API_KEY`). */
+const WS_STOCKS_ENV_CHAIN = [
+  'MASSIVE_WS_STOCKS_KEY',
+  'MASSIVE_KEY_2',
+  'MASSIVE_KEY_3',
+  'MASSIVE_API_KEY',
+] as const;
 
 /** Slot resuelto del pool. `key` es material secreto: nunca loguear ni serializar. */
 export interface MassiveKeySlot {
@@ -137,7 +149,7 @@ export interface MassiveKeyPoolStatus {
   readonly wsStocks: {
     readonly configured: boolean;
     readonly envName: string | null;
-    readonly policyState: 'STANDBY_TRADIER_FMP_PRIMARY';
+    readonly policyState: 'MASSIVE_STOCKS_ENABLED' | 'STANDBY_TRADIER_FMP_PRIMARY';
     readonly futureCandidateEnv: typeof MASSIVE_WS_STOCKS_FUTURE_CANDIDATE_ENV;
     readonly excludedEnvs: readonly string[];
   };
@@ -402,15 +414,39 @@ function withMassiveAuthUrl(rawUrl: string, apiKey: string): string {
  * Jamás usa heurísticas ambiguas por nombre de ticker.
  */
 export function verifyMassiveEndpointForDomain(url: string, domain: MassiveRestDomain): boolean {
-  let pathname: string;
+  let parsed: URL;
   try {
-    const parsed = new URL(url, 'https://api.massive.com');
-    pathname = parsed.pathname;
+    parsed = new URL(url, 'https://api.massive.com');
   } catch {
     return false;
   }
 
-  const normalized = pathname.toLowerCase();
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(parsed.pathname);
+  } catch {
+    return false;
+  }
+
+  const rawNormalized = parsed.pathname.toLowerCase();
+  const normalized = decodedPathname.toLowerCase();
+
+  const hasOptionContractPrefixInParam = (rawValue: string): boolean =>
+    rawValue
+      .split(',')
+      .map((part) => part.trim().toLowerCase())
+      .some((part) => part.startsWith('o:'));
+
+  const snapshotTypeParam = (parsed.searchParams.get('type') ?? '').trim().toLowerCase();
+  const snapshotTickerParams = [
+    ...parsed.searchParams.getAll('ticker'),
+    ...parsed.searchParams.getAll('ticker.any_of'),
+    ...parsed.searchParams.getAll('tickers'),
+  ];
+  const hasOptionTickerQuery = snapshotTickerParams.some(hasOptionContractPrefixInParam);
+  const isOptionQueryOnSnapshot =
+    normalized.startsWith('/v3/snapshot') &&
+    (snapshotTypeParam === 'options' || hasOptionTickerQuery);
 
   if (domain === 'FUTURES_REST') {
     return (
@@ -424,7 +460,7 @@ export function verifyMassiveEndpointForDomain(url: string, domain: MassiveRestD
   }
 
   if (domain === 'OPTIONS_REST') {
-    if (normalized.includes('/futures')) {
+    if (normalized.includes('/futures') || rawNormalized.includes('/futures')) {
       return false;
     }
     return (
@@ -433,19 +469,23 @@ export function verifyMassiveEndpointForDomain(url: string, domain: MassiveRestD
       normalized.startsWith('/options/') ||
       normalized.startsWith('/v3/trades/o:') ||
       normalized.startsWith('/v3/quotes/o:') ||
-      normalized.startsWith('/v2/aggs/ticker/o:')
+      normalized.startsWith('/v2/aggs/ticker/o:') ||
+      isOptionQueryOnSnapshot
     );
   }
 
   // STOCKS_REST
   if (
     normalized.includes('/futures') ||
+    rawNormalized.includes('/futures') ||
     normalized.startsWith('/options/') ||
     normalized.startsWith('/v3/reference/options') ||
     normalized.startsWith('/v3/snapshot/options') ||
     normalized.startsWith('/v3/trades/o:') ||
     normalized.startsWith('/v3/quotes/o:') ||
-    normalized.startsWith('/v2/aggs/ticker/o:')
+    normalized.startsWith('/v2/aggs/ticker/o:') ||
+    isOptionQueryOnSnapshot ||
+    (normalized.startsWith('/v2/snapshot/locale/us/markets/stocks') && hasOptionTickerQuery)
   ) {
     return false;
   }
@@ -492,6 +532,7 @@ export class MassiveKeyRouter {
   private readonly disabledSet: ReadonlySet<string>;
   private readonly optionsApiKey: string;
   private readonly wsStocksSlot: { readonly key: string; readonly envName: string } | null;
+  private readonly wsStocksPolicyState: 'MASSIVE_STOCKS_ENABLED' | 'STANDBY_TRADIER_FMP_PRIMARY';
   private readonly wsOptionsSlot: { readonly key: string; readonly envName: 'MASSIVE_API_KEY' } | null;
   private readonly domainPools: Readonly<Record<MassiveRestDomain, DomainPoolState>>;
   private readonly legacySharedEnvIgnored: {
@@ -549,9 +590,13 @@ export class MassiveKeyRouter {
 
     this.optionsApiKey = resolveMassiveEnvValue(source, 'MASSIVE_API_KEY');
 
-    // WS stocks: legacy resolution only; NEVER consumes KEY_1/KEY_3/REST_KEY/REST_KEYS/FUTURES.
+    // WS stocks: `MASSIVE_WS_STOCKS_KEY -> MASSIVE_KEY_2 -> MASSIVE_KEY_3 -> MASSIVE_API_KEY` (último recurso).
+    // JAMÁS consume KEY_1 / REST_KEY / REST_KEYS / FUTURES.
     let wsStocksSlot: { readonly key: string; readonly envName: string } | null = null;
     for (const name of WS_STOCKS_ENV_CHAIN) {
+      if (this.disabledSet.has(name)) {
+        continue;
+      }
       const val = resolveMassiveEnvValue(source, name);
       if (val !== '') {
         wsStocksSlot = { key: val, envName: name };
@@ -559,6 +604,17 @@ export class MassiveKeyRouter {
       }
     }
     this.wsStocksSlot = wsStocksSlot;
+    const wsStocksOverrideRaw = resolveMassiveEnvValue(source, 'MASSIVE_STOCKS_WS_ENABLED')
+      .trim()
+      .toLowerCase();
+    const hasDedicatedWsStocksKey =
+      wsStocksSlot !== null && WS_STOCKS_DEDICATED_ENV_NAMES.has(wsStocksSlot.envName);
+    this.wsStocksPolicyState =
+      wsStocksOverrideRaw === 'false'
+        ? 'STANDBY_TRADIER_FMP_PRIMARY'
+        : wsStocksOverrideRaw === 'true' || hasDedicatedWsStocksKey
+          ? 'MASSIVE_STOCKS_ENABLED'
+          : 'STANDBY_TRADIER_FMP_PRIMARY';
     this.wsOptionsSlot =
       this.optionsApiKey !== '' ? { key: this.optionsApiKey, envName: 'MASSIVE_API_KEY' } : null;
 
@@ -655,7 +711,7 @@ export class MassiveKeyRouter {
     return this.secrets;
   }
 
-  /** Clave legacy WS de stocks (`MASSIVE_WS_STOCKS_KEY` -> `MASSIVE_API_KEY`). */
+  /** Clave WS de stocks (`MASSIVE_WS_STOCKS_KEY -> MASSIVE_KEY_2 -> MASSIVE_KEY_3 -> MASSIVE_API_KEY`). */
   public getStocksWsKey(): MassiveKeySlot {
     const slot = this.wsStocksSlot;
     if (slot === null) {
@@ -1036,7 +1092,7 @@ export class MassiveKeyRouter {
       wsStocks: {
         configured: this.wsStocksSlot !== null,
         envName: this.wsStocksSlot?.envName ?? null,
-        policyState: 'STANDBY_TRADIER_FMP_PRIMARY',
+        policyState: this.wsStocksPolicyState,
         futureCandidateEnv: MASSIVE_WS_STOCKS_FUTURE_CANDIDATE_ENV,
         excludedEnvs: [...MASSIVE_WS_EXCLUDED_KEY_ENVS],
       },

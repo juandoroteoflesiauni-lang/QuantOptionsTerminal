@@ -7,7 +7,18 @@
  * bounded queues and reconnect backoff; this module owns quote state and cadence.
  */
 
-import { getMarketParts, type UsEquitySessionPhase } from '../core/sessions.js';
+import {
+  getMarketParts,
+  getUsEquitySessionPhase,
+  isExtendedHoursPhase,
+  type UsEquitySessionPhase,
+} from '../core/sessions.js';
+import {
+  computeUsExtendedChangePct,
+  computeUsQuoteMid,
+  computeUsRegularChangePct,
+  isValidUtcSeconds,
+} from '../core/usQuotePrecedence.js';
 import type { FetchFn } from '../data/types.js';
 import type {
   MassiveWsClientOptions,
@@ -31,35 +42,28 @@ export const MASSIVE_SNAPSHOT_CHUNK_SIZE = 80;
 export type UsLiveSession = 'RTH' | 'EXTENDED' | 'CLOSED';
 
 /**
- * Pieza 41: modo explícito del socket/batch de acciones Massive.
- * `TRADIER_FMP_PRIMARY` significa que el feed de acciones US/ADR se apaga y
- * `MASSIVE_REST_POOL` queda dedicado a opciones. El override exige la variable
- * completa, no acepta valores parcialmente verdaderos.
+ * Modo de operación del socket `/stocks` de Massive (Pieza WS-MASSIVE-STOCKS-1):
+ * - Respeta override explícito `MASSIVE_STOCKS_WS_ENABLED=true|false`.
+ * - Sin override, activa `'MASSIVE_STOCKS_ENABLED'` cuando existe clave dedicada de
+ *   `/stocks` WS (`MASSIVE_WS_STOCKS_KEY`, `MASSIVE_KEY_2` o `MASSIVE_KEY_3`).
+ * - Cae a `'STANDBY_TRADIER_FMP_PRIMARY'` si falta clave dedicada o se forzó `false`.
  */
 export type MassiveStocksMode = 'MASSIVE_STOCKS_ENABLED' | 'STANDBY_TRADIER_FMP_PRIMARY';
 
-const MASSIVE_STOCKS_STANDBY_TRIGGER_ENV_NAMES = [
-  'FMP_API_KEY',
-  'FMP_KEY_QUOTES',
-  'FMP_KEY_MARKET',
-  'FMP_KEY_ETF',
-  'FMP_KEY_MACRO',
-  'TRADIER_API_TOKEN',
-  'TRADIER_LIVE_TOKEN',
-  'TRADIER_ACCESS_TOKEN',
-  'TRADIER_TOKEN',
-  'TRADIER_SANDBOX_TOKEN',
-  'TRADIER_SANDBOX_API_TOKEN',
-  'TRADIER_SANDBOX_KEY',
+const MASSIVE_WS_STOCKS_DEDICATED_KEY_ENVS = [
+  'MASSIVE_WS_STOCKS_KEY',
+  'MASSIVE_KEY_2',
+  'MASSIVE_KEY_3',
 ] as const;
 
 export function resolveMassiveStocksMode(env: NodeJS.ProcessEnv = process.env): MassiveStocksMode {
   const overrideRaw = (env['MASSIVE_STOCKS_WS_ENABLED'] ?? '').trim().toLowerCase();
+  if (overrideRaw === 'false') return 'STANDBY_TRADIER_FMP_PRIMARY';
   if (overrideRaw === 'true') return 'MASSIVE_STOCKS_ENABLED';
-  for (const name of MASSIVE_STOCKS_STANDBY_TRIGGER_ENV_NAMES) {
-    if ((env[name] ?? '').trim() !== '') return 'STANDBY_TRADIER_FMP_PRIMARY';
+  for (const name of MASSIVE_WS_STOCKS_DEDICATED_KEY_ENVS) {
+    if ((env[name] ?? '').trim() !== '') return 'MASSIVE_STOCKS_ENABLED';
   }
-  return 'MASSIVE_STOCKS_ENABLED';
+  return 'STANDBY_TRADIER_FMP_PRIMARY';
 }
 
 export interface MarketTickQuote {
@@ -85,6 +89,9 @@ export interface MarketTickQuote {
   readonly extendedPrice?: number | null;
   readonly extendedChangePct?: number | null;
   readonly sessionPhase?: UsEquitySessionPhase;
+  /** Pieza WS-MASSIVE-STOCKS-1: puntas NBBO vivas para eventos `Q` sin pisar trades `T`. */
+  readonly bid?: number | null;
+  readonly ask?: number | null;
 }
 
 export interface MassiveStreamWsClient {
@@ -120,7 +127,7 @@ export interface MassiveStocksStreamDeps {
 }
 
 interface MutableQuote {
-  market: 'US';
+  market: 'AR' | 'US';
   symbol: string;
   kind: 'stock' | 'index';
   currency: 'USD';
@@ -133,6 +140,12 @@ interface MutableQuote {
   turnover: number | null;
   asOfUtcSec: number | null;
   source: string;
+  regularClose: number | null;
+  extendedPrice: number | null;
+  extendedChangePct: number | null;
+  sessionPhase?: UsEquitySessionPhase;
+  bid: number | null;
+  ask: number | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -239,6 +252,8 @@ export class MassiveStocksStream {
   private readonly onErrorCb: MassiveStocksStreamDeps['onError'];
   private readonly quotes = new Map<string, MutableQuote>();
   private readonly wsTickAtMs = new Map<string, number>();
+  private readonly wsTradeAtMs = new Map<string, number>();
+  private readonly wsQuoteAtSec = new Map<string, number>();
   private readonly sleepFn: (ms: number) => Promise<void>;
   private client: MassiveStreamWsClient | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -454,26 +469,124 @@ export class MassiveStocksStream {
   }
 
   private ingestWsEvents(events: readonly WsNormalizedEvent[]): void {
+    const nowMs = this.nowMsFn();
     for (const event of events) {
       if (event.ev !== 'T' && event.ev !== 'Q' && event.ev !== 'A' && event.ev !== 'AM') continue;
       const symbol = event.sym.toUpperCase();
       if (!this.isWsSymbolAllowed(symbol)) continue;
       const existing = this.quotes.get(symbol);
-      const wsTickAt = this.wsTickAtMs.get(symbol);
-      const hasRecentTrade =
-        event.ev === 'Q' &&
-        existing?.source === 'MASSIVE_WS' &&
-        wsTickAt !== undefined &&
-        this.nowMsFn() >= wsTickAt &&
-        this.nowMsFn() - wsTickAt < 2_000;
-      if (hasRecentTrade) continue;
-      const quoteMid = event.ev === 'Q' && event.askPrice >= event.bidPrice && event.bidPrice > 0
-        ? 0.5 * (event.bidPrice + event.askPrice)
-        : Number.NaN;
-      const price = event.ev === 'T' ? event.price : event.ev === 'Q' ? quoteMid : event.bar.close;
-      const asOfUtcSec = event.ev === 'T' || event.ev === 'Q' ? event.timeSec : Math.floor(event.endMs / 1_000);
-      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(asOfUtcSec)) continue;
+
+      if (event.ev === 'Q') {
+        const quoteMid = computeUsQuoteMid(event.bidPrice, event.askPrice);
+        if (!Number.isFinite(quoteMid) || !isValidUtcSeconds(event.timeSec)) continue;
+        const prevQuoteSec = this.wsQuoteAtSec.get(symbol) ?? 0;
+        if (event.timeSec < prevQuoteSec) continue;
+        this.wsQuoteAtSec.set(symbol, event.timeSec);
+        this.wsTickAtMs.set(symbol, nowMs);
+
+        const tradeAtMs = this.wsTradeAtMs.get(symbol);
+        const hasRecentTrade =
+          existing !== undefined &&
+          existing.source === 'MASSIVE_WS' &&
+          tradeAtMs !== undefined &&
+          nowMs >= tradeAtMs &&
+          nowMs - tradeAtMs < 2_000;
+        const hasNewerStoredTick =
+          existing !== undefined && existing.asOfUtcSec !== null && event.timeSec < existing.asOfUtcSec;
+
+        if (existing !== undefined && (hasRecentTrade || hasNewerStoredTick)) {
+          // Conserva puntas NBBO vivas sin sobrescribir el precio de último trade `T` reciente.
+          this.quotes.set(symbol, {
+            ...existing,
+            bid: event.bidPrice,
+            ask: event.askPrice,
+          });
+          continue;
+        }
+
+        const phase = getUsEquitySessionPhase(event.timeSec);
+        const prevClose = existing?.previousClose ?? null;
+        const regClose =
+          phase === 'PRE_MARKET'
+            ? (prevClose ??
+              existing?.regularClose ??
+              (existing !== undefined &&
+              existing.extendedPrice === null &&
+              (existing.sessionPhase === 'RTH' || existing.source === 'MASSIVE_BATCH')
+                ? existing.price
+                : null))
+            : phase === 'RTH'
+              ? (existing?.regularClose ?? prevClose)
+              : (existing?.regularClose ??
+                (existing !== undefined &&
+                existing.extendedPrice === null &&
+                (existing.sessionPhase === 'RTH' || existing.source === 'MASSIVE_BATCH')
+                  ? existing.price
+                  : null) ??
+                prevClose);
+        const isExt = isExtendedHoursPhase(phase);
+        const extPctNum = isExt
+          ? computeUsExtendedChangePct(quoteMid, regClose ?? Number.NaN, prevClose ?? Number.NaN, phase)
+          : Number.NaN;
+        const extendedChangePct = Number.isFinite(extPctNum) ? extPctNum : null;
+        const regPctNum = computeUsRegularChangePct(quoteMid, prevClose ?? Number.NaN);
+        const nextChangePct =
+          phase === 'PRE_MARKET'
+            ? extendedChangePct
+            : phase === 'RTH'
+              ? (Number.isFinite(regPctNum) ? regPctNum : null)
+              : (existing?.changePct ?? (Number.isFinite(regPctNum) ? regPctNum : null));
+
+        this.quotes.set(symbol, {
+          market: 'US',
+          symbol,
+          kind: existing?.kind ?? 'stock',
+          currency: 'USD',
+          price: quoteMid,
+          previousClose: prevClose,
+          changePct: nextChangePct,
+          dayLow: existing?.dayLow ?? null,
+          dayHigh: existing?.dayHigh ?? null,
+          volume: existing?.volume ?? null,
+          turnover: existing?.turnover ?? null,
+          asOfUtcSec: event.timeSec,
+          source: 'MASSIVE_WS_QUOTE',
+          regularClose: regClose,
+          extendedPrice: isExt ? quoteMid : phase === 'CLOSED' ? (existing?.extendedPrice ?? null) : null,
+          extendedChangePct: isExt ? extendedChangePct : phase === 'CLOSED' ? (existing?.extendedChangePct ?? null) : null,
+          sessionPhase: phase,
+          bid: event.bidPrice,
+          ask: event.askPrice,
+        });
+        continue;
+      }
+
+      const price = event.ev === 'T' ? event.price : event.bar.close;
+      const asOfUtcSec = event.ev === 'T' ? event.timeSec : Math.floor(event.endMs / 1_000);
+      if (!Number.isFinite(price) || price <= 0 || !isValidUtcSeconds(asOfUtcSec)) continue;
       if (existing !== undefined && existing.asOfUtcSec !== null && asOfUtcSec < existing.asOfUtcSec) continue;
+
+      const phase = getUsEquitySessionPhase(asOfUtcSec);
+      const isExt = isExtendedHoursPhase(phase);
+      const prevClose = existing?.previousClose ?? null;
+      const regularClose =
+        phase === 'PRE_MARKET'
+          ? (prevClose ??
+            existing?.regularClose ??
+            (existing !== undefined &&
+            existing.extendedPrice === null &&
+            (existing.sessionPhase === 'RTH' || existing.source === 'MASSIVE_BATCH')
+              ? existing.price
+              : null))
+          : phase === 'RTH'
+            ? (existing?.regularClose ?? prevClose)
+            : (existing?.regularClose ??
+              (existing !== undefined &&
+              existing.extendedPrice === null &&
+              (existing.sessionPhase === 'RTH' || existing.source === 'MASSIVE_BATCH')
+                ? existing.price
+                : null) ??
+              prevClose);
 
       // Volumen de sesión: solo datos reales. Un trade incrementa el acumulado
       // únicamente cuando existe una baseline previa (REST o `accumulatedVolume`);
@@ -529,22 +642,58 @@ export class MassiveStocksStream {
             ? nextHighFinite
             : null;
 
+      const extPctNum = isExt
+        ? computeUsExtendedChangePct(price, regularClose ?? Number.NaN, prevClose ?? Number.NaN, phase)
+        : Number.NaN;
+      const extendedChangePct = Number.isFinite(extPctNum) ? extPctNum : null;
+      const regPctNum = computeUsRegularChangePct(price, prevClose ?? Number.NaN);
+      const nextChangePct =
+        phase === 'PRE_MARKET'
+          ? extendedChangePct
+          : phase === 'RTH'
+            ? (Number.isFinite(regPctNum) ? regPctNum : null)
+            : existing !== undefined && existing.extendedPrice === null && existing.changePct !== null
+              ? existing.changePct
+              : (Number.isFinite(regPctNum) ? regPctNum : null);
+
+      const extendedPrice = isExt
+        ? price
+        : phase === 'CLOSED'
+          ? (existing?.extendedPrice ?? null)
+          : null;
+      const closedExtPctNum =
+        phase === 'CLOSED' && extendedPrice !== null
+          ? computeUsExtendedChangePct(extendedPrice, regularClose ?? Number.NaN, prevClose ?? Number.NaN, 'CLOSED')
+          : Number.NaN;
+      const resolvedExtPct = isExt
+        ? extendedChangePct
+        : phase === 'CLOSED'
+          ? (Number.isFinite(closedExtPctNum) ? closedExtPctNum : (existing?.extendedChangePct ?? null))
+          : null;
+
       this.quotes.set(symbol, {
         market: 'US',
         symbol,
-        kind: 'stock',
+        kind: existing?.kind ?? 'stock',
         currency: 'USD',
         price,
-        previousClose: existing?.previousClose ?? null,
-        changePct: changePct(price, existing?.previousClose ?? null),
+        previousClose: prevClose,
+        changePct: nextChangePct,
         dayLow,
         dayHigh,
         volume: volume !== null && Number.isFinite(volume) ? volume : null,
         turnover: turnover !== null && Number.isFinite(turnover) ? turnover : null,
         asOfUtcSec,
-        source: event.ev === 'Q' ? 'MASSIVE_WS_QUOTE' : 'MASSIVE_WS',
+        source: 'MASSIVE_WS',
+        regularClose,
+        extendedPrice,
+        extendedChangePct: resolvedExtPct,
+        sessionPhase: phase,
+        bid: existing?.bid ?? null,
+        ask: existing?.ask ?? null,
       });
-      this.wsTickAtMs.set(symbol, this.nowMsFn());
+      this.wsTickAtMs.set(symbol, nowMs);
+      this.wsTradeAtMs.set(symbol, nowMs);
     }
   }
 
@@ -646,26 +795,45 @@ export class MassiveStocksStream {
       const existing = this.quotes.get(symbol);
       const wsTickAt = this.wsTickAtMs.get(symbol);
       const wsFresh =
-        existing?.source === 'MASSIVE_WS' &&
+        (existing?.source === 'MASSIVE_WS' || existing?.source === 'MASSIVE_WS_QUOTE') &&
         wsTickAt !== undefined &&
         nowMs >= wsTickAt &&
         nowMs - wsTickAt < 10_000;
+      const sameEtSession =
+        existing !== undefined &&
+        existing.asOfUtcSec !== null &&
+        getMarketParts(existing.asOfUtcSec, 'EQUITY').dateKey === currentEtDate;
+      const existingHasExtendedWs =
+        existing !== undefined &&
+        (existing.source === 'MASSIVE_WS' || existing.source === 'MASSIVE_WS_QUOTE') &&
+        existing.sessionPhase !== undefined &&
+        isExtendedHoursPhase(existing.sessionPhase) &&
+        existing.extendedPrice !== null &&
+        Number.isFinite(existing.extendedPrice) &&
+        existing.extendedPrice > 0 &&
+        sameEtSession;
+      const restExtendedTradeNewer =
+        hasCurrentSessionTrade &&
+        isValidUtcSeconds(lastTradeTimeSec) &&
+        isExtendedHoursPhase(getUsEquitySessionPhase(lastTradeTimeSec)) &&
+        (existing?.asOfUtcSec === null || existing?.asOfUtcSec === undefined || lastTradeTimeSec > existing.asOfUtcSec);
+      const preserveExtendedWsFromFrozenBatch =
+        session !== 'RTH' && existingHasExtendedWs && !restExtendedTradeNewer;
+      const keepWsState = wsFresh || preserveExtendedWsFromFrozenBatch;
+
       const restVolume = nullable(nonNegative(day['v']));
       const vwap = positive(day['vw']);
       const restTurnover = restVolume !== null && Number.isFinite(vwap) ? restVolume * vwap : null;
       const restLow = nullable(positive(day['l']));
       const restHigh = nullable(positive(day['h']));
-      const effectivePrice = wsFresh ? existing.price : price;
+      const restDayClose = nullable(positive(day['c']));
+      const effectivePrice = keepWsState ? existing.price : price;
       const effectivePrevClose = previousClose ?? existing?.previousClose ?? null;
       // Volumen/turnover: el batch REST no puede pisar lo acumulado por WS en la
       // sesión. Con tick WS fresco manda el acumulado local (con baseline REST
       // solo si aún no existe); si no hay tick fresco, el mayor del día actual gana.
-      const sameEtSession =
-        existing !== undefined &&
-        existing.asOfUtcSec !== null &&
-        getMarketParts(existing.asOfUtcSec, 'EQUITY').dateKey === currentEtDate;
       const mergeCumulative = (wsValue: number | null, restValue: number | null): number | null => {
-        if (wsFresh) return wsValue ?? restValue;
+        if (keepWsState) return wsValue ?? restValue;
         if (wsValue !== null && restValue !== null) return sameEtSession ? Math.max(wsValue, restValue) : restValue;
         return restValue ?? wsValue;
       };
@@ -683,9 +851,60 @@ export class MassiveStocksStream {
         return restExtreme ?? wsExtreme;
       };
       const dayLow =
-        sameEtSession || wsFresh ? mergeExtreme(restLow, existing.dayLow, Math.min) : restLow;
+        sameEtSession || keepWsState ? mergeExtreme(restLow, existing.dayLow, Math.min) : restLow;
       const dayHigh =
-        sameEtSession || wsFresh ? mergeExtreme(restHigh, existing.dayHigh, Math.max) : restHigh;
+        sameEtSession || keepWsState ? mergeExtreme(restHigh, existing.dayHigh, Math.max) : restHigh;
+
+      const nowPhase = getUsEquitySessionPhase(Math.floor(nowMs / 1_000));
+      const resolvedPhase: UsEquitySessionPhase = keepWsState
+        ? (existing.sessionPhase ?? nowPhase)
+        : restExtendedTradeNewer
+          ? getUsEquitySessionPhase(lastTradeTimeSec)
+          : session === 'RTH'
+            ? 'RTH'
+            : nowPhase;
+      const regularClose =
+        resolvedPhase === 'PRE_MARKET'
+          ? (effectivePrevClose ?? existing?.regularClose ?? restDayClose ?? null)
+          : session === 'RTH'
+            ? (existing?.regularClose ?? effectivePrevClose)
+            : (restDayClose ?? existing?.regularClose ?? effectivePrevClose);
+      const extendedPrice = keepWsState
+        ? (existing.extendedPrice ?? null)
+        : restExtendedTradeNewer && isExtendedHoursPhase(resolvedPhase)
+          ? price
+          : null;
+      const computedExtPct =
+        extendedPrice !== null
+          ? computeUsExtendedChangePct(
+              extendedPrice,
+              regularClose ?? Number.NaN,
+              effectivePrevClose ?? Number.NaN,
+              resolvedPhase,
+            )
+          : Number.NaN;
+      const extendedChangePct = Number.isFinite(computedExtPct)
+        ? computedExtPct
+        : keepWsState
+          ? (existing.extendedChangePct ?? null)
+          : null;
+      const regularBasisPrice =
+        resolvedPhase === 'PRE_MARKET'
+          ? effectivePrice
+          : keepWsState && isExtendedHoursPhase(resolvedPhase)
+            ? (regularClose ?? effectivePrice)
+            : effectivePrice;
+      const computedRegChg = computeUsRegularChangePct(
+        regularBasisPrice,
+        effectivePrevClose ?? Number.NaN,
+      );
+      const effectiveChangePct =
+        resolvedPhase === 'PRE_MARKET' && extendedChangePct !== null
+          ? extendedChangePct
+          : Number.isFinite(computedRegChg)
+            ? computedRegChg
+            : changePct(effectivePrice, effectivePrevClose);
+
       this.quotes.set(symbol, {
         market: 'US',
         symbol,
@@ -693,19 +912,25 @@ export class MassiveStocksStream {
         currency: 'USD',
         price: effectivePrice,
         previousClose: effectivePrevClose,
-        changePct: changePct(effectivePrice, effectivePrevClose),
+        changePct: effectiveChangePct,
         dayLow,
         dayHigh,
         volume,
         turnover,
-        asOfUtcSec: wsFresh
+        asOfUtcSec: keepWsState
           ? existing.asOfUtcSec
           : Number.isFinite(observationTimeSec)
             ? observationTimeSec
             : existing !== undefined && existing.price === price
               ? existing.asOfUtcSec
               : null,
-        source: wsFresh ? 'MASSIVE_WS' : 'MASSIVE_BATCH',
+        source: keepWsState ? existing.source : 'MASSIVE_BATCH',
+        regularClose,
+        extendedPrice,
+        extendedChangePct,
+        sessionPhase: resolvedPhase,
+        bid: existing?.bid ?? null,
+        ask: existing?.ask ?? null,
       });
       updated += 1;
     }
@@ -746,6 +971,12 @@ export class MassiveStocksStream {
         turnover: null,
         asOfUtcSec: Number.isFinite(asOfUtcSec) ? asOfUtcSec : null,
         source: 'MASSIVE_BATCH',
+        regularClose: previousClose,
+        extendedPrice: null,
+        extendedChangePct: null,
+        sessionPhase: getUsEquitySessionPhase(Math.floor(this.nowMsFn() / 1_000)),
+        bid: null,
+        ask: null,
       });
       updated += 1;
     }

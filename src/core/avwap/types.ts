@@ -471,7 +471,7 @@ export interface InstitutionalAvwapAnchor {
 
 /**
  * Dual O(1) provider-agnostic live bar accumulator designed for normalized ticks
- * (such as `TradierStreamTick` in Phase 2B). Massive WS remains disabled.
+ * (`TRADIER_WS`, `MASSIVE_WS`, or `GENERIC_LIVE`).
  */
 export interface LiveBarAccumulator {
   readonly minuteBucketUtcSec: number;
@@ -484,7 +484,7 @@ export interface LiveBarAccumulator {
   readonly tickCount: number;
   readonly symbol: string | null;
   readonly adjSig: string | null;
-  readonly source: 'TRADIER_WS' | 'GENERIC_LIVE';
+  readonly source: 'TRADIER_WS' | 'MASSIVE_WS' | 'GENERIC_LIVE';
 }
 
 export interface LiveAnchorProjection {

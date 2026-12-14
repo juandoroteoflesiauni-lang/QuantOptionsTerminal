@@ -1,0 +1,564 @@
+{
+  "extendedChangeCases": [
+    {
+      "expected": 1.772572377652415,
+      "previousClose": 352.45,
+      "price": 355.4,
+      "regularClose": 349.21,
+      "sessionPhase": "AFTER_HOURS"
+    },
+    {
+      "expected": 1.9999999999999944,
+      "previousClose": 210.0,
+      "price": 214.2,
+      "regularClose": 210.0,
+      "sessionPhase": "PRE_MARKET"
+    },
+    {
+      "expected": 1.772572377652415,
+      "previousClose": 352.45,
+      "price": 355.4,
+      "regularClose": 349.21,
+      "sessionPhase": "CLOSED"
+    },
+    {
+      "expected": "NaN",
+      "previousClose": 352.45,
+      "price": 350.0,
+      "regularClose": 349.21,
+      "sessionPhase": "RTH"
+    },
+    {
+      "expected": "NaN",
+      "previousClose": 352.45,
+      "price": "NaN",
+      "regularClose": 349.21,
+      "sessionPhase": "AFTER_HOURS"
+    },
+    {
+      "expected": "NaN",
+      "previousClose": 0.0,
+      "price": 355.4,
+      "regularClose": 0.0,
+      "sessionPhase": "AFTER_HOURS"
+    },
+    {
+      "expected": "NaN",
+      "previousClose": 352.45,
+      "price": -10.0,
+      "regularClose": 349.21,
+      "sessionPhase": "PRE_MARKET"
+    }
+  ],
+  "piece": "WS-MASSIVE-STOCKS-1",
+  "precedenceCases": [
+    {
+      "expected": {
+        "asOfUtcSec": 1768404610,
+        "ask": 185.41,
+        "bid": 185.39,
+        "changePct": 1.8681318681318713,
+        "dayHigh": 185.4,
+        "dayLow": 181.5,
+        "exchange": "NASDAQ",
+        "extendedChangePct": null,
+        "extendedPrice": null,
+        "previousClose": 182.0,
+        "price": 185.4,
+        "regularClose": 182.0,
+        "sessionPhase": "RTH",
+        "source": "MASSIVE_WS",
+        "symbol": "AAPL",
+        "turnover": null,
+        "volume": 12000000.0
+      },
+      "extendedCandidates": [],
+      "id": "rth_fresher_massive_ws_beats_fmp",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1768404602,
+          "dayHigh": 185.1,
+          "dayLow": 181.5,
+          "exchange": "NASDAQ",
+          "previousClose": 182.0,
+          "price": 184.9,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "AAPL",
+          "volume": 12000000
+        },
+        {
+          "asOfUtcSec": 1768404610,
+          "ask": 185.41,
+          "bid": 185.39,
+          "dayHigh": 185.4,
+          "dayLow": null,
+          "previousClose": null,
+          "price": 185.4,
+          "source": "MASSIVE_WS",
+          "symbol": "AAPL",
+          "volume": null
+        }
+      ],
+      "sessionPhase": "RTH"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1768404612,
+        "ask": null,
+        "bid": null,
+        "changePct": 2.2527472527472496,
+        "dayHigh": null,
+        "dayLow": null,
+        "exchange": "NASDAQ",
+        "extendedChangePct": null,
+        "extendedPrice": null,
+        "previousClose": 182.0,
+        "price": 186.1,
+        "regularClose": 182.0,
+        "sessionPhase": "RTH",
+        "source": "FMP_ENTERPRISE_REST",
+        "symbol": "AAPL",
+        "turnover": null,
+        "volume": null
+      },
+      "extendedCandidates": [],
+      "id": "rth_fresher_fmp_beats_older_massive_ws",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1768404602,
+          "previousClose": 182.0,
+          "price": 184.9,
+          "source": "MASSIVE_WS",
+          "symbol": "AAPL"
+        },
+        {
+          "asOfUtcSec": 1768404612,
+          "exchange": "NASDAQ",
+          "previousClose": 182.0,
+          "price": 186.1,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "AAPL"
+        }
+      ],
+      "sessionPhase": "RTH"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1768404605,
+        "ask": null,
+        "bid": null,
+        "changePct": 1.5625,
+        "dayHigh": null,
+        "dayLow": null,
+        "exchange": null,
+        "extendedChangePct": null,
+        "extendedPrice": null,
+        "previousClose": 128.0,
+        "price": 130.0,
+        "regularClose": 128.0,
+        "sessionPhase": "RTH",
+        "source": "MASSIVE_WS",
+        "symbol": "NVDA",
+        "turnover": null,
+        "volume": null
+      },
+      "extendedCandidates": [],
+      "id": "rth_tie_breaker_massive_over_tradier_fmp_batch",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 128.0,
+          "price": 129.8,
+          "source": "MASSIVE_BATCH",
+          "symbol": "NVDA"
+        },
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 128.0,
+          "price": 129.9,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "NVDA"
+        },
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 128.0,
+          "price": 129.95,
+          "source": "TRADIER_WS",
+          "symbol": "NVDA"
+        },
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 128.0,
+          "price": 130.0,
+          "source": "MASSIVE_WS",
+          "symbol": "NVDA"
+        }
+      ],
+      "sessionPhase": "RTH"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1768404605,
+        "ask": null,
+        "bid": null,
+        "changePct": 0.5514705882352942,
+        "dayHigh": null,
+        "dayLow": null,
+        "exchange": null,
+        "extendedChangePct": null,
+        "extendedPrice": null,
+        "previousClose": 408.0,
+        "price": 410.25,
+        "regularClose": 408.0,
+        "sessionPhase": "RTH",
+        "source": "TRADIER_WS",
+        "symbol": "MSFT",
+        "turnover": null,
+        "volume": null
+      },
+      "extendedCandidates": [],
+      "id": "rth_tie_breaker_tradier_over_fmp_batch",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 408.0,
+          "price": 410.1,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "MSFT"
+        },
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 408.0,
+          "price": 410.25,
+          "source": "TRADIER_WS",
+          "symbol": "MSFT"
+        },
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 408.0,
+          "price": 409.9,
+          "source": "MASSIVE_BATCH",
+          "symbol": "MSFT"
+        }
+      ],
+      "sessionPhase": "RTH"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1768404605,
+        "ask": null,
+        "bid": null,
+        "changePct": 1.0420168067226967,
+        "dayHigh": null,
+        "dayLow": null,
+        "exchange": null,
+        "extendedChangePct": null,
+        "extendedPrice": null,
+        "previousClose": 595.0,
+        "price": 601.2,
+        "regularClose": 595.0,
+        "sessionPhase": "RTH",
+        "source": "MASSIVE_WS",
+        "symbol": "SPY",
+        "turnover": null,
+        "volume": null
+      },
+      "extendedCandidates": [],
+      "id": "rth_ms_timestamp_rejected_never_beats_seconds",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1768404601000,
+          "previousClose": 595.0,
+          "price": 599.1,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "SPY"
+        },
+        {
+          "asOfUtcSec": 1768404605,
+          "previousClose": 595.0,
+          "price": 601.2,
+          "source": "MASSIVE_WS",
+          "symbol": "SPY"
+        }
+      ],
+      "sessionPhase": "RTH"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1768404601,
+        "ask": null,
+        "bid": null,
+        "changePct": null,
+        "dayHigh": null,
+        "dayLow": null,
+        "exchange": null,
+        "extendedChangePct": null,
+        "extendedPrice": null,
+        "previousClose": null,
+        "price": 250.0,
+        "regularClose": null,
+        "sessionPhase": "RTH",
+        "source": "MASSIVE_WS",
+        "symbol": "TSLA",
+        "turnover": null,
+        "volume": null
+      },
+      "extendedCandidates": [],
+      "id": "rth_missing_fields_stay_null_no_zero_substitution",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1768404601,
+          "dayHigh": null,
+          "dayLow": null,
+          "previousClose": null,
+          "price": 250.0,
+          "source": "MASSIVE_WS",
+          "symbol": "TSLA",
+          "turnover": null,
+          "volume": null
+        }
+      ],
+      "sessionPhase": "RTH"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1784118615,
+        "ask": 214.25,
+        "bid": 214.15,
+        "changePct": 1.9999999999999944,
+        "dayHigh": null,
+        "dayLow": null,
+        "exchange": "NASDAQ",
+        "extendedChangePct": 1.9999999999999944,
+        "extendedPrice": 214.2,
+        "previousClose": 210.0,
+        "price": 214.2,
+        "regularClose": 210.0,
+        "sessionPhase": "PRE_MARKET",
+        "source": "MASSIVE_WS",
+        "symbol": "AAPL",
+        "turnover": null,
+        "volume": null
+      },
+      "extendedCandidates": [
+        {
+          "asOfUtcSec": 1784118605,
+          "price": 213.8,
+          "source": "TRADIER_WS",
+          "symbol": "AAPL"
+        },
+        {
+          "asOfUtcSec": 1784118615,
+          "ask": 214.25,
+          "bid": 214.15,
+          "price": 214.2,
+          "source": "MASSIVE_WS",
+          "symbol": "AAPL"
+        }
+      ],
+      "id": "pre_market_massive_ws_isolated_from_regular",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1784082600,
+          "exchange": "NASDAQ",
+          "previousClose": 210.0,
+          "price": 210.0,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "AAPL"
+        }
+      ],
+      "sessionPhase": "PRE_MARKET"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1784154630,
+        "ask": 355.45,
+        "bid": 355.35,
+        "changePct": -0.919279330401478,
+        "dayHigh": 355.28,
+        "dayLow": 346.47,
+        "exchange": "NASDAQ",
+        "extendedChangePct": 1.772572377652415,
+        "extendedPrice": 355.4,
+        "previousClose": 352.45,
+        "price": 355.4,
+        "regularClose": 349.21,
+        "sessionPhase": "AFTER_HOURS",
+        "source": "MASSIVE_WS",
+        "symbol": "AAPL",
+        "turnover": null,
+        "volume": 40000000.0
+      },
+      "extendedCandidates": [
+        {
+          "asOfUtcSec": 1784154610,
+          "price": 354.9,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "AAPL"
+        },
+        {
+          "asOfUtcSec": 1784154630,
+          "ask": 355.45,
+          "bid": 355.35,
+          "price": 355.4,
+          "source": "MASSIVE_WS",
+          "symbol": "AAPL"
+        }
+      ],
+      "id": "after_hours_frozen_fmp_batch_timestamp_cannot_override_massive_ws_ah",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1784154590,
+          "previousClose": 352.45,
+          "price": 349.0,
+          "source": "MASSIVE_BATCH",
+          "symbol": "AAPL"
+        },
+        {
+          "asOfUtcSec": 1784154720,
+          "dayHigh": 355.28,
+          "dayLow": 346.47,
+          "exchange": "NASDAQ",
+          "previousClose": 352.45,
+          "price": 349.21,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "AAPL",
+          "volume": 40000000
+        }
+      ],
+      "sessionPhase": "AFTER_HOURS"
+    },
+    {
+      "expected": {
+        "asOfUtcSec": 1784145600,
+        "ask": null,
+        "bid": null,
+        "changePct": -0.919279330401478,
+        "dayHigh": null,
+        "dayLow": null,
+        "exchange": null,
+        "extendedChangePct": 1.772572377652415,
+        "extendedPrice": 355.4,
+        "previousClose": 352.45,
+        "price": 349.21,
+        "regularClose": 349.21,
+        "sessionPhase": "CLOSED",
+        "source": "FMP_ENTERPRISE_REST",
+        "symbol": "AAPL",
+        "turnover": null,
+        "volume": null
+      },
+      "extendedCandidates": [
+        {
+          "asOfUtcSec": 1784160000,
+          "price": 355.4,
+          "source": "MASSIVE_WS",
+          "symbol": "AAPL"
+        }
+      ],
+      "id": "closed_preserves_rth_regular_close_and_ah_extended",
+      "regularCandidates": [
+        {
+          "asOfUtcSec": 1784145600,
+          "previousClose": 352.45,
+          "price": 349.21,
+          "source": "FMP_ENTERPRISE_REST",
+          "symbol": "AAPL"
+        }
+      ],
+      "sessionPhase": "CLOSED"
+    }
+  ],
+  "quoteMidCases": [
+    {
+      "ask": 182.46,
+      "bid": 182.4,
+      "expected": 182.43
+    },
+    {
+      "ask": 100.0,
+      "bid": 100.0,
+      "expected": 100.0
+    },
+    {
+      "ask": 182.4,
+      "bid": 182.5,
+      "expected": "NaN"
+    },
+    {
+      "ask": 182.46,
+      "bid": 0.0,
+      "expected": "NaN"
+    },
+    {
+      "ask": 182.46,
+      "bid": "NaN",
+      "expected": "NaN"
+    }
+  ],
+  "sessionCases": [
+    {
+      "expected": "PRE_MARKET",
+      "label": "PRE_MARKET_EST",
+      "utcSec": 1768396500
+    },
+    {
+      "expected": "RTH",
+      "label": "RTH_EST",
+      "utcSec": 1768404600
+    },
+    {
+      "expected": "AFTER_HOURS",
+      "label": "AFTER_HOURS_EDT",
+      "utcSec": 1784154600
+    },
+    {
+      "expected": "PRE_MARKET",
+      "label": "PRE_MARKET_EDT",
+      "utcSec": 1784118600
+    },
+    {
+      "expected": "CLOSED",
+      "label": "CLOSED_EDT",
+      "utcSec": 1784163600
+    },
+    {
+      "expected": "CLOSED",
+      "label": "CLOSED_WEEKEND",
+      "utcSec": 1768669200
+    }
+  ],
+  "sourcePriorityOrder": [
+    "MASSIVE_WS",
+    "TRADIER_WS",
+    "FMP_ENTERPRISE_REST",
+    "MASSIVE_BATCH"
+  ],
+  "timestampValidationCases": [
+    {
+      "expected": 1768404600,
+      "input": 1768404600
+    },
+    {
+      "expected": "NaN",
+      "input": 1768404600000
+    },
+    {
+      "expected": "NaN",
+      "input": 1770000000.5
+    },
+    {
+      "expected": "NaN",
+      "input": 0
+    },
+    {
+      "expected": "NaN",
+      "input": -50
+    },
+    {
+      "expected": "NaN",
+      "input": "NaN"
+    }
+  ],
+  "version": 1
+}

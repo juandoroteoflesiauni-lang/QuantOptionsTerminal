@@ -19,6 +19,7 @@ export type FeedProviderState =
   | 'CONNECTED'
   | 'ARMED_OUT_OF_SESSION'
   | 'STANDBY_TRADIER_FMP_PRIMARY'
+  | 'STANDBY_MASSIVE_PRIMARY'
   | 'AUTH_INVALID'
   | 'DEGRADED'
   | 'NOT_CONFIGURED';
@@ -220,7 +221,9 @@ function parsePulse(raw: unknown): FeedsHealthPulse | null {
           ? 'ARMED_OUT_OF_SESSION'
           : rawProvider['state'] === 'STANDBY_TRADIER_FMP_PRIMARY'
             ? 'STANDBY_TRADIER_FMP_PRIMARY'
-            : rawProvider['state'] === 'AUTH_INVALID'
+            : rawProvider['state'] === 'STANDBY_MASSIVE_PRIMARY'
+              ? 'STANDBY_MASSIVE_PRIMARY'
+              : rawProvider['state'] === 'AUTH_INVALID'
               ? 'AUTH_INVALID'
               : rawProvider['state'] === 'NOT_CONFIGURED'
                 ? 'NOT_CONFIGURED'

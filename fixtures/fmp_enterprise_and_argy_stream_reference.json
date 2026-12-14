@@ -324,7 +324,7 @@
         "env": {
           "MASSIVE_API_KEY": "mk"
         },
-        "expected": "MASSIVE_STOCKS_ENABLED"
+        "expected": "STANDBY_TRADIER_FMP_PRIMARY"
       },
       {
         "env": {

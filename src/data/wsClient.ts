@@ -377,16 +377,10 @@ export class MassiveWsClient {
 
   /**
    * Re-habilita explícitamente un circuit breaker abierto tras cumplir su cooldown largo.
-   * `/stocks` permanece cerrado incluso al expirar cooldowns (requiere autorización independiente).
    */
   authorizeCircuitRecovery(options?: { readonly force?: boolean }): void {
     if (this.closed) {
       throw new Error('Cannot recover a closed MassiveWsClient');
-    }
-    if (this.cluster === 'stocks') {
-      throw new Error(
-        'Massive /stocks WebSocket remains closed under STANDBY_TRADIER_FMP_PRIMARY policy',
-      );
     }
     if (!this.circuitBreakerOpen) {
       return;

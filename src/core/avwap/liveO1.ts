@@ -12,7 +12,7 @@ const MAX_TIME_SECONDS = 1e11;
 export interface CreateLiveBarAccumulatorOptions {
   readonly symbol?: string;
   readonly adjSig?: string;
-  readonly source?: 'TRADIER_WS' | 'GENERIC_LIVE';
+  readonly source?: 'TRADIER_WS' | 'MASSIVE_WS' | 'GENERIC_LIVE';
 }
 
 /**

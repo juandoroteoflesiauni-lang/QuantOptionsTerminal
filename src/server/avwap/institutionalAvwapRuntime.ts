@@ -45,7 +45,7 @@ import {
   type UsOptionsAvwapContextExportPayload,
   type WelfordState,
 } from '../../core/avwap/index.js';
-import { getUsEquitySessionPhase, sessionKey } from '../../core/sessions.js';
+import { MAX_TIME_SECONDS, getUsEquitySessionPhase, sessionKey, type UsEquitySessionPhase } from '../../core/sessions.js';
 import { getWelfordOutput, updateWelford } from '../../core/welford.js';
 import type { TradierStreamTick } from '../tradierAdapter.js';
 import type { UsHistoricalService } from '../usHistoricalService.js';
@@ -55,6 +55,15 @@ import {
   type NormalizedOratsStrikeOiRow,
   type SymbolCatalystBundle,
 } from './catalystProvider.js';
+
+export interface LiveAvwapTradeTick {
+  readonly symbol: string;
+  readonly price: number;
+  readonly size: number;
+  readonly asOfUtcSec: number;
+  readonly sessionPhase?: UsEquitySessionPhase;
+  readonly source: 'TRADIER_WS' | 'MASSIVE_WS' | 'GENERIC_LIVE';
+}
 
 export interface SymbolMarketContextSnapshot {
   readonly asOfUtcSec: number;
@@ -1447,16 +1456,18 @@ export class InstitutionalAvwapRuntime {
   }
 
   /**
-   * Strictly consumes `TradierStreamTick` in O(1) without mutating committed anchor states.
+   * Provider-agnostic O(1) live trade tick ingestion (`TRADIER_WS`, `MASSIVE_WS`, or `GENERIC_LIVE`)
+   * without mutating committed anchor states.
    */
-  public ingestTradierTick(tick: TradierStreamTick): boolean {
-    if (tick.event !== 'trade' && tick.event !== 'timesale') {
-      return false;
-    }
+  public ingestLiveTradeTick(tick: LiveAvwapTradeTick): boolean {
     if (!Number.isFinite(tick.price) || tick.price <= 0 || !Number.isFinite(tick.size) || tick.size <= 0) {
       return false;
     }
-    if (!Number.isSafeInteger(tick.asOfUtcSec) || tick.asOfUtcSec <= 0) {
+    if (
+      !Number.isSafeInteger(tick.asOfUtcSec) ||
+      tick.asOfUtcSec <= 0 ||
+      tick.asOfUtcSec > MAX_TIME_SECONDS
+    ) {
       return false;
     }
 
@@ -1468,7 +1479,10 @@ export class InstitutionalAvwapRuntime {
 
     const phase = tick.sessionPhase ?? getUsEquitySessionPhase(tick.asOfUtcSec);
     const hasActiveEarnings = st.committedAnchors.some((a) => a.family === 'EARNINGS_BLOWOUT');
-    const allowEthShadow = st.enableEthEarningsShadow && hasActiveEarnings && (phase === 'PRE_MARKET' || phase === 'AFTER_HOURS');
+    const allowEthShadow =
+      st.enableEthEarningsShadow &&
+      hasActiveEarnings &&
+      (phase === 'PRE_MARKET' || phase === 'AFTER_HOURS');
     if (phase !== 'RTH' && !allowEthShadow) {
       return false;
     }
@@ -1482,7 +1496,7 @@ export class InstitutionalAvwapRuntime {
       st.liveAcc = createLiveBarAccumulator(minuteBucketUtcSec, {
         symbol,
         ...(st.lastAdjustmentRevision !== null ? { adjSig: st.lastAdjustmentRevision } : {}),
-        source: 'TRADIER_WS',
+        source: tick.source,
       });
     } else if (minuteBucketUtcSec > st.liveAcc.minuteBucketUtcSec) {
       const closedWelford = st.liveAcc.welford;
@@ -1496,7 +1510,7 @@ export class InstitutionalAvwapRuntime {
       st.liveAcc = createLiveBarAccumulator(minuteBucketUtcSec, {
         symbol,
         ...(st.lastAdjustmentRevision !== null ? { adjSig: st.lastAdjustmentRevision } : {}),
-        source: 'TRADIER_WS',
+        source: tick.source,
       });
       rolledOver = true;
     } else if (minuteBucketUtcSec < st.liveAcc.minuteBucketUtcSec) {
@@ -1524,6 +1538,23 @@ export class InstitutionalAvwapRuntime {
     }
 
     return false;
+  }
+
+  /**
+   * Backward-compatible wrapper consuming `TradierStreamTick` in O(1).
+   */
+  public ingestTradierTick(tick: TradierStreamTick): boolean {
+    if (tick.event !== 'trade' && tick.event !== 'timesale') {
+      return false;
+    }
+    return this.ingestLiveTradeTick({
+      symbol: tick.symbol,
+      price: tick.price,
+      size: tick.size,
+      asOfUtcSec: tick.asOfUtcSec,
+      ...(tick.sessionPhase !== undefined ? { sessionPhase: tick.sessionPhase } : {}),
+      source: 'TRADIER_WS',
+    });
   }
 
   private resolveAnchorEffectiveBands(

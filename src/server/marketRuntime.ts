@@ -229,6 +229,13 @@ import {
   MAX_TIME_SECONDS,
   type UsEquitySessionPhase,
 } from '../core/sessions.js';
+import {
+  computeUsQuoteMid,
+  isValidUtcSeconds,
+  mergeUsRegularAndExtendedQuotePure,
+  resolveUsQuotePrecedence,
+  type UsQuoteCandidate,
+} from '../core/usQuotePrecedence.js';
 import { computeSessionVwap } from '../core/sessionVwap.js';
 import { evaluateTerminalConfluence } from '../core/terminal/confluenceOrchestrator.js';
 import { computeIntradayRealizedVol } from '../core/terminal/realizedVol.js';
@@ -2855,7 +2862,7 @@ export function createRedactingFetch(secrets: readonly string[]): FetchFn {
 
 export function parseTerminalSymbol(rawSymbol: string, secrets: readonly string[] = []): ParsedSymbol {
   const upper = rawSymbol.trim().toUpperCase();
-  if (!SYMBOL_PATTERN.test(upper)) {
+  if (!SYMBOL_PATTERN.test(upper) || upper.startsWith('O:')) {
     throw new RuntimeNoDataError(
       'INVALID_SYMBOL',
       `Invalid ticker symbol "${rawSymbol}"`,
@@ -5130,92 +5137,7 @@ export function mergeUsRegularAndExtendedQuote(input: {
   readonly extended: MarketTickQuote | null;
   readonly sessionPhase: UsEquitySessionPhase;
 }): MarketTickQuote | null {
-  const { regular, extended, sessionPhase } = input;
-  if (regular === null && extended === null) {
-    return null;
-  }
-  const previousClose = regular?.previousClose ?? extended?.previousClose ?? null;
-  const regularClose =
-    sessionPhase === 'PRE_MARKET'
-      ? (regular?.previousClose ?? regular?.regularClose ?? regular?.price ?? extended?.regularClose ?? null)
-      : sessionPhase === 'RTH'
-        ? (regular?.regularClose ?? previousClose)
-        : (regular?.regularClose ?? regular?.price ?? extended?.regularClose ?? previousClose);
-
-  if (
-    isExtendedHoursPhase(sessionPhase) &&
-    extended !== null &&
-    Number.isFinite(extended.price) &&
-    extended.price > 0
-  ) {
-    const extRef =
-      sessionPhase === 'AFTER_HOURS'
-        ? (regularClose ?? previousClose)
-        : (previousClose ?? regularClose);
-    const extendedChangePct =
-      extRef !== null && extRef > 0
-        ? ((extended.price - extRef) / extRef) * 100
-        : (extended.extendedChangePct ?? extended.changePct ?? null);
-    const mergedChangePct =
-      sessionPhase === 'PRE_MARKET'
-        ? (extendedChangePct ?? regular?.changePct ?? null)
-        : (regular?.changePct ?? extendedChangePct);
-    const mergedDayLow =
-      regular?.dayLow ?? extended.dayLow ?? null;
-    const mergedDayHigh =
-      regular?.dayHigh ?? extended.dayHigh ?? null;
-    return {
-      market: 'US',
-      symbol: extended.symbol,
-      kind: regular?.kind ?? extended.kind,
-      currency: 'USD',
-      price: extended.price,
-      previousClose,
-      changePct: mergedChangePct,
-      dayLow: mergedDayLow,
-      dayHigh: mergedDayHigh,
-      volume: extended.volume ?? regular?.volume ?? null,
-      turnover: regular?.turnover ?? extended.turnover ?? null,
-      asOfUtcSec: extended.asOfUtcSec ?? regular?.asOfUtcSec ?? null,
-      source: extended.source,
-      exchange: regular?.exchange ?? extended.exchange ?? null,
-      regularClose,
-      extendedPrice: extended.price,
-      extendedChangePct,
-      sessionPhase,
-    };
-  }
-
-  const base = regular ?? extended;
-  if (base === null) return null;
-  if (sessionPhase === 'CLOSED') {
-    const extPrice =
-      extended !== null && Number.isFinite(extended.price) && extended.price > 0
-        ? extended.price
-        : (base.extendedPrice ?? null);
-    const extRef = regularClose ?? previousClose;
-    const extChangePct =
-      extPrice !== null && extRef !== null && extRef > 0
-        ? ((extPrice - extRef) / extRef) * 100
-        : (extended?.extendedChangePct ?? base.extendedChangePct ?? null);
-    return {
-      ...base,
-      previousClose,
-      regularClose,
-      extendedPrice: extPrice,
-      extendedChangePct: extChangePct,
-      sessionPhase: 'CLOSED',
-    };
-  }
-
-  return {
-    ...base,
-    previousClose,
-    regularClose,
-    extendedPrice: null,
-    extendedChangePct: null,
-    sessionPhase: 'RTH',
-  };
+  return mergeUsRegularAndExtendedQuotePure(input);
 }
 
 /**
@@ -5327,12 +5249,14 @@ export class MarketRuntime {
     return this.tradierConfig.configured && (!this.injectedMarketHarness || this.tradierHistoricalBarsRequested);
   }
 
+  private readonly hasExplicitMassiveEnv: boolean;
+
   private get massiveStocksMode(): ReturnType<typeof resolveMassiveStocksMode> {
     if (this.massiveStocksModeOverride !== null) return this.massiveStocksModeOverride;
-    // Pieza 0A: mantener STANDBY_TRADIER_FMP_PRIMARY salvo harness legacy con `deps.apiKey` explícito.
-    return this.depsApiKey !== null && this.injectedMarketHarness
-      ? 'MASSIVE_STOCKS_ENABLED'
-      : 'STANDBY_TRADIER_FMP_PRIMARY';
+    if (this.depsApiKey !== null && this.injectedMarketHarness && !this.hasExplicitMassiveEnv) {
+      return 'MASSIVE_STOCKS_ENABLED';
+    }
+    return this.massiveKeyRouter.status().wsStocks.policyState;
   }
 
   private readonly snapshotCache: SingleFlightRuntimeCache<TerminalSnapshotResponse>;
@@ -5952,6 +5876,7 @@ export class MarketRuntime {
     if (this.apiKey !== '') {
       secretSet.add(this.apiKey);
     }
+    this.hasExplicitMassiveEnv = deps.massiveEnv !== undefined;
     const massiveEnvSource: MassiveEnvSource =
       deps.massiveEnv !== undefined
         ? { env: deps.massiveEnv, fileValues: new Map() }
@@ -6399,18 +6324,29 @@ export class MarketRuntime {
         ...this.watchedSymbols.map((symbol) => symbol.trim().toUpperCase()),
       ]),
     ].filter((symbol) => symbol !== '');
-    // Pieza 41: FMP batch y Tradier WS arrancan sin depender de una clave
-    // Massive. El socket Massive solo se abre cuando no está en standby.
+    // FMP batch corre como fallback/baseline independiente; cuando Massive `/stocks` WS
+    // está activo, Tradier WS de acciones permanece en standby (OPRA REST intacto).
     if (this.fmpConfig.configured) {
       this.startFmpBatchQuoteLoop();
       this.startFmpExtendedQuoteLoop();
     }
-    this.ensureTradierLiveStream(symbols);
+    const massiveStocksActive = this.massiveStocksMode === 'MASSIVE_STOCKS_ENABLED';
+    if (massiveStocksActive) {
+      if (this.tradierStocksStream !== null) {
+        this.tradierStocksStream.stop();
+        this.tradierStocksStream = null;
+      }
+      if (this.tradierManager !== null) {
+        this.tradierManager.stop();
+      }
+    } else {
+      this.ensureTradierLiveStream(symbols);
+    }
     const wsStocksKey =
       this.depsApiKey !== null
         ? { key: this.depsApiKey, envName: 'deps.apiKey', slotIndex: 0, poolSize: 1, role: 'WS_STOCKS' as const }
         : this.massiveKeyRouter.getStocksWsKey();
-    if (this.massiveStocksMode === 'STANDBY_TRADIER_FMP_PRIMARY') {
+    if (!massiveStocksActive) {
       if (this.massiveStocksStream !== null) {
         await this.massiveStocksStream.stopAndWait(4_000).catch(() => undefined);
         this.massiveStocksStream = null;
@@ -6560,6 +6496,12 @@ export class MarketRuntime {
   private ingestFmpExtendedQuotes(quotes: readonly FmpExtendedQuote[]): void {
     const tradierLiveConnected =
       (this.tradierStocksStream?.getStatus() ?? this.tradierManager?.getStatus())?.connected === true;
+    const massiveLiveConnected =
+      this.massiveStocksMode === 'MASSIVE_STOCKS_ENABLED' &&
+      this.massiveStocksStream?.getWsSnapshot()?.state === 'ready';
+    const massiveSubscribedSet = massiveLiveConnected
+      ? new Set(this.massiveStocksStream?.getSubscribedSymbols() ?? [])
+      : null;
     const nowSec = Math.floor(this.nowMsFn() / 1_000);
     const phase = getUsEquitySessionPhase(nowSec);
     for (const quote of quotes) {
@@ -6605,7 +6547,8 @@ export class MarketRuntime {
       this.fmpExtendedQuoteTicks.set(quote.symbol, nextExt);
 
       const priceChanged = prevExt === undefined || Math.abs(prevExt.price - quote.price) > 1e-6;
-      if (isExtendedHoursPhase(phase) && !tradierLiveConnected && priceChanged) {
+      const massiveWsDrivingSymbol = massiveSubscribedSet?.has(quote.symbol) ?? false;
+      if (isExtendedHoursPhase(phase) && !tradierLiveConnected && !massiveWsDrivingSymbol && priceChanged) {
         const size = quote.tradeSize ?? 0;
         this.ingestLiveTradeInto1m(quote.symbol, quote.price, size, extTimeSec);
         if (quote.symbol === 'GGAL' && this.massiveStocksStream === null && quote.asOfUtcSec !== null) {
@@ -7168,6 +7111,24 @@ export class MarketRuntime {
         });
         continue;
       }
+      if (ev.ev === 'Q') {
+        const cleanSymbol = ev.sym.trim().toUpperCase();
+        const mid = computeUsQuoteMid(ev.bidPrice, ev.askPrice);
+        if (cleanSymbol !== '' && Number.isFinite(mid) && isValidUtcSeconds(ev.timeSec)) {
+          this.emitBroadcast({
+            type: 'quote',
+            cluster: 'stocks',
+            symbol: cleanSymbol,
+            time: ev.timeSec,
+            bid: ev.bidPrice,
+            ask: ev.askPrice,
+            mid,
+            eventTimeMs: ev.eventTimeMs,
+            ...(ev.sequence !== undefined ? { seq: ev.sequence } : {}),
+          });
+        }
+        continue;
+      }
       if (ev.ev === 'T') {
         this.emitBroadcast({
           type: 'trade',
@@ -7177,6 +7138,16 @@ export class MarketRuntime {
           price: ev.price,
           size: ev.size,
         });
+        if (isValidUtcSeconds(ev.timeSec)) {
+          this.institutionalAvwapRuntime.ingestLiveTradeTick({
+            symbol: ev.sym,
+            price: ev.price,
+            size: ev.size,
+            asOfUtcSec: ev.timeSec,
+            sessionPhase: getUsEquitySessionPhase(ev.timeSec),
+            source: 'MASSIVE_WS',
+          });
+        }
       }
       if (ev.ev === 'T' || ev.ev === 'A' || ev.ev === 'AM') {
         const list = bySymbol.get(ev.sym);
@@ -7323,14 +7294,27 @@ export class MarketRuntime {
   public getLiveUsQuotes(): readonly MarketTickQuote[] {
     const nowSec = Math.floor(this.nowMsFn() / 1_000);
     const sessionPhase = getUsEquitySessionPhase(nowSec);
-    const regularBySymbol = new Map<string, MarketTickQuote>();
-    const extendedBySymbol = new Map<string, MarketTickQuote>();
+    const regularBySymbol = new Map<string, UsQuoteCandidate[]>();
+    const extendedBySymbol = new Map<string, UsQuoteCandidate[]>();
+
+    const pushCandidate = (
+      bucket: Map<string, UsQuoteCandidate[]>,
+      symbol: string,
+      candidate: UsQuoteCandidate,
+    ): void => {
+      const list = bucket.get(symbol);
+      if (list !== undefined) {
+        list.push(candidate);
+      } else {
+        bucket.set(symbol, [candidate]);
+      }
+    };
 
     const panel = this.lastUsPanelBase;
     if (panel !== null) {
       for (const row of panel.rows) {
         if (row.last === null || !Number.isFinite(row.last) || row.last <= 0) continue;
-        regularBySymbol.set(row.symbol, {
+        pushCandidate(regularBySymbol, row.symbol, {
           market: 'US',
           symbol: row.symbol,
           kind: 'stock',
@@ -7352,79 +7336,65 @@ export class MarketRuntime {
         });
       }
     }
+
     for (const quote of this.massiveStocksStream?.getQuotes() ?? []) {
-      regularBySymbol.set(quote.symbol, quote);
-    }
-    for (const fmpQuote of this.fmpQuoteTicks.values()) {
-      const existing = regularBySymbol.get(fmpQuote.symbol);
-      if (existing === undefined) {
-        regularBySymbol.set(fmpQuote.symbol, fmpQuote);
-        continue;
+      const quoteTs = quote.asOfUtcSec;
+      const tickPhase =
+        quote.sessionPhase ??
+        (isValidUtcSeconds(quoteTs) ? getUsEquitySessionPhase(quoteTs) : sessionPhase);
+      const hasExtendedPrice =
+        quote.extendedPrice !== undefined &&
+        quote.extendedPrice !== null &&
+        Number.isFinite(quote.extendedPrice) &&
+        quote.extendedPrice > 0;
+      const isWsTick = quote.source === 'MASSIVE_WS' || quote.source === 'MASSIVE_WS_QUOTE';
+      if (isExtendedHoursPhase(tickPhase) && (isWsTick || hasExtendedPrice)) {
+        pushCandidate(extendedBySymbol, quote.symbol, quote);
+        if (
+          quote.regularClose !== undefined &&
+          quote.regularClose !== null &&
+          Number.isFinite(quote.regularClose) &&
+          quote.regularClose > 0
+        ) {
+          pushCandidate(regularBySymbol, quote.symbol, {
+            market: quote.market,
+            symbol: quote.symbol,
+            kind: quote.kind,
+            currency: quote.currency,
+            price: quote.regularClose,
+            previousClose: quote.previousClose,
+            changePct:
+              quote.previousClose !== null && quote.previousClose > 0
+                ? ((quote.regularClose - quote.previousClose) / quote.previousClose) * 100
+                : null,
+            dayLow: quote.dayLow,
+            dayHigh: quote.dayHigh,
+            volume: quote.volume,
+            turnover: quote.turnover,
+            asOfUtcSec: null,
+            source: 'MASSIVE_BATCH',
+            regularClose: quote.regularClose,
+          });
+        }
+      } else {
+        pushCandidate(regularBySymbol, quote.symbol, quote);
       }
-      regularBySymbol.set(fmpQuote.symbol, {
-        ...existing,
-        price: fmpQuote.price,
-        previousClose: fmpQuote.previousClose ?? existing.previousClose,
-        changePct: fmpQuote.changePct ?? existing.changePct,
-        dayLow: existing.dayLow !== null && (fmpQuote.dayLow === null || existing.dayLow < fmpQuote.dayLow)
-          ? existing.dayLow
-          : fmpQuote.dayLow,
-        dayHigh: existing.dayHigh !== null && (fmpQuote.dayHigh === null || existing.dayHigh > fmpQuote.dayHigh)
-          ? existing.dayHigh
-          : fmpQuote.dayHigh,
-        volume: fmpQuote.volume ?? existing.volume,
-        turnover: fmpQuote.turnover ?? existing.turnover,
-        asOfUtcSec: fmpQuote.asOfUtcSec ?? existing.asOfUtcSec,
-        source: 'FMP_ENTERPRISE_REST',
-        exchange: fmpQuote.exchange ?? existing.exchange ?? null,
-      });
+    }
+
+    for (const fmpQuote of this.fmpQuoteTicks.values()) {
+      pushCandidate(regularBySymbol, fmpQuote.symbol, fmpQuote);
     }
 
     for (const extQuote of this.fmpExtendedQuoteTicks.values()) {
-      extendedBySymbol.set(extQuote.symbol, extQuote);
+      pushCandidate(extendedBySymbol, extQuote.symbol, extQuote);
     }
 
-    // Pieza 41 + 42: Tradier WS gobierna cuando su timestamp es más nuevo; en
-    // Pre-Market / After-Hours un tick Tradier entra como cotización extendida
-    // para que jamás sea sobrescrito por el batch RTH congelado.
     for (const tradierQuote of this.tradierQuoteTicks.values()) {
       const tickPhase = tradierQuote.sessionPhase ?? sessionPhase;
       if (tickPhase === 'RTH') {
-        const existingReg = regularBySymbol.get(tradierQuote.symbol);
-        if (
-          existingReg !== undefined &&
-          existingReg.asOfUtcSec !== null &&
-          tradierQuote.asOfUtcSec !== null &&
-          tradierQuote.asOfUtcSec < existingReg.asOfUtcSec
-        ) {
-          continue;
-        }
-        regularBySymbol.set(tradierQuote.symbol, {
-          ...(existingReg ?? tradierQuote),
-          ...tradierQuote,
-          previousClose: tradierQuote.previousClose ?? existingReg?.previousClose ?? null,
-          changePct:
-            tradierQuote.previousClose !== null && tradierQuote.previousClose > 0
-              ? ((tradierQuote.price - tradierQuote.previousClose) / tradierQuote.previousClose) * 100
-              : tradierQuote.changePct ?? existingReg?.changePct ?? null,
-          dayLow: tradierQuote.dayLow ?? existingReg?.dayLow ?? null,
-          dayHigh: tradierQuote.dayHigh ?? existingReg?.dayHigh ?? null,
-          volume: tradierQuote.volume ?? existingReg?.volume ?? null,
-          turnover: tradierQuote.turnover ?? existingReg?.turnover ?? null,
-          asOfUtcSec: tradierQuote.asOfUtcSec ?? existingReg?.asOfUtcSec ?? null,
-          source: 'TRADIER_WS',
-        });
+        pushCandidate(regularBySymbol, tradierQuote.symbol, tradierQuote);
       } else {
-        const existingExt = extendedBySymbol.get(tradierQuote.symbol);
-        if (
-          existingExt !== undefined &&
-          existingExt.asOfUtcSec !== null &&
-          tradierQuote.asOfUtcSec !== null &&
-          tradierQuote.asOfUtcSec < existingExt.asOfUtcSec
-        ) {
-          continue;
-        }
-        extendedBySymbol.set(tradierQuote.symbol, tradierQuote);
+        pushCandidate(extendedBySymbol, tradierQuote.symbol, tradierQuote);
       }
     }
 
@@ -7434,13 +7404,13 @@ export class MarketRuntime {
     ]);
     const mergedQuotes: MarketTickQuote[] = [];
     for (const symbol of allSymbols) {
-      const merged = mergeUsRegularAndExtendedQuote({
-        regular: regularBySymbol.get(symbol) ?? null,
-        extended: extendedBySymbol.get(symbol) ?? null,
+      const resolved = resolveUsQuotePrecedence({
+        regularCandidates: regularBySymbol.get(symbol) ?? [],
+        extendedCandidates: extendedBySymbol.get(symbol) ?? [],
         sessionPhase,
       });
-      if (merged !== null) {
-        mergedQuotes.push(merged);
+      if (resolved !== null) {
+        mergedQuotes.push(resolved);
       }
     }
     return mergedQuotes;
@@ -7452,11 +7422,19 @@ export class MarketRuntime {
     | 'MASSIVE_WS'
     | 'MASSIVE_BATCH'
     | 'NO_DATA' {
+    const streamDiagnostics = this.massiveStocksStream?.getDiagnostics() ?? null;
+    const massiveWsReady = this.massiveStocksStream?.getWsSnapshot()?.state === 'ready';
+    if (
+      this.massiveStocksMode === 'MASSIVE_STOCKS_ENABLED' &&
+      massiveWsReady &&
+      streamDiagnostics?.sourceMode === 'MASSIVE_WS'
+    ) {
+      return 'MASSIVE_WS';
+    }
     const tradierStatus = this.tradierStocksStream?.getStatus() ?? this.tradierManager?.getStatus() ?? null;
     if (tradierStatus?.connected === true) return 'TRADIER_WS';
     if (this.fmpQuoteTicks.size > 0) return 'FMP_ENTERPRISE_REST';
-    const streamMode = this.massiveStocksStream?.getDiagnostics().sourceMode;
-    if (streamMode !== undefined) return streamMode;
+    if (streamDiagnostics !== null) return streamDiagnostics.sourceMode;
     return this.lastUsPanelBase !== null ? 'MASSIVE_BATCH' : 'NO_DATA';
   }
 
@@ -7638,6 +7616,7 @@ export class MarketRuntime {
     return {
       configured: effective.configured,
       connected: status?.connected ?? false,
+      wsStandby: this.massiveStocksMode === 'MASSIVE_STOCKS_ENABLED' && status?.connected !== true,
       authInvalid,
       sessionCreated: status?.sessionCreated ?? false,
       reconnectAttempts: status?.reconnectAttempts ?? 0,

@@ -32,6 +32,7 @@ export type FeedProviderState =
   | 'CONNECTED'
   | 'ARMED_OUT_OF_SESSION'
   | 'STANDBY_TRADIER_FMP_PRIMARY'
+  | 'STANDBY_MASSIVE_PRIMARY'
   | 'AUTH_INVALID'
   | 'DEGRADED'
   | 'NOT_CONFIGURED';
@@ -616,7 +617,10 @@ function countStates(providers: readonly FeedProviderHealth[]): FeedsHealthSumma
     if (provider.state === 'CONNECTED') activeCount += 1;
     else if (provider.state === 'DEGRADED') degradedCount += 1;
     else if (provider.state === 'NOT_CONFIGURED') notConfiguredCount += 1;
-    else if (provider.state === 'STANDBY_TRADIER_FMP_PRIMARY') standbyCount += 1;
+    else if (
+      provider.state === 'STANDBY_TRADIER_FMP_PRIMARY' ||
+      provider.state === 'STANDBY_MASSIVE_PRIMARY'
+    ) standbyCount += 1;
     else if (provider.state === 'AUTH_INVALID') authInvalidCount += 1;
     else armedOutOfSessionCount += 1;
     if (provider.configured) configuredCount += 1;
@@ -709,6 +713,7 @@ export interface TradierFeedHealthSource {
   readonly environment: 'LIVE' | 'SANDBOX';
   readonly restBaseUrl?: string;
   readonly wsBaseUrl?: string;
+  readonly wsStandby?: boolean;
 }
 
 export interface FmpEnterpriseFeedHealthSource {
@@ -908,19 +913,26 @@ export class FeedsHealthMonitor {
     };
 
     const tradierAuthInvalid = tradier.configured && tradier.authInvalid === true;
+    const tradierStandby =
+      tradier.configured &&
+      !tradierAuthInvalid &&
+      !tradier.connected &&
+      (tradier.wsStandby === true || massiveWs.stocksMode === 'MASSIVE_STOCKS_ENABLED');
     const tradierProvider: FeedProviderHealth = {
       ...commonProvider({
         id: 'TRADIER_LIVE_WS',
         region: 'US',
-        role: 'Opciones Live + Griegas',
+        role: tradierStandby
+          ? 'Standby WS — Massive WS primario US (OPRA REST activo)'
+          : 'Opciones Live + Griegas',
         configured: tradier.configured,
-        connected: tradierAuthInvalid ? false : tradier.connected,
+        connected: tradierAuthInvalid ? false : tradierStandby ? null : tradier.connected,
         sessionMode: usSession,
         telemetry: tradier.telemetry,
         latencyKind: 'PROVIDER_EVENT_AGE',
-        lastError: tradier.lastError,
-        activeSymbolCount: tradier.subscribedSymbols.length,
-        subscribedSymbols: tradier.subscribedSymbols,
+        lastError: tradierStandby ? null : tradier.lastError,
+        activeSymbolCount: tradierStandby ? 0 : tradier.subscribedSymbols.length,
+        subscribedSymbols: tradierStandby ? [] : tradier.subscribedSymbols,
         reconnectable: true,
         nowMs,
         secrets: this.secrets,
@@ -930,7 +942,13 @@ export class FeedsHealthMonitor {
             state: 'AUTH_INVALID' as const,
             connected: false,
           }
-        : {}),
+        : tradierStandby
+          ? {
+              state: 'STANDBY_MASSIVE_PRIMARY' as const,
+              connected: null,
+              lastError: null,
+            }
+          : {}),
       tradier: {
         sessionCreated: tradier.sessionCreated,
         reconnectAttempts: tradier.reconnectAttempts,
