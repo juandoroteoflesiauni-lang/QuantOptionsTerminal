@@ -14,6 +14,7 @@
  * Funciones 100 % puras: cero red, cero E/S, cero UI y cero mutación de argumentos.
  */
 
+import { diagnoseRiskNeutralGrid, type QDiagnostics } from './riskNeutralDiagnostics.js';
 import { MAX_TIME_SECONDS } from '../sessions.js';
 import { priceBsm } from './blackScholes.js';
 import {
@@ -570,6 +571,18 @@ export function buildTotalVariancePchipGrid(params: {
 export function extractRiskNeutralDistributionQ(
   input: RiskNeutralDistributionInput,
 ): RiskNeutralDistributionResult {
+  return extractQ(input, false);
+}
+
+/** Opt-in diagnostics. Keep the legacy result (including its wire schema) unchanged. */
+export function extractRiskNeutralDistributionWithDiagnostics(input: RiskNeutralDistributionInput) {
+  const result = extractQ(input, true);
+  return { ...result, diagnostics: result.diagnostics ?? diagnoseRiskNeutralGrid([], [], NaN) };
+}
+
+function extractQ(
+  input: RiskNeutralDistributionInput, includeDiagnostics: boolean,
+): RiskNeutralDistributionResult & { readonly diagnostics?: QDiagnostics } {
   const { spot, rate, dividendYield, timeToExpiry, nodes } = input;
   if (
     !isPositiveFinite(spot) ||
@@ -760,9 +773,13 @@ export function extractRiskNeutralDistributionQ(
         })
       : rawDensities;
 
+  const extra = includeDiagnostics ? {
+    diagnostics: diagnoseRiskNeutralGrid(strikes, intermediate.map(node => growthFactor * node.d2CdK2),
+      spot * Math.exp((rate-dividendYield)*timeToExpiry), effectiveRawDensities),
+  } : {};
   const rawArea = integrateTrapezoid(strikes, effectiveRawDensities);
   if (!Number.isFinite(rawArea) || rawArea <= 0) {
-    return NO_DATA_Q_RESULT;
+    return includeDiagnostics ? { ...NO_DATA_Q_RESULT, ...extra } : NO_DATA_Q_RESULT;
   }
 
   const normalizedDensities = effectiveRawDensities.map((d) => d / rawArea);
@@ -775,7 +792,7 @@ export function extractRiskNeutralDistributionQ(
   const kF = strikes.map((k, idx) => k * (normalizedDensities[idx] ?? 0));
   const meanQ = integrateTrapezoid(strikes, kF);
   if (!Number.isFinite(meanQ)) {
-    return NO_DATA_Q_RESULT;
+    return includeDiagnostics ? { ...NO_DATA_Q_RESULT, ...extra } : NO_DATA_Q_RESULT;
   }
 
   const mom2Integrand = strikes.map(
@@ -801,6 +818,7 @@ export function extractRiskNeutralDistributionQ(
 
   return {
     status: 'OK',
+    ...extra,
     rawArea,
     normalizedArea: 1.0,
     meanQ,

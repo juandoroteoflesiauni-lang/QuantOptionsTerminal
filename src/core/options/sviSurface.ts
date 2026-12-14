@@ -1,3 +1,4 @@
+import { diagnoseRiskNeutralGrid, type QDiagnostics } from './riskNeutralDiagnostics.js';
 import { normCdf } from './math.js';
 import {
   calibrateSviQuasiExplicit, evaluateSviButterflyG, evaluateSviTotalVariance,
@@ -146,6 +147,13 @@ export function calibrateSviSurface(market: 'US' | 'BYMA', expiries: readonly Sv
         ? { svi: { a: firstIv**2*T, b: 0, rho: 0, m: 0, sigma: 1 }, rmse: 0 }
         : calibrateSviQuasiExplicit(F,T,valid ? clean : []);
       const butterflyFree = svi !== null && sviButterflyFree(svi);
+      const densityAtStrike = (strike: number): number => {
+        if (!svi || !butterflyFree || !(strike > 0) || !Number.isFinite(strike)) return NaN;
+        const k = Math.log(strike)-Math.log(F);
+        const sd = Math.sqrt(evaluateSviTotalVariance(k,svi));
+        const d2 = -k/sd-sd/2;
+        return evaluateSviButterflyG(k,svi)*Math.exp(-d2*d2/2)/(Math.sqrt(2*Math.PI)*strike*sd);
+      };
       return {
         forwardPrice: F, timeToExpiryYears: T, svi, rmse, butterflyFree,
         /** k = ln(strike/forward). */
@@ -172,12 +180,27 @@ export function calibrateSviSurface(market: 'US' | 'BYMA', expiries: readonly Sv
           });
         },
         /** Undiscounted BL density per unit of terminal price, including both raw SVI wings. */
-        densityAtStrike(strike: number): number {
-          if (!svi || !butterflyFree || !(strike > 0) || !Number.isFinite(strike)) return NaN;
-          const k = Math.log(strike)-Math.log(F);
-          const sd = Math.sqrt(evaluateSviTotalVariance(k,svi));
-          const d2 = -k/sd-sd/2;
-          return evaluateSviButterflyG(k,svi)*Math.exp(-d2*d2/2)/(Math.sqrt(2*Math.PI)*strike*sd);
+        densityAtStrike,
+        /** Per expiry only. Calendar validity remains a separate surface property. */
+        diagnostics(strikes: readonly number[]): QDiagnostics {
+          const density = strikes.map(densityAtStrike);
+          if (!svi || !butterflyFree || strikes.length < 2)
+            return diagnoseRiskNeutralGrid([], [], F);
+          // E[S 1(S>K)] = C(K) - K*C'(K), with undiscounted C.
+          // Evaluate the two tails directly to avoid subtracting from 1 or F.
+          const wing = (strike: number, side: -1 | 1) => {
+            const k = Math.log(strike)-Math.log(F);
+            const sd = Math.sqrt(evaluateSviTotalVariance(k,svi));
+            const d2 = -k/sd-sd/2;
+            const slope = svi.b*(svi.rho+(k-svi.m)/Math.hypot(k-svi.m,svi.sigma));
+            const correction = side*Math.exp(-d2*d2/2)*slope/(2*sd*Math.sqrt(2*Math.PI));
+            return { mass: normCdf(side*d2)-correction,
+              moment: F*normCdf(side*(d2+sd))-strike*correction };
+          };
+          const left = wing(strikes[0] ?? NaN,-1), right = wing(strikes.at(-1) ?? NaN,1);
+          return diagnoseRiskNeutralGrid(strikes,density,F,density,{
+            leftMass: left.mass, rightMass: right.mass, leftMoment: left.moment, rightMoment: right.moment,
+          });
         },
       };
     });
