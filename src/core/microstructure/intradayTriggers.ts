@@ -10,6 +10,10 @@
  * niveles ausentes (`NaN` / `null` / `UNAVAILABLE`).
  */
 
+import { advanceEffort, EMPTY_EFFORT, type EffortState } from './bulkVolumeClassification.js';
+import { usHistoricalSession } from '../usHistorical.js';
+import { getMarketParts, MAX_TIME_SECONDS } from '../sessions.js';
+import { enumerateRecentUsSessions } from './multiHorizonVolumeProfile.js';
 import type { SessionLevel } from '../sessionKeyLevels.js';
 
 export interface IntradayTriggerBarInput {
@@ -41,7 +45,7 @@ export type SweepTargetLevelId =
   | 'ORH'
   | 'ORL'
   | 'CALL_WALL'
-  | 'PUT_WALL';
+  | 'PUT_WALL' | 'VAH' | 'VAL' | 'NPOC' | `NPOC_${number}`;
 
 export type SweepLevelSide = 'HIGH' | 'LOW';
 
@@ -75,6 +79,8 @@ export interface IntradayTriggerZone {
   readonly gapHigh: number;
   readonly gapWidth: number;
   readonly midpoint: number;
+  readonly flipType?: 'DIRECT_FLIP_IFVG' | 'MITIGATED_FLIP_IFVG';
+  readonly priorMitigationRatio?: number;
   readonly mitigationRatio: number;
   readonly ifvgMitigationRatio: number;
   readonly mitigatedAtTime: number | null;
@@ -103,6 +109,11 @@ export interface LiquiditySweepEvent {
 }
 
 export interface IntradayTriggersOptions {
+  readonly rthOnly?: boolean;
+  readonly minGapAtr?: number;
+  readonly minSweepExcursionAtr?: number;
+  readonly minSweepRecoveryAtr?: number;
+  readonly minMitigationRatio?: number;
   readonly timeframe: string;
   readonly asOfUtcSec: number;
   readonly referenceLevels?: readonly SweepReferenceLevelInput[];
@@ -151,6 +162,8 @@ export interface IntradayTriggerZoneDto {
   readonly gapHigh: number;
   readonly gapWidth: number;
   readonly midpoint: number;
+  readonly flipType?: 'DIRECT_FLIP_IFVG' | 'MITIGATED_FLIP_IFVG';
+  readonly priorMitigationRatio?: number;
   readonly mitigationRatio: number;
   readonly ifvgMitigationRatio: number;
   readonly mitigatedAtTime: number | null;
@@ -210,12 +223,17 @@ const SWEEP_LEVEL_ORDER: readonly SweepTargetLevelId[] = [
   'ORH',
   'ORL',
   'CALL_WALL',
-  'PUT_WALL',
+  'PUT_WALL', 'VAH', 'VAL', 'NPOC',
 ];
 
 const TIE_EPS = 1e-12;
 
 interface ResolvedTriggerConfig {
+  readonly rthOnly: boolean;
+  readonly gapAtr: number;
+  readonly excursionAtr: number;
+  readonly recoveryAtr: number;
+  readonly minMitigationRatio: number;
   readonly timeframe: IntradayTriggerTimeframe;
   readonly barSeconds: 60 | 300;
   readonly minAbsGap: number;
@@ -246,6 +264,8 @@ interface InternalFsmZone {
   readonly gapHigh: number;
   readonly gapWidth: number;
   readonly midpoint: number;
+  readonly flipType?: 'DIRECT_FLIP_IFVG' | 'MITIGATED_FLIP_IFVG';
+  readonly priorMitigationRatio?: number;
   readonly mitigationRatio: number;
   readonly ifvgMitigationRatio: number;
   readonly mitigatedAtTime: number | null;
@@ -256,6 +276,7 @@ interface InternalFsmZone {
 }
 
 export interface IntradayTriggersLiveState {
+  readonly effort: EffortState;
   readonly config: ResolvedTriggerConfig;
   readonly watermark1mSec: number;
   readonly closedBarCount: number;
@@ -297,18 +318,23 @@ function resolveConfig(options: IntradayTriggersOptions): ResolvedTriggerConfig 
   const maxVisibleSweepsRaw = options.maxVisibleSweeps ?? DEFAULT_MAX_VISIBLE_SWEEPS;
 
   return {
+    rthOnly: options.rthOnly === true,
+    gapAtr: options.minGapAtr ?? 0.2,
+    excursionAtr: options.minSweepExcursionAtr ?? 0.15,
+    recoveryAtr: options.minSweepRecoveryAtr ?? 0.08,
+    minMitigationRatio: clampRatio(options.minMitigationRatio ?? 0.5),
     timeframe: tf,
     barSeconds,
     minAbsGap: Math.max(0, options.minAbsGap ?? DEFAULT_MIN_ABS_GAP),
-    minGapRatio: Math.max(0, options.minGapRatio ?? DEFAULT_MIN_GAP_RATIO),
+    minGapRatio: Math.max(0, options.minGapRatio ?? Number.NaN),
     minDisplacementBodyRatio: clampRatio(options.minDisplacementBodyRatio ?? DEFAULT_MIN_DISPLACEMENT_BODY_RATIO),
     maxTripletSpanSec: Math.max(barSeconds * 2, Number.isFinite(maxTripletSpanRaw) ? maxTripletSpanRaw : 6 * barSeconds),
     maxZoneAgeBars: Math.max(1, Math.floor(Number.isFinite(maxZoneAgeRaw) ? maxZoneAgeRaw : maxZoneAgeDefault)),
     maxActiveZones,
     minAbsSweepExcursion: Math.max(0, options.minAbsSweepExcursion ?? DEFAULT_MIN_ABS_SWEEP_EXCURSION),
-    minSweepExcursionRatio: Math.max(0, options.minSweepExcursionRatio ?? DEFAULT_MIN_SWEEP_EXCURSION_RATIO),
+    minSweepExcursionRatio: Math.max(0, options.minSweepExcursionRatio ?? Number.NaN),
     minAbsSweepRecovery: Math.max(0, options.minAbsSweepRecovery ?? DEFAULT_MIN_ABS_SWEEP_RECOVERY),
-    minSweepRecoveryRatio: Math.max(0, options.minSweepRecoveryRatio ?? DEFAULT_MIN_SWEEP_RECOVERY_RATIO),
+    minSweepRecoveryRatio: Math.max(0, options.minSweepRecoveryRatio ?? Number.NaN),
     sweepCooldownBars: Math.max(1, Math.floor(Number.isFinite(sweepCooldownRaw) ? sweepCooldownRaw : DEFAULT_SWEEP_COOLDOWN_BARS)),
     maxVisibleSweeps: Math.max(1, Math.floor(Number.isFinite(maxVisibleSweepsRaw) ? maxVisibleSweepsRaw : DEFAULT_MAX_VISIBLE_SWEEPS)),
   };
@@ -317,6 +343,7 @@ function resolveConfig(options: IntradayTriggersOptions): ResolvedTriggerConfig 
 function isValidOhlcvBar(bar: IntradayTriggerBarInput): boolean {
   return (
     Number.isSafeInteger(bar.time) &&
+    bar.time <= MAX_TIME_SECONDS &&
     bar.time > 0 &&
     Number.isFinite(bar.open) &&
     Number.isFinite(bar.high) &&
@@ -340,6 +367,7 @@ function sanitizeAndSortClosedBars(
   bars: readonly IntradayTriggerBarInput[],
   barSeconds: number,
   asOfUtcSec: number,
+  rthOnly: boolean,
 ): {
   readonly closedBars: readonly IntradayTriggerBarInput[];
   readonly excludedFormingOrFutureCount: number;
@@ -358,7 +386,7 @@ function sanitizeAndSortClosedBars(
       excluded += 1;
       continue;
     }
-    deduped.set(bar.time, bar);
+    if (!rthOnly || inRegularSession(bar.time, barSeconds)) deduped.set(bar.time, bar);
   }
   const closedBars = [...deduped.values()].sort((a, b) => a.time - b.time);
   return { closedBars, excludedFormingOrFutureCount: excluded };
@@ -390,6 +418,7 @@ export function normalizeSweepReferenceLevels(
     const item = byId.get(id);
     if (item !== undefined) ordered.push(item);
   }
+  for (const level of byId.values()) if (level.id.startsWith('NPOC_')) ordered.push(level);
   return ordered;
 }
 
@@ -443,6 +472,7 @@ function advanceZoneOnClosedBar(
   bar: IntradayTriggerBarInput,
   barIndex: number,
   maxZoneAgeBars: number,
+  minMitigationRatio: number,
 ): InternalFsmZone {
   if (zone.state === 'IFVG_MITIGATED' || zone.state === 'EXPIRED') {
     return zone;
@@ -466,6 +496,8 @@ function advanceZoneOnClosedBar(
         return {
           ...zone,
           state: 'INVERTED_IFVG_ACTIVE',
+          priorMitigationRatio: zone.mitigationRatio,
+          flipType: zone.mitigationRatio < minMitigationRatio ? 'DIRECT_FLIP_IFVG' : 'MITIGATED_FLIP_IFVG',
           activeDirection: 'BEARISH',
           isInverted: true,
           mitigationRatio: 1,
@@ -502,6 +534,8 @@ function advanceZoneOnClosedBar(
       return {
         ...zone,
         state: 'INVERTED_IFVG_ACTIVE',
+        priorMitigationRatio: zone.mitigationRatio,
+        flipType: zone.mitigationRatio < minMitigationRatio ? 'DIRECT_FLIP_IFVG' : 'MITIGATED_FLIP_IFVG',
         activeDirection: 'BULLISH',
         isInverted: true,
         mitigationRatio: 1,
@@ -538,6 +572,8 @@ function advanceZoneOnClosedBar(
       return {
         ...zone,
         state: 'INVERTED_IFVG_ACTIVE',
+        priorMitigationRatio: zone.mitigationRatio,
+        flipType: zone.mitigationRatio < minMitigationRatio ? 'DIRECT_FLIP_IFVG' : 'MITIGATED_FLIP_IFVG',
         activeDirection: 'BEARISH',
         isInverted: true,
         ifvgMitigationRatio: 0,
@@ -549,6 +585,8 @@ function advanceZoneOnClosedBar(
       return {
         ...zone,
         state: 'INVERTED_IFVG_ACTIVE',
+        priorMitigationRatio: zone.mitigationRatio,
+        flipType: zone.mitigationRatio < minMitigationRatio ? 'DIRECT_FLIP_IFVG' : 'MITIGATED_FLIP_IFVG',
         activeDirection: 'BULLISH',
         isInverted: true,
         ifvgMitigationRatio: 0,
@@ -604,20 +642,37 @@ function advanceZoneOnClosedBar(
   return zone;
 }
 
+function inRegularSession(time: number, seconds: number): boolean {
+  const { year } = getMarketParts(time, 'EQUITY');
+  if (year < 2020 || year > 2028) return false;
+  const session = usHistoricalSession(time);
+  return session !== null && time >= session.open && time + seconds <= session.close;
+}
+
+function consecutiveRth(a: number, b: number, seconds: number): boolean {
+  if (b - a === seconds) return inRegularSession(a, seconds) && inRegularSession(b, seconds);
+  const [prior, current] = enumerateRecentUsSessions(b + seconds, 2, true, seconds);
+  return prior !== undefined && current !== undefined && a + seconds === prior.close && b === current.open;
+}
+
 function tryDetectFvgFromTriplet(
   c0: IntradayTriggerBarInput,
   c1: IntradayTriggerBarInput,
   c2: IntradayTriggerBarInput,
   formedAtBarIndex: number,
+  atr: number,
   config: ResolvedTriggerConfig,
 ): InternalFsmZone | null {
-  if (c2.time - c0.time > config.maxTripletSpanSec) return null;
+  if (c2.time - c0.time > config.maxTripletSpanSec &&
+      !(c2.time - c0.time > 2 * config.barSeconds &&
+        consecutiveRth(c0.time, c1.time, config.barSeconds) &&
+        consecutiveRth(c1.time, c2.time, config.barSeconds))) return null;
   const c1Range = c1.high - c1.low;
   if (!(c1Range > 0)) return null;
   const c1Body = Math.abs(c1.close - c1.open);
   if (c1Body < config.minDisplacementBodyRatio * c1Range) return null;
 
-  const minGapWidth = Math.max(config.minAbsGap, config.minGapRatio * c1.close);
+  const minGapWidth = Math.max(config.minAbsGap, Number.isFinite(config.minGapRatio) ? config.minGapRatio * c1.close : config.gapAtr * atr);
 
   if (c2.low > c0.high && c1.close > c1.open) {
     const gapLow = c0.high;
@@ -687,10 +742,11 @@ function detectSweepsOnClosedBar(
   barIndex: number,
   prevBar: IntradayTriggerBarInput | null,
   levels: readonly NormalizedSweepReferenceLevel[],
+  effort: ReturnType<typeof advanceEffort>,
   lastSweepBarIndexByLevel: Partial<Record<SweepTargetLevelId, number>>,
   config: ResolvedTriggerConfig,
 ): readonly LiquiditySweepEvent[] {
-  if (levels.length === 0) return [];
+  if (levels.length === 0 || !(effort.row.rvolZ >= 1.5 || effort.row.absorption)) return [];
   const emitted: LiquiditySweepEvent[] = [];
   for (const level of levels) {
     if (bar.time < level.activeFromUtcSec) continue;
@@ -702,11 +758,11 @@ function detectSweepsOnClosedBar(
       prevBar !== null && prevBar.time >= level.activeFromUtcSec ? prevBar : null;
     const minExc = Math.max(
       config.minAbsSweepExcursion,
-      config.minSweepExcursionRatio * level.price,
+      Number.isFinite(config.minSweepExcursionRatio) ? config.minSweepExcursionRatio * level.price : config.excursionAtr * effort.priorAtr,
     );
     const minRec = Math.max(
       config.minAbsSweepRecovery,
-      config.minSweepRecoveryRatio * level.price,
+      Number.isFinite(config.minSweepRecoveryRatio) ? config.minSweepRecoveryRatio * level.price : config.recoveryAtr * effort.priorAtr,
     );
 
     if (level.side === 'HIGH') {
@@ -778,6 +834,7 @@ function isZoneActive(state: FvgLifecycleState): boolean {
 }
 
 function finalizeResult(params: {
+  readonly atr: number;
   readonly config: ResolvedTriggerConfig;
   readonly asOfUtcSec: number;
   readonly closedBarCount: number;
@@ -793,7 +850,7 @@ function finalizeResult(params: {
     distanceToPrice: computeDistanceToZone(refPrice, z.gapLow, z.gapHigh),
   }));
 
-  const activeCandidates = allZones.filter((z) => isZoneActive(z.state));
+  const activeCandidates = allZones.filter((z) => isZoneActive(z.state) && z.distanceToPrice <= 1.5 * params.atr);
   activeCandidates.sort((a, b) => {
     const distA = Number.isFinite(a.distanceToPrice) ? a.distanceToPrice : Number.POSITIVE_INFINITY;
     const distB = Number.isFinite(b.distanceToPrice) ? b.distanceToPrice : Number.POSITIVE_INFINITY;
@@ -836,8 +893,8 @@ export function computeIntradayTriggers(
   bars: readonly IntradayTriggerBarInput[],
   options: IntradayTriggersOptions,
 ): IntradayTriggersResult {
-  const config = resolveConfig(options);
-  if (config === null) {
+  const state = createIntradayTriggersLiveState(bars, options);
+  if (state === null) {
     return {
       status: 'UNSUPPORTED_TIMEFRAME',
       methodology: 'OHLCV',
@@ -853,60 +910,13 @@ export function computeIntradayTriggers(
       allSweeps: [],
     };
   }
+  return state.result;
+}
 
-  const { closedBars, excludedFormingOrFutureCount } = sanitizeAndSortClosedBars(
-    bars,
-    config.barSeconds,
-    options.asOfUtcSec,
-  );
-  const levels = normalizeSweepReferenceLevels(options.referenceLevels);
-
-  let zones: InternalFsmZone[] = [];
-  const lastSweepIdx: Partial<Record<SweepTargetLevelId, number>> = {};
-  const sweeps: LiquiditySweepEvent[] = [];
-
-  for (let k = 0; k < closedBars.length; k += 1) {
-    const bar = closedBars[k];
-    if (bar === undefined) continue;
-    zones = zones.map((z) => advanceZoneOnClosedBar(z, bar, k, config.maxZoneAgeBars));
-    if (k >= 2) {
-      const c0 = closedBars[k - 2];
-      const c1 = closedBars[k - 1];
-      if (c0 !== undefined && c1 !== undefined) {
-        const created = tryDetectFvgFromTriplet(c0, c1, bar, k, config);
-        if (created !== null) zones.push(created);
-      }
-    }
-    const prevBar = k > 0 ? (closedBars[k - 1] ?? null) : null;
-    const barSweeps = detectSweepsOnClosedBar(
-      bar,
-      k,
-      prevBar,
-      levels,
-      lastSweepIdx,
-      config,
-    );
-    for (const ev of barSweeps) sweeps.push(ev);
-  }
-
-  const lastClosed = closedBars[closedBars.length - 1];
-  const explicitRef = options.referencePrice;
-  const referencePrice =
-    typeof explicitRef === 'number' && Number.isFinite(explicitRef)
-      ? explicitRef
-      : lastClosed !== undefined
-        ? lastClosed.close
-        : Number.NaN;
-
-  return finalizeResult({
-    config,
-    asOfUtcSec: options.asOfUtcSec,
-    closedBarCount: closedBars.length,
-    excludedFormingOrFutureCount,
-    referencePrice,
-    zones,
-    sweeps,
-  });
+function trackZone(zones: InternalFsmZone[], created: InternalFsmZone): InternalFsmZone[] {
+  if (zones.length < 32) return [...zones, created];
+  const terminal = zones.findIndex(z => z.state === 'EXPIRED' || z.state === 'IFVG_MITIGATED');
+  return [...zones.filter((_, i) => i !== Math.max(0, terminal)), created];
 }
 
 function advanceInternalLiveOneClosedBar(
@@ -923,8 +933,9 @@ function advanceInternalLiveOneClosedBar(
       ? normalizeSweepReferenceLevels(referenceLevelsOverride)
       : prevState.referenceLevels;
 
-  const nextZones: InternalFsmZone[] = prevState.zones.map((z) =>
-    advanceZoneOnClosedBar(z, bar, k, config.maxZoneAgeBars),
+  const step = advanceEffort(prevState.effort, bar, levels.filter(l => l.activeFromUtcSec <= bar.time).map(l => l.price));
+  let nextZones: InternalFsmZone[] = prevState.zones.map((z) =>
+    advanceZoneOnClosedBar(z, bar, k, config.maxZoneAgeBars, config.minMitigationRatio),
   );
   if (prevState.prevPrevBar !== null && prevState.prevBar !== null) {
     const created = tryDetectFvgFromTriplet(
@@ -932,9 +943,10 @@ function advanceInternalLiveOneClosedBar(
       prevState.prevBar,
       bar,
       k,
+      step.priorAtr,
       config,
     );
-    if (created !== null) nextZones.push(created);
+    if (created !== null) nextZones = trackZone(nextZones, created);
   }
 
   const nextLastSweepIdx: Partial<Record<SweepTargetLevelId, number>> = {
@@ -945,6 +957,7 @@ function advanceInternalLiveOneClosedBar(
     k,
     prevState.prevBar,
     levels,
+    step,
     nextLastSweepIdx,
     config,
   );
@@ -957,6 +970,7 @@ function advanceInternalLiveOneClosedBar(
       : bar.close;
 
   const result = finalizeResult({
+    atr: step.priorAtr,
     config,
     asOfUtcSec,
     closedBarCount: k + 1,
@@ -968,6 +982,7 @@ function advanceInternalLiveOneClosedBar(
 
   return {
     ...prevState,
+    effort: step.next,
     closedBarCount: k + 1,
     prevPrevBar: prevState.prevBar,
     prevBar: bar,
@@ -983,7 +998,7 @@ function aggregateBarsToSingleBar(
   bucketStart: number,
   bars: readonly IntradayTriggerBarInput[],
 ): IntradayTriggerBarInput | null {
-  if (bars.length === 0) return null;
+  if (bars.length !== 5 || bars.some((b, i) => b.time !== bucketStart + i * 60)) return null;
   const first = bars[0];
   const last = bars[bars.length - 1];
   if (first === undefined || last === undefined) return null;
@@ -1016,9 +1031,12 @@ export function createIntradayTriggersLiveState(
     bars,
     config.barSeconds,
     options.asOfUtcSec,
+    config.rthOnly,
   );
   const levels = normalizeSweepReferenceLevels(options.referenceLevels);
 
+  let effort = EMPTY_EFFORT;
+  let priorAtr = Number.NaN;
   let zones: InternalFsmZone[] = [];
   const lastSweepIdx: Partial<Record<SweepTargetLevelId, number>> = {};
   const sweeps: LiquiditySweepEvent[] = [];
@@ -1026,13 +1044,16 @@ export function createIntradayTriggersLiveState(
   for (let k = 0; k < closedBars.length; k += 1) {
     const bar = closedBars[k];
     if (bar === undefined) continue;
-    zones = zones.map((z) => advanceZoneOnClosedBar(z, bar, k, config.maxZoneAgeBars));
+    const step = advanceEffort(effort, bar, levels.filter(l => l.activeFromUtcSec <= bar.time).map(l => l.price));
+    priorAtr = step.priorAtr;
+    effort = step.next;
+    zones = zones.map((z) => advanceZoneOnClosedBar(z, bar, k, config.maxZoneAgeBars, config.minMitigationRatio));
     if (k >= 2) {
       const c0 = closedBars[k - 2];
       const c1 = closedBars[k - 1];
       if (c0 !== undefined && c1 !== undefined) {
-        const created = tryDetectFvgFromTriplet(c0, c1, bar, k, config);
-        if (created !== null) zones.push(created);
+        const created = tryDetectFvgFromTriplet(c0, c1, bar, k, priorAtr, config);
+        if (created !== null) zones = trackZone(zones, created);
       }
     }
     const prevBar = k > 0 ? (closedBars[k - 1] ?? null) : null;
@@ -1041,6 +1062,7 @@ export function createIntradayTriggersLiveState(
       k,
       prevBar,
       levels,
+      step,
       lastSweepIdx,
       config,
     );
@@ -1066,6 +1088,7 @@ export function createIntradayTriggersLiveState(
 
   return {
     config,
+    effort,
     watermark1mSec,
     closedBarCount: closedBars.length,
     excludedFormingOrFutureCount,
@@ -1078,6 +1101,7 @@ export function createIntradayTriggersLiveState(
     lastSweepBarIndexByLevel: lastSweepIdx,
     sweeps,
     result: finalizeResult({
+      atr: priorAtr,
       config,
       asOfUtcSec: options.asOfUtcSec,
       closedBarCount: closedBars.length,
@@ -1101,7 +1125,7 @@ export function advanceIntradayTriggersLiveOnClosed1m(
   referenceLevelsOverride?: readonly SweepReferenceLevelInput[],
   referencePriceOverride?: number | null,
 ): IntradayTriggersLiveState {
-  if (!isValidOhlcvBar(closed1mBar)) return state;
+  if (!isValidOhlcvBar(closed1mBar) || (state.config.rthOnly && !inRegularSession(closed1mBar.time, 60))) return state;
   if (!Number.isFinite(asOfUtcSec) || closed1mBar.time + 60 > asOfUtcSec) return state;
   if (closed1mBar.time <= state.watermark1mSec) return state;
 

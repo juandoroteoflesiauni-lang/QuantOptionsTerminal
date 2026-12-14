@@ -162,6 +162,9 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
           </span>
           <span className="rounded-full border border-[#252536] bg-[#0B0B12] px-2 py-0.5 font-mono-num tabular-nums text-[10px] text-[#CBD0E4]">
             Bounce {vm.bounceScoreFormatted} / Breakout {vm.breakoutScoreFormatted}
+            <span className="ml-1 text-[#A8ADC2]" title="BGK_ZERO de v2-2 informa una probabilidad calibrada por separado.">
+              · Índice Espacial (0–100, No Calibrado)
+            </span>
           </span>
           {vm.shortGammaBounceHazard && (
             <span

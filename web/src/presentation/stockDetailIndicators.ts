@@ -3,6 +3,7 @@ import type { Dr7ConfluenceSnapshotDto, Dr1VolatilityContextDto, FeedStatus, Ord
 import { formatMarketTime } from './marketTime.js';
 
 export type StockIndicatorInput = Readonly<{
+  bvc?: { readonly alignment: number | null; readonly absorptionScore: number | null } | null | undefined;
   market: 'AR' | 'US';
   loading: boolean;
   dr7: Dr7ConfluenceSnapshotDto | null;
@@ -228,5 +229,21 @@ function quote({ feed, market, asOf, loading, quoteSource, quoteAsOf }: StockInd
 }
 
 export function stockDetailIndicators(input: StockIndicatorInput): readonly StockIndicator[] {
-  return [bias(input), context(input), premium(input), gamma(input), risk(input), quote(input)];
+  const rows = [bias(input), context(input), premium(input), gamma(input)];
+  if (input.market === 'AR' || input.bvc === undefined) rows.push(risk(input));
+  else {
+    const flow = input.bvc?.alignment;
+    const score = input.bvc?.absorptionScore;
+    const pct = (x: number | null | undefined) => finite(x) ? `${(100 * x).toFixed(1)}%` : '—';
+    rows.push({
+      id: 'risk', label: 'BVC / VSA', panel: null,
+      value: `${pct(flow)} / ${finite(score) ? score.toFixed(2) : '—'}`,
+      tone: !finite(flow) ? 'muted' : flow > 0.5 ? 'up' : flow < 0.5 ? 'down' : 'plain',
+      status: finite(flow) && finite(score) ? 'Disponible' : finite(flow) || finite(score) ? 'Parcial' : pending(input.loading),
+      source: 'OHLCV · 5m', unit: 'Compra estimada / absorción (0–1)', updated: time(input.asOf),
+      detail: 'Volumen comprador estimado en 24 barras cerradas y absorción media de las últimas tres.',
+      limitation: 'La clasificación se estima a partir de precios y volumen agregado.',
+    });
+  }
+  return [...rows, quote(input)];
 }

@@ -39,6 +39,7 @@ export interface OverlayVisibilityState {
 }
 
 export interface ChartKeyLevels {
+  readonly npocTolerance?: number | null | undefined;
   readonly poc: number | null;
   readonly vah: number | null;
   readonly val: number | null;
@@ -48,7 +49,7 @@ export interface ChartKeyLevels {
   readonly vpHorizon?: VolumeProfileHorizon;
   readonly vpCoverageStatus?: VolumeProfileCoverageStatus;
   readonly vpTickSize?: number | null;
-  readonly vpMethodology?: 'OHLCV_UNIFORM_BIN';
+  readonly vpMethodology?: 'OHLCV_UNIFORM_BIN' | 'OHLCV_TRIANGULAR_VW_HYBRID';
   readonly hvnZones?: readonly VolumeProfileNodeZoneDto[];
   readonly lvnZones?: readonly VolumeProfileNodeZoneDto[];
   readonly callWall: number | null;

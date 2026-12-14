@@ -378,6 +378,7 @@ function drawV22Projection(
 }
 
 export interface PanoramicBandsDrawState {
+  readonly nakedPocs?: readonly { readonly time: number; readonly price: number }[];
   readonly enabled: boolean;
   readonly tickSize: number | null;
   readonly hvnZones: readonly VolumeProfileNodeZoneDto[];
@@ -417,6 +418,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
     const nextV22Overlay = next.v22Overlay === undefined ? this.state.v22Overlay ?? null : next.v22Overlay;
     if (
       this.state.enabled === next.enabled &&
+      this.state.nakedPocs === next.nakedPocs &&
       this.state.tickSize === next.tickSize &&
       this.state.hvnZones === next.hvnZones &&
       this.state.lvnZones === next.lvnZones &&
@@ -441,6 +443,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
   public patchState(partial: Partial<PanoramicBandsDrawState>): void {
     this.setState({
       enabled: partial.enabled ?? this.state.enabled,
+      nakedPocs: partial.nakedPocs ?? this.state.nakedPocs ?? [],
       tickSize: partial.tickSize !== undefined ? partial.tickSize : this.state.tickSize,
       hvnZones: partial.hvnZones ?? this.state.hvnZones,
       lvnZones: partial.lvnZones ?? this.state.lvnZones,
@@ -483,7 +486,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
     } = this.state;
     const hasBands = enabled && (hvnZones.length > 0 || lvnZones.length > 0);
     const hasTriggers = triggersEnabled && (triggerZones.length > 0 || sweepMarkers.length > 0);
-    if (param === null || (!hasBands && !hasTriggers && v22Overlay === null)) {
+    if (param === null || (!hasBands && !hasTriggers && v22Overlay === null && !this.state.nakedPocs?.length)) {
       if (this.cachedViews.length > 0) {
         this.cachedViews = [];
         this.cachedSignature = '';
@@ -508,6 +511,22 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
           const height = mediaSize.height;
           if (width <= 0 || height <= 0) return;
 
+          if (this.state.nakedPocs?.length) {
+            context.save();
+            context.strokeStyle = '#F5B544';
+            context.setLineDash([2, 3]);
+            context.lineWidth = 1;
+            for (const poc of this.state.nakedPocs) {
+              const y = series.priceToCoordinate(poc.price);
+              const x = chart.timeScale().timeToCoordinate(poc.time as UTCTimestamp);
+              if (x === null || y === null || x >= width || y < 0 || y > height) continue;
+              context.beginPath();
+              context.moveTo(Math.max(0, x), y);
+              context.lineTo(width, y);
+              context.stroke();
+            }
+            context.restore();
+          }
           if (this.state.enabled) {
             const halfTick =
               this.state.tickSize !== null &&

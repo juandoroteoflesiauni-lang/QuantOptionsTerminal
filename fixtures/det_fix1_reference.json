@@ -1,0 +1,973 @@
+{
+  "bars": [
+    {
+      "time": 1772721000,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 99.25,
+      "volume": 100
+    },
+    {
+      "time": 1772721300,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 99.5,
+      "volume": 113
+    },
+    {
+      "time": 1772721600,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 99.75,
+      "volume": 126
+    },
+    {
+      "time": 1772721900,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.0,
+      "volume": 139
+    },
+    {
+      "time": 1772722200,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.25,
+      "volume": 152
+    },
+    {
+      "time": 1772722500,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.5,
+      "volume": 165
+    },
+    {
+      "time": 1772722800,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.75,
+      "volume": 178
+    },
+    {
+      "time": 1772723100,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 99.25,
+      "volume": 191
+    },
+    {
+      "time": 1772723400,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 99.5,
+      "volume": 204
+    },
+    {
+      "time": 1772723700,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 99.75,
+      "volume": 217
+    },
+    {
+      "time": 1772724000,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.0,
+      "volume": 230
+    },
+    {
+      "time": 1772724300,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.25,
+      "volume": 100
+    },
+    {
+      "time": 1772724600,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.5,
+      "volume": 113
+    },
+    {
+      "time": 1772724900,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.75,
+      "volume": 126
+    },
+    {
+      "time": 1772725200,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 99.25,
+      "volume": 139
+    },
+    {
+      "time": 1772725500,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 99.5,
+      "volume": 152
+    },
+    {
+      "time": 1772725800,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 99.75,
+      "volume": 165
+    },
+    {
+      "time": 1772726100,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.0,
+      "volume": 178
+    },
+    {
+      "time": 1772726400,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.25,
+      "volume": 191
+    },
+    {
+      "time": 1772726700,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.5,
+      "volume": 204
+    },
+    {
+      "time": 1772727000,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.75,
+      "volume": 217
+    },
+    {
+      "time": 1772727300,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 99.25,
+      "volume": 230
+    },
+    {
+      "time": 1772727600,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 99.5,
+      "volume": 100
+    },
+    {
+      "time": 1772727900,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 99.75,
+      "volume": 113
+    },
+    {
+      "time": 1772728200,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.0,
+      "volume": 126
+    },
+    {
+      "time": 1772728500,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.25,
+      "volume": 139
+    },
+    {
+      "time": 1772728800,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.5,
+      "volume": 152
+    },
+    {
+      "time": 1772729100,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.75,
+      "volume": 165
+    },
+    {
+      "time": 1772729400,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 99.25,
+      "volume": 178
+    },
+    {
+      "time": 1772729700,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 99.5,
+      "volume": 191
+    },
+    {
+      "time": 1772730000,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 99.75,
+      "volume": 204
+    },
+    {
+      "time": 1772730300,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.0,
+      "volume": 217
+    },
+    {
+      "time": 1772730600,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.25,
+      "volume": 230
+    },
+    {
+      "time": 1772730900,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.5,
+      "volume": 100
+    },
+    {
+      "time": 1772731200,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.75,
+      "volume": 113
+    },
+    {
+      "time": 1772731500,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 99.25,
+      "volume": 126
+    },
+    {
+      "time": 1772731800,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 99.5,
+      "volume": 139
+    },
+    {
+      "time": 1772732100,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 99.75,
+      "volume": 152
+    },
+    {
+      "time": 1772732400,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.0,
+      "volume": 165
+    },
+    {
+      "time": 1772732700,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.25,
+      "volume": 178
+    },
+    {
+      "time": 1772733000,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.5,
+      "volume": 191
+    },
+    {
+      "time": 1772733300,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 100.75,
+      "volume": 204
+    },
+    {
+      "time": 1772733600,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 99.25,
+      "volume": 217
+    },
+    {
+      "time": 1772733900,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 99.5,
+      "volume": 230
+    },
+    {
+      "time": 1772734200,
+      "open": 100,
+      "high": 101.5,
+      "low": 99,
+      "close": 99.75,
+      "volume": 100
+    },
+    {
+      "time": 1772734500,
+      "open": 100,
+      "high": 101.0,
+      "low": 99,
+      "close": 100.0,
+      "volume": 113
+    },
+    {
+      "time": 1772734800,
+      "open": 100,
+      "high": 101.25,
+      "low": 99,
+      "close": 100.25,
+      "volume": 126
+    },
+    {
+      "time": 1772735100,
+      "open": 100.8,
+      "high": 101,
+      "low": 99,
+      "close": 100.8,
+      "volume": 5000
+    },
+    {
+      "time": 1772735400,
+      "open": 100,
+      "high": 101.5,
+      "low": 99.8,
+      "close": 100.9,
+      "volume": 140
+    },
+    {
+      "time": 1772735700,
+      "open": 100.75,
+      "high": 101,
+      "low": 99,
+      "close": 100.95,
+      "volume": 2200
+    }
+  ],
+  "rows": [
+    {
+      "buyFraction": 0.9398913237441956,
+      "sellFraction": 0.060108676255804405,
+      "barDeltaBvc": 190.91283450498088,
+      "rvolZ": 1.0214344612362996,
+      "effortVsResultScore": 0.3404781537454331,
+      "absorption": false,
+      "priorAtr": 2.236419977558094,
+      "cvdBvc": 190.91283450498088
+    },
+    {
+      "buyFraction": 0.060108676255804405,
+      "sellFraction": 0.9398913237441956,
+      "barDeltaBvc": -202.35000892232998,
+      "rvolZ": 1.16785352736651,
+      "effortVsResultScore": 0.583926763683255,
+      "absorption": false,
+      "priorAtr": 2.25524712201823,
+      "cvdBvc": -11.437174417349098
+    },
+    {
+      "buyFraction": 0.15835241197345956,
+      "sellFraction": 0.8416475880265404,
+      "barDeltaBvc": -68.32951760530808,
+      "rvolZ": -1.8941643475588585,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.237015184731214,
+      "cvdBvc": -79.76669202265718
+    },
+    {
+      "buyFraction": 0.31170310406736695,
+      "sellFraction": 0.688296895932633,
+      "barDeltaBvc": -42.555098480775065,
+      "rvolZ": -1.4644210379870408,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.237942671536127,
+      "cvdBvc": -122.32179050343225
+    },
+    {
+      "buyFraction": 0.5,
+      "sellFraction": 0.5,
+      "barDeltaBvc": 0.0,
+      "rvolZ": -1.08152615752183,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.2566610521406893,
+      "cvdBvc": -122.32179050343225
+    },
+    {
+      "buyFraction": 0.688296895932633,
+      "sellFraction": 0.31170310406736695,
+      "barDeltaBvc": 52.34653706927199,
+      "rvolZ": -0.6341472143689809,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.238328119844926,
+      "cvdBvc": -69.97525343416027
+    },
+    {
+      "buyFraction": 0.8416475880265404,
+      "sellFraction": 0.15835241197345956,
+      "barDeltaBvc": 103.86086676006829,
+      "rvolZ": -0.36337601336199743,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.2391618255702888,
+      "cvdBvc": 33.88561332590803
+    },
+    {
+      "buyFraction": 0.9398913237441956,
+      "sellFraction": 0.060108676255804405,
+      "barDeltaBvc": 145.16413683558454,
+      "rvolZ": 0.11487687257967018,
+      "effortVsResultScore": 0.05743843628983509,
+      "absorption": false,
+      "priorAtr": 2.2577931237438396,
+      "cvdBvc": 179.04975016149257
+    },
+    {
+      "buyFraction": 0.060108676255804405,
+      "sellFraction": 0.9398913237441956,
+      "barDeltaBvc": -156.60131125293364,
+      "rvolZ": 0.32719749701356654,
+      "effortVsResultScore": 0.16359874850678327,
+      "absorption": false,
+      "priorAtr": 2.239379329190708,
+      "cvdBvc": 22.448438908558934
+    },
+    {
+      "buyFraction": 0.15835241197345956,
+      "sellFraction": 0.8416475880265404,
+      "barDeltaBvc": -130.50937862613844,
+      "rvolZ": 0.552737070655625,
+      "effortVsResultScore": 0.2763685353278125,
+      "absorption": false,
+      "priorAtr": 2.240137948534229,
+      "cvdBvc": -108.06093971757952
+    },
+    {
+      "buyFraction": 0.31170310406736695,
+      "sellFraction": 0.688296895932633,
+      "barDeltaBvc": -76.82513354051429,
+      "rvolZ": 0.821102213356434,
+      "effortVsResultScore": 0.17106296111592376,
+      "absorption": false,
+      "priorAtr": 2.258699523638927,
+      "cvdBvc": -184.8860732580938
+    },
+    {
+      "buyFraction": 0.455571818990683,
+      "sellFraction": 0.544428181009317,
+      "barDeltaBvc": -19.28183055804358,
+      "rvolZ": 1.0214344612362996,
+      "effortVsResultScore": 0.09457726492928704,
+      "absorption": false,
+      "priorAtr": 2.2402209862361464,
+      "cvdBvc": -204.16790381613737
+    },
+    {
+      "buyFraction": 0.688296895932633,
+      "sellFraction": 0.31170310406736695,
+      "barDeltaBvc": 86.6165721290112,
+      "rvolZ": 1.16785352736651,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.240919487219279,
+      "cvdBvc": -117.55133168712618
+    },
+    {
+      "buyFraction": 0.8416475880265404,
+      "sellFraction": 0.15835241197345956,
+      "barDeltaBvc": 68.32951760530808,
+      "rvolZ": -1.8941643475588585,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.259425238132188,
+      "cvdBvc": -49.22181408181809
+    },
+    {
+      "buyFraction": 0.9398913237441956,
+      "sellFraction": 0.060108676255804405,
+      "barDeltaBvc": 99.41543916618821,
+      "rvolZ": -1.4644210379870408,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.240894863979889,
+      "cvdBvc": 50.19362508437012
+    },
+    {
+      "buyFraction": 0.060108676255804405,
+      "sellFraction": 0.9398913237441956,
+      "barDeltaBvc": -110.85261358353729,
+      "rvolZ": -1.08152615752183,
+      "effortVsResultScore": 0,
+      "absorption": false,
+      "priorAtr": 2.2415452308384682,
+      "cvdBvc": -60.65898849916717
+    },
+    {
+      "buyFraction": 0.15835241197345956,
+      "sellFraction": 0.8416475880265404,
+      "barDeltaBvc": -94.97802947137824,
+      "rvolZ": -0.6341472143689809,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.2600062857785774,
+      "cvdBvc": -155.6370179705454
+    },
+    {
+      "buyFraction": 0.31170310406736695,
+      "sellFraction": 0.688296895932633,
+      "barDeltaBvc": -57.24225636352045,
+      "rvolZ": -0.36337601336199743,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.241434408222965,
+      "cvdBvc": -212.87927433406585
+    },
+    {
+      "buyFraction": 0.4117636415728998,
+      "sellFraction": 0.5882363584271002,
+      "barDeltaBvc": -29.117998280943077,
+      "rvolZ": 0.11487687257967018,
+      "effortVsResultScore": 0.019146145429945024,
+      "absorption": false,
+      "priorAtr": 2.242046236207039,
+      "cvdBvc": -241.99727261500894
+    },
+    {
+      "buyFraction": 0.688296895932633,
+      "sellFraction": 0.31170310406736695,
+      "barDeltaBvc": 67.03369495201737,
+      "rvolZ": 0.32719749701356654,
+      "effortVsResultScore": 0.0681661452111597,
+      "absorption": false,
+      "priorAtr": 2.2604715050493933,
+      "cvdBvc": -174.96357766299155
+    },
+    {
+      "buyFraction": 0.8416475880265404,
+      "sellFraction": 0.15835241197345956,
+      "barDeltaBvc": 130.50937862613844,
+      "rvolZ": 0.552737070655625,
+      "effortVsResultScore": 0.15353807518211804,
+      "absorption": false,
+      "priorAtr": 2.2418663975458655,
+      "cvdBvc": -44.45419903685312
+    },
+    {
+      "buyFraction": 0.9398913237441956,
+      "sellFraction": 0.060108676255804405,
+      "barDeltaBvc": 179.4756600876318,
+      "rvolZ": 0.821102213356434,
+      "effortVsResultScore": 0.27370073778547793,
+      "absorption": false,
+      "priorAtr": 2.2424473691497324,
+      "cvdBvc": 135.0214610507787
+    },
+    {
+      "buyFraction": 0.060108676255804405,
+      "sellFraction": 0.9398913237441956,
+      "barDeltaBvc": -190.91283450498088,
+      "rvolZ": 1.0214344612362996,
+      "effortVsResultScore": 0.5107172306181498,
+      "absorption": false,
+      "priorAtr": 2.260843985639037,
+      "cvdBvc": -55.89137345420219
+    },
+    {
+      "buyFraction": 0.15835241197345956,
+      "sellFraction": 0.8416475880265404,
+      "barDeltaBvc": -157.1578904922086,
+      "rvolZ": 1.16785352736651,
+      "effortVsResultScore": 0.5406729293363474,
+      "absorption": false,
+      "priorAtr": 2.242212272379106,
+      "cvdBvc": -213.04926394641078
+    },
+    {
+      "buyFraction": 0.31170310406736695,
+      "sellFraction": 0.688296895932633,
+      "barDeltaBvc": -37.65937918652661,
+      "rvolZ": -1.8941643475588585,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.2427685386377414,
+      "cvdBvc": -250.7086431329374
+    },
+    {
+      "buyFraction": 0.5,
+      "sellFraction": 0.5,
+      "barDeltaBvc": 0.0,
+      "rvolZ": -1.4644210379870408,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.261142214449331,
+      "cvdBvc": -250.7086431329374
+    },
+    {
+      "buyFraction": 0.688296895932633,
+      "sellFraction": 0.31170310406736695,
+      "barDeltaBvc": 47.45081777502353,
+      "rvolZ": -1.08152615752183,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.242489199131522,
+      "cvdBvc": -203.25782535791387
+    },
+    {
+      "buyFraction": 0.7621767961558058,
+      "sellFraction": 0.2378232038441942,
+      "barDeltaBvc": 2621.7679615580582,
+      "rvolZ": 10.2162523056624,
+      "effortVsResultScore": 1,
+      "absorption": true,
+      "priorAtr": 2.243025684907842,
+      "cvdBvc": 2418.510136200144
+    },
+    {
+      "buyFraction": 0.9730554160585214,
+      "sellFraction": 0.02694458394147864,
+      "barDeltaBvc": 132.45551649638597,
+      "rvolZ": -0.727276403397548,
+      "effortVsResultScore": 0.0,
+      "absorption": false,
+      "priorAtr": 2.2256667074144247,
+      "cvdBvc": 2550.9656526965305
+    },
+    {
+      "buyFraction": 0.6604097592799777,
+      "sellFraction": 0.3395902407200223,
+      "barDeltaBvc": 705.802940831902,
+      "rvolZ": 7.293625820308066,
+      "effortVsResultScore": 1,
+      "absorption": true,
+      "priorAtr": 2.1881190854562518,
+      "cvdBvc": 3256.768593528432
+    }
+  ],
+  "alignment": 0.6535751014201179,
+  "absorptionScore": 0.6666666666666666,
+  "cdf": [
+    [
+      -12,
+      0.0
+    ],
+    [
+      -6,
+      9.865876449133282e-10
+    ],
+    [
+      -3,
+      0.0013498980316301035
+    ],
+    [
+      -1,
+      0.15865525393145713
+    ],
+    [
+      -0.2,
+      0.42074029056089696
+    ],
+    [
+      0,
+      0.5
+    ],
+    [
+      0.2,
+      0.579259709439103
+    ],
+    [
+      1,
+      0.8413447460685428
+    ],
+    [
+      3,
+      0.9986501019683699
+    ],
+    [
+      6,
+      0.9999999990134123
+    ],
+    [
+      12,
+      1.0
+    ]
+  ],
+  "history": [
+    {
+      "time": 1772829600,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 100
+    },
+    {
+      "time": 1772829660,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 101
+    },
+    {
+      "time": 1772829720,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 102
+    },
+    {
+      "time": 1772829780,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 103
+    },
+    {
+      "time": 1772829840,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 104
+    },
+    {
+      "time": 1772829900,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 105
+    },
+    {
+      "time": 1772829960,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 106
+    },
+    {
+      "time": 1772830020,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 107
+    },
+    {
+      "time": 1772830080,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 108
+    },
+    {
+      "time": 1772830140,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 109
+    },
+    {
+      "time": 1772830200,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 110
+    },
+    {
+      "time": 1772830260,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 111
+    },
+    {
+      "time": 1772830320,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 112
+    },
+    {
+      "time": 1772830380,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 113
+    },
+    {
+      "time": 1772830440,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 114
+    },
+    {
+      "time": 1772830500,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 115
+    },
+    {
+      "time": 1772830560,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 116
+    },
+    {
+      "time": 1772830620,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 117
+    },
+    {
+      "time": 1772830680,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100.0,
+      "volume": 118
+    },
+    {
+      "time": 1772830740,
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 99.75,
+      "volume": 119
+    }
+  ],
+  "gap": [
+    {
+      "time": 1773063000,
+      "open": 100,
+      "high": 103.2,
+      "low": 99.8,
+      "close": 103,
+      "volume": 350
+    },
+    {
+      "time": 1773063060,
+      "open": 103,
+      "high": 104,
+      "low": 103,
+      "close": 103.5,
+      "volume": 220
+    }
+  ],
+  "flip": {
+    "time": 1773063120,
+    "open": 100.7,
+    "high": 100.9,
+    "low": 99,
+    "close": 100,
+    "volume": 280
+  },
+  "sweep": {
+    "time": 1773063000,
+    "open": 100,
+    "high": 101.5,
+    "low": 99,
+    "close": 100.2,
+    "volume": 3000
+  },
+  "atr": 2.0000000000000004,
+  "gapBounds": [
+    101,
+    103
+  ],
+  "axis": [
+    100,
+    107.9,
+    108,
+    111,
+    117,
+    null,
+    93
+  ],
+  "visible": [
+    true,
+    false,
+    true,
+    false,
+    true,
+    false,
+    false
+  ]
+}

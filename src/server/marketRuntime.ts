@@ -44,6 +44,7 @@ import {
   analyzeCvdAndAbsorption,
   type CvdAbsorptionResult,
 } from '../core/microstructure/cvdAbsorption.js';
+import { computeBulkVolumeClassification } from '../core/microstructure/bulkVolumeClassification.js';
 import {
   computeWilderRsiSeries,
   detectRsiDivergences,
@@ -1169,6 +1170,7 @@ export interface SerializedNearestInstitutionalLevel {
 export interface SerializedTerminalEngines {
   readonly atr14d: number | null;
   readonly cvdSlopeSign: number | null;
+  readonly bvc?: { readonly alignment: number | null; readonly absorptionScore: number | null };
   readonly volumeProfile: JsonSafeValue<VolumeProfileAmtResult> | null;
   readonly volumeProfilesByHorizon?: JsonSafeValue<VolumeProfilesByHorizonPayloadDto> | null;
   readonly nakedPocs: JsonSafeValue<TrackNakedPocsResult> | null;
@@ -10665,12 +10667,8 @@ export class MarketRuntime {
     const atrDaily14 =
       computeWilderAtr14Us(closedDailyUs) ??
       (atr14d !== undefined && Number.isFinite(atr14d) && atr14d > 0 ? atr14d : null);
-    const cvdWindow = bars5mRes.bars.slice(-24);
-    let cvdDelta = 0;
-    for (const b of cvdWindow) {
-      cvdDelta += b.close >= b.open ? b.volume : -b.volume;
-    }
-    const cvdSlopeSign = cvdDelta > 0 ? 1 : cvdDelta < 0 ? -1 : 0;
+    const bvc = computeBulkVolumeClassification(bars5mRes.bars, { barSeconds: 300, asOfUtcSec: evalSecUs });
+    const cvdSlopeSign = bvc.slopeSign;
 
     const tickSizeUs = resolveCanonicalVpTickSize(spot);
 
@@ -11463,6 +11461,7 @@ export class MarketRuntime {
     const terminalEngines: SerializedTerminalEngines = sanitizeJsonValue({
       atr14d: sanitizeFinite(atrDaily14),
       cvdSlopeSign,
+      bvc: { alignment: sanitizeFinite(bvc.alignment), absorptionScore: sanitizeFinite(bvc.absorptionScore) },
       volumeProfile: volumeProfileUs,
       volumeProfilesByHorizon: volumeProfilesByHorizonUs,
       nakedPocs: nakedPocsUs,
@@ -11549,11 +11548,6 @@ export class MarketRuntime {
     const vpLvnPrices = vp252.lvnZones
       .map((z) => z.centerPrice)
       .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0);
-    const lastCvdEval = cvdAbsorption.bars[cvdAbsorption.bars.length - 1];
-    const cvdAbsScore =
-      lastCvdEval !== undefined && lastCvdEval.absorptionTriggered && Number.isFinite(lastCvdEval.deltaPercentile)
-        ? lastCvdEval.deltaPercentile / 100
-        : null;
     const causalDailyInd = computeCausalAtrAndRvol(closedDailyUs);
     let spyIvRef =
       cachedIvMap.get('SPY') ??
@@ -11591,8 +11585,8 @@ export class MarketRuntime {
       vpVal: vp252.val ?? volumeProfileUs?.val ?? null,
       vpHvns: vpHvnPrices,
       vpLvns: vpLvnPrices,
-      cvdAbsorptionScore: cvdAbsScore,
-      cvdDirectionalAlignment: cvdSlopeSign > 0 ? 0.75 : cvdSlopeSign < 0 ? 0.25 : 0.5,
+      cvdAbsorptionScore: sanitizeFinite(bvc.absorptionScore),
+      cvdDirectionalAlignment: sanitizeFinite(bvc.alignment),
       bucketRvolZ: Number.isFinite(causalDailyInd.lastRvolZ) ? causalDailyInd.lastRvolZ : null,
       contango: this.institutionalAvwapRuntime.getCachedSummaryContango(canonicalSymbol),
       spyIv30dDec: spyIvRef,
@@ -11642,10 +11636,10 @@ export class MarketRuntime {
         mtfRegime: mtf.effectiveMacroRegime,
         mtfTriggerActive: mtf.executionTriggerActive,
       },
-      f2: {
+      ...(Number.isFinite(cvdSlopeSign) ? { f2: {
         rvolZ: Number.isFinite(causalDailyInd.lastRvolZ) ? causalDailyInd.lastRvolZ : null,
-        participationDirection: cvdSlopeSign > 0 ? 1 : cvdSlopeSign < 0 ? -1 : 0,
-      },
+        participationDirection: cvdSlopeSign > 0 ? 1 as const : cvdSlopeSign < 0 ? -1 as const : 0 as const,
+      } } : {}),
       f3: {
         primaryAvwapPrice: primaryUsAvwapAnchor?.avwap ?? null,
         macroAvwapPrice: macroUsAvwapAnchor?.avwap ?? null,
@@ -12579,6 +12573,7 @@ export class MarketRuntime {
       readonly includeOverlays?: boolean;
       readonly includeMtfEma?: boolean;
       readonly includeVpHorizons?: boolean;
+      readonly vpRthOnly?: boolean;
       readonly fullHistory?: boolean;
     } = {},
   ): Promise<TerminalBarsResponse> {
@@ -12596,7 +12591,8 @@ export class MarketRuntime {
     const fullHistory = options.fullHistory ?? true;
     const canonicalRevision = this.usHistoricalService?.adjustmentRevision(parsed.canonicalSymbol) ?? 0;
     const mtfCacheSuffix = options.includeMtfEma === true && timeframe === '1m' ? ':mtf5m' : '';
-    const vpCacheSuffix = options.includeVpHorizons === true ? ':vph' : '';
+    const vpCacheSuffix = (options.includeVpHorizons === true ? ':vph' : '') +
+      (options.vpRthOnly === false ? ':vp-eth' : '');
     const cacheKey = `bars:${parsed.canonicalSymbol}:${timeframe}:${effectiveRthOnly ? 'rth' : 'ext'}:${String(visibleBars)}${adaptiveWindow ? ':sessions' : ''}${includeOverlays ? '' : ':noov'}${fullHistory ? '' : ':win'}${canonicalRevision === 0 ? '' : `:canonicalRevision=${String(canonicalRevision)}`}${mtfCacheSuffix}${vpCacheSuffix}`;
 
     const result = await this.barsCache.getOrCompute(
@@ -12606,6 +12602,7 @@ export class MarketRuntime {
           includeOverlays,
           includeMtfEma: options.includeMtfEma === true,
           includeVpHorizons: options.includeVpHorizons === true,
+          vpRthOnly: options.vpRthOnly !== false,
           fullHistory,
           adaptiveWindow,
         }),
@@ -12624,6 +12621,7 @@ export class MarketRuntime {
       readonly includeOverlays: boolean;
       readonly includeMtfEma?: boolean;
       readonly includeVpHorizons?: boolean;
+      readonly vpRthOnly?: boolean;
       readonly fullHistory: boolean;
       readonly adaptiveWindow?: boolean;
     } = { includeOverlays: true, fullHistory: true },
@@ -12948,7 +12946,7 @@ export class MarketRuntime {
         vpIntradaySourcesBars = await this.usHistoricalService.resolveVpIntradaySources({
           symbol: parsed.canonicalSymbol,
           now: nowSec,
-          rthOnly: true,
+          rthOnly: opts.vpRthOnly !== false,
           provider: barsProvider === 'FMP_ENTERPRISE_REST' ? 'FMP' : 'MASSIVE_REST',
           allowAcquisition: opts.includeVpHorizons === true,
         });
@@ -12991,7 +12989,7 @@ export class MarketRuntime {
       market: 'US',
       symbol: parsed.canonicalSymbol,
       asOfUtcSec: nowSec,
-      rthOnly: true,
+      rthOnly: opts.vpRthOnly !== false,
       // Detalle solicita horizontes explícitamente. /bars sin ese pedido conserva S2-1.
       allocationMode: opts.includeVpHorizons === true ? 'TRIANGULAR_VW_HYBRID' : 'UNIFORM_BIN',
       bars1m: vpBars1m,
@@ -13005,7 +13003,9 @@ export class MarketRuntime {
     const baseVpDto = serializeMultiHorizonVolumeProfile(vpMultiResult, {
       acquisitionAttempted: opts.includeVpHorizons === true || vpIntradaySourcesBars?.acquisitionAttempted === true,
     });
-    const cached252R = cachedSnapshotForVp?.terminalEngines?.volumeProfilesByHorizon?.horizons['252R'];
+    const cachedProfiles = cachedSnapshotForVp?.terminalEngines?.volumeProfilesByHorizon;
+    const cached252R = cachedProfiles?.sessionScope === baseVpDto.sessionScope &&
+      cachedProfiles.methodology === baseVpDto.methodology ? cachedProfiles.horizons['252R'] : undefined;
     const volumeProfilesByHorizon: VolumeProfilesByHorizonPayloadDto =
       baseVpDto.horizons['252R'].coverageStatus === 'UNAVAILABLE' &&
       cached252R !== undefined &&
