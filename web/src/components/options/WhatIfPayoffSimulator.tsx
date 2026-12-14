@@ -11,8 +11,6 @@ import {
 import {
   findBreakevens,
   formatBreakevenLabel,
-  hoursToCloseEt,
-  timeYearsFromHours,
 } from '../../../../src/core/options/zeroDteFixes';
 
 export interface WhatIfPayoffSimulatorProps {
@@ -23,14 +21,15 @@ export interface WhatIfPayoffSimulatorProps {
   readonly horizonDte: number;
   readonly legs: readonly WhatIfOptionLeg[];
   readonly currencyPrefix?: '$' | 'US$';
-  readonly contractMultiplier?: number;
+  readonly contractMultiplier: number;
   readonly contracts?: number;
   readonly callWallStrike?: number | null;
   readonly putWallStrike?: number | null;
   readonly zeroGammaSpot?: number | null;
   readonly breakevens?: readonly number[];
-  /** Pieza 46.1: dte === 0 (calendario ET) -> slider en Horas restantes hasta 16:00 ET. */
-  readonly zeroDte?: boolean;
+  readonly model: 'american' | 'european';
+  readonly modelLabel: string;
+  readonly smileIv: ((delta: number, leg: WhatIfOptionLeg) => number) | undefined;
 }
 
 function fmtSignedMoney(value: number, prefix: string): string {
@@ -87,6 +86,8 @@ function heatmapCellStyle(pnlUsd: number, maxAbs: number): React.CSSProperties {
   };
 }
 
+const EMPTY_LEVELS: readonly number[] = [];
+
 export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
   structureLabel,
   spot,
@@ -95,61 +96,49 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
   horizonDte,
   legs,
   currencyPrefix = 'US$',
-  contractMultiplier = 100,
+  contractMultiplier,
   contracts = 1,
   callWallStrike = null,
   putWallStrike = null,
   zeroGammaSpot = null,
-  breakevens = [],
-  zeroDte = false,
+  breakevens = EMPTY_LEVELS,
+  model,
+  modelLabel,
+  smileIv,
 }: WhatIfPayoffSimulatorProps) {
-  // 0DTE: horizonte en horas reales hasta el cierre (16:00 ET), mínimo 0.25 h.
-  const [startHours] = useState<number>(() => {
-    const h = hoursToCloseEt(Date.now());
-    return Math.max(0.25, Number.isFinite(h) && h > 0 ? h : 0.25);
-  });
-  const safeMaxDte = zeroDte
-    ? startHours / 24
-    : Math.max(1, Math.round(Number.isFinite(horizonDte) && horizonDte > 0 ? horizonDte : 1));
-  const [hoursRemainingRaw, setHoursRemainingRaw] = useState<number>(() => startHours);
+  const zeroDte = horizonDte < 1;
+  const startHours = horizonDte * 24;
+  const [deltaRequested, setDeltaRequested] = useState(false);
+  const pricing = useMemo(() => deltaRequested && smileIv
+    ? { model, stickyMode: 'STICKY_DELTA' as const, smileIv }
+    : { model, stickyMode: 'STICKY_STRIKE' as const }, [model, deltaRequested, smileIv]);
+  const [fraction, setFraction] = useState<number | null>(null);
   const [ivShiftPts, setIvShiftPts] = useState<number>(0);
-  const [elapsedDaysRaw, setElapsedDaysRaw] = useState<number>(() => Math.max(0, Math.round(safeMaxDte * 0.45)));
   const [hoveredSpot, setHoveredSpot] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<'curves' | 'heatmap'>('curves');
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>(null);
   const [hoveredCell, setHoveredCell] = useState<{ row: number; col: number } | null>(null);
   const clipId = useId().replace(/:/g, '_');
 
-  const hoursRemaining = Math.min(Math.max(0, hoursRemainingRaw), startHours);
-  const elapsedDays = zeroDte
-    ? (startHours - hoursRemaining) / 24
-    : Math.min(Math.max(0, elapsedDaysRaw), safeMaxDte);
-
-  // En 0DTE, alinear patas frontales a `startHours / (365 * 24)` para que T+n evalúe
-  // exactamente en `T = hoursRemaining / (365 * 24)`.
-  const effectiveLegs = useMemo(() => {
-    if (!zeroDte) return legs;
-    const t0Hours = timeYearsFromHours(startHours);
-    return legs.map((leg) =>
-      leg.timeToExpiry <= 1.01 / 365 ? { ...leg, timeToExpiry: t0Hours } : leg,
-    );
-  }, [zeroDte, legs, startHours]);
+  const elapsedDays = horizonDte * (fraction ?? (zeroDte ? 0 : 0.45));
+  const hoursRemaining = (horizonDte - elapsedDays) * 24;
 
   const surface = useMemo(
     () =>
       simulateWhatIfPayoffSurface({
         referenceSpot: spot,
-        legs: effectiveLegs,
+        ...pricing,
+        legs,
         rate,
         dividendYield,
         ivShiftPts,
         elapsedDays,
-        horizonDte: safeMaxDte,
+        horizonDte,
         contracts,
         contractMultiplier,
         gridSteps: 85,
         extraSpots: [
-          ...effectiveLegs.map((l) => l.strike),
+          ...legs.map((l) => l.strike),
           ...(callWallStrike !== null && callWallStrike > 0 ? [callWallStrike] : []),
           ...(putWallStrike !== null && putWallStrike > 0 ? [putWallStrike] : []),
           ...(zeroGammaSpot !== null && zeroGammaSpot > 0 ? [zeroGammaSpot] : []),
@@ -158,12 +147,12 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
       }),
     [
       spot,
-      effectiveLegs,
+      legs, pricing,
       rate,
       dividendYield,
       ivShiftPts,
       elapsedDays,
-      safeMaxDte,
+      horizonDte,
       contracts,
       contractMultiplier,
       callWallStrike,
@@ -179,24 +168,25 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     }
     return evaluateWhatIfPoint({
       spot: hoveredSpot,
-      legs: effectiveLegs,
+      ...pricing,
+      legs,
       rate,
       dividendYield,
       ivShiftPts,
       elapsedDays,
-      horizonDte: safeMaxDte,
+      horizonDte,
       contracts,
       contractMultiplier,
     });
   }, [
     hoveredSpot,
     surface.atSpot,
-    effectiveLegs,
+    legs, pricing,
     rate,
     dividendYield,
     ivShiftPts,
     elapsedDays,
-    safeMaxDte,
+    horizonDte,
     contracts,
     contractMultiplier,
   ]);
@@ -208,29 +198,30 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     () =>
       buildWhatIfHeatmapAndAttribution({
         referenceSpot: spot,
-        legs: effectiveLegs,
+        ...pricing,
+        legs,
         rate,
         dividendYield,
         elapsedDays,
-        horizonDte: safeMaxDte,
+        horizonDte,
         targetSpot: hoveredSpot ?? spot,
         targetIvShiftPts: ivShiftPts,
         contracts,
         contractMultiplier,
-        selectedCell,
+        selectedCell: viewMode === 'heatmap' ? selectedCell : null,
       }),
     [
       spot,
-      effectiveLegs,
+      legs, pricing,
       rate,
       dividendYield,
       elapsedDays,
-      safeMaxDte,
+      horizonDte,
       hoveredSpot,
       ivShiftPts,
       contracts,
       contractMultiplier,
-      selectedCell,
+      selectedCell, viewMode,
     ],
   );
 
@@ -253,8 +244,11 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     let minY = 0;
     let maxY = 0;
     for (const p of pts) {
-      minY = Math.min(minY, p.pnlT0, p.pnlTn, p.pnlExpiry);
-      maxY = Math.max(maxY, p.pnlT0, p.pnlTn, p.pnlExpiry);
+      for (const value of [p.pnlT0, p.pnlTn, p.pnlExpiry]) {
+        if (!Number.isFinite(value)) continue;
+        minY = Math.min(minY, value);
+        maxY = Math.max(maxY, value);
+      }
     }
     const yRangeRaw = Math.max(10, maxY - minY);
     const yPad = yRangeRaw * 0.12;
@@ -266,9 +260,12 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
     const toY = (v: number): number => padT + plotH - ((v - yLo) / ySpan) * plotH;
 
     const buildPath = (pick: (p: WhatIfCurvePoint) => number): string =>
-      pts
-        .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${toX(p.spot).toFixed(2)},${toY(pick(p)).toFixed(2)}`)
-        .join(' ');
+      pts.map((p, idx) => {
+        const value = pick(p);
+        if (!Number.isFinite(value)) return '';
+        const move = idx === 0 || !Number.isFinite(pick(pts[idx - 1]!));
+        return `${move ? 'M' : 'L'}${toX(p.spot).toFixed(2)},${toY(value).toFixed(2)}`;
+      }).join(' ');
 
     const yZero = toY(0);
     return {
@@ -334,7 +331,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
   }
 
   const activeSpotDisplay = Number.isFinite(activePoint.spot) ? activePoint.spot : spot;
-  const remainingDteTn = Math.max(0, safeMaxDte - elapsedDays);
+  const remainingDteTn = Math.max(0, horizonDte - elapsedDays);
 
   // Pieza 50: delegación de eventos de la matriz 7×7 (un solo handler para las 49 celdas).
   const readHeatmapCell = (target: EventTarget | null): { row: number; col: number } | null => {
@@ -404,7 +401,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
         <div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-              Simulador Payoff What-If · BSM
+              Simulador Payoff What-If · {modelLabel}
             </span>
             <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-mono text-slate-300">
               {structureLabel}
@@ -415,11 +412,22 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
             <span className="font-mono text-slate-200">
               {fmtSignedMoney(surface.netEntryDebitUsd, currencyPrefix)}
             </span>{' '}
-            ({surface.netEntryDebitPerUnit >= 0 ? 'Débito' : 'Crédito'})
+            ({Number.isFinite(surface.netEntryDebitPerUnit) ? (surface.netEntryDebitPerUnit >= 0 ? 'Débito' : 'Crédito') : '—'})
           </p>
         </div>
 
         <div className="flex items-center gap-1.5 text-[10px]">
+          <select
+            aria-label="Dinámica de volatilidad"
+            className="rounded border border-slate-700 bg-slate-900 p-1 text-slate-200"
+            value={pricing.stickyMode}
+            onChange={event => setDeltaRequested(event.target.value === 'STICKY_DELTA')}
+          >
+            <option value="STICKY_STRIKE">Sticky strike</option>
+            <option value="STICKY_DELTA" disabled={!smileIv}>
+              {smileIv ? 'Sticky delta' : 'Sticky delta — sin sonrisa válida'}
+            </option>
+          </select>
           <div className="flex items-center gap-0.5 rounded border border-slate-700/70 bg-slate-900/70 p-0.5">
             {(['curves', 'heatmap'] as const).map((mode) => (
               <button
@@ -496,8 +504,8 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
             </label>
             <span className="font-mono font-semibold text-amber-300">
               {zeroDte
-                ? `${hoursRemaining.toFixed(2)} h (0DTE · cierre 16:00 ET)`
-                : `T+${String(elapsedDays)}d (restan ${String(remainingDteTn)}d)`}
+                ? `${hoursRemaining.toFixed(2)} h hasta vencimiento`
+                : `T+${elapsedDays.toFixed(2)}d (restan ${remainingDteTn.toFixed(2)}d)`}
             </span>
           </div>
           {zeroDte ? (
@@ -507,9 +515,9 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
                 type="range"
                 min={0}
                 max={startHours}
-                step={0.25}
+                step="any"
                 value={hoursRemaining}
-                onChange={(e) => setHoursRemainingRaw(Number(e.target.value))}
+                onChange={(e) => setFraction(1 - Number(e.target.value) / startHours)}
                 className="mt-1.5 w-full accent-amber-400"
               />
               <div className="mt-0.5 flex justify-between text-[9px] font-mono text-slate-500">
@@ -524,16 +532,16 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
                 id={`${clipId}_days`}
                 type="range"
                 min={0}
-                max={safeMaxDte}
-                step={1}
+                max={horizonDte}
+                step="any"
                 value={elapsedDays}
-                onChange={(e) => setElapsedDaysRaw(Number(e.target.value))}
+                onChange={(e) => setFraction(Number(e.target.value) / horizonDte)}
                 className="mt-1.5 w-full accent-amber-400"
               />
               <div className="mt-0.5 flex justify-between text-[9px] font-mono text-slate-500">
                 <span>T+0 (Hoy)</span>
-                <span>T+{String(Math.round(safeMaxDte / 2))}d</span>
-                <span>Vto ({String(safeMaxDte)}d)</span>
+                <span>T+{String(Math.round(horizonDte / 2))}d</span>
+                <span>Vto ({horizonDte.toFixed(2)}d)</span>
               </div>
             </>
           )}
@@ -556,7 +564,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
 
         <div className="rounded border border-cyan-500/30 bg-[#0D131D] px-2.5 py-1.5">
           <div className="text-[10px] text-cyan-300/90">
-            P&amp;L {zeroDte ? `${hoursRemaining.toFixed(2)}h` : `T+${String(elapsedDays)}`} ({ivShiftPts >= 0 ? `+${String(ivShiftPts)}` : String(ivShiftPts)}p IV)
+            P&amp;L {zeroDte ? `${hoursRemaining.toFixed(2)}h` : `T+${elapsedDays.toFixed(2)}`} ({ivShiftPts >= 0 ? `+${String(ivShiftPts)}` : String(ivShiftPts)}p IV)
           </div>
           <div className={`font-mono text-xs font-semibold ${pnlToneClass(activePoint.pnlTn)}`}>
             {fmtSignedMoney(activePoint.pnlTn, currencyPrefix)}
@@ -584,7 +592,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
         </div>
 
         <div className="rounded border border-slate-800/80 bg-[#0D131D] px-2.5 py-1.5">
-          <div className="text-[10px] text-slate-400">Griegas Proy. (T+{String(elapsedDays)})</div>
+          <div className="text-[10px] text-slate-400">Griegas Proy. (T+{elapsedDays.toFixed(2)})</div>
           <div className="mt-0.5 grid grid-cols-2 gap-x-2 text-[10px] font-mono">
             <span className="text-slate-300">Δ {fmtGreek(activePoint.greeksTn.deltaShares, 1)}</span>
             <span className="text-slate-300">Γ {fmtGreek(activePoint.greeksTn.gammaShares, 2)}</span>
@@ -601,7 +609,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px]">
               <span className="font-mono text-slate-300 tabular-nums">
                 Matriz 7×7 Spot × ΔIV · 1σ = ±{fmtStrike(heatmapData.oneSigmaMoveAbs)} · T+
-                {String(heatmapData.attribution.elapsedDays)}d
+                {heatmapData.attribution.elapsedDays.toFixed(2)}d
               </span>
               <span className="text-slate-500">
                 Clic en una celda para fijar el punto de atribución · clic de nuevo para soltar
@@ -700,7 +708,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
               </span>
               <span className="inline-flex items-center gap-1.5 text-amber-300">
                 <span className="h-0.5 w-3.5 rounded bg-amber-400" />
-                T+{String(elapsedDays)} ({ivShiftPts >= 0 ? `+${String(ivShiftPts)}` : String(ivShiftPts)} pts IV)
+                T+{elapsedDays.toFixed(2)} ({ivShiftPts >= 0 ? `+${String(ivShiftPts)}` : String(ivShiftPts)} pts IV)
               </span>
               <span className="inline-flex items-center gap-1.5 text-emerald-300">
                 <span className="h-0.5 w-3.5 border-b border-dashed border-emerald-400" />
@@ -951,8 +959,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
           </span>
           <span className="font-mono text-slate-400 tabular-nums">
             Objetivo: Spot {fmtStrike(attribution.targetSpot)} · ΔIV{' '}
-            {attribution.deltaIvPts > 0 ? '+' : ''}
-            {String(attribution.deltaIvPts)}p · T+{String(attribution.elapsedDays)}d
+            {fmtGreek(attribution.deltaIvPts, 1, 'p')} · T+{Number.isFinite(attribution.elapsedDays) ? attribution.elapsedDays.toFixed(2) : '—'}d
           </span>
         </div>
         <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded bg-slate-800/80">
@@ -986,7 +993,7 @@ export const WhatIfPayoffSimulator = memo(function WhatIfPayoffSimulator({
         </div>
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 tabular-nums">
           <span>
-            Total BSM:{' '}
+            Total {modelLabel}:{' '}
             <span className={pnlToneClass(attribution.totalBsmPnl)}>
               {fmtSignedMoney(attribution.totalBsmPnl, currencyPrefix)}
             </span>{' '}
