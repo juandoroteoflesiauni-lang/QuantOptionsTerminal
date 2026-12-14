@@ -75,7 +75,7 @@ def generate():
     axis = [100, 107.9, 108, 111, 117, None, 93]
     accepted = []
     for i, y in enumerate(axis):
-        if y is not None and all(abs(y-axis[j]) >= 8 for j in accepted):
+        if y is not None and all(abs(y-axis[j]) >= 16 for j in accepted):
             accepted.append(i)
     return dict(bars=bars, rows=rows, alignment=alignment, absorptionScore=absorption,
                 cdf=[[x, phi(x)] for x in [-12, -6, -3, -1, -.2, 0, .2, 1, 3, 6, 12]],

@@ -1,8 +1,10 @@
 import type { Dr7ConfluenceSnapshotDto, Dr1VolatilityContextDto, FeedStatus, OrderBook5LevelsDto,
-  PreTradeGuardrailSnapshotDto } from '../data/liveTypes.js';
+  PreTradeGuardrailSnapshotDto, V22PromotedBundleDto } from '../data/liveTypes.js';
+import { buildV22PromotedViewModel } from '../components/stock-detail/v22PromotedViewModel.js';
 import { formatMarketTime } from './marketTime.js';
 
 export type StockIndicatorInput = Readonly<{
+  v22?: V22PromotedBundleDto | null | undefined;
   bvc?: { readonly alignment: number | null; readonly absorptionScore: number | null } | null | undefined;
   market: 'AR' | 'US';
   loading: boolean;
@@ -28,7 +30,7 @@ export type StockIndicatorInput = Readonly<{
 }>;
 
 type Tone = 'up' | 'down' | 'positive' | 'negative' | 'elevated' | 'compressed' | 'alert' | 'risk' | 'muted' | 'plain';
-type Status = 'Cargando' | 'Disponible' | 'Diferido' | 'Cierre' | 'Sin cobertura' | 'Sin datos suficientes' | 'Parcial' | 'Vencido' | 'Bloqueado';
+type Status = 'Promovida · Holdout sellado' | 'Cargando' | 'Disponible' | 'Diferido' | 'Cierre' | 'Sin cobertura' | 'Sin datos suficientes' | 'Parcial' | 'Vencido' | 'Bloqueado';
 export type StockIndicator = Readonly<{
   id: 'bias' | 'institutional' | 'premium' | 'gamma' | 'risk' | 'quote';
   label: string;
@@ -228,22 +230,42 @@ function quote({ feed, market, asOf, loading, quoteSource, quoteAsOf }: StockInd
   };
 }
 
+export function bvcReading(bvc: StockIndicatorInput['bvc']) {
+  const flow = bvc?.alignment;
+  const score = bvc?.absorptionScore;
+  const buy = finite(flow) ? `${(100 * flow).toFixed(1)}%` : '—';
+  const absorption = finite(score) ? score.toFixed(2) : '—';
+  return {
+    label: 'BVC / VSA',
+    value: `${buy} / ${absorption}`,
+    tone: finite(flow) || finite(score) ? 'plain' : 'muted',
+    detail: 'Compra estimada en 24 barras cerradas de 5m y absorción media de las últimas tres (0–1).',
+  } as const;
+}
+
+function promotedVolatility({ v22, loading }: StockIndicatorInput): StockIndicator {
+  const model = buildV22PromotedViewModel(v22);
+  const { horizonSigma, bgkTouch, stalenessFlag } = model.h2;
+  const touch = v22?.h2.bgk_zero_eod_p_touch;
+  const stale = model.reasonCode === 'STALE_ORATS' || (model.status === 'VALID' && stalenessFlag);
+  const valid = model.status === 'VALID' && !stale && horizonSigma !== '—' &&
+    finite(touch) && touch >= 0 && touch <= 1;
+  return {
+    id: 'risk', label: 'Volatilidad v2-2', panel: 'dr1',
+    value: valid ? `Sigma 2D ${horizonSigma} · BGK +1σ ${bgkTouch}` : '—',
+    tone: valid ? 'plain' : 'muted',
+    status: valid ? 'Promovida · Holdout sellado' : stale ? 'Vencido'
+      : model.status === 'NOT_SUPPORTED' ? 'Sin cobertura'
+        : model.status === 'DEGRADED' ? 'Parcial' : pending(loading && v22 == null),
+    source: 'v2-2 · GAUSS y BGK_ZERO', unit: 'Volatilidad y probabilidad de toque (%)',
+    updated: time(v22?.h2.as_of_utc),
+    detail: valid ? 'Sigma a dos ruedas y probabilidad de tocar la barrera superior de +1σ al cierre.'
+      : model.reasonLabel ?? (stale ? 'La estimación de dos ruedas está vencida.' : 'Estimación de dos ruedas incompleta.'),
+    limitation: 'La probabilidad de toque se evalúa en cierres diarios. No incluye toques intradiarios.',
+  };
+}
+
 export function stockDetailIndicators(input: StockIndicatorInput): readonly StockIndicator[] {
-  const rows = [bias(input), context(input), premium(input), gamma(input)];
-  if (input.market === 'AR' || input.bvc === undefined) rows.push(risk(input));
-  else {
-    const flow = input.bvc?.alignment;
-    const score = input.bvc?.absorptionScore;
-    const pct = (x: number | null | undefined) => finite(x) ? `${(100 * x).toFixed(1)}%` : '—';
-    rows.push({
-      id: 'risk', label: 'BVC / VSA', panel: null,
-      value: `${pct(flow)} / ${finite(score) ? score.toFixed(2) : '—'}`,
-      tone: !finite(flow) ? 'muted' : flow > 0.5 ? 'up' : flow < 0.5 ? 'down' : 'plain',
-      status: finite(flow) && finite(score) ? 'Disponible' : finite(flow) || finite(score) ? 'Parcial' : pending(input.loading),
-      source: 'OHLCV · 5m', unit: 'Compra estimada / absorción (0–1)', updated: time(input.asOf),
-      detail: 'Volumen comprador estimado en 24 barras cerradas y absorción media de las últimas tres.',
-      limitation: 'La clasificación se estima a partir de precios y volumen agregado.',
-    });
-  }
-  return [...rows, quote(input)];
+  return [bias(input), context(input), premium(input), gamma(input),
+    input.market === 'AR' ? risk(input) : promotedVolatility(input), quote(input)];
 }

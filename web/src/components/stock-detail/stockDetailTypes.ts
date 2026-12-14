@@ -34,7 +34,6 @@ export interface OverlayVisibilityState {
   readonly avwap: boolean;
   readonly volumeProfile: boolean;
   readonly nakedPocs: boolean;
-  readonly fvgFob: boolean;
   readonly optionWalls: boolean;
 }
 

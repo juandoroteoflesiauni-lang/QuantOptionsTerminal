@@ -18,8 +18,9 @@ base = dict(market='US', loading=False, feed='EOD_CIERRE', asOf=at,
             institutional=dict(available=False, gammaBadge=dict(kind='UNKNOWN'),
                                dominantConfluence='BALANCED', bounceScore=None, breakoutScore=None))
 observations = []
-labels = ['Sesgo de mercado', 'Contexto institucional', 'Prima de volatilidad',
-          'Exposición gamma', 'Control de riesgo operativo', 'Estado de cotización']
+common = ['Sesgo de mercado', 'Contexto institucional', 'Prima de volatilidad', 'Exposición gamma']
+labels = dict(US=common + ['Volatilidad v2-2', 'Estado de cotización'],
+              AR=common + ['Control de riesgo operativo', 'Estado de cotización'])
 
 
 def observe(key, state, value, status, updated=et, contains='', **extra):
@@ -87,7 +88,8 @@ for raw, label, status in [('CLEAR', 'Dentro de límites', 'Disponible'), ('CAUT
                            ('BLOCKED', 'Bloqueado', 'Bloqueado'), ('UNAVAILABLE', '—', 'Sin datos suficientes')]:
     guard = dict(overallStatus=raw, reasonCodes=['OK'], asOfUtcSec=at)
     observe('risk', readings(market='AR', guardrail=guard), label, status)
-observe('risk', readings(guardrail=dict(guard, overallStatus='CLEAR')), '—', 'Sin cobertura', '—', 'modelo independiente')
+observe('risk', readings(guardrail=dict(guard, overallStatus='CLEAR')), '—', 'Sin datos suficientes', '—',
+        'Snapshot de volatilidad promovida no disponible.')
 for feed, value, status in [('DIFERIDO_20M', 'Diferido', 'Diferido'), ('EOD_CIERRE', 'Cierre', 'Cierre'),
                             ('LIVE', 'En vivo', 'Disponible'), ('PARTIAL', 'Parcial', 'Parcial'),
                             ('NO_DATA', '—', 'Sin datos suficientes')]:

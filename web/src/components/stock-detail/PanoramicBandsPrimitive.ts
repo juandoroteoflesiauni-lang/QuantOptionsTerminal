@@ -498,7 +498,9 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       v22Overlay === null
         ? 'none'
         : `${String(v22Overlay.horizon)}|${v22Overlay.regime}|${v22Overlay.status}|${String(v22Overlay.barrierPrice)}|${String(v22Overlay.pTouch)}|${String(v22Overlay.annualizedVol)}|${String(v22Overlay.horizonSigma)}|${v22Overlay.quantiles.map(q => String(q.price)).join(',')}`;
-    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${v22Sig}`;
+    const pocs = this.state.nakedPocs ?? [];
+    const pocSig = `${String(pocs.length)}:${pocs.map(p => `${String(p.time)}@${String(p.price)}`).join(',')}`;
+    const sig = `${pocSig}|${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${v22Sig}`;
     if (this.cachedViews.length === 1 && this.cachedSignature === sig) {
       return this.cachedViews;
     }
@@ -511,19 +513,33 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
           const height = mediaSize.height;
           if (width <= 0 || height <= 0) return;
 
-          if (this.state.nakedPocs?.length) {
+          if (pocs.length) {
+            const scale = chart.timeScale();
             context.save();
             context.strokeStyle = '#F5B544';
             context.setLineDash([2, 3]);
             context.lineWidth = 1;
-            for (const poc of this.state.nakedPocs) {
+            context.font = '10px monospace';
+            context.fillStyle = '#F5B544';
+            context.textAlign = 'left';
+            for (const poc of pocs) {
+              if (!Number.isFinite(poc.price) || !Number.isFinite(poc.time)) continue;
               const y = series.priceToCoordinate(poc.price);
-              const x = chart.timeScale().timeToCoordinate(poc.time as UTCTimestamp);
-              if (x === null || y === null || x >= width || y < 0 || y > height) continue;
+              if (y === null || !Number.isFinite(y) || y < 0 || y > height) continue;
+              const x = scale.timeToCoordinate(poc.time as UTCTimestamp);
+              if (x === null) {
+                const lastVisibleBarTime = scale.getVisibleRange()?.to;
+                if (typeof lastVisibleBarTime !== 'number' || !Number.isFinite(lastVisibleBarTime) ||
+                    poc.time > lastVisibleBarTime) continue;
+              } else if (!Number.isFinite(x) || x >= width) continue;
+              const startX = x === null ? 0 : Math.max(0, x);
               context.beginPath();
-              context.moveTo(Math.max(0, x), y);
+              context.moveTo(startX, y);
               context.lineTo(width, y);
               context.stroke();
+              if (width - startX >= 90 && height >= 24) {
+                context.fillText(`nPOC · ${poc.price.toFixed(2)}`, startX + 5, y < 14 ? y + 12 : y - 3);
+              }
             }
             context.restore();
           }

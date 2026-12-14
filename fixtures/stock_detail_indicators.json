@@ -19,14 +19,24 @@
       "breakoutScore": null
     }
   },
-  "labels": [
-    "Sesgo de mercado",
-    "Contexto institucional",
-    "Prima de volatilidad",
-    "Exposición gamma",
-    "Control de riesgo operativo",
-    "Estado de cotización"
-  ],
+  "labels": {
+    "US": [
+      "Sesgo de mercado",
+      "Contexto institucional",
+      "Prima de volatilidad",
+      "Exposición gamma",
+      "Volatilidad v2-2",
+      "Estado de cotización"
+    ],
+    "AR": [
+      "Sesgo de mercado",
+      "Contexto institucional",
+      "Prima de volatilidad",
+      "Exposición gamma",
+      "Control de riesgo operativo",
+      "Estado de cotización"
+    ]
+  },
   "cases": [
     {
       "id": "bias",
@@ -782,11 +792,11 @@
         }
       },
       "expected": {
-        "status": "Sin cobertura",
+        "status": "Sin datos suficientes",
         "value": "—",
         "updated": "—"
       },
-      "contains": "modelo independiente"
+      "contains": "Snapshot de volatilidad promovida no disponible."
     },
     {
       "id": "quote",

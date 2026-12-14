@@ -2,7 +2,7 @@ import { loadBars } from '../src/data/loader.js';
 import { MarketRuntime } from '../src/server/marketRuntime.js';
 import { resolveFmpConfig } from '../src/server/fmpClient.js';
 import type { FetchFn } from '../src/data/types.js';
-import { stockDetailIndicators } from '../web/src/presentation/stockDetailIndicators.js';
+import { bvcReading, stockDetailIndicators } from '../web/src/presentation/stockDetailIndicators.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
@@ -159,16 +159,19 @@ describe('DET-FIX-1 · integración offline', () => {
     const renderer = primitive.paneViews()[0]?.renderer();
     if (!renderer) throw new Error('Sin renderer');
     const path: number[][] = [];
+    const labels: [string, number, number][] = [];
     renderer.draw({
       useMediaCoordinateSpace: (draw: (params: unknown) => void) => { draw({
         context: {
           save() {}, restore() {}, beginPath() {}, stroke() {},
           setLineDash: (dash: number[]) => path.push(dash),
+          fillText: (text: string, x: number, y: number) => labels.push([text, x, y]),
           moveTo: (...xy: number[]) => path.push(xy), lineTo: (...xy: number[]) => path.push(xy),
         }, mediaSize: { width: 420, height: 200 },
       }); },
     } as unknown as Parameters<typeof renderer.draw>[0]);
     expect(path).toEqual([[2, 3], [17, 25], [420, 25]]);
+    expect(labels).toEqual([['nPOC · 101.00', 22, 22]]);
     primitive.patchState({ nakedPocs: [] });
     expect(primitive.paneViews()).toHaveLength(0);
   });
@@ -180,7 +183,10 @@ describe('DET-FIX-1 · integración offline', () => {
         bounceScore: null, breakoutScore: null },
       guardrail: null, netGamma: null, gammaAsOf: null, feed: undefined, asOf: asOfUtcSec, bvc: null,
     });
-    expect(rows.find(row => row.id === 'risk')).toMatchObject({ label: 'BVC / VSA', value: '— / —' });
+    expect(rows.find(row => row.id === 'risk')).toMatchObject({
+      label: 'Volatilidad v2-2', value: '—', panel: 'dr1', tone: 'muted',
+    });
+    expect(bvcReading(null)).toMatchObject({ label: 'BVC / VSA', value: '— / —', tone: 'muted' });
     const web = createRequire(new URL('../web/package.json', import.meta.url));
     const { createElement } = web('react') as { createElement: (type: unknown, props: Record<string, unknown>) => unknown };
     const { renderToStaticMarkup } = web('react-dom/server') as { renderToStaticMarkup: (x: unknown) => string };

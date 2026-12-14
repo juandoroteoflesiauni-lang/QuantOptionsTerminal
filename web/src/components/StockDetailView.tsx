@@ -5,6 +5,7 @@ import { chartTimeOptions } from './stock-detail/chartTime';
 import { Maximize, Minimize, Menu, SlidersHorizontal, SunMoon } from 'lucide-react';
 import { useDetailVolatility } from '../data/useDetailVolatility';
 import { selectDetailQuote } from '../presentation/detailQuote';
+import { bvcReading } from '../presentation/stockDetailIndicators';
 import { StockDetailIndicators } from './stock-detail/StockDetailIndicators';
 import { averageColors, formatAveragePrice } from '../presentation/averagePrice';
 import './stock-detail/immersiveChart.css';
@@ -627,7 +628,7 @@ export const StockDetailView: React.FC<{
   const [highlightedLevel, setHighlightedLevel] = useState<HighlightLevelId>(null);
   const [vpRthOnly, setVpRthOnly] = useState(true);
   const [vpHorizon, setVpHorizon] = useState<VolumeProfileHorizon>('252R');
-  const [showVpNodes, setShowVpNodes] = useState<boolean>(true);
+  const [showVpNodes, setShowVpNodes] = useState<boolean>(false);
   const [v22HorizonMode, setV22HorizonMode] = useState<V22OverlayMode>('2D');
   const [intradayTriggersEnabled, setIntradayTriggersEnabled] = useState<boolean>(false);
   const [instAvwapFocusedAnchorId, setInstAvwapFocusedAnchorId] = useState<string | null>(null);
@@ -654,7 +655,6 @@ export const StockDetailView: React.FC<{
     avwap: true,
     volumeProfile: true,
     nakedPocs: false,
-    fvgFob: true,
     optionWalls: true,
   });
 
@@ -1945,6 +1945,7 @@ export const StockDetailView: React.FC<{
   const activeDr7Snapshot = isArMarket
     ? (stockDetail?.dr7Confluence ?? null)
     : (usSnap?.dr7Confluence ?? null);
+  const bvc = bvcReading(usSnap?.terminalEngines?.bvc);
   const activeV22Snapshot = isArMarket
     ? (stockDetail?.v22PromotedVolatility ?? null)
     : (usSnap?.v22PromotedVolatility ?? null);
@@ -2324,7 +2325,7 @@ export const StockDetailView: React.FC<{
       </header>
       <div ref={hudPillsRef} className="qot-market-readings" hidden={toolsOpen}>
         <LiveDetailIndicators symbol={cleanTicker} instrumentKey={currentStockKey} market={isArMarket ? 'AR' : 'US'} loading={snapshotLoading}
-          bvc={usSnap?.terminalEngines?.bvc ?? null}
+          v22={activeV22Snapshot}
           quoteSource={quoteSource} quoteAsOf={displayAsOf} gammaLoading={isArMarket ? chainLoading : snapshotLoading}
           dr7={activeDr7Snapshot} dr1={activeDr1Snapshot} institutional={institutionalAvwapVm}
           guardrail={guardrail} netGamma={netGamma} gammaAsOf={isArMarket ? arOptions?.asOfUtcSec : snapshotAsOf}
@@ -3121,6 +3122,15 @@ export const StockDetailView: React.FC<{
                 {chartFirst.dockTab === 'instit' && (
                   <>
                     {!isArMarket && (
+                      <div data-tone={bvc.tone} className="px-3 py-2 text-[11px] text-[var(--qot-muted)]">
+                        <div className="flex justify-between gap-2">
+                          <span>{bvc.label} · OHLCV 5m</span>
+                          <span className="font-mono-num tabular-nums">{bvc.value}</span>
+                        </div>
+                        <p>{bvc.detail}</p>
+                      </div>
+                    )}
+                    {!isArMarket && (
                       <InstitutionalAvwapContextPanel
                         context={usSnap?.institutionalAvwapContext ?? null}
                         activeTimeframe={mapUiTimeframeToAvwapTimeframe(effectiveChartTimeframe)}
@@ -3460,6 +3470,8 @@ const PanoramicPriceChart: React.FC<{
       >
     >
   >({});
+  const projectedLinesRef = useRef<readonly IPriceLine[]>([]);
+  const refreshAxisRef = useRef<(() => void) | null>(null);
   const instAvwapPriceLinesRef = useRef<readonly IPriceLine[]>([]);
   const lastInstAvwapSigRef = useRef<string>('');
   const proximityMemoryRef = useRef<readonly ProximityMemory[]>([]);
@@ -4122,20 +4134,28 @@ const PanoramicPriceChart: React.FC<{
           'pdh', 'pdl', 'orh', 'orl', 'pmh', 'pml', 'maxPain', 'autoSupProj', 'autoResProj', 'autoEvtProj'];
         const current = formingBarRef.current?.close ?? bundle.bars.at(-1)?.close;
         const spot = current !== undefined && Number.isFinite(current) ? candles.priceToCoordinate(current) : null;
+        const projected = projectedLinesRef.current;
         const visible = visibleAxisLabels([spot, ...order.map(key => {
           const opt = lastPriceLineOptsRef.current[key];
           return opt?.enabled ? candles.priceToCoordinate(opt.price) : null;
-        })]);
+        }), ...projected.map(line => candles.priceToCoordinate(line.options().price))]);
+        projected.forEach((line, i) => {
+          const shown = visible[1 + order.length + i] === true;
+          if (line.options().axisLabelVisible !== shown) line.applyOptions({ axisLabelVisible: shown });
+        });
         order.forEach((key, i) => {
           const shown = visible[i + 1] === true;
           if (slots[key].options().axisLabelVisible !== shown) slots[key].applyOptions({ axisLabelVisible: shown });
         });
       });
     };
+    refreshAxisRef.current = refreshLabels;
     const resize = new ResizeObserver(refreshLabels);
     if (container) resize.observe(container);
     container?.addEventListener('wheel', refreshLabels);
     container?.addEventListener('pointermove', refreshLabels);
+    const candleSeries = candleRef.current;
+    candleSeries?.subscribeDataChanged(refreshLabels);
     scale?.subscribeVisibleLogicalRangeChange(refreshLabels);
     refreshLabels();
     const updateSlot = (
@@ -4175,7 +4195,7 @@ const PanoramicPriceChart: React.FC<{
         price: nextPrice, ...(lineStyle===undefined?{}:{lineStyle}),
         lineWidth: nextHighlighted ? 3 : 2,
         lineVisible: true,
-        axisLabelVisible: true,
+        axisLabelVisible: false,
         title: nextTitle,
       });
     };
@@ -4219,11 +4239,13 @@ const PanoramicPriceChart: React.FC<{
     updateSlot('zeroGamma', slots.zeroGamma, hasBars && overlays.optionWalls, keyLevels.zeroGamma, `ZERO-GAMMA ${prefix}${fmtNum(keyLevels.zeroGamma, 2)}`, highlightedLevel === 'ZERO_GAMMA');
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
+      refreshAxisRef.current = null;
       updatePriceLineSlotRef.current = null;
       vpApplyInPlaceRef.current = null;
       resize.disconnect();
       container?.removeEventListener('wheel', refreshLabels);
       container?.removeEventListener('pointermove', refreshLabels);
+      candleSeries?.unsubscribeDataChanged(refreshLabels);
       scale?.unsubscribeVisibleLogicalRangeChange(refreshLabels);
     };
   }, [bundle.barsAvailable, currencySymbol, highlightedLevel, keyLevels, overlays.optionWalls, overlays.volumeProfile, showVpNodes, vpHorizon]);
@@ -4233,9 +4255,12 @@ const PanoramicPriceChart: React.FC<{
     if (!candles || !bundle.barsAvailable || !projection?.length) return;
     const lines = projection.map(({ price, title }) => candles.createPriceLine({
       price, title, lineWidth: 1, color: title === 'BE' ? '#2DD4BF' : '#C084FC',
-      lineStyle: LineStyle.Dashed, axisLabelVisible: true, lineVisible: true,
+      lineStyle: LineStyle.Dashed, axisLabelVisible: false, lineVisible: true,
     }));
+    projectedLinesRef.current = lines;
+    refreshAxisRef.current?.();
     return () => {
+      projectedLinesRef.current = [];
       if (candles === candleRef.current) for (const line of lines) candles.removePriceLine(line);
     };
   }, [bundle.barsAvailable, projection]);

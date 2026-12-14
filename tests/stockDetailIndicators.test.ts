@@ -7,7 +7,7 @@ import { stockDetailIndicators, type StockIndicator, type StockIndicatorInput } 
 const raw = readFileSync('fixtures/stock_detail_indicators.json');
 const reference = JSON.parse(raw.toString('utf8')) as {
   base: StockIndicatorInput;
-  labels: string[];
+  labels: Record<StockIndicatorInput['market'], string[]>;
   cases: {
     id: StockIndicator['id'];
     input: Partial<StockIndicatorInput>;
@@ -24,7 +24,7 @@ describe('Stock detail indicator descriptions', () => {
   it.each(reference.cases)('$id shows $expected.value with status $expected.status', ({ id, input, expected, contains }) => {
     const props = Object.freeze({ ...reference.base, ...input });
     const indicators = stockDetailIndicators(props);
-    expect(indicators.map(i => i.label)).toEqual(reference.labels);
+    expect(indicators.map(i => i.label)).toEqual(reference.labels[props.market]);
     const item = indicators.find(i => i.id === id);
     if (!item) throw new Error('Missing reading');
     expect(item).toMatchObject(expected);
@@ -49,7 +49,7 @@ describe('Stock detail indicator descriptions', () => {
     const renderer = web('react-dom/server') as { renderToStaticMarkup(node: unknown): string };
     const element = react.createElement(mod.StockDetailIndicators, { ...reference.base, instrumentKey: 'US:SPY' });
     const html = renderer.renderToStaticMarkup(element);
-    for (const label of reference.labels) expect(html).toContain('aria-label="' + label);
+    for (const label of reference.labels[reference.base.market]) expect(html).toContain('aria-label="' + label);
     expect(html.match(/aria-expanded="false"/g)).toHaveLength(6);
     expect(html).not.toContain('data-indicator-detail');
     const pending = reference.cases.find(row => row.id === 'premium' && row.input.dr1 && row.expected.status === 'Cargando');
