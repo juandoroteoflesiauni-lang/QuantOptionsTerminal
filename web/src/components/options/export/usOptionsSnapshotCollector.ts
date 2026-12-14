@@ -9,6 +9,7 @@
  * - Cero lectura de `.env`, tokens, cuentas o `localStorage` (`quant_core_positions_v1`).
  */
 
+import { eventSnapshotAtChain } from '../../../../../src/core/options/eventVol.js';
 import {
   buildUsOptionsIntelligenceSnapshot,
   filterSnapshotByMode,
@@ -324,10 +325,8 @@ export async function collectSnapshotData(
   const frozenMkt = deps.getMarketSnapshot();
   const base = frozenMkt.usSnapshotsBySymbol[ticker] ?? usSnapshot;
   const capturedAtUtcSec = Math.floor(deps.nowMs() / 1_000);
-  const catalysts = [base.catalysts, frozenMkt.optionsCatalystsBySymbol?.[ticker]]
-    .filter((x): x is NonNullable<typeof x> => !!x && Number.isSafeInteger(x.asOfUtcSec) &&
-      x.asOfUtcSec > 0 && x.asOfUtcSec <= capturedAtUtcSec)
-    .sort((a,b) => b.asOfUtcSec-a.asOfUtcSec)[0];
+  const { catalysts } = eventSnapshotAtChain(ticker, base.asOfUtcSec, capturedAtUtcSec,
+    [base.catalysts, frozenMkt.optionsCatalystsBySymbol?.[ticker]]);
   const frozenSnap = { ...base, catalysts: catalysts ?? null };
   const frozenOpts = deps.getOptionsSlice(`US:${ticker}`).options;
   const frozenVolSurface = frozenMkt.usVolSurfaceBySymbol[ticker] ?? null;

@@ -1,7 +1,7 @@
 import { calibrateSviSurface } from './sviSurface.js';
 import { conditionalPhysicalDensity } from './conditionalPhysicalDensity.js';
 import { usHistoricalSession } from '../usHistorical.js';
-import { classifyForward } from './eventVol.js';
+import { classifyForward, eventSnapshotAtChain } from './eventVol.js';
 /**
  * Pieza EXPORT-1: núcleo cuantitativo puro de US Options Intelligence Export Engine.
  *
@@ -1609,9 +1609,11 @@ export function buildUsOptionsIntelligenceSnapshot(
   }
 
   // Term structure up to 6 already-available slices (0 extra fetches)
+  const { asOfUtcSec: chainSec, catalysts: availableCatalysts } = eventSnapshotAtChain(
+    ticker, usSnapshot.symbol === ticker ? usSnapshot.asOfUtcSec : NaN, capturedAtUtcSec, [usSnapshot.catalysts]);
   const termMap = new Map<string, ExportTermStructurePoint>();
   for (const sl of usSnapshot.volSurfaceSummary?.slices ?? []) {
-    const dte = calendarDteEt(sl.expirationDate, capturedAtUtcSec * 1_000);
+    const dte = calendarDteEt(sl.expirationDate, chainSec * 1_000);
     const effDte = Number.isFinite(dte) ? dte : sl.timeToExpiryDays;
     const ivAtmPct = isPositiveFinite(sl.ivAtm) ? sl.ivAtm * 100 : Number.NaN;
     const t = effDte > 0 ? effDte / 365 : MIN_EXPECTED_MOVE_T_YEARS;
@@ -1642,12 +1644,17 @@ export function buildUsOptionsIntelligenceSnapshot(
   }
   for (const expV of Object.values(volByExpiry)) {
     if (!termMap.has(expV.expirationDate)) {
+      const daysToExpiry = calendarDteEt(expV.expirationDate, chainSec * 1_000);
+      const analytics = expiries.find(e => e.expirationDate === expV.expirationDate)?.volAnalyticsExpiry;
+      const termCone = analytics?.daysToExpiry === daysToExpiry
+        ? analytics.expectedCone?.horizonMove1SigmaPct : undefined;
+      const years = daysToExpiry === 0 ? MIN_EXPECTED_MOVE_T_YEARS : daysToExpiry / 365;
       termMap.set(expV.expirationDate, {
         expirationDate: expV.expirationDate,
-        daysToExpiry: expV.daysToExpiry,
+        daysToExpiry,
         ivAtmPct: expV.ivAtmPct,
-        em1SigmaUsd: expV.em1SigmaUsd,
-        em1SigmaPct: expV.em1SigmaPct,
+        em1SigmaUsd: expectedMoveSigma(valuationSpot, expV.ivAtmPct / 100, years),
+        em1SigmaPct: isPositiveFinite(termCone) ? termCone : (expV.ivAtmPct / 100) * Math.sqrt(years) * 100,
         skew25Pts: expV.skew25PutMinusCallPts,
         quality: metadataByExpiry[expV.expirationDate]?.sourceKind === 'EXPIRY_ENDPOINT' ? 'EXPIRY_HYDRATED' : 'SNAPSHOT',
       });
@@ -1657,19 +1664,20 @@ export function buildUsOptionsIntelligenceSnapshot(
     .sort((a, b) => a.daysToExpiry - b.daysToExpiry)
     .slice(0, MAX_TERM_STRUCTURE_ROWS);
 
-  const source = usSnapshot.catalysts;
-  const availableCatalysts = source && Number.isSafeInteger(source.asOfUtcSec) &&
-    source.asOfUtcSec > 0 && source.asOfUtcSec <= capturedAtUtcSec ? source : null;
+  const expirySeconds = new Map(Object.values(metadataByExpiry).map(m => [m.expirationDate, m.expiryUtcSec]));
+  for (const slice of usSnapshot.volSurfaceSummary?.slices ?? []) {
+    if ('expirySec' in slice) expirySeconds.set(slice.expirationDate, slice.expirySec);
+  }
   const context = {
-    asOfUtcSec: capturedAtUtcSec,
+    asOfUtcSec: chainSec,
     sigmaDiff: toFiniteOrNaN(suite?.rvWindows?.rv20?.currentPct ?? suite?.historicalConditional?.latestRv20Pct) / 100,
-    expirySeconds: new Map(Object.values(metadataByExpiry).map(m => [m.expirationDate, m.expiryUtcSec])),
+    expirySeconds,
     nextEarnings: availableCatalysts?.nextEarnings,
     macroEvents: availableCatalysts?.macroEvents,
   };
   const termStructureTop6 = termPoints.map((pt, i) => {
     const near = termPoints.slice(0,i).reverse().find(row => row.daysToExpiry > 0 && isPositiveFinite(row.ivAtmPct));
-    if (!near || !isPositiveFinite(pt.ivAtmPct)) return pt;
+    if (!Number.isFinite(chainSec) || !near || !(pt.daysToExpiry > near.daysToExpiry) || !isPositiveFinite(pt.ivAtmPct)) return pt;
     const { event } = classifyForward({
       nearIv: near.ivAtmPct/100, farIv: pt.ivAtmPct/100,
       nearTimeToExpiry: near.daysToExpiry/365, farTimeToExpiry: pt.daysToExpiry/365,
@@ -1689,7 +1697,7 @@ export function buildUsOptionsIntelligenceSnapshot(
   // Catalyst window against primary selected expiry
   const primaryMeta = metadataByExpiry[expDatesSelected[0] ?? ''];
   const catalystWindow = evaluateCatalystWindow({
-    asOfUtcSec: capturedAtUtcSec,
+    asOfUtcSec: chainSec,
     activeExpiryUtcSec: primaryMeta?.expiryUtcSec ?? null,
     nextEarnings: availableCatalysts?.nextEarnings ?? null,
     lastEarnings: availableCatalysts?.lastEarnings ?? null,

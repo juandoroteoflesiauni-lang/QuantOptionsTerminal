@@ -1,4 +1,4 @@
-import { classifyForward, type EventContext } from '../../../src/core/options/eventVol';
+import { classifyForward, eventSnapshotAtChain, type EventContext } from '../../../src/core/options/eventVol';
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
@@ -154,6 +154,7 @@ import { extractRiskNeutralDistributionQ } from '../../../src/core/options/proba
 import {
   SHORT_PREMIUM_RISK_MESSAGE,
   buildHardenedBlDensity,
+  calendarDteEt,
   formatDteLabel,
   hoursToCloseEt,
 } from '../../../src/core/options/zeroDteFixes';
@@ -1696,17 +1697,23 @@ export const OptionsModule: React.FC<{
   ]);
 
 
+  const chainEvents = useMemo(() => {
+    // A single-expiry refresh advances liveOptions without repricing the base chain.
+    const base = isUsMarket && usSnapshot?.symbol === upperUnderlying ? usSnapshot : null;
+    return eventSnapshotAtChain(upperUnderlying, base?.asOfUtcSec ?? NaN,
+      Math.floor(Date.now() / 1_000), [base?.catalysts, catalysts]);
+  }, [isUsMarket, upperUnderlying, usSnapshot, catalysts]);
+
   const catalystWindow = useMemo(() => {
-    const rawCat = isUsMarket && catalysts && liveOptions && catalysts.asOfUtcSec > 0 &&
-      catalysts.asOfUtcSec <= liveOptions.asOfUtcSec ? catalysts : null;
+    const rawCat = chainEvents.catalysts;
     const activeExpDto = liveOptions?.expiries.find((e) => e.expiryCode === activeExpiry?.id);
     const activeExpUtcSec =
       activeExpDto && Number.isFinite(activeExpDto.expiryUtcSec) && activeExpDto.expiryUtcSec > 0
         ? activeExpDto.expiryUtcSec
-        : liveOptions?.asOfUtcSec && activeDays > 0
+        : !isUsMarket && liveOptions?.asOfUtcSec && activeDays > 0
           ? liveOptions.asOfUtcSec + Math.round(activeDays * 86_400)
           : null;
-    const nowSec = liveOptions?.asOfUtcSec ?? rawCat?.asOfUtcSec ?? Math.floor(Date.now() / 1_000);
+    const nowSec = isUsMarket ? chainEvents.asOfUtcSec : liveOptions?.asOfUtcSec ?? Math.floor(Date.now() / 1_000);
     return evaluateCatalystWindow({
       asOfUtcSec: nowSec,
       activeExpiryUtcSec: activeExpUtcSec,
@@ -1716,7 +1723,7 @@ export const OptionsModule: React.FC<{
     });
   }, [
     isUsMarket,
-    catalysts,
+    chainEvents,
     upperUnderlying,
     liveOptions,
     activeExpiry?.id,
@@ -1724,24 +1731,21 @@ export const OptionsModule: React.FC<{
   ]);
 
   const eventContext = useMemo<EventContext | undefined>(() => isUsMarket && liveOptions ? {
-    asOfUtcSec: liveOptions.asOfUtcSec,
+    asOfUtcSec: chainEvents.asOfUtcSec,
     sigmaDiff: (activeVolSuite?.rvWindows?.rv20?.currentPct ??
       activeVolSuite?.historicalConditional?.latestRv20Pct ?? NaN) / 100,
     expirySeconds: new Map(liveOptions.expiries.map(e => [e.expiryCode, e.expiryUtcSec])),
-    ...(catalysts && catalysts.asOfUtcSec > 0 && catalysts.asOfUtcSec <= liveOptions.asOfUtcSec
-      ? { nextEarnings: catalysts.nextEarnings, macroEvents: catalysts.macroEvents } : {}),
-  } : undefined, [isUsMarket, liveOptions, activeVolSuite, catalysts]);
+    nextEarnings: chainEvents.catalysts?.nextEarnings,
+    macroEvents: chainEvents.catalysts?.macroEvents,
+  } : undefined, [isUsMarket, liveOptions, activeVolSuite, chainEvents]);
 
   const { forwardIvSegments, forwardSegmentByFarCode } = useMemo(() => {
     const localSegments = computeForwardIvTermStructure(
-      activeExpiries.filter((e) => e.daysToExpiry > 0 && Number.isFinite(e.atmIV) && e.atmIV > 0).map(
-        (e) => ({
-          expiryCode: e.id,
-          dte: e.daysToExpiry,
-          timeToExpiry: e.daysToExpiry / 365,
-          atmIv: e.atmIV / 100,
-        }),
-      ),
+      activeExpiries.flatMap(e => {
+        const dte = eventContext ? calendarDteEt(e.id, eventContext.asOfUtcSec * 1_000) : e.daysToExpiry;
+        if (!(dte > 0 && Number.isFinite(e.atmIV) && e.atmIV > 0)) return [];
+        return [{ expiryCode: e.id, dte, timeToExpiry: dte / 365, atmIv: e.atmIV / 100 }];
+      }),
     );
     const map = new Map<string, ForwardIvSegmentResult>();
     for (const seg of localSegments) {
