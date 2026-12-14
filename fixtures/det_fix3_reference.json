@@ -1,0 +1,416 @@
+{
+  "clusters": [
+    {
+      "levels": [
+        {
+          "name": "0",
+          "category": "AMT_VOLUME_PROFILE",
+          "price": 99,
+          "weight": 1
+        },
+        {
+          "name": "1",
+          "category": "MICROSTRUCTURE_FVG_FOB",
+          "price": 99.4,
+          "weight": 3
+        }
+      ],
+      "radius": 0.15,
+      "centroid": 99.3,
+      "strength": 48.148148148148145,
+      "expectedReaction": "MAGNET_NEUTRAL",
+      "triggerAligned": false,
+      "triggerBonus": 0
+    },
+    {
+      "levels": [
+        {
+          "name": "0",
+          "category": "AMT_VOLUME_PROFILE",
+          "price": 100,
+          "weight": 1
+        },
+        {
+          "name": "1",
+          "category": "MICROSTRUCTURE_FVG_FOB",
+          "price": 100,
+          "weight": 1
+        },
+        {
+          "name": "2",
+          "category": "OPTIONS_DEALER",
+          "price": 100,
+          "weight": 1
+        },
+        {
+          "name": "3",
+          "category": "AMT_VOLUME_PROFILE",
+          "price": 100,
+          "weight": 1
+        }
+      ],
+      "radius": 0.15,
+      "centroid": 100.0,
+      "strength": 100.0,
+      "expectedReaction": "MAGNET_NEUTRAL",
+      "triggerAligned": false,
+      "triggerBonus": 0
+    },
+    {
+      "levels": [
+        {
+          "name": "0",
+          "category": "AMT_VOLUME_PROFILE",
+          "price": 101,
+          "weight": 1
+        },
+        {
+          "name": "1",
+          "category": "MICROSTRUCTURE_FVG_FOB",
+          "price": 101.1,
+          "weight": 2
+        },
+        {
+          "name": "2",
+          "category": "OPTIONS_DEALER",
+          "price": 101.3,
+          "weight": 1
+        }
+      ],
+      "radius": 0.15,
+      "centroid": 101.125,
+      "strength": 83.33333333333333,
+      "expectedReaction": "MAGNET_NEUTRAL",
+      "triggerAligned": false,
+      "triggerBonus": 0
+    },
+    {
+      "levels": [
+        {
+          "name": "0",
+          "category": "AMT_VOLUME_PROFILE",
+          "price": 99.5,
+          "weight": 1
+        },
+        {
+          "name": "1",
+          "category": "MICROSTRUCTURE_FVG_FOB",
+          "price": 100.5,
+          "weight": 1
+        }
+      ],
+      "radius": 0.35,
+      "centroid": 100.0,
+      "strength": 54.4973544973545,
+      "expectedReaction": "MAGNET_NEUTRAL",
+      "triggerAligned": false,
+      "triggerBonus": 0
+    }
+  ],
+  "observations": [
+    {
+      "kind": "pdh",
+      "f3": {
+        "sessionLevels": {
+          "pdh": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pdl",
+      "f3": {
+        "sessionLevels": {
+          "pdl": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pdc",
+      "f3": {
+        "sessionLevels": {
+          "pdc": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "ibh",
+      "f3": {
+        "sessionLevels": {
+          "ibh": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "ibl",
+      "f3": {
+        "sessionLevels": {
+          "ibl": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pmh",
+      "f3": {
+        "sessionLevels": {
+          "pmh": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pml",
+      "f3": {
+        "sessionLevels": {
+          "pml": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "poc",
+      "f3": {
+        "volumeProfile": {
+          "poc": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "vah",
+      "f3": {
+        "volumeProfile": {
+          "vah": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "val",
+      "f3": {
+        "volumeProfile": {
+          "val": 99.25
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "hvn",
+      "f3": {
+        "volumeProfile": {
+          "hvnPrices": [
+            99.25
+          ]
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "avwap",
+      "f3": {
+        "primaryAvwapPrice": 99.25,
+        "primaryAvwapPolarity": "SHORT"
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pdh",
+      "f3": {
+        "sessionLevels": {
+          "pdh": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pdl",
+      "f3": {
+        "sessionLevels": {
+          "pdl": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pdc",
+      "f3": {
+        "sessionLevels": {
+          "pdc": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "ibh",
+      "f3": {
+        "sessionLevels": {
+          "ibh": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "ibl",
+      "f3": {
+        "sessionLevels": {
+          "ibl": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pmh",
+      "f3": {
+        "sessionLevels": {
+          "pmh": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "pml",
+      "f3": {
+        "sessionLevels": {
+          "pml": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "poc",
+      "f3": {
+        "volumeProfile": {
+          "poc": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "vah",
+      "f3": {
+        "volumeProfile": {
+          "vah": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "val",
+      "f3": {
+        "volumeProfile": {
+          "val": 100.75
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "hvn",
+      "f3": {
+        "volumeProfile": {
+          "hvnPrices": [
+            100.75
+          ]
+        }
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    },
+    {
+      "kind": "avwap",
+      "f3": {
+        "primaryAvwapPrice": 100.75,
+        "primaryAvwapPolarity": "LONG"
+      },
+      "strength": 0.8824969025845955,
+      "direction": 0,
+      "bullish": 1,
+      "bearish": 0
+    }
+  ],
+  "participation": [
+    {
+      "rvolZ": 2,
+      "strength": 0.664036770267849
+    },
+    {
+      "rvolZ": -1,
+      "strength": 0
+    },
+    {
+      "vwmaDeltaAtr": 3,
+      "strength": 0.9051482536448664
+    }
+  ]
+}

@@ -11205,8 +11205,8 @@ export class MarketRuntime {
       if (volumeProfileUs !== null && volumeProfileUs.status === 'OK') {
         confLevels.push(
           { name: 'POC', category: 'AMT_VOLUME_PROFILE', price: volumeProfileUs.poc, expectedReaction: 'MAGNET_NEUTRAL' },
-          { name: 'VAH', category: 'AMT_VOLUME_PROFILE', price: volumeProfileUs.vah, expectedReaction: 'RESISTANCE_BEARISH' },
-          { name: 'VAL', category: 'AMT_VOLUME_PROFILE', price: volumeProfileUs.val, expectedReaction: 'SUPPORT_BULLISH' },
+          { name: 'VAH', category: 'AMT_VOLUME_PROFILE', price: volumeProfileUs.vah, expectedReaction: 'MAGNET_NEUTRAL' },
+          { name: 'VAL', category: 'AMT_VOLUME_PROFILE', price: volumeProfileUs.val, expectedReaction: 'MAGNET_NEUTRAL' },
           { name: 'AVWAP', category: 'AMT_VOLUME_PROFILE', price: volumeProfileUs.profileVwap, expectedReaction: 'MAGNET_NEUTRAL' },
         );
       }
@@ -11216,7 +11216,7 @@ export class MarketRuntime {
             name: `Naked POC (${np.sessionDate})`,
             category: 'AMT_VOLUME_PROFILE',
             price: np.sessionPoc,
-            expectedReaction: np.sessionPoc >= spot ? 'RESISTANCE_BEARISH' : 'SUPPORT_BULLISH',
+            expectedReaction: 'MAGNET_NEUTRAL',
           });
         }
       }
@@ -11226,7 +11226,7 @@ export class MarketRuntime {
             name: fvg.type === 'BULLISH_FVG' ? 'FVG Bull CE' : 'FVG Bear CE',
             category: 'MICROSTRUCTURE_FVG_FOB',
             price: fvg.consequentEncroachment,
-            expectedReaction: fvg.type === 'BULLISH_FVG' ? 'SUPPORT_BULLISH' : 'RESISTANCE_BEARISH',
+            expectedReaction: 'MAGNET_NEUTRAL',
           });
         }
       }
@@ -11236,7 +11236,7 @@ export class MarketRuntime {
             name: fob.type === 'BULLISH_FOB' ? 'Fresh OB Bull' : 'Fresh OB Bear',
             category: 'MICROSTRUCTURE_FVG_FOB',
             price: fob.anchorPrice,
-            expectedReaction: fob.type === 'BULLISH_FOB' ? 'SUPPORT_BULLISH' : 'RESISTANCE_BEARISH',
+            expectedReaction: 'MAGNET_NEUTRAL',
           });
         }
       }
@@ -11253,23 +11253,12 @@ export class MarketRuntime {
         confLevels.push({ name: 'GEX/Charm Pin', category: 'OPTIONS_DEALER', price: gexCharmPinUs.gexCharmPinStrike, expectedReaction: 'MAGNET_NEUTRAL' });
       }
 
-      const flowSignUs =
-        orderFlowUs !== null
-          ? orderFlowUs.netDeltaShares > 0
-            ? 1
-            : orderFlowUs.netDeltaShares < 0
-              ? -1
-              : 0
-          : 0;
       if (atrDaily14 !== null && atrDaily14 > 0 && confLevels.length > 0) {
         const strictConf = detectSpatialConfluenceClusters({
           spot,
           atr: atrDaily14,
           levels: confLevels,
-          trigger: {
-            cvdSlopeSign,
-            optionsDeltaFlowSign: flowSignUs,
-          },
+          scoringMode: 'NEUTRAL_PROXIMITY',
         });
         confluenceClustersUs =
           strictConf.clusters.length > 0
@@ -11279,10 +11268,7 @@ export class MarketRuntime {
                 atr: atrDaily14,
                 clusterRadiusAtr: 0.35,
                 levels: confLevels,
-                trigger: {
-                  cvdSlopeSign,
-                  optionsDeltaFlowSign: flowSignUs,
-                },
+                scoringMode: 'NEUTRAL_PROXIMITY',
               });
       }
 
@@ -11623,6 +11609,7 @@ export class MarketRuntime {
     const dr7Confluence = this.dr7ConfluenceRuntime.evaluate({
       symbol: canonicalSymbol,
       marketProfile: 'US_EQUITY_OPTIONS',
+      neutralizeUnvalidatedDirections: true,
       timeframe: '1D',
       emitUtcSec: nowSec,
       spot,
@@ -11636,10 +11623,9 @@ export class MarketRuntime {
         mtfRegime: mtf.effectiveMacroRegime,
         mtfTriggerActive: mtf.executionTriggerActive,
       },
-      ...(Number.isFinite(cvdSlopeSign) ? { f2: {
+      f2: {
         rvolZ: Number.isFinite(causalDailyInd.lastRvolZ) ? causalDailyInd.lastRvolZ : null,
-        participationDirection: cvdSlopeSign > 0 ? 1 as const : cvdSlopeSign < 0 ? -1 as const : 0 as const,
-      } } : {}),
+      },
       f3: {
         primaryAvwapPrice: primaryUsAvwapAnchor?.avwap ?? null,
         macroAvwapPrice: macroUsAvwapAnchor?.avwap ?? null,

@@ -446,6 +446,8 @@ export interface Dr7BridgeF7Level1Input {
 }
 
 export interface Dr7ConfluenceBridgeInput {
+  /** F2 y F3 conservan fuerza y cobertura sin emitir votos direccionales. */
+  readonly neutralizeUnvalidatedDirections?: boolean;
   readonly symbol: string;
   readonly marketProfile: Dr7MarketProfile;
   readonly timeframe: string;

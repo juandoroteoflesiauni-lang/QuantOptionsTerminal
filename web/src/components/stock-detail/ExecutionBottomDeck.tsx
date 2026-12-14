@@ -74,7 +74,7 @@ export const ExecutionBottomDeck: React.FC<{
     return m;
   }, [book]);
 
-  // Columna 2: Radar de Confluencia Espacial (< 0.15 ATR)
+  // Columna 2: Radar de Proximidad Estructural (< 0.15 ATR)
   const proximityItems = useMemo(() => {
     if (deck.spot === null || deck.atr14 === null) return [];
     const pts: { readonly pt: SpatialLevelInputPoint; readonly highlightId?: Exclude<HighlightLevelId, null> }[] = [];
@@ -313,15 +313,16 @@ export const ExecutionBottomDeck: React.FC<{
         )}
       </div>
 
-      {/* COLUMNA 2: Radar de Confluencia Espacial (< 0.15 ATR) */}
+      {/* COLUMNA 2: Radar de Proximidad Estructural (< 0.15 ATR) */}
       <div className="rounded-[12px] bg-[var(--qot-panel)] border border-[var(--qot-line)] p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Radar className="w-4 h-4 text-[#8B7CF6]" />
             <div>
               <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--qot-fg)]">
-                Radar de Confluencia (&lt; 0.15 ATR)
+                Radar de Proximidad Estructural (&lt; 0.15 ATR)
               </h3>
+              <p className="text-[10px] text-[var(--qot-muted)]">Referencia descriptiva · sin señal operativa</p>
               <span className="text-[10px] font-mono-num text-[var(--qot-muted)]">
                 ATR(14): {deck.atr14 ? `${pxPrefix}${fmtNum(deck.atr14, 2)}` : '—'} · Banda ±
                 {deck.atr14 ? `${pxPrefix}${fmtNum(deck.atr14 * 0.15, 2)}` : '—'}
@@ -329,7 +330,7 @@ export const ExecutionBottomDeck: React.FC<{
             </div>
           </div>
           {clusters.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-[#2EDC7E]/15 text-[#2EDC7E] font-mono-num text-[10px] font-semibold">
+            <span className="px-2 py-0.5 rounded-full bg-[#93C5FD]/15 text-[#93C5FD] font-mono-num text-[10px] font-semibold">
               {clusters.length} Cluster{clusters.length > 1 ? 's' : ''}
             </span>
           )}
@@ -347,7 +348,7 @@ export const ExecutionBottomDeck: React.FC<{
                   <span className="font-bold text-[#DCD4FF]">
                     {cl.levels.map((l) => l.name).join(' + ')}
                   </span>
-                  <span className="text-[#2EDC7E] font-semibold">
+                  <span className="text-[#93C5FD] font-semibold">
                     {cl.distanceToSpotAtr !== null ? `${fmtNum(cl.distanceToSpotAtr, 2)} ATR` : '—'}
                   </span>
                 </div>
@@ -374,7 +375,7 @@ export const ExecutionBottomDeck: React.FC<{
                 onClick={() => item.highlightId && onHighlightLevel(item.highlightId)}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[7px] border text-left font-mono-num text-[11px] transition-colors ${
                   item.withinBand
-                    ? 'bg-[#2EDC7E]/10 border-[#2EDC7E]/40 text-white'
+                    ? 'bg-[#93C5FD]/10 border-[#93C5FD]/40 text-white'
                     : 'bg-[var(--qot-bg)] border-[#1A1A26] text-[var(--qot-fg)] hover:border-[#2E2E42]'
                 } ${item.highlightId ? 'cursor-pointer' : 'cursor-default'}`}
               >
@@ -397,7 +398,7 @@ export const ExecutionBottomDeck: React.FC<{
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                       item.withinBand
-                        ? 'bg-[#2EDC7E]/25 text-[#2EDC7E]'
+                        ? 'bg-[#93C5FD]/25 text-[#93C5FD]'
                         : item.distanceAtr <= 0.35
                         ? 'bg-[#F5B544]/18 text-[#F5B544]'
                         : 'bg-[#171724] text-[var(--qot-muted)]'
