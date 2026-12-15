@@ -1,0 +1,3404 @@
+{
+  "cobAndNbbo": {
+    "antiPingPongSequence": [
+      {
+        "alphaEff": 0.55,
+        "expectedBestAlphaSeen": 0.55,
+        "expectedM": 1,
+        "id": "pp_1_init",
+        "revision": 1
+      },
+      {
+        "alphaEff": 0.55,
+        "expectedBestAlphaSeen": 0.55,
+        "expectedM": 2,
+        "id": "pp_2_same_rev_no_improve",
+        "revision": 1
+      },
+      {
+        "alphaEff": 0.568,
+        "expectedBestAlphaSeen": 0.568,
+        "expectedM": 3,
+        "id": "pp_3_small_improve_lt_002_no_reset",
+        "revision": 1
+      },
+      {
+        "alphaEff": 0.54,
+        "expectedBestAlphaSeen": 0.568,
+        "expectedM": 4,
+        "id": "pp_4_retreat_and_revisit_no_reset",
+        "revision": 1
+      },
+      {
+        "alphaEff": 0.575,
+        "expectedBestAlphaSeen": 0.575,
+        "expectedM": 5,
+        "id": "pp_5_revisit_within_best_plus_002",
+        "revision": 1
+      },
+      {
+        "alphaEff": 0.596,
+        "expectedBestAlphaSeen": 0.596,
+        "expectedM": 1,
+        "id": "pp_6_true_improve_gt_best_plus_002_resets",
+        "revision": 1
+      },
+      {
+        "alphaEff": 0.596,
+        "expectedBestAlphaSeen": 0.596,
+        "expectedM": 2,
+        "id": "pp_7_same_after_reset_inc",
+        "revision": 1
+      },
+      {
+        "alphaEff": 0.5,
+        "expectedBestAlphaSeen": 0.5,
+        "expectedM": 1,
+        "id": "pp_8_revision_bump_resets",
+        "revision": 2
+      }
+    ],
+    "calibratedCobCases": [
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 1.0,
+          "alphaEff": 0.96,
+          "drawU": 0.8952540985774249,
+          "fillNetDebitMicros": "2050000",
+          "fillQty": 5,
+          "filled": true,
+          "nextRngState": [
+            1042544104,
+            3048195636,
+            1157404738,
+            4075630647
+          ],
+          "pFill": 0.9914668241586988,
+          "x0": 0.48447761194029854
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 20,
+          "ok": true,
+          "pMidMicros": "2010000",
+          "pNatMicros": "2050000",
+          "pPassMicros": "1970000",
+          "qAvail": 50,
+          "wComboMicros": "80000",
+          "wRel": 0.009950248756218905
+        },
+        "id": "cob_01_spy_2l_liquid_natural",
+        "legs": [
+          {
+            "askMicros": 5050000,
+            "askSize": 50,
+            "bidMicros": 5000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          },
+          {
+            "askMicros": 3030000,
+            "askSize": 50,
+            "bidMicros": 3000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00605000",
+            "tradeCount60s": 20
+          }
+        ],
+        "limitNetDebitMicros": "2050000",
+        "prevMidMicros": null,
+        "remainingQty": 5,
+        "rngStateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 0.5,
+          "alphaEff": 0.46,
+          "drawU": 0.16614602063782513,
+          "fillNetDebitMicros": "2010000",
+          "fillQty": 4,
+          "filled": true,
+          "nextRngState": [
+            2477465738,
+            808118990,
+            629362717,
+            569433467
+          ],
+          "pFill": 0.43910968900622716,
+          "x0": 0.48447761194029854
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 20,
+          "ok": true,
+          "pMidMicros": "2010000",
+          "pNatMicros": "2050000",
+          "pPassMicros": "1970000",
+          "qAvail": 50,
+          "wComboMicros": "80000",
+          "wRel": 0.009950248756218905
+        },
+        "id": "cob_02_spy_2l_liquid_mid_partial",
+        "legs": [
+          {
+            "askMicros": 5050000,
+            "askSize": 50,
+            "bidMicros": 5000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          },
+          {
+            "askMicros": 3030000,
+            "askSize": 50,
+            "bidMicros": 3000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00605000",
+            "tradeCount60s": 20
+          }
+        ],
+        "limitNetDebitMicros": "2010000",
+        "prevMidMicros": null,
+        "remainingQty": 5,
+        "rngStateIn": [
+          1020206737,
+          898637011,
+          964028556,
+          2599690952
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 1.0,
+          "alphaEff": 0.96,
+          "drawU": 0.8952540985774249,
+          "fillNetDebitMicros": "-1230000",
+          "fillQty": 10,
+          "filled": true,
+          "nextRngState": [
+            1042544104,
+            3048195636,
+            1157404738,
+            4075630647
+          ],
+          "pFill": 0.9815723434685723,
+          "x0": 0.5624696890443274
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 2,
+          "ok": true,
+          "pMidMicros": "-1295000",
+          "pNatMicros": "-1230000",
+          "pPassMicros": "-1360000",
+          "qAvail": 10,
+          "wComboMicros": "130000",
+          "wRel": 0.02336028751123091
+        },
+        "id": "cob_03_spy_2l_mod_natural",
+        "legs": [
+          {
+            "askMicros": 2170000,
+            "askSize": 10,
+            "bidMicros": 2100000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218P00595000",
+            "tradeCount60s": 2
+          },
+          {
+            "askMicros": 3460000,
+            "askSize": 10,
+            "bidMicros": 3400000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218P00600000",
+            "tradeCount60s": 2
+          }
+        ],
+        "limitNetDebitMicros": "-1230000",
+        "prevMidMicros": null,
+        "remainingQty": 10,
+        "rngStateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 1.0,
+          "alphaEff": 0.96,
+          "drawU": 0.8952540985774249,
+          "fillNetDebitMicros": "-730000",
+          "fillQty": 15,
+          "filled": true,
+          "nextRngState": [
+            1042544104,
+            3048195636,
+            1157404738,
+            4075630647
+          ],
+          "pFill": 0.9517194623277815,
+          "x0": 0.6618758223773549
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 5,
+          "ok": true,
+          "pMidMicros": "-850000",
+          "pNatMicros": "-730000",
+          "pPassMicros": "-970000",
+          "qAvail": 20,
+          "wComboMicros": "240000",
+          "wRel": 0.047337278106508875
+        },
+        "id": "cob_04_spy_4l_natural",
+        "legs": [
+          {
+            "askMicros": 1160000,
+            "askSize": 20,
+            "bidMicros": 1100000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218P00580000",
+            "tradeCount60s": 5
+          },
+          {
+            "askMicros": 1560000,
+            "askSize": 20,
+            "bidMicros": 1500000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218P00585000",
+            "tradeCount60s": 5
+          },
+          {
+            "askMicros": 1460000,
+            "askSize": 20,
+            "bidMicros": 1400000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00615000",
+            "tradeCount60s": 5
+          },
+          {
+            "askMicros": 1010000,
+            "askSize": 20,
+            "bidMicros": 950000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00620000",
+            "tradeCount60s": 5
+          }
+        ],
+        "limitNetDebitMicros": "-730000",
+        "prevMidMicros": null,
+        "remainingQty": 15,
+        "rngStateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 1.0,
+          "alphaEff": 0.96,
+          "drawU": 0.8952540985774249,
+          "fillNetDebitMicros": null,
+          "fillQty": 0,
+          "filled": false,
+          "nextRngState": [
+            1042544104,
+            3048195636,
+            1157404738,
+            4075630647
+          ],
+          "pFill": 0.8786811621082631,
+          "x0": 0.762
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 0,
+          "ok": true,
+          "pMidMicros": "-800000",
+          "pNatMicros": "-400000",
+          "pPassMicros": "-1200000",
+          "qAvail": 10,
+          "wComboMicros": "800000",
+          "wRel": 0.16
+        },
+        "id": "cob_05_orcl_4l_wide_natural",
+        "legs": [
+          {
+            "askMicros": 1200000,
+            "askSize": 10,
+            "bidMicros": 1000000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:ORCL261218P00170000",
+            "tradeCount60s": 0
+          },
+          {
+            "askMicros": 1600000,
+            "askSize": 10,
+            "bidMicros": 1400000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:ORCL261218P00175000",
+            "tradeCount60s": 0
+          },
+          {
+            "askMicros": 1500000,
+            "askSize": 10,
+            "bidMicros": 1300000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:ORCL261218C00195000",
+            "tradeCount60s": 0
+          },
+          {
+            "askMicros": 1100000,
+            "askSize": 10,
+            "bidMicros": 900000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:ORCL261218C00200000",
+            "tradeCount60s": 0
+          }
+        ],
+        "limitNetDebitMicros": "-400000",
+        "prevMidMicros": null,
+        "remainingQty": 10,
+        "rngStateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 1.125,
+          "alphaEff": 1.085,
+          "drawU": null,
+          "fillNetDebitMicros": "2050000",
+          "fillQty": 5,
+          "filled": true,
+          "nextRngState": [
+            954050638,
+            2654450294,
+            323345420,
+            2563370960
+          ],
+          "pFill": 1.0,
+          "x0": 0.48447761194029854
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 20,
+          "ok": true,
+          "pMidMicros": "2010000",
+          "pNatMicros": "2050000",
+          "pPassMicros": "1970000",
+          "qAvail": 50,
+          "wComboMicros": "80000",
+          "wRel": 0.009950248756218905
+        },
+        "id": "cob_06_super_aggressive_det_full",
+        "legs": [
+          {
+            "askMicros": 5050000,
+            "askSize": 50,
+            "bidMicros": 5000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          },
+          {
+            "askMicros": 3030000,
+            "askSize": 50,
+            "bidMicros": 3000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00605000",
+            "tradeCount60s": 20
+          }
+        ],
+        "limitNetDebitMicros": "2060000",
+        "prevMidMicros": null,
+        "remainingQty": 5,
+        "rngStateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.11538461538461539,
+          "alpha": 1.0,
+          "alphaEff": 0.8446153846153845,
+          "drawU": 0.8952540985774249,
+          "fillNetDebitMicros": "-1230000",
+          "fillQty": 4,
+          "filled": true,
+          "nextRngState": [
+            1042544104,
+            3048195636,
+            1157404738,
+            4075630647
+          ],
+          "pFill": 0.9616338039272609,
+          "x0": 0.5224696890443273
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 2,
+          "ok": true,
+          "pMidMicros": "-1295000",
+          "pNatMicros": "-1230000",
+          "pPassMicros": "-1360000",
+          "qAvail": 10,
+          "wComboMicros": "130000",
+          "wRel": 0.02336028751123091
+        },
+        "id": "cob_07_adverse_drift_penalty",
+        "legs": [
+          {
+            "askMicros": 2170000,
+            "askSize": 10,
+            "bidMicros": 2100000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218P00595000",
+            "tradeCount60s": 2
+          },
+          {
+            "askMicros": 3460000,
+            "askSize": 10,
+            "bidMicros": 3400000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218P00600000",
+            "tradeCount60s": 2
+          }
+        ],
+        "limitNetDebitMicros": "-1230000",
+        "prevMidMicros": "-1310000",
+        "remainingQty": 4,
+        "rngStateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 1.0,
+          "alphaEff": 0.96,
+          "drawU": 0.33451980305835605,
+          "fillNetDebitMicros": "870000",
+          "fillQty": 6,
+          "filled": true,
+          "nextRngState": [
+            3535043824,
+            4197415451,
+            1055745562,
+            2244352114
+          ],
+          "pFill": 0.9241102259119832,
+          "x0": 0.7100450589937237
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 1,
+          "ok": true,
+          "pMidMicros": "795000",
+          "pNatMicros": "870000",
+          "pPassMicros": "720000",
+          "qAvail": 14,
+          "wComboMicros": "150000",
+          "wRel": 0.15873015873015872
+        },
+        "id": "cob_08_ic_close_one_sided_zero_bid",
+        "legs": [
+          {
+            "askMicros": 40000,
+            "askSize": 35,
+            "bidMicros": 0,
+            "bidSize": 0,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "ONE_SIDED_ZERO_BID",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218P00560000",
+            "tradeCount60s": 1
+          },
+          {
+            "askMicros": 490000,
+            "askSize": 18,
+            "bidMicros": 450000,
+            "bidSize": 15,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218P00570000",
+            "tradeCount60s": 15
+          },
+          {
+            "askMicros": 420000,
+            "askSize": 16,
+            "bidMicros": 380000,
+            "bidSize": 12,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00630000",
+            "tradeCount60s": 12
+          },
+          {
+            "askMicros": 70000,
+            "askSize": 20,
+            "bidMicros": 40000,
+            "bidSize": 14,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00640000",
+            "tradeCount60s": 8
+          }
+        ],
+        "limitNetDebitMicros": "870000",
+        "prevMidMicros": null,
+        "remainingQty": 6,
+        "rngStateIn": [
+          3705979955,
+          956177921,
+          506830889,
+          917415618
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 0.6666666666666666,
+          "alphaEff": 0.6266666666666666,
+          "drawU": null,
+          "fillNetDebitMicros": null,
+          "fillQty": 0,
+          "filled": false,
+          "nextRngState": [
+            954050638,
+            2654450294,
+            323345420,
+            2563370960
+          ],
+          "pFill": 0.0,
+          "x0": "NaN"
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 0,
+          "ok": true,
+          "pMidMicros": "-15000",
+          "pNatMicros": "0",
+          "pPassMicros": "-30000",
+          "qAvail": 0,
+          "wComboMicros": "30000",
+          "wRel": 0.6
+        },
+        "id": "cob_09_single_sell_zero_bid_qavail_0",
+        "legs": [
+          {
+            "askMicros": 30000,
+            "askSize": 40,
+            "bidMicros": 0,
+            "bidSize": 0,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "ONE_SIDED_ZERO_BID",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218P00540000",
+            "tradeCount60s": 0
+          }
+        ],
+        "limitNetDebitMicros": "-10000",
+        "prevMidMicros": null,
+        "remainingQty": 1,
+        "rngStateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ]
+      },
+      {
+        "attemptCount": 3,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 0.7692307692307693,
+          "alphaEff": 0.7292307692307692,
+          "drawU": 0.5863428807351738,
+          "fillNetDebitMicros": null,
+          "fillQty": 0,
+          "filled": false,
+          "nextRngState": [
+            840689054,
+            3926897453,
+            186117773,
+            2104265479
+          ],
+          "pFill": 0.36091799920900824,
+          "x0": 0.5224696890443273
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 2,
+          "ok": true,
+          "pMidMicros": "-1295000",
+          "pNatMicros": "-1230000",
+          "pPassMicros": "-1360000",
+          "qAvail": 10,
+          "wComboMicros": "130000",
+          "wRel": 0.02336028751123091
+        },
+        "id": "cob_10_decay_m3",
+        "legs": [
+          {
+            "askMicros": 2170000,
+            "askSize": 10,
+            "bidMicros": 2100000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218P00595000",
+            "tradeCount60s": 2
+          },
+          {
+            "askMicros": 3460000,
+            "askSize": 10,
+            "bidMicros": 3400000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218P00600000",
+            "tradeCount60s": 2
+          }
+        ],
+        "limitNetDebitMicros": "-1260000",
+        "prevMidMicros": null,
+        "remainingQty": 4,
+        "rngStateIn": [
+          1391740943,
+          2804096416,
+          534308482,
+          3352080433
+        ]
+      },
+      {
+        "attemptCount": 1,
+        "expectedMatch": {
+          "adverseDrift": 0.0,
+          "alpha": 0.5,
+          "alphaEff": 0.46,
+          "drawU": 0.07074711169116199,
+          "fillNetDebitMicros": "-850000",
+          "fillQty": 5,
+          "filled": true,
+          "nextRngState": [
+            1386608392,
+            2560801231,
+            2516072016,
+            4109651380
+          ],
+          "pFill": 0.13958294298491672,
+          "x0": 0.6418758223773549
+        },
+        "expectedNbbo": {
+          "minLegTradeCount60s": 5,
+          "ok": true,
+          "pMidMicros": "-850000",
+          "pNatMicros": "-730000",
+          "pPassMicros": "-970000",
+          "qAvail": 20,
+          "wComboMicros": "240000",
+          "wRel": 0.047337278106508875
+        },
+        "id": "cob_11_spy_4l_mid_intra_nbbo",
+        "legs": [
+          {
+            "askMicros": 1160000,
+            "askSize": 20,
+            "bidMicros": 1100000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218P00580000",
+            "tradeCount60s": 5
+          },
+          {
+            "askMicros": 1560000,
+            "askSize": 20,
+            "bidMicros": 1500000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218P00585000",
+            "tradeCount60s": 5
+          },
+          {
+            "askMicros": 1460000,
+            "askSize": 20,
+            "bidMicros": 1400000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00615000",
+            "tradeCount60s": 5
+          },
+          {
+            "askMicros": 1010000,
+            "askSize": 20,
+            "bidMicros": 950000,
+            "bidSize": 20,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00620000",
+            "tradeCount60s": 5
+          }
+        ],
+        "limitNetDebitMicros": "-850000",
+        "prevMidMicros": null,
+        "remainingQty": 8,
+        "rngStateIn": [
+          3829098881,
+          2117710239,
+          44065233,
+          3366399766
+        ]
+      }
+    ],
+    "nbboRejectCases": [
+      {
+        "expected": {
+          "ok": false,
+          "reason": "LOCKED_QUOTE"
+        },
+        "id": "rej_locked",
+        "legs": [
+          {
+            "askMicros": 1000000,
+            "askSize": 10,
+            "bidMicros": 1000000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "LOCKED_QUOTE",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          }
+        ]
+      },
+      {
+        "expected": {
+          "ok": false,
+          "reason": "CROSSED_QUOTE"
+        },
+        "id": "rej_crossed",
+        "legs": [
+          {
+            "askMicros": 1000000,
+            "askSize": 10,
+            "bidMicros": 1050000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "CROSSED_QUOTE",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          }
+        ]
+      },
+      {
+        "expected": {
+          "ok": false,
+          "reason": "NO_QUOTE"
+        },
+        "id": "rej_no_quote",
+        "legs": [
+          {
+            "askMicros": 1020000,
+            "askSize": 10,
+            "bidMicros": 1000000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "NO_QUOTE",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          }
+        ]
+      },
+      {
+        "expected": {
+          "ok": false,
+          "reason": "STALE_QUOTE"
+        },
+        "id": "rej_stale",
+        "legs": [
+          {
+            "askMicros": 1020000,
+            "askSize": 10,
+            "bidMicros": 1000000,
+            "bidSize": 10,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 20000,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          }
+        ],
+        "maxAgeMs": 15000
+      }
+    ],
+    "strictNaturalCases": [
+      {
+        "expected": {
+          "fillNetDebitMicros": null,
+          "fillQty": 0,
+          "filled": false,
+          "thresholdNetDebitMicros": "2070000"
+        },
+        "id": "strict_reject_at_nat_without_slip",
+        "legs": [
+          {
+            "askMicros": 5050000,
+            "askSize": 50,
+            "bidMicros": 5000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          },
+          {
+            "askMicros": 3030000,
+            "askSize": 50,
+            "bidMicros": 3000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00605000",
+            "tradeCount60s": 20
+          }
+        ],
+        "limitNetDebitMicros": "2050000",
+        "remainingQty": 3
+      },
+      {
+        "expected": {
+          "fillNetDebitMicros": "2070000",
+          "fillQty": 3,
+          "filled": true,
+          "thresholdNetDebitMicros": "2070000"
+        },
+        "id": "strict_fill_with_2cent_slip",
+        "legs": [
+          {
+            "askMicros": 5050000,
+            "askSize": 50,
+            "bidMicros": 5000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "O:SPY261218C00600000",
+            "tradeCount60s": 20
+          },
+          {
+            "askMicros": 3030000,
+            "askSize": 50,
+            "bidMicros": 3000000,
+            "bidSize": 50,
+            "minTickMicros": 10000,
+            "quoteAgeMs": 100,
+            "quoteQuality": "VALID_TWO_SIDED",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "O:SPY261218C00605000",
+            "tradeCount60s": 20
+          }
+        ],
+        "limitNetDebitMicros": "2070000",
+        "remainingQty": 3
+      }
+    ],
+    "xoshiroInitialState": [
+      954050638,
+      2654450294,
+      323345420,
+      2563370960
+    ],
+    "xoshiroSeed": 656542357,
+    "xoshiroSequence": [
+      {
+        "rawUint32": 3845087075,
+        "stateIn": [
+          954050638,
+          2654450294,
+          323345420,
+          2563370960
+        ],
+        "stateOut": [
+          1042544104,
+          3048195636,
+          1157404738,
+          4075630647
+        ],
+        "u": 0.8952540985774249
+      },
+      {
+        "rawUint32": 4075525238,
+        "stateIn": [
+          1042544104,
+          3048195636,
+          1157404738,
+          4075630647
+        ],
+        "stateOut": [
+          2036401131,
+          3480267678,
+          626197930,
+          397417018
+        ],
+        "u": 0.9489071643911302
+      },
+      {
+        "rawUint32": 1729454902,
+        "stateIn": [
+          2036401131,
+          3480267678,
+          626197930,
+          397417018
+        ],
+        "stateOut": [
+          2711728719,
+          2470620639,
+          3177527873,
+          93136582
+        ],
+        "u": 0.402670098003
+      },
+      {
+        "rawUint32": 1548230000,
+        "stateIn": [
+          2711728719,
+          2470620639,
+          3177527873,
+          93136582
+        ],
+        "stateOut": [
+          929970518,
+          2407933393,
+          2577348110,
+          2086194358
+        ],
+        "u": 0.3604753874242306
+      },
+      {
+        "rawUint32": 1246945814,
+        "stateIn": [
+          929970518,
+          2407933393,
+          2577348110,
+          2086194358
+        ],
+        "stateOut": [
+          3299921969,
+          561457801,
+          2730143064,
+          4148903838
+        ],
+        "u": 0.2903271964751184
+      },
+      {
+        "rawUint32": 4181527915,
+        "stateIn": [
+          3299921969,
+          561457801,
+          2730143064,
+          4148903838
+        ],
+        "stateOut": [
+          311215398,
+          1199396832,
+          2287955817,
+          3769155249
+        ],
+        "u": 0.9735878359060735
+      },
+      {
+        "rawUint32": 2218340802,
+        "stateIn": [
+          311215398,
+          1199396832,
+          2287955817,
+          3769155249
+        ],
+        "stateOut": [
+          3042520183,
+          3719232943,
+          1618766415,
+          2940898622
+        ],
+        "u": 0.5164977167733014
+      },
+      {
+        "rawUint32": 3779846906,
+        "stateIn": [
+          3042520183,
+          3719232943,
+          1618766415,
+          2940898622
+        ],
+        "stateOut": [
+          3351076070,
+          143375255,
+          2296256568,
+          595889047
+        ],
+        "u": 0.8800641880370677
+      },
+      {
+        "rawUint32": 1207748157,
+        "stateIn": [
+          3351076070,
+          143375255,
+          2296256568,
+          595889047
+        ],
+        "stateOut": [
+          3971116262,
+          1206452041,
+          1477733086,
+          2038432088
+        ],
+        "u": 0.2812007807660848
+      },
+      {
+        "rawUint32": 4201638987,
+        "stateIn": [
+          3971116262,
+          1206452041,
+          1477733086,
+          2038432088
+        ],
+        "stateOut": [
+          3537539831,
+          4082039153,
+          1700303928,
+          1206946291
+        ],
+        "u": 0.9782703097444028
+      },
+      {
+        "rawUint32": 1894543840,
+        "stateIn": [
+          3537539831,
+          4082039153,
+          1700303928,
+          1206946291
+        ],
+        "stateOut": [
+          1717887605,
+          1154285502,
+          712041679,
+          4085519781
+        ],
+        "u": 0.4411078616976738
+      },
+      {
+        "rawUint32": 75117708,
+        "stateIn": [
+          1717887605,
+          1154285502,
+          712041679,
+          4085519781
+        ],
+        "stateOut": [
+          3509323886,
+          148437252,
+          3588979386,
+          1196481978
+        ],
+        "u": 0.017489704303443432
+      }
+    ]
+  },
+  "earlyAssignment": [
+    {
+      "expected": {
+        "crrConfirmsEarlyExercise": false,
+        "crrExtrinsicBeforeDiv": 0.8187438830758325,
+        "crrTheoreticalPrice": 24.818743883075832,
+        "dividendNetAdvantage": -0.8269121559360355,
+        "holdComparisonValue": 2.6269121559360356,
+        "preFilterTriggered": true,
+        "putReferencePrice": 1.8013937444529728,
+        "status": "SAFE",
+        "strikeCarryCost": 0.8255184114830627
+      },
+      "id": "ea_01_spy_k670_safe",
+      "input": {
+        "dividendAmount": 1.8,
+        "putAsk": null,
+        "putMidOrModel": null,
+        "riskFreeRate": 0.045,
+        "spot": 694.0,
+        "strike": 670.0,
+        "timeToExpiryYears": 0.0273972602739726,
+        "volatility": 0.2
+      }
+    },
+    {
+      "expected": {
+        "crrConfirmsEarlyExercise": true,
+        "crrExtrinsicBeforeDiv": 0.0,
+        "crrTheoreticalPrice": 34.0,
+        "dividendNetAdvantage": 0.2947159120697791,
+        "holdComparisonValue": 1.505284087930221,
+        "preFilterTriggered": true,
+        "putReferencePrice": 0.6920868467678009,
+        "status": "CRITICAL_ASSIGNMENT_RISK",
+        "strikeCarryCost": 0.81319724116242
+      },
+      "id": "ea_02_spy_k660_critical",
+      "input": {
+        "dividendAmount": 1.8,
+        "putAsk": null,
+        "putMidOrModel": null,
+        "riskFreeRate": 0.045,
+        "spot": 694.0,
+        "strike": 660.0,
+        "timeToExpiryYears": 0.0273972602739726,
+        "volatility": 0.2
+      }
+    },
+    {
+      "expected": {
+        "crrConfirmsEarlyExercise": true,
+        "crrExtrinsicBeforeDiv": 0.0,
+        "crrTheoreticalPrice": 44.0,
+        "dividendNetAdvantage": 0.7763286397779194,
+        "holdComparisonValue": 1.0236713602220806,
+        "preFilterTriggered": true,
+        "putReferencePrice": 0.22279528938030327,
+        "status": "CRITICAL_ASSIGNMENT_RISK",
+        "strikeCarryCost": 0.8008760708417773
+      },
+      "id": "ea_03_spy_k650_critical",
+      "input": {
+        "dividendAmount": 1.8,
+        "putAsk": null,
+        "putMidOrModel": null,
+        "riskFreeRate": 0.045,
+        "spot": 694.0,
+        "strike": 650.0,
+        "timeToExpiryYears": 0.0273972602739726,
+        "volatility": 0.2
+      }
+    },
+    {
+      "expected": {
+        "crrConfirmsEarlyExercise": true,
+        "crrExtrinsicBeforeDiv": 0.0,
+        "crrTheoreticalPrice": 34.0,
+        "dividendNetAdvantage": -0.16319724116241985,
+        "holdComparisonValue": 1.96319724116242,
+        "preFilterTriggered": true,
+        "putReferencePrice": 1.15,
+        "status": "WARN",
+        "strikeCarryCost": 0.81319724116242
+      },
+      "id": "ea_04_warn_band_explicit_quotes",
+      "input": {
+        "dividendAmount": 1.8,
+        "putAsk": 1.25,
+        "putMidOrModel": 1.15,
+        "riskFreeRate": 0.045,
+        "spot": 694.0,
+        "strike": 660.0,
+        "timeToExpiryYears": 0.0273972602739726,
+        "volatility": 0.2
+      }
+    },
+    {
+      "expected": {
+        "crrConfirmsEarlyExercise": false,
+        "crrExtrinsicBeforeDiv": 0.8187438830758325,
+        "crrTheoreticalPrice": 24.818743883075832,
+        "dividendNetAdvantage": -1.4255184114830628,
+        "holdComparisonValue": 3.225518411483063,
+        "preFilterTriggered": false,
+        "putReferencePrice": 2.4,
+        "status": "SAFE",
+        "strikeCarryCost": 0.8255184114830627
+      },
+      "id": "ea_05_safe_high_put_quote",
+      "input": {
+        "dividendAmount": 1.8,
+        "putAsk": 2.5,
+        "putMidOrModel": 2.4,
+        "riskFreeRate": 0.045,
+        "spot": 694.0,
+        "strike": 670.0,
+        "timeToExpiryYears": 0.0273972602739726,
+        "volatility": 0.2
+      }
+    },
+    {
+      "expected": {
+        "crrConfirmsEarlyExercise": false,
+        "crrExtrinsicBeforeDiv": "NaN",
+        "crrTheoreticalPrice": "NaN",
+        "dividendNetAdvantage": "NaN",
+        "holdComparisonValue": "NaN",
+        "preFilterTriggered": false,
+        "putReferencePrice": "NaN",
+        "status": "UNAVAILABLE",
+        "strikeCarryCost": "NaN"
+      },
+      "id": "ea_06_invalid_negative_div_unavailable",
+      "input": {
+        "dividendAmount": -0.5,
+        "putAsk": null,
+        "putMidOrModel": null,
+        "riskFreeRate": 0.045,
+        "spot": 694.0,
+        "strike": 670.0,
+        "timeToExpiryYears": 0.0273972602739726,
+        "volatility": 0.2
+      }
+    }
+  ],
+  "ibkrFees": [
+    {
+      "exchangeProfile": "PRO_RATA_NEUTRAL",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1000000",
+          "1000000"
+        ],
+        "catFeeMicros": "600",
+        "commissionBaseMicros": "2000000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "30000",
+        "regulatoryFeeMicros": "40600",
+        "sec31FeeMicros": "10000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "2040600"
+      },
+      "filledOrderQty": 1,
+      "id": "fee_01_vert_1lot_dec2026_holiday",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        }
+      ],
+      "tradeDate": "2026-12-15"
+    },
+    {
+      "exchangeProfile": "PRO_RATA_NEUTRAL",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1300000",
+          "1300000"
+        ],
+        "catFeeMicros": "1200",
+        "commissionBaseMicros": "2600000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "60000",
+        "regulatoryFeeMicros": "71200",
+        "sec31FeeMicros": "10000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "2671200"
+      },
+      "filledOrderQty": 2,
+      "id": "fee_02_vert_2lots_dec2026_holiday",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        }
+      ],
+      "tradeDate": "2026-12-15"
+    },
+    {
+      "exchangeProfile": "PRO_RATA_NEUTRAL",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1000000",
+          "1000000"
+        ],
+        "catFeeMicros": "600",
+        "commissionBaseMicros": "2000000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "50000",
+        "orfFeeMicros": "30000",
+        "regulatoryFeeMicros": "93890",
+        "sec31FeeMicros": "10000",
+        "tafFeeMicros": "3290",
+        "totalFeeMicros": "2093890"
+      },
+      "filledOrderQty": 1,
+      "id": "fee_03_vert_1lot_jan2027_reversion",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        }
+      ],
+      "tradeDate": "2027-01-04"
+    },
+    {
+      "exchangeProfile": "PRO_RATA_NEUTRAL",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1000000",
+          "1000000",
+          "1000000",
+          "1000000"
+        ],
+        "catFeeMicros": "1200",
+        "commissionBaseMicros": "4000000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "60000",
+        "regulatoryFeeMicros": "81200",
+        "sec31FeeMicros": "20000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "4081200"
+      },
+      "filledOrderQty": 1,
+      "id": "fee_04_ic_1lot_dec2026",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2100000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218C00620000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1050000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218C00625000"
+        }
+      ],
+      "tradeDate": "2026-12-15"
+    },
+    {
+      "exchangeProfile": "PRO_RATA_NEUTRAL",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1300000",
+          "1300000",
+          "1300000",
+          "1300000"
+        ],
+        "catFeeMicros": "2400",
+        "commissionBaseMicros": "5200000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "120000",
+        "regulatoryFeeMicros": "142400",
+        "sec31FeeMicros": "20000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "5342400"
+      },
+      "filledOrderQty": 2,
+      "id": "fee_05_ic_2lots_dec2026",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2100000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218C00620000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1050000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218C00625000"
+        }
+      ],
+      "tradeDate": "2026-12-15"
+    },
+    {
+      "exchangeProfile": "PASSIVE_MAKER",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1300000",
+          "1300000",
+          "1300000",
+          "1300000"
+        ],
+        "catFeeMicros": "2400",
+        "commissionBaseMicros": "5200000",
+        "exchangeFeeMicros": "-1600000",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "120000",
+        "regulatoryFeeMicros": "142400",
+        "sec31FeeMicros": "20000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "3742400"
+      },
+      "filledOrderQty": 2,
+      "id": "fee_06_ic_2lots_passive_maker_rebate",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2100000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218C00620000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1050000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218C00625000"
+        }
+      ],
+      "tradeDate": "2026-12-15"
+    },
+    {
+      "exchangeProfile": "CONSERVATIVE_TAKER",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1300000",
+          "1300000",
+          "1300000",
+          "1300000"
+        ],
+        "catFeeMicros": "2400",
+        "commissionBaseMicros": "5200000",
+        "exchangeFeeMicros": "2000000",
+        "occFeeMicros": "200000",
+        "orfFeeMicros": "120000",
+        "regulatoryFeeMicros": "355560",
+        "sec31FeeMicros": "20000",
+        "tafFeeMicros": "13160",
+        "totalFeeMicros": "7555560"
+      },
+      "filledOrderQty": 2,
+      "id": "fee_07_ic_2lots_conservative_taker",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2100000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218C00620000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1050000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218C00625000"
+        }
+      ],
+      "tradeDate": "2027-01-04"
+    },
+    {
+      "exchangeProfile": "PRO_RATA_NEUTRAL",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1000000",
+          "1000000"
+        ],
+        "catFeeMicros": "1200",
+        "commissionBaseMicros": "2000000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "60000",
+        "regulatoryFeeMicros": "71200",
+        "sec31FeeMicros": "10000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "2071200"
+      },
+      "filledOrderQty": 2,
+      "id": "fee_08_sub5_and_5to10cent_tiers_2lots",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 40000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218C00680000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 80000,
+          "multiplier": 100,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218C00690000"
+        }
+      ],
+      "tradeDate": "2026-12-15"
+    },
+    {
+      "exchangeProfile": "PRO_RATA_NEUTRAL",
+      "expectedOrderFees": {
+        "appliedPerLegMinFloorMicros": [
+          "1000000",
+          "1000000",
+          "1000000",
+          "1000000"
+        ],
+        "catFeeMicros": "1200",
+        "commissionBaseMicros": "4000000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "60000",
+        "regulatoryFeeMicros": "81200",
+        "sec31FeeMicros": "20000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "4081200"
+      },
+      "filledOrderQty": 1,
+      "id": "fee_09_modified_remainder_refloors_1usd",
+      "kind": "combo",
+      "legs": [
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1200000,
+          "isModifiedRemainderAfterPartialFill": true,
+          "multiplier": 100,
+          "priorCumulativeQty": 1,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218P00595000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2400000,
+          "isModifiedRemainderAfterPartialFill": true,
+          "multiplier": 100,
+          "priorCumulativeQty": 1,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218P00600000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 2100000,
+          "isModifiedRemainderAfterPartialFill": true,
+          "multiplier": 100,
+          "priorCumulativeQty": 1,
+          "ratioQty": 1,
+          "side": "sell",
+          "symbol": "O:SPY261218C00620000"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "fillPriceMicros": 1050000,
+          "isModifiedRemainderAfterPartialFill": true,
+          "multiplier": 100,
+          "priorCumulativeQty": 1,
+          "ratioQty": 1,
+          "side": "buy",
+          "symbol": "O:SPY261218C00625000"
+        }
+      ],
+      "tradeDate": "2026-12-15"
+    },
+    {
+      "expected": {
+        "catFeeMicros": "300",
+        "commissionBaseMicros": "1000000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "25000",
+        "orfFeeMicros": "15000",
+        "regulatoryFeeMicros": "100300",
+        "sec31FeeMicros": "60000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "1100300"
+      },
+      "id": "fee_10_spx_index_no_taf_jan2027",
+      "input": {
+        "assetClass": "US_OPTION",
+        "fillPriceMicros": "25000000",
+        "isIndex": true,
+        "multiplier": 100,
+        "quantity": 1,
+        "side": "sell",
+        "symbol": "O:SPX270115C06000000",
+        "tradeDate": "2027-01-04"
+      },
+      "kind": "leg"
+    },
+    {
+      "expected": {
+        "catFeeMicros": "0",
+        "commissionBaseMicros": "0",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "0",
+        "regulatoryFeeMicros": "1430000",
+        "sec31FeeMicros": "1430000",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "1430000"
+      },
+      "id": "fee_11_spy694_assignment_equity_sell_dec2026_sec31_1430000",
+      "input": {
+        "assetClass": "US_EQUITY",
+        "fillPriceMicros": "694000000",
+        "isExerciseOrAssignment": true,
+        "multiplier": 1,
+        "quantity": 100,
+        "side": "sell",
+        "symbol": "SPY",
+        "tradeDate": "2026-12-18"
+      },
+      "kind": "leg"
+    },
+    {
+      "expected": {
+        "catFeeMicros": "0",
+        "commissionBaseMicros": "0",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "0",
+        "regulatoryFeeMicros": "1449500",
+        "sec31FeeMicros": "1430000",
+        "tafFeeMicros": "19500",
+        "totalFeeMicros": "1449500"
+      },
+      "id": "fee_12_spy694_assignment_equity_sell_jan2027_with_taf",
+      "input": {
+        "assetClass": "US_EQUITY",
+        "fillPriceMicros": "694000000",
+        "isExerciseOrAssignment": true,
+        "multiplier": 1,
+        "quantity": 100,
+        "side": "sell",
+        "symbol": "SPY",
+        "tradeDate": "2027-01-04"
+      },
+      "kind": "leg"
+    },
+    {
+      "expected": {
+        "catFeeMicros": "0",
+        "commissionBaseMicros": "0",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "0",
+        "regulatoryFeeMicros": "0",
+        "sec31FeeMicros": "0",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "0"
+      },
+      "id": "fee_13_option_assignment_event_0n",
+      "input": {
+        "assetClass": "US_OPTION",
+        "fillPriceMicros": "5000000",
+        "isExerciseOrAssignment": true,
+        "multiplier": 100,
+        "quantity": 1,
+        "side": "sell",
+        "symbol": "O:SPY261218C00694000",
+        "tradeDate": "2026-12-18"
+      },
+      "kind": "leg"
+    },
+    {
+      "expected": {
+        "catFeeMicros": "300",
+        "commissionBaseMicros": "300000",
+        "exchangeFeeMicros": "0",
+        "occFeeMicros": "0",
+        "orfFeeMicros": "15000",
+        "regulatoryFeeMicros": "15300",
+        "sec31FeeMicros": "0",
+        "tafFeeMicros": "0",
+        "totalFeeMicros": "315300"
+      },
+      "id": "fee_14_unmodified_partial_fill_2nd_lot_300k",
+      "input": {
+        "assetClass": "US_OPTION",
+        "fillPriceMicros": "2000000",
+        "multiplier": 100,
+        "priorCumulativeQty": 1,
+        "quantity": 1,
+        "side": "buy",
+        "symbol": "O:SPY261218C00600000",
+        "tradeDate": "2026-12-15"
+      },
+      "kind": "leg"
+    }
+  ],
+  "meta": {
+    "generator": "tools/gen_exec_v2_core_reference.py",
+    "microsErrorTolerance": "0",
+    "nanEncoding": "NaN",
+    "piece": "EXEC-V2-P1",
+    "tolerance": 1e-09
+  },
+  "regTMargin": [
+    {
+      "expected": {
+        "availableFundsAfterMicros": "48998000000",
+        "cashBalanceAfterMicros": "48998000000",
+        "equityWithLoanAfterMicros": "48998000000",
+        "excessLiquidityAfterMicros": "48998000000",
+        "initMarginChangeMicros": "0",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "0",
+        "ok": true,
+        "preElvMicros": "50000000000",
+        "preNlvMicros": "50000000000",
+        "rejectCode": null,
+        "strategyKind": "LONG_SINGLE"
+      },
+      "id": "regt_01_long_single_zero_req",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "50000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          }
+        ],
+        "limitNetDebitMicros": "5000000",
+        "qty": 2
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "49366100000",
+        "cashBalanceAfterMicros": "49366100000",
+        "equityWithLoanAfterMicros": "49366100000",
+        "excessLiquidityAfterMicros": "49366100000",
+        "initMarginChangeMicros": "0",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "0",
+        "ok": true,
+        "preElvMicros": "50000000000",
+        "preNlvMicros": "50000000000",
+        "rejectCode": null,
+        "strategyKind": "VERTICAL_DEBIT"
+      },
+      "id": "regt_02_vertical_debit_zero_req",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "50000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "3900000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "605000000",
+              "symbol": "O:SPY261218C00605000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "2100000",
+        "qty": 3
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "9297400000",
+        "cashBalanceAfterMicros": "10297400000",
+        "equityWithLoanAfterMicros": "10297400000",
+        "excessLiquidityAfterMicros": "9297400000",
+        "initMarginChangeMicros": "1000000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "1000000000",
+        "ok": true,
+        "preElvMicros": "10000000000",
+        "preNlvMicros": "10000000000",
+        "rejectCode": null,
+        "strategyKind": "VERTICAL_CREDIT"
+      },
+      "id": "regt_03_vertical_credit_no_double_count",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "10000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2600000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "595000000",
+              "symbol": "O:SPY261218P00595000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218P00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-1500000",
+        "qty": 2
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "23474800000",
+        "cashBalanceAfterMicros": "25474800000",
+        "equityWithLoanAfterMicros": "25474800000",
+        "excessLiquidityAfterMicros": "23474800000",
+        "initMarginChangeMicros": "2000000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "2000000000",
+        "ok": true,
+        "preElvMicros": "25000000000",
+        "preNlvMicros": "25000000000",
+        "rejectCode": null,
+        "strategyKind": "IRON_CONDOR"
+      },
+      "id": "regt_04_iron_condor_one_sided_max_wing",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "25000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "5200000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "580000000",
+              "symbol": "O:SPY261218P00580000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "585000000",
+              "symbol": "O:SPY261218P00585000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "615000000",
+              "symbol": "O:SPY261218C00615000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "625000000",
+              "symbol": "O:SPY261218C00625000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          }
+        ],
+        "limitNetDebitMicros": "-2400000",
+        "qty": 2
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "19818000000",
+        "cashBalanceAfterMicros": "19818000000",
+        "equityWithLoanAfterMicros": "19818000000",
+        "excessLiquidityAfterMicros": "19818000000",
+        "initMarginChangeMicros": "0",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "0",
+        "ok": true,
+        "preElvMicros": "20000000000",
+        "preNlvMicros": "20000000000",
+        "rejectCode": null,
+        "strategyKind": "CALENDAR_DEBIT_AMERICAN"
+      },
+      "id": "regt_05_calendar_debit_american",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "20000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2027-01-15",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY270115C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "1800000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "20028000000",
+        "cashBalanceAfterMicros": "20028000000",
+        "equityWithLoanAfterMicros": "20028000000",
+        "excessLiquidityAfterMicros": "20028000000",
+        "initMarginChangeMicros": "0",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "0",
+        "ok": true,
+        "preElvMicros": "20000000000",
+        "preNlvMicros": "20000000000",
+        "rejectCode": null,
+        "strategyKind": "DIAGONAL_AMERICAN"
+      },
+      "id": "regt_06_diagonal_american_call_protected_credit",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "20000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2027-01-15",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "595000000",
+              "symbol": "O:SPY270115C00595000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-300000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "19237400000",
+        "cashBalanceAfterMicros": "20237400000",
+        "equityWithLoanAfterMicros": "20237400000",
+        "excessLiquidityAfterMicros": "19237400000",
+        "initMarginChangeMicros": "1000000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "1000000000",
+        "ok": true,
+        "preElvMicros": "20000000000",
+        "preNlvMicros": "20000000000",
+        "rejectCode": null,
+        "strategyKind": "DIAGONAL_AMERICAN"
+      },
+      "id": "regt_07_diagonal_american_call_unprotected_width",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "20000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2600000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2027-01-15",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "605000000",
+              "symbol": "O:SPY270115C00605000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-1200000",
+        "qty": 2
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "19398000000",
+        "cashBalanceAfterMicros": "20198000000",
+        "equityWithLoanAfterMicros": "20198000000",
+        "excessLiquidityAfterMicros": "19398000000",
+        "initMarginChangeMicros": "800000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "800000000",
+        "ok": true,
+        "preElvMicros": "20000000000",
+        "preNlvMicros": "20000000000",
+        "rejectCode": null,
+        "strategyKind": "DIAGONAL_AMERICAN"
+      },
+      "id": "regt_08_diagonal_american_put_unprotected_width",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "20000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2027-01-15",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "592000000",
+              "symbol": "O:SPY270115P00592000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218P00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-2000000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "rejectCode": "INVALID_CONTRACT_SPEC",
+        "strategyKind": "INVALID"
+      },
+      "id": "regt_09_reject_european_time_spread",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "20000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "EUROPEAN",
+              "expiration": "2027-01-15",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "CASH",
+              "strikeMicros": "6000000000",
+              "symbol": "O:SPX270115C06000000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "EUROPEAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "CASH",
+              "strikeMicros": "6000000000",
+              "symbol": "O:SPX261218C06000000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "1500000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "rejectCode": "INVALID_ORDER_INTENT",
+        "strategyKind": "INVALID"
+      },
+      "id": "regt_10_reject_reverse_expiration_tlong_lt_tshort",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "20000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2027-01-15",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY270115C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "500000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "rejectCode": "NON_STANDARD_OR_BINARY_CONTRACT",
+        "strategyKind": "INVALID"
+      },
+      "id": "regt_11_reject_binary_and_adjusted",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "20000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "1000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": true,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:B1SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          }
+        ],
+        "limitNetDebitMicros": "500000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "9888100000",
+        "cashBalanceAfterMicros": "10038100000",
+        "equityWithLoanAfterMicros": "10038100000",
+        "excessLiquidityAfterMicros": "9888100000",
+        "initMarginChangeMicros": "150000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "150000000",
+        "ok": true,
+        "preElvMicros": "10000000000",
+        "preNlvMicros": "10000000000",
+        "rejectCode": null,
+        "strategyKind": "VERTICAL_CREDIT"
+      },
+      "id": "regt_12_dynamic_multiplier_10_vertical_credit",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "10000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "3900000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 10,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "595000000",
+              "symbol": "O:SPY261218P00595000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 10,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218P00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-1400000",
+        "qty": 3
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "98000000",
+        "cashBalanceAfterMicros": "1298000000",
+        "equityWithLoanAfterMicros": "2298000000",
+        "excessLiquidityAfterMicros": "298000000",
+        "initMarginChangeMicros": "1500000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "1500000000",
+        "ok": true,
+        "preElvMicros": "2000000000",
+        "preNlvMicros": "5000000000",
+        "rejectCode": null,
+        "strategyKind": "VERTICAL_CREDIT"
+      },
+      "id": "regt_13_allow_leaps_25pct_vs_insufficient_bp",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": true,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "1000000000",
+          "initialMarginReqMicros": "500000000",
+          "longOptionsMarketValueEntries": [
+            {
+              "dteDays": 365,
+              "isStandard": true,
+              "marketValueMicros": "4000000000"
+            }
+          ],
+          "maintenanceMarginReqMicros": "500000000",
+          "openOrderReserveMicros": "200000000",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "OPEN",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "590000000",
+              "symbol": "O:SPY261218P00590000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "605000000",
+              "symbol": "O:SPY261218P00605000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-3000000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "198000000",
+        "cashBalanceAfterMicros": "98000000",
+        "equityWithLoanAfterMicros": "198000000",
+        "excessLiquidityAfterMicros": "198000000",
+        "initMarginChangeMicros": "-500000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "-500000000",
+        "ok": true,
+        "preElvMicros": "300000000",
+        "preNlvMicros": "300000000",
+        "rejectCode": null,
+        "strategyKind": "VERTICAL_CREDIT"
+      },
+      "id": "regt_14_finra_4210_intraday_margin_deficit_close_releases",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "200000000",
+          "initialMarginReqMicros": "500000000",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "500000000",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "100000000",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "CLOSE",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "595000000",
+              "symbol": "O:SPY261218P00595000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218P00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          }
+        ],
+        "limitNetDebitMicros": "1000000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "4794800000",
+        "cashBalanceAfterMicros": "4794800000",
+        "equityWithLoanAfterMicros": "4794800000",
+        "excessLiquidityAfterMicros": "4794800000",
+        "initMarginChangeMicros": "-2000000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "-2000000000",
+        "ok": true,
+        "preElvMicros": "5000000000",
+        "preNlvMicros": "5000000000",
+        "rejectCode": null,
+        "strategyKind": "IRON_CONDOR"
+      },
+      "id": "regt_15_close_iron_condor_releases_max_wing",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "5000000000",
+          "initialMarginReqMicros": "2000000000",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "2000000000",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "CLOSE",
+        "estimatedFeeMicros": "5200000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "580000000",
+              "symbol": "O:SPY261218P00580000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "585000000",
+              "symbol": "O:SPY261218P00585000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "615000000",
+              "symbol": "O:SPY261218C00615000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "625000000",
+              "symbol": "O:SPY261218C00625000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "1000000",
+        "qty": 2
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "10998000000",
+        "cashBalanceAfterMicros": "10998000000",
+        "equityWithLoanAfterMicros": "10998000000",
+        "excessLiquidityAfterMicros": "10998000000",
+        "initMarginChangeMicros": "0",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "0",
+        "ok": true,
+        "preElvMicros": "10000000000",
+        "preNlvMicros": "10000000000",
+        "rejectCode": null,
+        "strategyKind": "LONG_SINGLE"
+      },
+      "id": "regt_16_close_long_single_ok_zero_req",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "10000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "CLOSE",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-5000000",
+        "qty": 2
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "11348000000",
+        "cashBalanceAfterMicros": "11348000000",
+        "equityWithLoanAfterMicros": "11348000000",
+        "excessLiquidityAfterMicros": "11348000000",
+        "initMarginChangeMicros": "-500000000",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "-500000000",
+        "ok": true,
+        "preElvMicros": "11500000000",
+        "preNlvMicros": "10000000000",
+        "rejectCode": null,
+        "strategyKind": "VERTICAL_CREDIT"
+      },
+      "id": "regt_17_nlv_vs_elv_short_credit",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "11500000000",
+          "initialMarginReqMicros": "500000000",
+          "longOptionsMarketValueEntries": [],
+          "maintenanceMarginReqMicros": "500000000",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "-1500000000",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "CLOSE",
+        "estimatedFeeMicros": "2000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "595000000",
+              "symbol": "O:SPY261218P00595000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          },
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "P",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218P00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "buy"
+          }
+        ],
+        "limitNetDebitMicros": "1500000",
+        "qty": 1
+      }
+    },
+    {
+      "expected": {
+        "availableFundsAfterMicros": "8199000000",
+        "cashBalanceAfterMicros": "8199000000",
+        "equityWithLoanAfterMicros": "8199000000",
+        "excessLiquidityAfterMicros": "8199000000",
+        "initMarginChangeMicros": "0",
+        "intradayMarginDeficitAfterMicros": "0",
+        "maintMarginChangeMicros": "0",
+        "ok": true,
+        "preElvMicros": "8000000000",
+        "preNlvMicros": "10000000000",
+        "rejectCode": null,
+        "strategyKind": "LONG_SINGLE"
+      },
+      "id": "regt_18_nlv_vs_elv_long_le9m",
+      "input": {
+        "account": {
+          "accountId": "sim-1",
+          "allowLeaps": false,
+          "asOfUtcMs": 1797000000000,
+          "cashBalanceMicros": "8000000000",
+          "initialMarginReqMicros": "0",
+          "longOptionsMarketValueEntries": [
+            {
+              "dteDays": 60,
+              "isStandard": true,
+              "marketValueMicros": "2000000000"
+            }
+          ],
+          "maintenanceMarginReqMicros": "0",
+          "openOrderReserveMicros": "0",
+          "shortOptionsMarketValueMicros": "0",
+          "stockMarketValueMicros": "0",
+          "venue": "LOCAL_SIM"
+        },
+        "action": "CLOSE",
+        "estimatedFeeMicros": "1000000",
+        "legs": [
+          {
+            "descriptor": {
+              "additionalUnderlyings": [],
+              "assetClass": "US_OPTION",
+              "exerciseStyle": "AMERICAN",
+              "expiration": "2026-12-18",
+              "isBinary": false,
+              "isStandard": true,
+              "minTickMicros": "10000",
+              "multiplier": 100,
+              "optionType": "C",
+              "settlementTime": "PM",
+              "settlementType": "PHYSICAL",
+              "strikeMicros": "600000000",
+              "symbol": "O:SPY261218C00600000",
+              "underlying": "SPY"
+            },
+            "ratioQty": 1,
+            "side": "sell"
+          }
+        ],
+        "limitNetDebitMicros": "-2000000",
+        "qty": 1
+      }
+    }
+  ]
+}

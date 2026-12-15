@@ -1,0 +1,1152 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
+import type {
+  AssetClass,
+  BrokerExecutionLegFill,
+  BrokerPositionSnapshot,
+  BrokerVenue,
+  CanonicalOrderState,
+  ExerciseStyle,
+  FeeBreakdownMicros,
+  Micros,
+  NativeOrderCondition,
+  NormalizedBrokerError,
+  NormalizedOrderLeg,
+  OrderTimeInForce,
+  RoutingPolicy,
+} from '../../core/execution/brokerContract.js';
+
+export type ExecStrategyStatusV2 = 'PENDING_OPEN' | 'OPEN' | 'PARTIALLY_CLOSED' | 'CLOSED' | 'CANCELED';
+export type PositionLotStatusV2 = 'OPEN' | 'CLOSED' | 'ASSIGNED' | 'EXERCISED' | 'EXPIRED';
+
+export interface AccountRecordV2 {
+  readonly accountId: string;
+  readonly venue: BrokerVenue;
+  readonly cashBalanceMicros: Micros;
+  readonly initialMarginReqMicros: Micros;
+  readonly maintenanceMarginReqMicros: Micros;
+  readonly openOrderReserveMicros: Micros;
+  readonly updatedAtUtcMs: number;
+}
+
+export interface StrategyRecordV2 {
+  readonly strategyId: string;
+  readonly venue: BrokerVenue;
+  readonly strategyType: string;
+  readonly underlying: string;
+  readonly multiplier: number;
+  readonly openQty: number;
+  readonly openNetDebitMicros: Micros;
+  readonly realizedPnlMicros: Micros;
+  readonly status: ExecStrategyStatusV2;
+  readonly legs: readonly NormalizedOrderLeg[];
+  readonly openedAtUtcMs: number;
+  readonly updatedAtUtcMs: number;
+}
+
+export interface CreateOrderV2Input {
+  readonly orderId: string;
+  readonly clientOrderId: string;
+  readonly venue: BrokerVenue;
+  readonly strategyId?: string | null;
+  readonly venueOrderId?: string | null;
+  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE';
+  readonly underlying: string;
+  readonly qty: number;
+  readonly limitNetDebitMicros: Micros;
+  readonly timeInForce: OrderTimeInForce;
+  readonly expireAtUtcMs?: number | null;
+  readonly ocaGroupId?: string | null;
+  readonly nativeConditions?: readonly NativeOrderCondition[] | null;
+  readonly routingPolicy: RoutingPolicy;
+  readonly legs: readonly NormalizedOrderLeg[];
+  readonly initialState?: CanonicalOrderState;
+  readonly submittedAtUtcMs: number;
+}
+
+export interface OrderRecordV2 {
+  readonly orderId: string;
+  readonly clientOrderId: string;
+  readonly venue: BrokerVenue;
+  readonly strategyId: string | null;
+  readonly venueOrderId: string | null;
+  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE';
+  readonly underlying: string;
+  readonly qty: number;
+  readonly filledQty: number;
+  readonly limitNetDebitMicros: Micros;
+  readonly timeInForce: OrderTimeInForce;
+  readonly expireAtUtcMs: number | null;
+  readonly ocaGroupId: string | null;
+  readonly nativeConditions: readonly NativeOrderCondition[] | null;
+  readonly routingPolicy: RoutingPolicy;
+  readonly legs: readonly NormalizedOrderLeg[];
+  readonly state: CanonicalOrderState;
+  readonly revision: number;
+  readonly cumulativeFillNotionalPerUnitMicros: Micros;
+  readonly avgFillNetDebitMicros: Micros | null;
+  readonly totalFeeMicros: Micros;
+  readonly cobAttempts: number;
+  readonly cobBestAlpha: number | null;
+  readonly error: NormalizedBrokerError | null;
+  readonly submittedAtUtcMs: number;
+  readonly updatedAtUtcMs: number;
+}
+
+export interface UpsertPositionLotV2Input {
+  readonly lotId: string;
+  readonly venue: BrokerVenue;
+  readonly assetClass: AssetClass;
+  readonly symbol: string;
+  readonly underlying: string;
+  readonly signedQty: bigint;
+  readonly multiplier: number;
+  readonly avgNetDebitPerUnitMicros: Micros;
+  readonly totalCostMicros: Micros;
+  readonly feesPaidMicros?: Micros;
+  readonly expiration?: string | null;
+  readonly optionType?: 'C' | 'P' | null;
+  readonly strikeMicros?: Micros | null;
+  readonly exerciseStyle?: ExerciseStyle | null;
+  readonly isStandard: boolean;
+  readonly strategyId?: string | null;
+  readonly sourceExecutionId?: string | null;
+  readonly status?: PositionLotStatusV2;
+  readonly openedAtUtcMs: number;
+  readonly closedAtUtcMs?: number | null;
+  readonly updatedAtUtcMs?: number;
+}
+
+export interface PositionLotRecordV2 extends BrokerPositionSnapshot {
+  readonly lotId: string;
+  readonly venue: BrokerVenue;
+  readonly totalCostMicros: Micros;
+  readonly feesPaidMicros: Micros;
+  readonly strategyId: string | null;
+  readonly sourceExecutionId: string | null;
+  readonly status: PositionLotStatusV2;
+  readonly openedAtUtcMs: number;
+  readonly closedAtUtcMs: number | null;
+  readonly updatedAtUtcMs: number;
+}
+
+export interface FillRecordV2 {
+  readonly executionId: string;
+  readonly orderId: string;
+  readonly clientOrderId: string;
+  readonly venue: BrokerVenue;
+  readonly occurredAtUtcMs: number;
+  readonly filledQty: number;
+  readonly fillNetDebitMicros: Micros;
+  readonly fees: FeeBreakdownMicros;
+  readonly legFills: readonly BrokerExecutionLegFill[];
+}
+
+export interface OrderEventRecordV2 {
+  readonly eventSeq: number;
+  readonly orderId: string;
+  readonly eventType: string;
+  readonly state: CanonicalOrderState;
+  readonly payloadJson: string | null;
+  readonly occurredAtUtcMs: number;
+}
+
+export interface RecordFillWithLotUpdatesInput {
+  readonly executionId: string;
+  readonly orderId: string;
+  readonly filledQty: number;
+  readonly fillNetDebitMicros: Micros;
+  readonly fees: FeeBreakdownMicros;
+  readonly legFills: readonly BrokerExecutionLegFill[];
+  readonly occurredAtUtcMs: number;
+  readonly upsertLots?: readonly UpsertPositionLotV2Input[];
+}
+
+export interface AssignOptionLotToEquityInput {
+  readonly optionLotId: string;
+  readonly nextOptionStatus: 'ASSIGNED' | 'EXERCISED';
+  readonly equityLotId: string;
+  readonly equitySignedQty: bigint;
+  readonly strikeMicros: Micros;
+  readonly equityFeesMicros: Micros;
+  readonly occurredAtUtcMs: number;
+}
+
+const SCHEMA_V2_SQL = [
+  'CREATE TABLE IF NOT EXISTS accounts_v2 (',
+  '  account_id TEXT PRIMARY KEY NOT NULL,',
+  '  venue TEXT NOT NULL,',
+  '  cash_balance_micros INTEGER NOT NULL,',
+  '  initial_margin_req_micros INTEGER NOT NULL,',
+  '  maintenance_margin_req_micros INTEGER NOT NULL,',
+  '  open_order_reserve_micros INTEGER NOT NULL,',
+  '  updated_at_utc_ms INTEGER NOT NULL',
+  ') STRICT;',
+  'CREATE TABLE IF NOT EXISTS strategies_v2 (',
+  '  strategy_id TEXT PRIMARY KEY NOT NULL,',
+  '  venue TEXT NOT NULL,',
+  '  strategy_type TEXT NOT NULL,',
+  '  underlying TEXT NOT NULL,',
+  '  multiplier INTEGER NOT NULL CHECK(multiplier > 0),',
+  '  open_qty INTEGER NOT NULL CHECK(open_qty >= 0),',
+  '  open_net_debit_micros INTEGER NOT NULL,',
+  '  realized_pnl_micros INTEGER NOT NULL DEFAULT 0,',
+  "  status TEXT NOT NULL CHECK(status IN ('PENDING_OPEN', 'OPEN', 'PARTIALLY_CLOSED', 'CLOSED', 'CANCELED')),",
+  '  legs_json TEXT NOT NULL,',
+  '  opened_at_utc_ms INTEGER NOT NULL,',
+  '  updated_at_utc_ms INTEGER NOT NULL',
+  ') STRICT;',
+  'CREATE TABLE IF NOT EXISTS orders_v2 (',
+  '  order_id TEXT PRIMARY KEY NOT NULL,',
+  '  client_order_id TEXT NOT NULL UNIQUE,',
+  '  venue TEXT NOT NULL,',
+  '  strategy_id TEXT REFERENCES strategies_v2(strategy_id),',
+  '  venue_order_id TEXT,',
+  "  action TEXT NOT NULL CHECK(action IN ('OPEN', 'CLOSE', 'REDUCE')),",
+  '  underlying TEXT NOT NULL,',
+  '  qty INTEGER NOT NULL CHECK(qty > 0),',
+  '  filled_qty INTEGER NOT NULL DEFAULT 0 CHECK(filled_qty BETWEEN 0 AND qty),',
+  '  limit_net_debit_micros INTEGER NOT NULL,',
+  "  time_in_force TEXT NOT NULL CHECK(time_in_force IN ('DAY', 'GTC', 'IOC', 'GTD')),",
+  '  expire_at_utc_ms INTEGER,',
+  '  oca_group_id TEXT,',
+  '  native_conditions_json TEXT,',
+  '  routing_policy_json TEXT NOT NULL,',
+  '  legs_json TEXT NOT NULL,',
+  '  state TEXT NOT NULL,',
+  '  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1),',
+  '  cumulative_fill_notional_per_unit_micros INTEGER NOT NULL DEFAULT 0,',
+  '  avg_fill_net_debit_micros INTEGER,',
+  '  total_fee_micros INTEGER NOT NULL DEFAULT 0,',
+  '  cob_attempts INTEGER NOT NULL DEFAULT 0 CHECK(cob_attempts >= 0),',
+  '  cob_best_alpha REAL,',
+  '  error_json TEXT,',
+  '  submitted_at_utc_ms INTEGER NOT NULL,',
+  '  updated_at_utc_ms INTEGER NOT NULL',
+  ') STRICT;',
+  'CREATE INDEX IF NOT EXISTS idx_orders_v2_oca ON orders_v2(oca_group_id);',
+  'CREATE INDEX IF NOT EXISTS idx_orders_v2_state ON orders_v2(venue, state, updated_at_utc_ms DESC);',
+  'CREATE TABLE IF NOT EXISTS fills_v2 (',
+  '  execution_id TEXT PRIMARY KEY NOT NULL,',
+  '  order_id TEXT NOT NULL REFERENCES orders_v2(order_id),',
+  '  client_order_id TEXT NOT NULL,',
+  '  venue TEXT NOT NULL,',
+  '  occurred_at_utc_ms INTEGER NOT NULL,',
+  '  filled_qty INTEGER NOT NULL CHECK(filled_qty > 0),',
+  '  fill_net_debit_micros INTEGER NOT NULL,',
+  '  commission_base_micros INTEGER NOT NULL,',
+  '  exchange_fee_micros INTEGER NOT NULL,',
+  '  occ_fee_micros INTEGER NOT NULL,',
+  '  orf_fee_micros INTEGER NOT NULL,',
+  '  cat_fee_micros INTEGER NOT NULL,',
+  '  taf_fee_micros INTEGER NOT NULL,',
+  '  sec31_fee_micros INTEGER NOT NULL,',
+  '  regulatory_fee_micros INTEGER NOT NULL,',
+  '  total_fee_micros INTEGER NOT NULL,',
+  '  leg_fills_json TEXT NOT NULL',
+  ') STRICT;',
+  'CREATE INDEX IF NOT EXISTS idx_fills_v2_order ON fills_v2(order_id, occurred_at_utc_ms);',
+  'CREATE TABLE IF NOT EXISTS positions_lots (',
+  '  lot_id TEXT PRIMARY KEY NOT NULL,',
+  '  venue TEXT NOT NULL,',
+  "  asset_class TEXT NOT NULL CHECK(asset_class IN ('US_OPTION', 'US_EQUITY')),",
+  '  symbol TEXT NOT NULL,',
+  '  underlying TEXT NOT NULL,',
+  '  signed_qty INTEGER NOT NULL,',
+  '  multiplier INTEGER NOT NULL CHECK(multiplier > 0),',
+  '  avg_net_debit_per_unit_micros INTEGER NOT NULL,',
+  '  total_cost_micros INTEGER NOT NULL,',
+  '  fees_paid_micros INTEGER NOT NULL DEFAULT 0,',
+  '  expiration TEXT,',
+  "  option_type TEXT CHECK(option_type IS NULL OR option_type IN ('C', 'P')),",
+  '  strike_micros INTEGER,',
+  "  exercise_style TEXT CHECK(exercise_style IS NULL OR exercise_style IN ('AMERICAN', 'EUROPEAN', 'EQUITY_SPOT')),",
+  '  is_standard INTEGER NOT NULL CHECK(is_standard IN (0, 1)),',
+  '  strategy_id TEXT REFERENCES strategies_v2(strategy_id),',
+  '  source_execution_id TEXT REFERENCES fills_v2(execution_id),',
+  "  status TEXT NOT NULL CHECK(status IN ('OPEN', 'CLOSED', 'ASSIGNED', 'EXERCISED', 'EXPIRED')),",
+  '  opened_at_utc_ms INTEGER NOT NULL,',
+  '  closed_at_utc_ms INTEGER,',
+  '  updated_at_utc_ms INTEGER NOT NULL',
+  ') STRICT;',
+  'CREATE INDEX IF NOT EXISTS idx_lots_v2_lookup ON positions_lots(venue, asset_class, status, symbol);',
+  'CREATE TABLE IF NOT EXISTS order_events_v2 (',
+  '  event_seq INTEGER PRIMARY KEY,',
+  '  order_id TEXT NOT NULL REFERENCES orders_v2(order_id),',
+  '  event_type TEXT NOT NULL,',
+  '  state TEXT NOT NULL,',
+  '  payload_json TEXT,',
+  '  occurred_at_utc_ms INTEGER NOT NULL',
+  ') STRICT;',
+  'CREATE INDEX IF NOT EXISTS idx_events_v2_order ON order_events_v2(order_id, event_seq);',
+].join('\n');
+
+const OPEN_STATES: readonly CanonicalOrderState[] = [
+  'PENDING_NEW',
+  'PRE_SUBMITTED',
+  'WORKING',
+  'PARTIALLY_FILLED',
+  'PENDING_REPLACE',
+  'PENDING_CANCEL',
+];
+
+function serializeBigIntJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === 'bigint' ? { __bigint: v.toString() } : v,
+  );
+}
+
+function parseBigIntJson(raw: string): unknown {
+  return JSON.parse(raw, (_key, v: unknown) => {
+    if (
+      v !== null &&
+      typeof v === 'object' &&
+      '__bigint' in v &&
+      typeof (v as { readonly __bigint?: unknown }).__bigint === 'string'
+    ) {
+      return BigInt((v as { readonly __bigint: string }).__bigint);
+    }
+    return v;
+  });
+}
+
+function asBigInt(row: Record<string, SQLOutputValue>, col: string): bigint {
+  const val = row[col];
+  if (typeof val === 'bigint') {
+    return val;
+  }
+  if (typeof val === 'number' && Number.isSafeInteger(val)) {
+    return BigInt(val);
+  }
+  throw new Error(`INVALID_SQLITE_BIGINT:${col}`);
+}
+
+function asNullableBigInt(row: Record<string, SQLOutputValue>, col: string): bigint | null {
+  const val = row[col];
+  if (val === null || val === undefined) {
+    return null;
+  }
+  return asBigInt(row, col);
+}
+
+function asSafeInt(row: Record<string, SQLOutputValue>, col: string): number {
+  const big = asBigInt(row, col);
+  const num = Number(big);
+  if (!Number.isSafeInteger(num)) {
+    throw new Error(`UNSAFE_SQLITE_INT:${col}`);
+  }
+  return num;
+}
+
+function asNullableSafeInt(row: Record<string, SQLOutputValue>, col: string): number | null {
+  const val = row[col];
+  if (val === null || val === undefined) {
+    return null;
+  }
+  return asSafeInt(row, col);
+}
+
+function asString(row: Record<string, SQLOutputValue>, col: string): string {
+  const val = row[col];
+  if (typeof val === 'string') {
+    return val;
+  }
+  throw new Error(`INVALID_SQLITE_TEXT:${col}`);
+}
+
+function asNullableString(row: Record<string, SQLOutputValue>, col: string): string | null {
+  const val = row[col];
+  if (val === null || val === undefined) {
+    return null;
+  }
+  return asString(row, col);
+}
+
+function asNullableReal(row: Record<string, SQLOutputValue>, col: string): number | null {
+  const val = row[col];
+  if (val === null || val === undefined) {
+    return null;
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return val;
+  }
+  if (typeof val === 'bigint') {
+    return Number(val);
+  }
+  throw new Error(`INVALID_SQLITE_REAL:${col}`);
+}
+
+export function resolveExecV2SqlitePath(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env['EXEC_V2_SQLITE_PATH']?.trim();
+  if (explicit !== undefined && explicit !== '') {
+    return explicit;
+  }
+  return env['VITEST'] === 'true' ? ':memory:' : 'data/execution/qot_exec_v2.sqlite';
+}
+
+function mapAccountRow(row: Record<string, SQLOutputValue>): AccountRecordV2 {
+  return {
+    accountId: asString(row, 'account_id'),
+    venue: asString(row, 'venue') as BrokerVenue,
+    cashBalanceMicros: asBigInt(row, 'cash_balance_micros'),
+    initialMarginReqMicros: asBigInt(row, 'initial_margin_req_micros'),
+    maintenanceMarginReqMicros: asBigInt(row, 'maintenance_margin_req_micros'),
+    openOrderReserveMicros: asBigInt(row, 'open_order_reserve_micros'),
+    updatedAtUtcMs: asSafeInt(row, 'updated_at_utc_ms'),
+  };
+}
+
+function mapStrategyRow(row: Record<string, SQLOutputValue>): StrategyRecordV2 {
+  return {
+    strategyId: asString(row, 'strategy_id'),
+    venue: asString(row, 'venue') as BrokerVenue,
+    strategyType: asString(row, 'strategy_type'),
+    underlying: asString(row, 'underlying'),
+    multiplier: asSafeInt(row, 'multiplier'),
+    openQty: asSafeInt(row, 'open_qty'),
+    openNetDebitMicros: asBigInt(row, 'open_net_debit_micros'),
+    realizedPnlMicros: asBigInt(row, 'realized_pnl_micros'),
+    status: asString(row, 'status') as ExecStrategyStatusV2,
+    legs: JSON.parse(asString(row, 'legs_json')) as readonly NormalizedOrderLeg[],
+    openedAtUtcMs: asSafeInt(row, 'opened_at_utc_ms'),
+    updatedAtUtcMs: asSafeInt(row, 'updated_at_utc_ms'),
+  };
+}
+
+function mapOrderRow(row: Record<string, SQLOutputValue>): OrderRecordV2 {
+  const conditionsRaw = asNullableString(row, 'native_conditions_json');
+  const errorRaw = asNullableString(row, 'error_json');
+  return {
+    orderId: asString(row, 'order_id'),
+    clientOrderId: asString(row, 'client_order_id'),
+    venue: asString(row, 'venue') as BrokerVenue,
+    strategyId: asNullableString(row, 'strategy_id'),
+    venueOrderId: asNullableString(row, 'venue_order_id'),
+    action: asString(row, 'action') as 'OPEN' | 'CLOSE' | 'REDUCE',
+    underlying: asString(row, 'underlying'),
+    qty: asSafeInt(row, 'qty'),
+    filledQty: asSafeInt(row, 'filled_qty'),
+    limitNetDebitMicros: asBigInt(row, 'limit_net_debit_micros'),
+    timeInForce: asString(row, 'time_in_force') as OrderTimeInForce,
+    expireAtUtcMs: asNullableSafeInt(row, 'expire_at_utc_ms'),
+    ocaGroupId: asNullableString(row, 'oca_group_id'),
+    nativeConditions:
+      conditionsRaw === null
+        ? null
+        : (JSON.parse(conditionsRaw) as readonly NativeOrderCondition[]),
+    routingPolicy: parseBigIntJson(asString(row, 'routing_policy_json')) as RoutingPolicy,
+    legs: JSON.parse(asString(row, 'legs_json')) as readonly NormalizedOrderLeg[],
+    state: asString(row, 'state') as CanonicalOrderState,
+    revision: asSafeInt(row, 'revision'),
+    cumulativeFillNotionalPerUnitMicros: asBigInt(
+      row,
+      'cumulative_fill_notional_per_unit_micros',
+    ),
+    avgFillNetDebitMicros: asNullableBigInt(row, 'avg_fill_net_debit_micros'),
+    totalFeeMicros: asBigInt(row, 'total_fee_micros'),
+    cobAttempts: asSafeInt(row, 'cob_attempts'),
+    cobBestAlpha: asNullableReal(row, 'cob_best_alpha'),
+    error: errorRaw === null ? null : (JSON.parse(errorRaw) as NormalizedBrokerError),
+    submittedAtUtcMs: asSafeInt(row, 'submitted_at_utc_ms'),
+    updatedAtUtcMs: asSafeInt(row, 'updated_at_utc_ms'),
+  };
+}
+
+function mapPositionLotRow(row: Record<string, SQLOutputValue>): PositionLotRecordV2 {
+  const expiration = asNullableString(row, 'expiration');
+  const optionType = asNullableString(row, 'option_type') as 'C' | 'P' | null;
+  const strikeMicros = asNullableBigInt(row, 'strike_micros');
+  const exerciseStyle = asNullableString(row, 'exercise_style') as ExerciseStyle | null;
+  return {
+    lotId: asString(row, 'lot_id'),
+    positionId: asString(row, 'lot_id'),
+    venue: asString(row, 'venue') as BrokerVenue,
+    assetClass: asString(row, 'asset_class') as AssetClass,
+    symbol: asString(row, 'symbol'),
+    underlying: asString(row, 'underlying'),
+    signedQty: asBigInt(row, 'signed_qty'),
+    multiplier: asSafeInt(row, 'multiplier'),
+    avgNetDebitPerUnitMicros: asBigInt(row, 'avg_net_debit_per_unit_micros'),
+    totalCostMicros: asBigInt(row, 'total_cost_micros'),
+    feesPaidMicros: asBigInt(row, 'fees_paid_micros'),
+    marketValueMicros: null,
+    unrealizedPnlMicros: null,
+    ...(expiration !== null ? { expiration } : {}),
+    ...(optionType !== null ? { optionType } : {}),
+    ...(strikeMicros !== null ? { strikeMicros } : {}),
+    ...(exerciseStyle !== null ? { exerciseStyle } : {}),
+    isStandard: asSafeInt(row, 'is_standard') === 1,
+    strategyId: asNullableString(row, 'strategy_id'),
+    sourceExecutionId: asNullableString(row, 'source_execution_id'),
+    status: asString(row, 'status') as PositionLotStatusV2,
+    openedAtUtcMs: asSafeInt(row, 'opened_at_utc_ms'),
+    closedAtUtcMs: asNullableSafeInt(row, 'closed_at_utc_ms'),
+    updatedAtUtcMs: asSafeInt(row, 'updated_at_utc_ms'),
+  };
+}
+
+function mapFillRow(row: Record<string, SQLOutputValue>): FillRecordV2 {
+  const commissionBaseMicros = asBigInt(row, 'commission_base_micros');
+  const exchangeFeeMicros = asBigInt(row, 'exchange_fee_micros');
+  const occFeeMicros = asBigInt(row, 'occ_fee_micros');
+  const orfFeeMicros = asBigInt(row, 'orf_fee_micros');
+  const catFeeMicros = asBigInt(row, 'cat_fee_micros');
+  const tafFeeMicros = asBigInt(row, 'taf_fee_micros');
+  const sec31FeeMicros = asBigInt(row, 'sec31_fee_micros');
+  const regulatoryFeeMicros = asBigInt(row, 'regulatory_fee_micros');
+  const totalFeeMicros = asBigInt(row, 'total_fee_micros');
+  return {
+    executionId: asString(row, 'execution_id'),
+    orderId: asString(row, 'order_id'),
+    clientOrderId: asString(row, 'client_order_id'),
+    venue: asString(row, 'venue') as BrokerVenue,
+    occurredAtUtcMs: asSafeInt(row, 'occurred_at_utc_ms'),
+    filledQty: asSafeInt(row, 'filled_qty'),
+    fillNetDebitMicros: asBigInt(row, 'fill_net_debit_micros'),
+    fees: {
+      commissionBaseMicros,
+      exchangeFeeMicros,
+      occFeeMicros,
+      orfFeeMicros,
+      catFeeMicros,
+      tafFeeMicros,
+      sec31FeeMicros,
+      regulatoryFeeMicros,
+      totalFeeMicros,
+    },
+    legFills: parseBigIntJson(asString(row, 'leg_fills_json')) as readonly BrokerExecutionLegFill[],
+  };
+}
+
+function mapEventRow(row: Record<string, SQLOutputValue>): OrderEventRecordV2 {
+  return {
+    eventSeq: asSafeInt(row, 'event_seq'),
+    orderId: asString(row, 'order_id'),
+    eventType: asString(row, 'event_type'),
+    state: asString(row, 'state') as CanonicalOrderState,
+    payloadJson: asNullableString(row, 'payload_json'),
+    occurredAtUtcMs: asSafeInt(row, 'occurred_at_utc_ms'),
+  };
+}
+
+/**
+ * Execution v2 SQLite transactional store built on `node:sqlite` (`DatabaseSync`)
+ * with `WAL`, `STRICT` tables, `foreign_keys = ON`, `busy_timeout = 5000`,
+ * `BEGIN IMMEDIATE` write isolation, exact `BigInt` (`Micros`) persistence,
+ * and unified `US_OPTION` + `US_EQUITY` position lots.
+ */
+export class ExecStoreV2 {
+  private readonly db: DatabaseSync;
+
+  public constructor(path: string = resolveExecV2SqlitePath()) {
+    if (path !== ':memory:') {
+      mkdirSync(dirname(path), { recursive: true });
+    }
+    this.db = new DatabaseSync(path, { readBigInts: true });
+    try {
+      this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+      if (path !== ':memory:') {
+        const journal = this.db.prepare('PRAGMA journal_mode = WAL').get();
+        if (journal?.['journal_mode'] !== 'wal') {
+          throw new Error('SQLITE_WAL_UNAVAILABLE');
+        }
+        this.db.exec('PRAGMA synchronous = NORMAL;');
+      }
+      this.transaction(() => {
+        this.db.exec(SCHEMA_V2_SQL);
+      });
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  public close(): void {
+    this.db.close();
+  }
+
+  public transaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Keep the original error rather than masking it with a secondary rollback failure.
+      }
+      throw error;
+    }
+  }
+
+  public upsertAccount(input: AccountRecordV2): void {
+    this.transaction(() => {
+      this.db
+        .prepare(
+          [
+            'INSERT INTO accounts_v2(account_id, venue, cash_balance_micros, initial_margin_req_micros,',
+            'maintenance_margin_req_micros, open_order_reserve_micros, updated_at_utc_ms)',
+            'VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'ON CONFLICT(account_id) DO UPDATE SET',
+            'venue = excluded.venue, cash_balance_micros = excluded.cash_balance_micros,',
+            'initial_margin_req_micros = excluded.initial_margin_req_micros,',
+            'maintenance_margin_req_micros = excluded.maintenance_margin_req_micros,',
+            'open_order_reserve_micros = excluded.open_order_reserve_micros,',
+            'updated_at_utc_ms = excluded.updated_at_utc_ms',
+          ].join(' '),
+        )
+        .run(
+          input.accountId,
+          input.venue,
+          input.cashBalanceMicros,
+          input.initialMarginReqMicros,
+          input.maintenanceMarginReqMicros,
+          input.openOrderReserveMicros,
+          input.updatedAtUtcMs,
+        );
+    });
+  }
+
+  public getAccount(accountId: string): AccountRecordV2 | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM accounts_v2 WHERE account_id = ?')
+      .get(accountId);
+    return row === undefined ? undefined : mapAccountRow(row);
+  }
+
+  public upsertStrategy(input: StrategyRecordV2): void {
+    this.transaction(() => {
+      this.db
+        .prepare(
+          [
+            'INSERT INTO strategies_v2(strategy_id, venue, strategy_type, underlying, multiplier,',
+            'open_qty, open_net_debit_micros, realized_pnl_micros, status, legs_json, opened_at_utc_ms, updated_at_utc_ms)',
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'ON CONFLICT(strategy_id) DO UPDATE SET',
+            'open_qty = excluded.open_qty, open_net_debit_micros = excluded.open_net_debit_micros,',
+            'realized_pnl_micros = excluded.realized_pnl_micros, status = excluded.status,',
+            'legs_json = excluded.legs_json, updated_at_utc_ms = excluded.updated_at_utc_ms',
+          ].join(' '),
+        )
+        .run(
+          input.strategyId,
+          input.venue,
+          input.strategyType,
+          input.underlying,
+          input.multiplier,
+          input.openQty,
+          input.openNetDebitMicros,
+          input.realizedPnlMicros,
+          input.status,
+          JSON.stringify(input.legs),
+          input.openedAtUtcMs,
+          input.updatedAtUtcMs,
+        );
+    });
+  }
+
+  public getStrategy(strategyId: string): StrategyRecordV2 | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM strategies_v2 WHERE strategy_id = ?')
+      .get(strategyId);
+    return row === undefined ? undefined : mapStrategyRow(row);
+  }
+
+  public createOrder(input: CreateOrderV2Input): OrderRecordV2 {
+    return this.transaction(() => {
+      const state: CanonicalOrderState = input.initialState ?? 'PENDING_NEW';
+      this.db
+        .prepare(
+          [
+            'INSERT INTO orders_v2(order_id, client_order_id, venue, strategy_id, venue_order_id, action,',
+            'underlying, qty, filled_qty, limit_net_debit_micros, time_in_force, expire_at_utc_ms,',
+            'oca_group_id, native_conditions_json, routing_policy_json, legs_json, state, revision,',
+            'cumulative_fill_notional_per_unit_micros, avg_fill_net_debit_micros, total_fee_micros,',
+            'cob_attempts, cob_best_alpha, error_json, submitted_at_utc_ms, updated_at_utc_ms)',
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, NULL, 0, 0, NULL, NULL, ?, ?)',
+          ].join(' '),
+        )
+        .run(
+          input.orderId,
+          input.clientOrderId,
+          input.venue,
+          input.strategyId ?? null,
+          input.venueOrderId ?? null,
+          input.action,
+          input.underlying,
+          input.qty,
+          input.limitNetDebitMicros,
+          input.timeInForce,
+          input.expireAtUtcMs ?? null,
+          input.ocaGroupId ?? null,
+          input.nativeConditions == null ? null : JSON.stringify(input.nativeConditions),
+          serializeBigIntJson(input.routingPolicy),
+          JSON.stringify(input.legs),
+          state,
+          input.submittedAtUtcMs,
+          input.submittedAtUtcMs,
+        );
+
+      this.insertOrderEvent(
+        input.orderId,
+        'ORDER_CREATED',
+        state,
+        JSON.stringify({ clientOrderId: input.clientOrderId, limitNetDebitMicros: input.limitNetDebitMicros.toString() }),
+        input.submittedAtUtcMs,
+      );
+
+      const created = this.getOrder(input.orderId);
+      if (created === undefined) {
+        throw new Error('ORDER_PERSISTENCE_ERROR');
+      }
+      return created;
+    });
+  }
+
+  public getOrder(orderId: string): OrderRecordV2 | undefined {
+    const row = this.db.prepare('SELECT * FROM orders_v2 WHERE order_id = ?').get(orderId);
+    return row === undefined ? undefined : mapOrderRow(row);
+  }
+
+  public getOrderByClientOrderId(clientOrderId: string): OrderRecordV2 | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM orders_v2 WHERE client_order_id = ?')
+      .get(clientOrderId);
+    return row === undefined ? undefined : mapOrderRow(row);
+  }
+
+  public listOpenOrders(venue?: BrokerVenue): readonly OrderRecordV2[] {
+    const placeholders = OPEN_STATES.map(() => '?').join(', ');
+    const sql =
+      venue === undefined
+        ? `SELECT * FROM orders_v2 WHERE state IN (${placeholders}) ORDER BY submitted_at_utc_ms, order_id`
+        : `SELECT * FROM orders_v2 WHERE venue = ? AND state IN (${placeholders}) ORDER BY submitted_at_utc_ms, order_id`;
+    const stmt = this.db.prepare(sql);
+    const rows =
+      venue === undefined
+        ? stmt.all(...OPEN_STATES)
+        : stmt.all(venue, ...OPEN_STATES);
+    return rows.map(mapOrderRow);
+  }
+
+  public updateOrderState(
+    orderId: string,
+    nextState: CanonicalOrderState,
+    updatedAtUtcMs: number,
+    options: {
+      readonly venueOrderId?: string | null;
+      readonly error?: NormalizedBrokerError | null;
+      readonly cobAttempts?: number;
+      readonly cobBestAlpha?: number | null;
+    } = {},
+  ): OrderRecordV2 {
+    return this.transaction(() => {
+      const existing = this.getOrder(orderId);
+      if (existing === undefined) {
+        throw new Error('ORDER_NOT_FOUND');
+      }
+      const nextVenueOrderId =
+        options.venueOrderId !== undefined ? options.venueOrderId : existing.venueOrderId;
+      const nextError =
+        options.error !== undefined
+          ? options.error === null
+            ? null
+            : JSON.stringify(options.error)
+          : existing.error === null
+            ? null
+            : JSON.stringify(existing.error);
+      const nextCobAttempts = options.cobAttempts ?? existing.cobAttempts;
+      const nextCobBestAlpha =
+        options.cobBestAlpha !== undefined ? options.cobBestAlpha : existing.cobBestAlpha;
+
+      this.db
+        .prepare(
+          [
+            'UPDATE orders_v2 SET state = ?, venue_order_id = ?, error_json = ?,',
+            'cob_attempts = ?, cob_best_alpha = ?, updated_at_utc_ms = ? WHERE order_id = ?',
+          ].join(' '),
+        )
+        .run(
+          nextState,
+          nextVenueOrderId,
+          nextError,
+          nextCobAttempts,
+          nextCobBestAlpha,
+          updatedAtUtcMs,
+          orderId,
+        );
+
+      this.insertOrderEvent(
+        orderId,
+        'STATE_TRANSITION',
+        nextState,
+        nextError,
+        updatedAtUtcMs,
+      );
+
+      const updated = this.getOrder(orderId);
+      if (updated === undefined) {
+        throw new Error('ORDER_NOT_FOUND');
+      }
+      return updated;
+    });
+  }
+
+  public replaceOrder(
+    orderId: string,
+    patch: {
+      readonly limitNetDebitMicros?: Micros;
+      readonly qty?: number;
+      readonly state?: CanonicalOrderState;
+      readonly cobAttempts?: number;
+      readonly cobBestAlpha?: number | null;
+      readonly updatedAtUtcMs: number;
+    },
+  ): OrderRecordV2 {
+    return this.transaction(() => {
+      const existing = this.getOrder(orderId);
+      if (existing === undefined) {
+        throw new Error('ORDER_NOT_FOUND');
+      }
+      const nextQty = patch.qty ?? existing.qty;
+      if (!Number.isSafeInteger(nextQty) || nextQty < existing.filledQty || nextQty <= 0) {
+        throw new Error('INVALID_REPLACE_QTY');
+      }
+      const nextLimit = patch.limitNetDebitMicros ?? existing.limitNetDebitMicros;
+      const nextRevision = existing.revision + 1;
+      const nextState = patch.state ?? existing.state;
+      const nextCobAttempts = patch.cobAttempts ?? existing.cobAttempts;
+      const nextCobBestAlpha =
+        patch.cobBestAlpha !== undefined ? patch.cobBestAlpha : existing.cobBestAlpha;
+
+      this.db
+        .prepare(
+          [
+            'UPDATE orders_v2 SET qty = ?, limit_net_debit_micros = ?, state = ?, revision = ?,',
+            'cob_attempts = ?, cob_best_alpha = ?, updated_at_utc_ms = ? WHERE order_id = ?',
+          ].join(' '),
+        )
+        .run(
+          nextQty,
+          nextLimit,
+          nextState,
+          nextRevision,
+          nextCobAttempts,
+          nextCobBestAlpha,
+          patch.updatedAtUtcMs,
+          orderId,
+        );
+
+      this.insertOrderEvent(
+        orderId,
+        'ORDER_REPLACED',
+        nextState,
+        JSON.stringify({
+          revision: nextRevision,
+          qty: nextQty,
+          limitNetDebitMicros: nextLimit.toString(),
+        }),
+        patch.updatedAtUtcMs,
+      );
+
+      const updated = this.getOrder(orderId);
+      if (updated === undefined) {
+        throw new Error('ORDER_NOT_FOUND');
+      }
+      return updated;
+    });
+  }
+
+  public recordFillAndApplyLots(input: RecordFillWithLotUpdatesInput): FillRecordV2 {
+    return this.transaction(() => {
+      const order = this.getOrder(input.orderId);
+      if (order === undefined) {
+        throw new Error('ORDER_NOT_FOUND');
+      }
+      if (!Number.isSafeInteger(input.filledQty) || input.filledQty <= 0) {
+        throw new Error('INVALID_FILL_QTY');
+      }
+      const nextFilledQty = order.filledQty + input.filledQty;
+      if (nextFilledQty > order.qty) {
+        throw new Error('FILL_EXCEEDS_ORDER_QTY');
+      }
+
+      this.db
+        .prepare(
+          [
+            'INSERT INTO fills_v2(execution_id, order_id, client_order_id, venue, occurred_at_utc_ms,',
+            'filled_qty, fill_net_debit_micros, commission_base_micros, exchange_fee_micros,',
+            'occ_fee_micros, orf_fee_micros, cat_fee_micros, taf_fee_micros, sec31_fee_micros,',
+            'regulatory_fee_micros, total_fee_micros, leg_fills_json)',
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          ].join(' '),
+        )
+        .run(
+          input.executionId,
+          input.orderId,
+          order.clientOrderId,
+          order.venue,
+          input.occurredAtUtcMs,
+          input.filledQty,
+          input.fillNetDebitMicros,
+          input.fees.commissionBaseMicros,
+          input.fees.exchangeFeeMicros,
+          input.fees.occFeeMicros,
+          input.fees.orfFeeMicros,
+          input.fees.catFeeMicros,
+          input.fees.tafFeeMicros,
+          input.fees.sec31FeeMicros,
+          input.fees.regulatoryFeeMicros,
+          input.fees.totalFeeMicros,
+          serializeBigIntJson(input.legFills),
+        );
+
+      const nextCumulativeNotional =
+        order.cumulativeFillNotionalPerUnitMicros +
+        BigInt(input.filledQty) * input.fillNetDebitMicros;
+      const nextAvg = nextCumulativeNotional / BigInt(nextFilledQty);
+      const nextTotalFee = order.totalFeeMicros + input.fees.totalFeeMicros;
+      const nextState: CanonicalOrderState =
+        nextFilledQty === order.qty ? 'FILLED' : 'PARTIALLY_FILLED';
+
+      this.db
+        .prepare(
+          [
+            'UPDATE orders_v2 SET filled_qty = ?, cumulative_fill_notional_per_unit_micros = ?,',
+            'avg_fill_net_debit_micros = ?, total_fee_micros = ?, state = ?, updated_at_utc_ms = ?',
+            'WHERE order_id = ?',
+          ].join(' '),
+        )
+        .run(
+          nextFilledQty,
+          nextCumulativeNotional,
+          nextAvg,
+          nextTotalFee,
+          nextState,
+          input.occurredAtUtcMs,
+          input.orderId,
+        );
+
+      this.insertOrderEvent(
+        input.orderId,
+        nextState === 'FILLED' ? 'ORDER_FILLED' : 'ORDER_PARTIAL_FILL',
+        nextState,
+        JSON.stringify({
+          executionId: input.executionId,
+          filledQty: input.filledQty,
+          fillNetDebitMicros: input.fillNetDebitMicros.toString(),
+        }),
+        input.occurredAtUtcMs,
+      );
+
+      for (const lot of input.upsertLots ?? []) {
+        this.upsertLotInternal({
+          ...lot,
+          sourceExecutionId: lot.sourceExecutionId ?? input.executionId,
+        });
+      }
+
+      const row = this.db
+        .prepare('SELECT * FROM fills_v2 WHERE execution_id = ?')
+        .get(input.executionId);
+      if (row === undefined) {
+        throw new Error('FILL_PERSISTENCE_ERROR');
+      }
+      return mapFillRow(row);
+    });
+  }
+
+  public upsertPositionLot(lot: UpsertPositionLotV2Input): PositionLotRecordV2 {
+    return this.transaction(() => {
+      this.upsertLotInternal(lot);
+      const saved = this.getPositionLot(lot.lotId);
+      if (saved === undefined) {
+        throw new Error('LOT_PERSISTENCE_ERROR');
+      }
+      return saved;
+    });
+  }
+
+  public getPositionLot(lotId: string): PositionLotRecordV2 | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM positions_lots WHERE lot_id = ?')
+      .get(lotId);
+    return row === undefined ? undefined : mapPositionLotRow(row);
+  }
+
+  public listPositionLots(
+    filter: {
+      readonly venue?: BrokerVenue;
+      readonly assetClass?: AssetClass;
+      readonly status?: PositionLotStatusV2;
+      readonly underlying?: string;
+    } = {},
+  ): readonly PositionLotRecordV2[] {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (filter.venue !== undefined) {
+      clauses.push('venue = ?');
+      params.push(filter.venue);
+    }
+    if (filter.assetClass !== undefined) {
+      clauses.push('asset_class = ?');
+      params.push(filter.assetClass);
+    }
+    if (filter.status !== undefined) {
+      clauses.push('status = ?');
+      params.push(filter.status);
+    }
+    if (filter.underlying !== undefined) {
+      clauses.push('underlying = ?');
+      params.push(filter.underlying);
+    }
+    const where = clauses.length === 0 ? '' : ` WHERE ${clauses.join(' AND ')}`;
+    const rows = this.db
+      .prepare(`SELECT * FROM positions_lots${where} ORDER BY opened_at_utc_ms, lot_id`)
+      .all(...params);
+    return rows.map(mapPositionLotRow);
+  }
+
+  /**
+   * Atomically closes/marks an option lot as `ASSIGNED` or `EXERCISED` (`signed_qty = 0`)
+   * and records the resulting physical `US_EQUITY` stock lot (e.g. SPY shares from assignment).
+   */
+  public assignOptionLotToEquity(
+    input: AssignOptionLotToEquityInput,
+  ): { readonly optionLot: PositionLotRecordV2; readonly equityLot: PositionLotRecordV2 } {
+    return this.transaction(() => {
+      const optionLot = this.getPositionLot(input.optionLotId);
+      if (optionLot === undefined || optionLot.assetClass !== 'US_OPTION') {
+        throw new Error('OPTION_LOT_NOT_FOUND');
+      }
+      if (optionLot.status !== 'OPEN' || optionLot.signedQty === 0n) {
+        throw new Error('OPTION_LOT_NOT_OPEN');
+      }
+      if (input.equitySignedQty === 0n) {
+        throw new Error('INVALID_ASSIGNED_EQUITY_QTY');
+      }
+
+      this.db
+        .prepare(
+          [
+            'UPDATE positions_lots SET signed_qty = 0, status = ?, closed_at_utc_ms = ?, updated_at_utc_ms = ?',
+            'WHERE lot_id = ?',
+          ].join(' '),
+        )
+        .run(input.nextOptionStatus, input.occurredAtUtcMs, input.occurredAtUtcMs, input.optionLotId);
+
+      // NetDebit convention: buying assigned shares pays +strike per share; selling shares delivers -strike per share.
+      const equityNetDebitPerShare =
+        input.equitySignedQty > 0n ? input.strikeMicros : -input.strikeMicros;
+      const absEquityQty = input.equitySignedQty > 0n ? input.equitySignedQty : -input.equitySignedQty;
+      const totalEquityCost = equityNetDebitPerShare * absEquityQty;
+
+      this.upsertLotInternal({
+        lotId: input.equityLotId,
+        venue: optionLot.venue,
+        assetClass: 'US_EQUITY',
+        symbol: optionLot.underlying,
+        underlying: optionLot.underlying,
+        signedQty: input.equitySignedQty,
+        multiplier: 1,
+        avgNetDebitPerUnitMicros: equityNetDebitPerShare,
+        totalCostMicros: totalEquityCost,
+        feesPaidMicros: input.equityFeesMicros,
+        exerciseStyle: 'EQUITY_SPOT',
+        isStandard: true,
+        strategyId: optionLot.strategyId,
+        sourceExecutionId: optionLot.sourceExecutionId,
+        status: 'OPEN',
+        openedAtUtcMs: input.occurredAtUtcMs,
+        updatedAtUtcMs: input.occurredAtUtcMs,
+      });
+
+      const nextOption = this.getPositionLot(input.optionLotId);
+      const nextEquity = this.getPositionLot(input.equityLotId);
+      if (nextOption === undefined || nextEquity === undefined) {
+        throw new Error('ASSIGNMENT_LOT_PERSISTENCE_ERROR');
+      }
+      return { optionLot: nextOption, equityLot: nextEquity };
+    });
+  }
+
+  public listFillsByOrder(orderId: string): readonly FillRecordV2[] {
+    const rows = this.db
+      .prepare('SELECT * FROM fills_v2 WHERE order_id = ? ORDER BY occurred_at_utc_ms, execution_id')
+      .all(orderId);
+    return rows.map(mapFillRow);
+  }
+
+  public listOrderEvents(orderId: string): readonly OrderEventRecordV2[] {
+    const rows = this.db
+      .prepare('SELECT * FROM order_events_v2 WHERE order_id = ? ORDER BY event_seq')
+      .all(orderId);
+    return rows.map(mapEventRow);
+  }
+
+  private upsertLotInternal(lot: UpsertPositionLotV2Input): void {
+    const status = lot.status ?? 'OPEN';
+    const updatedAt = lot.updatedAtUtcMs ?? lot.openedAtUtcMs;
+    this.db
+      .prepare(
+        [
+          'INSERT INTO positions_lots(lot_id, venue, asset_class, symbol, underlying, signed_qty, multiplier,',
+          'avg_net_debit_per_unit_micros, total_cost_micros, fees_paid_micros, expiration, option_type,',
+          'strike_micros, exercise_style, is_standard, strategy_id, source_execution_id, status,',
+          'opened_at_utc_ms, closed_at_utc_ms, updated_at_utc_ms)',
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'ON CONFLICT(lot_id) DO UPDATE SET',
+          'signed_qty = excluded.signed_qty,',
+          'avg_net_debit_per_unit_micros = excluded.avg_net_debit_per_unit_micros,',
+          'total_cost_micros = excluded.total_cost_micros,',
+          'fees_paid_micros = excluded.fees_paid_micros,',
+          'status = excluded.status,',
+          'closed_at_utc_ms = excluded.closed_at_utc_ms,',
+          'updated_at_utc_ms = excluded.updated_at_utc_ms',
+        ].join(' '),
+      )
+      .run(
+        lot.lotId,
+        lot.venue,
+        lot.assetClass,
+        lot.symbol,
+        lot.underlying,
+        lot.signedQty,
+        lot.multiplier,
+        lot.avgNetDebitPerUnitMicros,
+        lot.totalCostMicros,
+        lot.feesPaidMicros ?? 0n,
+        lot.expiration ?? null,
+        lot.optionType ?? null,
+        lot.strikeMicros ?? null,
+        lot.exerciseStyle ?? null,
+        lot.isStandard ? 1 : 0,
+        lot.strategyId ?? null,
+        lot.sourceExecutionId ?? null,
+        status,
+        lot.openedAtUtcMs,
+        lot.closedAtUtcMs ?? null,
+        updatedAt,
+      );
+  }
+
+  private insertOrderEvent(
+    orderId: string,
+    eventType: string,
+    state: CanonicalOrderState,
+    payloadJson: string | null,
+    occurredAtUtcMs: number,
+  ): void {
+    this.db
+      .prepare(
+        [
+          'INSERT INTO order_events_v2(order_id, event_type, state, payload_json, occurred_at_utc_ms)',
+          'VALUES (?, ?, ?, ?, ?)',
+        ].join(' '),
+      )
+      .run(orderId, eventType, state, payloadJson, occurredAtUtcMs);
+  }
+}
