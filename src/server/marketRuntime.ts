@@ -1,7 +1,23 @@
 import { computeMaSeriesPure, serializeMovingAverages, serializeWeeklyMovingAverages, projectMtfEmaToLowerBarsPure, serializeMtfEma } from '../core/movingAverages.js';
 import { US_MARKET_TIMEZONE } from '../core/resampleWeekly.js';
 import type { OratsMetadata } from '../core/oratsIntegrity.js';
-import { applyOpraEvent, type OpraContractLiveState } from '../core/opraOptionIntegrity.js';
+import {
+  applyOpraEvent,
+  type OpraContractLiveState,
+} from '../core/opraOptionIntegrity.js';
+import {
+  OPRA_OPERATIONAL_SUBSCRIPTION_BUDGET,
+  clearUiOptionSubscriptions,
+  createOptionSubscriptionPlannerState,
+  getActiveOptionSubscriptions,
+  getPinnedOptionContractsSnapshot,
+  pinOptionContracts as planPinOptionContracts,
+  planUiOptionSubscriptions,
+  unpinOptionContracts as planUnpinOptionContracts,
+  type OptionPinMutationResult,
+  type OptionSubscriptionPlannerState,
+  type PinnedOptionContractsSnapshot,
+} from '../core/optionSubscriptionPlanner.js';
 import { classifySessionRegime } from '../core/ggal/parityGap.js';
 import {
   PitLedgersStore,
@@ -476,6 +492,16 @@ const TIMEFRAME_SECONDS: Readonly<Record<Timeframe, number>> = {
 
 /** Pieza 50.5 (Bloque 2): velas previas al tramo visible para calentar la EMA 200 (SPEC.md:4). */
 const REST_EMA_WARMUP_BARS = 1_000;
+
+function normalizeOpraContractTicker(raw: string): string {
+  const upper = raw.trim().toUpperCase();
+  if (upper === '') return '';
+  if (upper.startsWith('O:')) return upper;
+  if (/^[A-Z]{1,6}\d{6}[CP]\d{8}$/.test(upper)) {
+    return `O:${upper}`;
+  }
+  return upper;
+}
 
 const KNOWN_INDEX_ROOTS = new Set<string>(['SPX', 'NDX', 'VIX', 'SKEW', 'RUT', 'DJX', 'OEX']);
 const MAX_SERIALIZED_CONTRACTS = 480;
@@ -5326,6 +5352,8 @@ export class MarketRuntime {
     }
   >();
   private readonly subscribedOptionContracts = new Set<string>();
+  private optionSubscriptionPlannerState: OptionSubscriptionPlannerState =
+    createOptionSubscriptionPlannerState();
   private readonly liveOptionStates = new Map<string, OpraContractLiveState>();
   private readonly wsListeners = new Set<(event: RuntimeWsBroadcast) => void>();
   private readonly wheelHistoryBySymbol = new Map<string, WheelSnapshotInput[]>();
@@ -6953,87 +6981,112 @@ export class MarketRuntime {
     }
     this.subscribedOptionContracts.clear();
     this.liveOptionStates.clear();
+    this.optionSubscriptionPlannerState = clearUiOptionSubscriptions(
+      this.optionSubscriptionPlannerState,
+    );
   }
 
   /**
-   * Pieza 50.2: alta de suscripciones `T./Q.` de contratos de opciones con tope duro
-   * de Massive (`MAX_MASSIVE_WS_OPTION_QUOTES = 1000`). `this.subscribedOptionContracts`
-   * mantiene orden LRU (inserción): los tickers del lote actual se refrescan al extremo
-   * más reciente y, si faltan slots, se evictan los más antiguos que no pertenezcan al
-   * conjunto activo (con `unsubscribe` explícito de sus canales `T./Q.`).
+   * EXEC-V2-P0: fija contratos OPRA en Nivel 1 no evictable (ref-counted por `ownerKey`:
+   * `POS:<id>`, `ORD:<id>`, `RULE:<id>`, `WALK:<id>`), respetando alerta >200 y bloqueo >950.
    */
-  private async ensureOptionQuoteSubscriptions(
-    contractTickers: readonly string[],
-    options: { readonly prioritize?: boolean } = {},
-  ): Promise<void> {
+  public pinOptionContracts(
+    ownerKey: string,
+    contracts: readonly string[],
+  ): OptionPinMutationResult {
+    const normalized = contracts.map(normalizeOpraContractTicker).filter((c) => c !== '');
+    const result = planPinOptionContracts(
+      this.optionSubscriptionPlannerState,
+      ownerKey,
+      normalized,
+    );
+    if (!result.blocked) {
+      this.optionSubscriptionPlannerState = result.state;
+      if (this.enableWs && this.optionsWsApiKey().trim() !== '') {
+        void this.syncOptionWsSubscriptions();
+      }
+    }
+    return result;
+  }
+
+  /**
+   * EXEC-V2-P0: libera el pin de `ownerKey` sobre contratos dados (o todos si se omite).
+   * Solo cuando el ref-count llega a 0 el contrato pasa a Nivel 2 (`UI_LRU`).
+   */
+  public unpinOptionContracts(
+    ownerKey: string,
+    contracts?: readonly string[],
+  ): OptionPinMutationResult {
+    const normalized =
+      contracts === undefined
+        ? undefined
+        : contracts.map(normalizeOpraContractTicker).filter((c) => c !== '');
+    const result = planUnpinOptionContracts(
+      this.optionSubscriptionPlannerState,
+      ownerKey,
+      normalized,
+    );
+    if (!result.blocked) {
+      this.optionSubscriptionPlannerState = result.state;
+      if (this.enableWs && this.optionsWsApiKey().trim() !== '') {
+        void this.syncOptionWsSubscriptions();
+      }
+    }
+    return result;
+  }
+
+  /**
+   * EXEC-V2-P0: snapshot determinista de contratos OPRA pinneados, owners y presupuesto `960 / 1_000`.
+   */
+  public getPinnedOptionContractsSnapshot(): PinnedOptionContractsSnapshot {
+    return getPinnedOptionContractsSnapshot(this.optionSubscriptionPlannerState);
+  }
+
+  private async syncOptionWsSubscriptions(): Promise<void> {
     const optionsWsKey = this.optionsWsApiKey();
-    if (!this.enableWs || optionsWsKey.trim() === '' || contractTickers.length === 0) {
+    if (!this.enableWs || optionsWsKey.trim() === '') {
       return;
     }
 
-    // Refresco LRU: todo ticker ya suscripto que vuelve a pedirse se mueve al extremo
-    // más reciente del `Set` (orden de inserción) para protegerlo de la evicción.
-    for (const ticker of contractTickers) {
-      if (this.subscribedOptionContracts.has(ticker)) {
-        this.subscribedOptionContracts.delete(ticker);
-        this.subscribedOptionContracts.add(ticker);
+    const desiredActive = getActiveOptionSubscriptions(this.optionSubscriptionPlannerState);
+    const desiredSet = new Set(desiredActive);
+    const toUnsubscribe: string[] = [];
+    for (const subscribed of this.subscribedOptionContracts) {
+      if (!desiredSet.has(subscribed)) {
+        toUnsubscribe.push(subscribed);
       }
     }
 
-    let candidates: string[] = [];
-    for (const ticker of contractTickers) {
-      if (candidates.length >= MAX_WS_OPTION_CONTRACTS) {
-        break;
+    if (toUnsubscribe.length > 0) {
+      const evictChannels = toUnsubscribe.flatMap((c) => [`T.${c}`, `Q.${c}`]);
+      try {
+        this.optionsWsClient?.unsubscribe(evictChannels);
+      } catch {
+        // Ignoramos si aún está conectando.
       }
+      for (const c of toUnsubscribe) {
+        this.subscribedOptionContracts.delete(c);
+        this.liveOptionStates.delete(c);
+      }
+    }
+
+    const toSubscribe: string[] = [];
+    for (const ticker of desiredActive) {
       if (!this.subscribedOptionContracts.has(ticker)) {
-        candidates.push(ticker);
+        toSubscribe.push(ticker);
       }
     }
-    if (candidates.length === 0) {
-      return;
-    }
-
-    const activePrioritySet = new Set(contractTickers);
-    // Presupuesto de crecimiento: el vencimiento activo (`prioritize`) puede usar el tope
-    // completo de 1.000; las precargas normales conservan 50 slots de reserva.
-    const slotBudget =
-      options.prioritize === true ? MAX_MASSIVE_WS_OPTION_QUOTES : MAX_MASSIVE_WS_OPTION_QUOTES - 50;
-    const neededSlots = this.subscribedOptionContracts.size + candidates.length - slotBudget;
-    if (neededSlots > 0) {
-      const evicted: string[] = [];
-      for (const subscribed of this.subscribedOptionContracts) {
-        if (evicted.length >= neededSlots) break;
-        if (activePrioritySet.has(subscribed)) continue;
-        evicted.push(subscribed);
-      }
-      if (evicted.length > 0) {
-        const evictChannels = evicted.flatMap((c) => [`T.${c}`, `Q.${c}`]);
-        try {
-          this.optionsWsClient?.unsubscribe(evictChannels);
-        } catch {
-          // Ignoramos si aún está conectando.
-        }
-        for (const c of evicted) {
-          this.subscribedOptionContracts.delete(c);
-          this.liveOptionStates.delete(c);
-        }
-      }
-      const remainingSlots = slotBudget - this.subscribedOptionContracts.size;
-      if (candidates.length > remainingSlots) {
-        candidates = candidates.slice(0, Math.max(0, remainingSlots));
-      }
-    }
-    if (candidates.length === 0) {
+    if (toSubscribe.length === 0) {
       return;
     }
 
     const channels: string[] = [];
-    for (const c of candidates) {
+    for (const c of toSubscribe) {
       channels.push(`T.${c}`, `Q.${c}`);
     }
     // Invariante estricto: contratos y canales `Q.` (1 por contrato) nunca superan 1000
     // en la conexión WS de opciones administrada por este runtime.
-    if (this.subscribedOptionContracts.size + candidates.length > MAX_MASSIVE_WS_OPTION_QUOTES) {
+    if (this.subscribedOptionContracts.size + toSubscribe.length > MAX_MASSIVE_WS_OPTION_QUOTES) {
       return;
     }
     if (countQuoteSubscriptions(channels) > MAX_MASSIVE_WS_OPTION_QUOTES) {
@@ -7069,7 +7122,7 @@ export class MarketRuntime {
         },
       });
       this.optionsWsClient = client;
-      for (const c of candidates) {
+      for (const c of toSubscribe) {
         this.subscribedOptionContracts.add(c);
       }
       try {
@@ -7086,14 +7139,50 @@ export class MarketRuntime {
       return;
     }
 
-    for (const c of candidates) {
-      this.subscribedOptionContracts.add(c);
-    }
     try {
       this.optionsWsClient.subscribe(channels);
+      for (const c of toSubscribe) {
+        this.subscribedOptionContracts.add(c);
+      }
     } catch {
       // Ignoramos si aún está conectando.
     }
+  }
+
+  /**
+   * Pieza 50.2 + EXEC-V2-P0: alta de suscripciones `T./Q.` en 2 niveles (`Pinned` + `UI_LRU`)
+   * con tope duro de Massive (`MAX_MASSIVE_WS_OPTION_QUOTES = 1000`). Cuando `pinnedCount > 0`,
+   * aplica el presupuesto operativo `960` (`40` slots de margen transitorio) y nunca evicta
+   * contratos pinneados; cuando `pinnedCount === 0`, conserva exactamente el presupuesto previo.
+   */
+  private async ensureOptionQuoteSubscriptions(
+    contractTickers: readonly string[],
+    options: { readonly prioritize?: boolean } = {},
+  ): Promise<void> {
+    const optionsWsKey = this.optionsWsApiKey();
+    const pinnedCount = this.optionSubscriptionPlannerState.pinnedOwnersByContract.size;
+    if (!this.enableWs || optionsWsKey.trim() === '' || (contractTickers.length === 0 && pinnedCount === 0)) {
+      return;
+    }
+
+    const slotBudget =
+      pinnedCount > 0
+        ? OPRA_OPERATIONAL_SUBSCRIPTION_BUDGET
+        : options.prioritize === true
+          ? MAX_MASSIVE_WS_OPTION_QUOTES
+          : MAX_MASSIVE_WS_OPTION_QUOTES - 50;
+
+    const planned = planUiOptionSubscriptions(
+      this.optionSubscriptionPlannerState,
+      contractTickers.map(normalizeOpraContractTicker).filter((c) => c !== ''),
+      {
+        operationalBudget: slotBudget,
+        hardCap: MAX_MASSIVE_WS_OPTION_QUOTES,
+        maxNewCandidates: MAX_WS_OPTION_CONTRACTS,
+      },
+    );
+    this.optionSubscriptionPlannerState = planned.state;
+    await this.syncOptionWsSubscriptions();
   }
 
   private handleStockWsEvents(events: readonly WsNormalizedEvent[]): void {

@@ -1,5 +1,6 @@
-import type { WsQuoteEvent, WsTradeEvent } from '../data/wsTypes.js';
+import type { OpraQuoteQuality, WsQuoteEvent, WsTradeEvent } from '../data/wsTypes.js';
 
+export type { OpraQuoteQuality } from '../data/wsTypes.js';
 export type OpraChannel = 'Q' | 'T';
 export interface LiveOptionQuoteSnapshot {
   readonly symbol: string;
@@ -25,7 +26,7 @@ export interface LiveOptionQuoteSnapshot {
   readonly tradeId?: string | null;
   readonly quoteSource?: string;
   readonly tradeSource?: string;
-  readonly quoteQuality?: 'VALID_TWO_SIDED' | 'NO_QUOTE';
+  readonly quoteQuality?: OpraQuoteQuality;
   readonly tradeVolume?: number;
   readonly tradeCount?: number;
   readonly updatedChannels?: readonly OpraChannel[];
@@ -43,8 +44,82 @@ function positive(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0;
 }
 
+function nonNegativeFinite(n: unknown): n is number {
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0;
+}
+
 function validSize(n: unknown): n is number {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+}
+
+/**
+ * Classifies an OPRA quote book without inventing executable midpoints.
+ */
+export function classifyOpraQuoteQuality(
+  bid: number | null | undefined,
+  ask: number | null | undefined,
+  bidSize?: number | null,
+): OpraQuoteQuality {
+  if (!nonNegativeFinite(bid) || !positive(ask)) {
+    return 'NO_QUOTE';
+  }
+  if (bid > ask) {
+    return 'CROSSED_QUOTE';
+  }
+  if (bid === 0) {
+    if (bidSize !== undefined && bidSize !== null && bidSize !== 0) {
+      return 'NO_QUOTE';
+    }
+    return 'ONE_SIDED_ZERO_BID';
+  }
+  if (bid === ask) {
+    return 'LOCKED_QUOTE';
+  }
+  return 'VALID_TWO_SIDED';
+}
+
+function computeOpraMid(bid: number, ask: number, quoteQuality: OpraQuoteQuality): number | null {
+  if (quoteQuality === 'LOCKED_QUOTE') {
+    return bid;
+  }
+  if (quoteQuality === 'VALID_TWO_SIDED') {
+    return (bid + ask) / 2;
+  }
+  return null;
+}
+
+function isAcceptableOpraQuote(
+  bid: unknown,
+  ask: unknown,
+  bidSize: unknown,
+  askSize: unknown,
+): bid is number {
+  if (!nonNegativeFinite(bid) || !positive(ask) || ask < bid) {
+    return false;
+  }
+  if (bidSize != null && !validSize(bidSize)) {
+    return false;
+  }
+  if (askSize != null && !validSize(askSize)) {
+    return false;
+  }
+  if (bid === 0 && bidSize != null && bidSize !== 0) {
+    return false;
+  }
+  return true;
+}
+
+function parseOpraQuoteQuality(value: unknown): OpraQuoteQuality | undefined {
+  if (
+    value === 'VALID_TWO_SIDED' ||
+    value === 'ONE_SIDED_ZERO_BID' ||
+    value === 'LOCKED_QUOTE' ||
+    value === 'CROSSED_QUOTE' ||
+    value === 'NO_QUOTE'
+  ) {
+    return value;
+  }
+  return undefined;
 }
 
 function rejection(channel: OpraChannel, ms: number, seq: number | null, prevMs: number | null | undefined,
@@ -75,18 +150,19 @@ export function coalesceOptionQuoteUpdate(previous: LiveOptionQuoteSnapshot | un
   const tradeMs = incoming.tradeTimestampMs ?? (incoming.tradeTimestamp ?? (channels === undefined && incoming.bid === null && incoming.ask === null ? incoming.time : Number.NaN)) * 1000;
   const q = channels === undefined || channels.includes('Q');
   const t = channels === undefined || channels.includes('T');
-  if (q && positive(incoming.bid) && positive(incoming.ask) && incoming.ask >= incoming.bid && validMs(quoteMs)
-    && (incoming.bidSize == null || validSize(incoming.bidSize)) && (incoming.askSize == null || validSize(incoming.askSize))
+  if (q && isAcceptableOpraQuote(incoming.bid, incoming.ask, incoming.bidSize, incoming.askSize) && positive(incoming.ask) && validMs(quoteMs)
     && !rejection('Q', quoteMs, incoming.quoteSeq ?? null, old.quoteTimestampMs, old.quoteSeq,
       old.bid === incoming.bid && old.ask === incoming.ask && old.bidSize === incoming.bidSize && old.askSize === incoming.askSize)) {
     acceptedQuote = true;
+    const quoteQuality = classifyOpraQuoteQuality(incoming.bid, incoming.ask, incoming.bidSize);
+    const mid = computeOpraMid(incoming.bid, incoming.ask, quoteQuality);
     next = { ...next,
       ...(incoming.iv === undefined ? {} : { iv: incoming.iv }),
       ...(incoming.delta === undefined ? {} : { delta: incoming.delta }),
       ...(incoming.gamma === undefined ? {} : { gamma: incoming.gamma }),
-      bid: incoming.bid, ask: incoming.ask, mid: (incoming.bid + incoming.ask) / 2,
-      bidSize: incoming.bidSize ?? null, askSize: incoming.askSize ?? null, quoteSeq: incoming.quoteSeq ?? null,
-      quoteTimestampMs: quoteMs, quoteTimestamp: Math.floor(quoteMs / 1000), quoteQuality: 'VALID_TWO_SIDED',
+      bid: incoming.bid, ask: incoming.ask, mid,
+      bidSize: incoming.bid === 0 ? 0 : (incoming.bidSize ?? null), askSize: incoming.askSize ?? null, quoteSeq: incoming.quoteSeq ?? null,
+      quoteTimestampMs: quoteMs, quoteTimestamp: Math.floor(quoteMs / 1000), quoteQuality,
       ...(incoming.quoteSource === undefined ? {} : { quoteSource: incoming.quoteSource }) };
   }
   const size = incoming.lastSize ?? incoming.size;
@@ -126,7 +202,9 @@ export function applyOpraEvent(previous: OpraContractLiveState | undefined, unde
   ev: WsQuoteEvent | WsTradeEvent, policy: OpraIngestionPolicy = {}) {
   const ms = ev.eventTimeMs;
   const q = ev.ev === 'Q';
-  if (!validMs(ms) || (q ? !positive(ev.askPrice) || !positive(ev.bidPrice) || !validSize(ev.bidSize) || !validSize(ev.askSize)
+  if (!validMs(ms) || (q
+    ? !positive(ev.askPrice) || !nonNegativeFinite(ev.bidPrice) || !validSize(ev.bidSize) || !validSize(ev.askSize)
+      || (ev.bidPrice === 0 && ev.bidSize !== 0)
     : !positive(ev.price) || !validSize(ev.size))) return { state: previous, reason: q ? 'INVALID_QUOTE' : 'INVALID_TRADE' };
   if (q && ev.askPrice < ev.bidPrice) return { state: previous, reason: 'CROSSED_BOOK' };
   const sessionDateEt = etCalendar.format(ms);
@@ -152,9 +230,11 @@ export function applyOpraEvent(previous: OpraContractLiveState | undefined, unde
     if (priorArrival !== undefined && arrival <= priorArrival) return { state: previous, reason: 'STALE_ARRIVAL_TIE' };
   }
   const sec = Math.floor(ms / 1000);
+  const quoteQuality = q ? classifyOpraQuoteQuality(ev.bidPrice, ev.askPrice, ev.bidSize) : undefined;
   const snapshot: LiveOptionQuoteSnapshot = q
-    ? { ...base, bid: ev.bidPrice, ask: ev.askPrice, mid: (ev.bidPrice + ev.askPrice) / 2, bidSize: ev.bidSize, askSize: ev.askSize,
-      quoteTimestamp: sec, quoteTimestampMs: ms, quoteSeq: seq, quoteQuality: 'VALID_TWO_SIDED',
+    ? { ...base, bid: ev.bidPrice, ask: ev.askPrice, mid: computeOpraMid(ev.bidPrice, ev.askPrice, quoteQuality ?? 'VALID_TWO_SIDED'),
+      bidSize: ev.bidSize, askSize: ev.askSize, quoteTimestamp: sec, quoteTimestampMs: ms, quoteSeq: seq,
+      quoteQuality: quoteQuality ?? 'VALID_TWO_SIDED',
       quoteSource: ev.bidExchange === undefined && ev.askExchange === undefined ? 'OPRA_MASSIVE_WS' : `OPRA_MASSIVE_WS:${String(ev.bidExchange ?? '-')}/${String(ev.askExchange ?? '-')}`,
       updatedChannels: ['Q'], time: Math.max(sec, base.tradeTimestamp ?? 0) }
     : { ...base, last: ev.price, lastSize: ev.size, size: ev.size, tradeTimestamp: sec, tradeTimestampMs: ms,
@@ -169,6 +249,7 @@ export function applyOpraEvent(previous: OpraContractLiveState | undefined, unde
 export function parseOpraWireRow(raw: Record<string, unknown>, symbol: string): LiveOptionQuoteSnapshot {
   const num = (key: string) => typeof raw[key] === 'number' && Number.isFinite(raw[key]) ? raw[key] : null;
   const channels = raw['updatedChannels'];
+  const parsedQuality = parseOpraQuoteQuality(raw['quoteQuality']);
   return {
     symbol, underlying: typeof raw['underlying'] === 'string' ? raw['underlying'] : '',
     time: num('time') ?? Number.NaN, bid: num('bid'), ask: num('ask'), mid: null, last: num('last'), size: num('size'),
@@ -180,6 +261,7 @@ export function parseOpraWireRow(raw: Record<string, unknown>, symbol: string): 
     ...(typeof raw['gamma'] === 'number' && Number.isFinite(raw['gamma']) ? { gamma: raw['gamma'] } : {}),
     ...(typeof raw['quoteSource'] === 'string' ? { quoteSource: raw['quoteSource'] } : {}),
     ...(typeof raw['tradeSource'] === 'string' ? { tradeSource: raw['tradeSource'] } : {}),
+    ...(parsedQuality === undefined ? {} : { quoteQuality: parsedQuality }),
     ...(validSize(raw['tradeVolume']) ? { tradeVolume: raw['tradeVolume'] } : {}),
     ...(validSize(raw['tradeCount']) ? { tradeCount: raw['tradeCount'] } : {}),
     ...(Array.isArray(channels) ? { updatedChannels: channels.filter((c): c is OpraChannel => c === 'Q' || c === 'T') } : {}),

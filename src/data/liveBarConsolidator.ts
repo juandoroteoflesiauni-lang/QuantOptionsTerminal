@@ -18,6 +18,7 @@ import type {
   LiveProjectionResult,
   WsAdminEvent,
   WsAggBarEvent,
+  WsCluster,
   WsNormalizedEvent,
   WsParseResult,
   WsQuoteEvent,
@@ -232,8 +233,16 @@ function normalizeTradeEvent(
   };
 }
 
+function isOpraOptionSymbol(sym: string, cluster?: WsCluster): boolean {
+  if (cluster === 'options') {
+    return true;
+  }
+  return sym.trim().toUpperCase().startsWith('O:');
+}
+
 function normalizeQuoteEvent(
   item: Readonly<Record<string, unknown>>,
+  cluster?: WsCluster,
 ): WsQuoteEvent | { readonly cause: DiscardCause; readonly reason: string } {
   const symRaw = item['sym'];
   if (typeof symRaw !== 'string' || symRaw.trim().length === 0) {
@@ -252,11 +261,20 @@ function normalizeQuoteEvent(
   if (!isFiniteNumber(bp) || !isFiniteNumber(ap) || !isFiniteNumber(bs) || !isFiniteNumber(as)) {
     return { cause: 'nonFinite', reason: 'Q event has non-finite bid/ask price or size' };
   }
-  if (bp <= 0 || ap <= 0) {
-    return { cause: 'invalidPrice', reason: 'Q event has non-positive bid or ask price' };
-  }
   if (bs < 0 || as < 0) {
     return { cause: 'invalidVolume', reason: 'Q event has negative bid or ask size' };
+  }
+  const isOption = isOpraOptionSymbol(symRaw, cluster);
+  if (ap <= 0 || bp < 0) {
+    return { cause: 'invalidPrice', reason: 'Q event has non-positive ask or negative bid price' };
+  }
+  if (bp === 0 && (!isOption || bs !== 0)) {
+    return {
+      cause: 'invalidPrice',
+      reason: isOption
+        ? 'Q event with zero bid on OPRA requires zero bid size'
+        : 'Q event has non-positive bid or ask price',
+    };
   }
 
   const timeSec = Math.floor(eventTimeMs / 1000);
@@ -298,6 +316,7 @@ function normalizeAdminEvent(
 
 function normalizeSingleItem(
   item: unknown,
+  cluster?: WsCluster,
 ): WsNormalizedEvent | { readonly cause: DiscardCause; readonly reason: string } {
   if (!isRecord(item)) {
     return { cause: 'malformedRow', reason: 'event entry is not a JSON object' };
@@ -317,7 +336,7 @@ function normalizeSingleItem(
     return normalizeTradeEvent(item);
   }
   if (ev === 'Q') {
-    return normalizeQuoteEvent(item);
+    return normalizeQuoteEvent(item, cluster);
   }
   if (ev === 'AD' || ev === 'LULD') {
     return normalizeAdminEvent(ev, item);
@@ -333,6 +352,7 @@ function normalizeSingleItem(
 export function normalizeWsPayload(
   payload: unknown,
   maxDiscardRecords = DEFAULT_MAX_DISCARD_RECORDS,
+  cluster?: WsCluster,
 ): WsParseResult {
   const counts = createDiscardCounts();
   const records: DiscardRecord[] = [];
@@ -350,7 +370,7 @@ export function normalizeWsPayload(
   }
 
   for (let i = 0; i < items.length; i += 1) {
-    const res = normalizeSingleItem(items[i]);
+    const res = normalizeSingleItem(items[i], cluster);
     if ('ev' in res) {
       events.push(res);
     } else {
@@ -381,6 +401,7 @@ export function normalizeWsPayload(
 export function parseWsJsonPayload(
   rawText: string,
   maxDiscardRecords = DEFAULT_MAX_DISCARD_RECORDS,
+  cluster?: WsCluster,
 ): WsParseResult {
   let parsed: unknown;
   try {
@@ -395,7 +416,7 @@ export function parseWsJsonPayload(
       discardRecords: [{ cause: 'malformedRow', time: null }],
     };
   }
-  return normalizeWsPayload(parsed, maxDiscardRecords);
+  return normalizeWsPayload(parsed, maxDiscardRecords, cluster);
 }
 
 function copyBar(bar: Bar): Bar {

@@ -79,7 +79,19 @@ export interface WsTradeEvent {
   readonly exchange?: number;
 }
 
-/** Normalized top-of-book quote event (`ev: "Q"`). */
+/** Taxonomía de calidad NBBO para contratos OPRA en vivo. */
+export type OpraQuoteQuality =
+  | 'VALID_TWO_SIDED'
+  | 'ONE_SIDED_ZERO_BID'
+  | 'LOCKED_QUOTE'
+  | 'CROSSED_QUOTE'
+  | 'NO_QUOTE';
+
+/**
+ * Normalized top-of-book quote event (`ev: "Q"`).
+ * For OPRA option contracts (`O:` prefix or `/options` cluster), `bidPrice === 0 && bidSize === 0 && askPrice > 0`
+ * is accepted (`ONE_SIDED_ZERO_BID`); stocks continue requiring strictly positive `bidPrice > 0 && askPrice > 0`.
+ */
 export interface WsQuoteEvent {
   readonly sequence?: number;
   readonly bidExchange?: number;

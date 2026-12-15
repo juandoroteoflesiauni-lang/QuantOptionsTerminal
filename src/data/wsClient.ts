@@ -664,7 +664,7 @@ export class MassiveWsClient {
 
   private handleRawInboundMessage(rawData: string): void {
     this.totalMessagesReceived += 1;
-    const parsed = parseWsJsonPayload(rawData);
+    const parsed = parseWsJsonPayload(rawData, undefined, this.cluster);
     this.discardedPayloads += parsed.discarded;
 
     if (parsed.events.length === 0) {
