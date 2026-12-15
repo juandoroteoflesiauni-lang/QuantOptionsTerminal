@@ -279,15 +279,26 @@ export class LivePricingService {
     return this.port.getClockSkewState?.() ?? this.internalClockState;
   }
 
+  public getLiveOptionQuoteSnapshot(symbol: string): LiveOptionQuoteSnapshot | undefined {
+    return (
+      this.port.getLiveOptionQuoteSnapshot(toOpraSymbol(symbol)) ??
+      this.port.getLiveOptionQuoteSnapshot(symbol.trim().toUpperCase())
+    );
+  }
+
+  public getLiveUnderlyingQuote(symbol: string): LiveUnderlyingQuoteObservation | undefined {
+    return this.port.getLiveUnderlyingQuote?.(symbol.trim().toUpperCase());
+  }
+
   public async priceCombo(
     underlying: string,
     legs: readonly LivePricingLegSpec[],
-    options: { readonly maxQuoteAgeMs?: number } = {},
+    options: { readonly maxQuoteAgeMs?: number; readonly nowWallMs?: number } = {},
   ): Promise<LiveComboPricingResult> {
     const cleanUnderlying = underlying.trim().toUpperCase();
     const maxAgeMs = options.maxQuoteAgeMs ?? this.maxQuoteAgeMs;
     const hrStart = this.nextMonotonicHrtimeNs();
-    const wallStart = this.port.nowWallMs();
+    const wallStart = options.nowWallMs ?? this.port.nowWallMs();
     const baseClock = this.advanceClock(hrStart, wallStart, []);
 
     const wsLegDrafts = legs.map((leg) => {

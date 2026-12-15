@@ -1564,7 +1564,6 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
   executionWss.on('error', () => { /* The upgrade handler sends a generic error. */ });
   executionWss.on('connection', ws => {
     ws.on('error', () => { ws.terminate(); });
-    if (executionService === undefined) { ws.close(1013, 'execution_unavailable'); return; }
     const unsubscribe = executionService.subscribe(event => {
       if (ws.readyState !== WebSocket.OPEN) return;
       if (ws.bufferedAmount > 1_048_576) { ws.terminate(); return; }
@@ -1943,7 +1942,7 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
       }, heartbeatIntervalMs);
       heartbeatTimer.unref();
 
-      executionService?.start();
+      executionService.start();
       if (startRuntimeWs) {
         await runtime.startWs();
       }
@@ -1999,7 +1998,7 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
       });
       for (const client of executionWss.clients) client.terminate();
       await new Promise<void>(resolveExecution => { executionWss.close(() => { resolveExecution(); }); });
-      await executionService?.close();
+      await executionService.close();
       await new Promise<void>((resolveHttp) => {
         httpServer.close(() => {
           resolveHttp();

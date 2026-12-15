@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
+import type { BrokerVenue, EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
   StrategyType } from '../../core/execution/index.js';
 import { parseDecimalToMicros } from '../../core/execution/index.js';
 import { AlpacaHttpError } from './alpacaBrokerClient.js';
 import { ExecutionError } from './executionService.js';
 import type { ExecutionService } from './executionService.js';
 import type { SyntheticRuleInput } from './journalStore.js';
+import type { LocalSimConfig } from './sim/localSimBroker.js';
 
 export const EXECUTION_API_PREFIX = '/api/v1/exec/';
 const METHODS = 'GET, POST, PATCH, DELETE, OPTIONS';
@@ -40,8 +41,8 @@ function price(input: unknown, positive = true): string {
 function opt<T>(input: unknown, fn: (value: unknown) => T): T | null {
   return input === undefined || input === null ? null : fn(input);
 }
-function legs(input: unknown): readonly LegIntentInput[] {
-  if (!Array.isArray(input) || input.length < 2 || input.length > 4) return invalid('INVALID_LEG_COUNT');
+function legs(input: unknown, minLegs = 2): readonly LegIntentInput[] {
+  if (!Array.isArray(input) || input.length < minLegs || input.length > 4) return invalid('INVALID_LEG_COUNT');
   return input.map(item => {
     const row = obj(item);
     return { symbol: text(row['symbol'], 21), side: choice(row['side'], ['buy','sell']), ratioQty: int(row['ratioQty']) };
@@ -65,16 +66,31 @@ function context(input: unknown): ExecutionContextSnapshot {
     v22Sigma2dPct: opt(row['v22Sigma2dPct'], x => price(x, false)),
   };
 }
-function intent(body: Obj): OrderIntentRequestDto {
+function intent(body: Obj, allowSingleLegAndZeroDebit: boolean): OrderIntentRequestDto {
   const action = choice(body['action'], ['OPEN','CLOSE','REDUCE']);
   const strategyId = opt(body['strategyId'], key);
   if (action !== 'OPEN' && strategyId === null) invalid('CLOSE_REQUIRES_STRATEGY_ID');
   return {
     action, strategyId, env: choice(body['env'], ['PAPER','LIVE']),
     strategyType: choice<StrategyType>(body['strategyType'], STRATEGIES), underlying: text(body['underlying'], 6),
-    qty: int(body['qty']), legs: legs(body['legs']), priceType: choice(body['priceType'], ['DEBIT','CREDIT']),
-    limitPriceAbs: price(body['limitPriceAbs']), walkerConfig: opt(body['walkerConfig'], walker),
+    qty: int(body['qty']), legs: legs(body['legs'], allowSingleLegAndZeroDebit ? 1 : 2),
+    priceType: choice(body['priceType'], ['DEBIT','CREDIT']),
+    limitPriceAbs: price(body['limitPriceAbs'], !allowSingleLegAndZeroDebit),
+    walkerConfig: opt(body['walkerConfig'], walker),
     contextSnapshot: opt(body['contextSnapshot'], context),
+  };
+}
+
+function simConfigPatch(body: Obj): Partial<LocalSimConfig> {
+  return {
+    ...('matchingPolicy' in body ? { matchingPolicy: choice(body['matchingPolicy'], ['CALIBRATED_COB', 'STRICT_NATURAL']) } : {}),
+    ...('exchangeProfile' in body ? { exchangeProfile: choice(body['exchangeProfile'], ['CONSERVATIVE_TAKER', 'PRO_RATA_NEUTRAL', 'PASSIVE_MAKER']) } : {}),
+    ...('latencyMs' in body ? { latencyMs: int(body['latencyMs'], 0, 60_000) } : {}),
+    ...('simulateIbkrAutoLiquidation' in body ? { simulateIbkrAutoLiquidation: bool(body['simulateIbkrAutoLiquidation']) } : {}),
+    ...('allowLeaps' in body ? { allowLeaps: bool(body['allowLeaps']) } : {}),
+    ...('enforceLegacyPdtUnder25k' in body ? { enforceLegacyPdtUnder25k: bool(body['enforceLegacyPdtUnder25k']) } : {}),
+    ...('allowOpeningWindowForTest' in body ? { allowOpeningWindowForTest: bool(body['allowOpeningWindowForTest']) } : {}),
+    ...('autoEvaluateOnSubmit' in body ? { autoEvaluateOnSubmit: bool(body['autoEvaluateOnSubmit']) } : {}),
   };
 }
 
@@ -170,7 +186,10 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
           queryInt(url.searchParams.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER))); return;
       }
       if (path === 'quotes/combo') {
-        send(res, 200, await service.getComboQuotes(legs(parseJson(text(url.searchParams.get('legs'), 4096))))); return;
+        send(res, 200, await service.getComboQuotes(legs(parseJson(text(url.searchParams.get('legs'), 4096)), service.allowsSingleLegAndZeroDebit ? 1 : 2))); return;
+      }
+      if (path === 'risk-alerts') {
+        send(res, 200, service.getRiskAlerts()); return;
       }
     }
     if (method === 'POST') {
@@ -181,7 +200,37 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
           ...(body['confirmPhrase'] === undefined ? {} : { confirmPhrase: text(body['confirmPhrase']) }),
         })); return;
       }
-      if (path === 'preview') { send(res, 200, await service.createDryRunPreview(intent(await readBody(req)))); return; }
+      if (path === 'session/venue') {
+        const body = await readBody(req);
+        send(res, 200, service.setSessionVenue({
+          venue: choice<BrokerVenue>(body['venue'], ['LOCAL_SIM', 'ALPACA_PAPER', 'IBKR_PAPER', 'IBKR_LIVE']),
+          ...(body['confirmPhrase'] === undefined ? {} : { confirmPhrase: text(body['confirmPhrase']) }),
+        })); return;
+      }
+      if (path === 'sim/reset') {
+        const body = await readBody(req);
+        const initialCashUsd = body['initialCashUsd'];
+        let normalizedCash: number | string | undefined;
+        if (initialCashUsd !== undefined) {
+          if (typeof initialCashUsd === 'number') {
+            if (!Number.isFinite(initialCashUsd) || initialCashUsd <= 0) invalid('INVALID_SIM_CASH');
+            normalizedCash = initialCashUsd;
+          } else if (typeof initialCashUsd === 'string') {
+            const trimmed = initialCashUsd.trim();
+            const parsed = parseDecimalToMicros(trimmed);
+            if (parsed === null || parsed <= 0n) invalid('INVALID_SIM_CASH');
+            normalizedCash = trimmed;
+          } else {
+            invalid('INVALID_SIM_CASH');
+          }
+        }
+        send(res, 200, await service.resetSimAccount(normalizedCash)); return;
+      }
+      if (path === 'sim/config') {
+        const body = await readBody(req);
+        send(res, 200, service.updateSimConfig(simConfigPatch(body))); return;
+      }
+      if (path === 'preview') { send(res, 200, await service.createDryRunPreview(intent(await readBody(req), service.allowsSingleLegAndZeroDebit))); return; }
       if (path === 'submit') {
         const body = await readBody(req);
         send(res, 200, await service.submitPreview({ previewToken: key(body['previewToken']),
@@ -229,8 +278,8 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       }
     }
     const expected = path === 'rules' ? 'GET, POST'
-      : ['account','positions/grouped','quotes/combo','orders/active','journal'].includes(path) ? 'GET'
-        : ['session/mode','preview','submit','kill-switch'].includes(path) ? 'POST'
+      : ['account','positions/grouped','quotes/combo','orders/active','journal','risk-alerts'].includes(path) ? 'GET'
+        : ['session/mode','session/venue','sim/reset','sim/config','preview','submit','kill-switch'].includes(path) ? 'POST'
           : resource === 'combos' && rest.length === 0 && operation === 'metadata' ? 'PATCH'
             : resource === 'combos' && rest.length === 0 && operation === 'close-preview' ? 'POST'
               : resource === 'orders' && id !== undefined && operation === undefined ? 'DELETE'
@@ -238,7 +287,9 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
     if (expected !== null) methodNotAllowed(res, expected);
     else send(res, 404, { code: 'EXECUTION_ROUTE_NOT_FOUND' });
   } catch (error) {
-    if (error instanceof ExecutionError) send(res, error.status, { code: error.code });
+    if (error instanceof ExecutionError) {
+      send(res, error.status, error.reason === undefined ? { code: error.code } : { code: error.code, reason: error.reason });
+    }
     else if (error instanceof AlpacaHttpError) send(res, 502, { code: 'ALPACA_UPSTREAM_ERROR', brokerStatus: error.statusCode });
     else send(res, 500, { code: 'EXECUTION_INTERNAL_ERROR' });
   }

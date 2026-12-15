@@ -24,6 +24,10 @@ import {
   type IvOnlyLedgerEntry,
   type PitLedgersDiagnostics,
 } from './pitLedgersStore.js';
+import {
+  createOptionsRestUnifiedSnapshotFetcher,
+  type LivePricingRuntimePort,
+} from './execution/livePricingService.js';
 /**
  * Orquestador runtime local para QuantOptionsTerminal (Pieza 13).
  *
@@ -7040,6 +7044,18 @@ export class MarketRuntime {
    */
   public getPinnedOptionContractsSnapshot(): PinnedOptionContractsSnapshot {
     return getPinnedOptionContractsSnapshot(this.optionSubscriptionPlannerState);
+  }
+
+  /**
+   * EXEC-V2-P2: expone un fetcher único `/v3/snapshot?ticker.any_of=...` reutilizando
+   * `optionsMassiveFetchFn` (`OPTIONS_REST`) y `STOCKS_REST` de `massiveKeyRouter`.
+   */
+  public getOptionsUnifiedSnapshotFetcher(): LivePricingRuntimePort['fetchOptionsUnifiedSnapshot'] {
+    return createOptionsRestUnifiedSnapshotFetcher({
+      fetchFn: this.optionsMassiveFetchFn,
+      stocksFetchFn: this.massiveKeyRouter.createDomainFetchFn('STOCKS_REST', this.fetchFn),
+      ...(this.baseUrl !== undefined ? { baseUrl: this.baseUrl } : {}),
+    });
   }
 
   private async syncOptionWsSubscriptions(): Promise<void> {

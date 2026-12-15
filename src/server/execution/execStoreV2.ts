@@ -63,6 +63,7 @@ export interface CreateOrderV2Input {
   readonly legs: readonly NormalizedOrderLeg[];
   readonly initialState?: CanonicalOrderState;
   readonly submittedAtUtcMs: number;
+  readonly metadataPayload?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface OrderRecordV2 {
@@ -161,6 +162,8 @@ export interface RecordFillWithLotUpdatesInput {
   readonly legFills: readonly BrokerExecutionLegFill[];
   readonly occurredAtUtcMs: number;
   readonly upsertLots?: readonly UpsertPositionLotV2Input[];
+  readonly accountUpdate?: AccountRecordV2;
+  readonly strategyUpdate?: StrategyRecordV2;
 }
 
 export interface AssignOptionLotToEquityInput {
@@ -538,6 +541,7 @@ function mapEventRow(row: Record<string, SQLOutputValue>): OrderEventRecordV2 {
  */
 export class ExecStoreV2 {
   private readonly db: DatabaseSync;
+  private txDepth = 0;
 
   public constructor(path: string = resolveExecV2SqlitePath()) {
     if (path !== ':memory:') {
@@ -567,7 +571,27 @@ export class ExecStoreV2 {
   }
 
   public transaction<T>(fn: () => T): T {
+    if (this.txDepth > 0) {
+      const savepoint = `qot_sp_${String(this.txDepth)}`;
+      this.txDepth += 1;
+      this.db.exec(`SAVEPOINT ${savepoint}`);
+      try {
+        const result = fn();
+        this.db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+        return result;
+      } catch (error) {
+        try {
+          this.db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint};`);
+        } catch {
+          // Keep the original error rather than masking it with a secondary rollback failure.
+        }
+        throw error;
+      } finally {
+        this.txDepth -= 1;
+      }
+    }
     this.db.exec('BEGIN IMMEDIATE');
+    this.txDepth = 1;
     try {
       const result = fn();
       this.db.exec('COMMIT');
@@ -579,35 +603,41 @@ export class ExecStoreV2 {
         // Keep the original error rather than masking it with a secondary rollback failure.
       }
       throw error;
+    } finally {
+      this.txDepth = 0;
     }
   }
 
   public upsertAccount(input: AccountRecordV2): void {
     this.transaction(() => {
-      this.db
-        .prepare(
-          [
-            'INSERT INTO accounts_v2(account_id, venue, cash_balance_micros, initial_margin_req_micros,',
-            'maintenance_margin_req_micros, open_order_reserve_micros, updated_at_utc_ms)',
-            'VALUES (?, ?, ?, ?, ?, ?, ?)',
-            'ON CONFLICT(account_id) DO UPDATE SET',
-            'venue = excluded.venue, cash_balance_micros = excluded.cash_balance_micros,',
-            'initial_margin_req_micros = excluded.initial_margin_req_micros,',
-            'maintenance_margin_req_micros = excluded.maintenance_margin_req_micros,',
-            'open_order_reserve_micros = excluded.open_order_reserve_micros,',
-            'updated_at_utc_ms = excluded.updated_at_utc_ms',
-          ].join(' '),
-        )
-        .run(
-          input.accountId,
-          input.venue,
-          input.cashBalanceMicros,
-          input.initialMarginReqMicros,
-          input.maintenanceMarginReqMicros,
-          input.openOrderReserveMicros,
-          input.updatedAtUtcMs,
-        );
+      this.upsertAccountInternal(input);
     });
+  }
+
+  private upsertAccountInternal(input: AccountRecordV2): void {
+    this.db
+      .prepare(
+        [
+          'INSERT INTO accounts_v2(account_id, venue, cash_balance_micros, initial_margin_req_micros,',
+          'maintenance_margin_req_micros, open_order_reserve_micros, updated_at_utc_ms)',
+          'VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'ON CONFLICT(account_id) DO UPDATE SET',
+          'venue = excluded.venue, cash_balance_micros = excluded.cash_balance_micros,',
+          'initial_margin_req_micros = excluded.initial_margin_req_micros,',
+          'maintenance_margin_req_micros = excluded.maintenance_margin_req_micros,',
+          'open_order_reserve_micros = excluded.open_order_reserve_micros,',
+          'updated_at_utc_ms = excluded.updated_at_utc_ms',
+        ].join(' '),
+      )
+      .run(
+        input.accountId,
+        input.venue,
+        input.cashBalanceMicros,
+        input.initialMarginReqMicros,
+        input.maintenanceMarginReqMicros,
+        input.openOrderReserveMicros,
+        input.updatedAtUtcMs,
+      );
   }
 
   public getAccount(accountId: string): AccountRecordV2 | undefined {
@@ -619,33 +649,37 @@ export class ExecStoreV2 {
 
   public upsertStrategy(input: StrategyRecordV2): void {
     this.transaction(() => {
-      this.db
-        .prepare(
-          [
-            'INSERT INTO strategies_v2(strategy_id, venue, strategy_type, underlying, multiplier,',
-            'open_qty, open_net_debit_micros, realized_pnl_micros, status, legs_json, opened_at_utc_ms, updated_at_utc_ms)',
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            'ON CONFLICT(strategy_id) DO UPDATE SET',
-            'open_qty = excluded.open_qty, open_net_debit_micros = excluded.open_net_debit_micros,',
-            'realized_pnl_micros = excluded.realized_pnl_micros, status = excluded.status,',
-            'legs_json = excluded.legs_json, updated_at_utc_ms = excluded.updated_at_utc_ms',
-          ].join(' '),
-        )
-        .run(
-          input.strategyId,
-          input.venue,
-          input.strategyType,
-          input.underlying,
-          input.multiplier,
-          input.openQty,
-          input.openNetDebitMicros,
-          input.realizedPnlMicros,
-          input.status,
-          JSON.stringify(input.legs),
-          input.openedAtUtcMs,
-          input.updatedAtUtcMs,
-        );
+      this.upsertStrategyInternal(input);
     });
+  }
+
+  private upsertStrategyInternal(input: StrategyRecordV2): void {
+    this.db
+      .prepare(
+        [
+          'INSERT INTO strategies_v2(strategy_id, venue, strategy_type, underlying, multiplier,',
+          'open_qty, open_net_debit_micros, realized_pnl_micros, status, legs_json, opened_at_utc_ms, updated_at_utc_ms)',
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'ON CONFLICT(strategy_id) DO UPDATE SET',
+          'open_qty = excluded.open_qty, open_net_debit_micros = excluded.open_net_debit_micros,',
+          'realized_pnl_micros = excluded.realized_pnl_micros, status = excluded.status,',
+          'legs_json = excluded.legs_json, updated_at_utc_ms = excluded.updated_at_utc_ms',
+        ].join(' '),
+      )
+      .run(
+        input.strategyId,
+        input.venue,
+        input.strategyType,
+        input.underlying,
+        input.multiplier,
+        input.openQty,
+        input.openNetDebitMicros,
+        input.realizedPnlMicros,
+        input.status,
+        JSON.stringify(input.legs),
+        input.openedAtUtcMs,
+        input.updatedAtUtcMs,
+      );
   }
 
   public getStrategy(strategyId: string): StrategyRecordV2 | undefined {
@@ -653,6 +687,27 @@ export class ExecStoreV2 {
       .prepare('SELECT * FROM strategies_v2 WHERE strategy_id = ?')
       .get(strategyId);
     return row === undefined ? undefined : mapStrategyRow(row);
+  }
+
+  public listStrategies(
+    venue?: BrokerVenue,
+    statuses?: readonly ExecStrategyStatusV2[],
+  ): readonly StrategyRecordV2[] {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (venue !== undefined) {
+      clauses.push('venue = ?');
+      params.push(venue);
+    }
+    if (statuses !== undefined && statuses.length > 0) {
+      clauses.push(`status IN (${statuses.map(() => '?').join(', ')})`);
+      params.push(...statuses);
+    }
+    const where = clauses.length === 0 ? '' : ` WHERE ${clauses.join(' AND ')}`;
+    const rows = this.db
+      .prepare(`SELECT * FROM strategies_v2${where} ORDER BY opened_at_utc_ms, strategy_id`)
+      .all(...params);
+    return rows.map(mapStrategyRow);
   }
 
   public createOrder(input: CreateOrderV2Input): OrderRecordV2 {
@@ -694,7 +749,11 @@ export class ExecStoreV2 {
         input.orderId,
         'ORDER_CREATED',
         state,
-        JSON.stringify({ clientOrderId: input.clientOrderId, limitNetDebitMicros: input.limitNetDebitMicros.toString() }),
+        serializeBigIntJson({
+          clientOrderId: input.clientOrderId,
+          limitNetDebitMicros: input.limitNetDebitMicros.toString(),
+          ...(input.metadataPayload ?? {}),
+        }),
         input.submittedAtUtcMs,
       );
 
@@ -949,6 +1008,13 @@ export class ExecStoreV2 {
         });
       }
 
+      if (input.strategyUpdate !== undefined) {
+        this.upsertStrategyInternal(input.strategyUpdate);
+      }
+      if (input.accountUpdate !== undefined) {
+        this.upsertAccountInternal(input.accountUpdate);
+      }
+
       const row = this.db
         .prepare('SELECT * FROM fills_v2 WHERE execution_id = ?')
         .get(input.executionId);
@@ -1080,11 +1146,113 @@ export class ExecStoreV2 {
     return rows.map(mapFillRow);
   }
 
+  public listFills(venue?: BrokerVenue): readonly FillRecordV2[] {
+    const rows =
+      venue === undefined
+        ? this.db.prepare('SELECT * FROM fills_v2 ORDER BY occurred_at_utc_ms, execution_id').all()
+        : this.db
+            .prepare('SELECT * FROM fills_v2 WHERE venue = ? ORDER BY occurred_at_utc_ms, execution_id')
+            .all(venue);
+    return rows.map(mapFillRow);
+  }
+
+  public listOrders(
+    venue?: BrokerVenue,
+    page: { readonly limit?: number; readonly offset?: number } = {},
+  ): { readonly entries: readonly OrderRecordV2[]; readonly total: number } {
+    const allRows =
+      venue === undefined
+        ? this.db
+            .prepare('SELECT * FROM orders_v2 ORDER BY submitted_at_utc_ms DESC, order_id DESC')
+            .all()
+        : this.db
+            .prepare('SELECT * FROM orders_v2 WHERE venue = ? ORDER BY submitted_at_utc_ms DESC, order_id DESC')
+            .all(venue);
+    const offset = page.offset ?? 0;
+    const limit = page.limit ?? allRows.length;
+    const entries = allRows.slice(offset, offset + limit).map(mapOrderRow);
+    return { entries, total: allRows.length };
+  }
+
   public listOrderEvents(orderId: string): readonly OrderEventRecordV2[] {
     const rows = this.db
       .prepare('SELECT * FROM order_events_v2 WHERE order_id = ? ORDER BY event_seq')
       .all(orderId);
     return rows.map(mapEventRow);
+  }
+
+  public appendOrderEvent(
+    orderId: string,
+    eventType: string,
+    state: CanonicalOrderState,
+    payload: Readonly<Record<string, unknown>> | null,
+    occurredAtUtcMs: number,
+  ): void {
+    this.transaction(() => {
+      this.insertOrderEvent(
+        orderId,
+        eventType,
+        state,
+        payload === null ? null : serializeBigIntJson(payload),
+        occurredAtUtcMs,
+      );
+    });
+  }
+
+  public expirePositionLot(input: {
+    readonly lotId: string;
+    readonly status: 'CLOSED' | 'EXPIRED';
+    readonly closedAtUtcMs: number;
+  }): PositionLotRecordV2 {
+    return this.transaction(() => {
+      const existing = this.getPositionLot(input.lotId);
+      if (existing === undefined) {
+        throw new Error('POSITION_LOT_NOT_FOUND');
+      }
+      this.db
+        .prepare(
+          [
+            'UPDATE positions_lots SET signed_qty = 0, total_cost_micros = 0, status = ?,',
+            'closed_at_utc_ms = ?, updated_at_utc_ms = ? WHERE lot_id = ?',
+          ].join(' '),
+        )
+        .run(input.status, input.closedAtUtcMs, input.closedAtUtcMs, input.lotId);
+      const updated = this.getPositionLot(input.lotId);
+      if (updated === undefined) {
+        throw new Error('POSITION_LOT_PERSISTENCE_ERROR');
+      }
+      return updated;
+    });
+  }
+
+  public resetVenueState(input: {
+    readonly accountId: string;
+    readonly venue: BrokerVenue;
+    readonly initialCashMicros: Micros;
+    readonly updatedAtUtcMs: number;
+  }): AccountRecordV2 {
+    return this.transaction(() => {
+      this.db
+        .prepare(
+          'DELETE FROM order_events_v2 WHERE order_id IN (SELECT order_id FROM orders_v2 WHERE venue = ?)',
+        )
+        .run(input.venue);
+      this.db.prepare('DELETE FROM positions_lots WHERE venue = ?').run(input.venue);
+      this.db.prepare('DELETE FROM fills_v2 WHERE venue = ?').run(input.venue);
+      this.db.prepare('DELETE FROM orders_v2 WHERE venue = ?').run(input.venue);
+      this.db.prepare('DELETE FROM strategies_v2 WHERE venue = ?').run(input.venue);
+      const account: AccountRecordV2 = {
+        accountId: input.accountId,
+        venue: input.venue,
+        cashBalanceMicros: input.initialCashMicros,
+        initialMarginReqMicros: 0n,
+        maintenanceMarginReqMicros: 0n,
+        openOrderReserveMicros: 0n,
+        updatedAtUtcMs: input.updatedAtUtcMs,
+      };
+      this.upsertAccountInternal(account);
+      return account;
+    });
   }
 
   private upsertLotInternal(lot: UpsertPositionLotV2Input): void {
