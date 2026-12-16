@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import type { ComboPositionViewDto, EnvMode, RuleMode } from '../../../../src/core/execution/types';
+import type { BrokerVenue, ComboPositionViewDto, EnvMode, RuleMode } from '../../../../src/core/execution/index';
 import { alpacaExecClient } from '../../api/alpacaExecClient';
-import type { ExecRule, ExecRuleFields, RuleStructure } from '../../api/alpacaExecClient';
+import type { ExecRule, ExecRuleFields, RuleKind, RuleStructure, RuleTimeframe, RuleTriggerMode } from '../../api/alpacaExecClient';
 import { execErrorMessage, mutateSyntheticRule, refreshSyntheticRules, useAlpacaExec } from '../../data/alpacaExecStore';
 import { requestTerminalBars } from '../../data/liveRuntimeBridge';
 import { action, control, panel } from './AlpacaMlegTicketBuilder';
-import { creditPreset, displayRuleTimeframe, formatExecValue, ruleDraft, storedRuleWalker,
-  suggestOco, type OcoSuggestion, structuralChips, triggerBranchLabel, validateRuleDraft } from './alpacaExecViewModel';
+import { creditPreset, displayRuleTimeframe, formatExecValue, isExecRuleEnabled, ruleDraft, storedRuleWalker,
+  suggestOco, type OcoSuggestion, structuralChips, supportsMultiVenueSingleLeg, triggerBranchLabel, validateRuleDraft } from './alpacaExecViewModel';
 import type { RuleDraft } from './alpacaExecViewModel';
 
 type Levels = Partial<Record<RuleStructure['anchor'], number | string | null>>;
@@ -60,11 +60,12 @@ function DecimalField({ children, value, change }: {
   </label>;
 }
 
-function RuleEditor({ combo, initial, activate, pending, save, cancel, suggestion }: {
+export function RuleEditor({ combo, venue = 'LOCAL_SIM', initial, activate, pending, save, cancel, suggestion }: {
   readonly suggestion?: OcoSuggestion;
-  readonly combo: ComboPositionViewDto; readonly initial?: ExecRule; readonly activate: boolean;
+  readonly combo: ComboPositionViewDto; readonly venue?: BrokerVenue; readonly initial?: ExecRule; readonly activate: boolean;
   readonly pending: boolean; readonly save: (fields: ExecRuleFields) => void; readonly cancel: () => void;
 }) {
+  const isV2Venue = supportsMultiVenueSingleLeg(venue);
   const [draft, setDraft] = useState(() => ({ ...ruleDraft(combo.strategyId, initial), ...(activate ? { enabled: true } : {}),
     ...(suggestion ? { ...suggestion, enabled: false, structuralEnabled: true } : {}) }));
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +73,9 @@ function RuleEditor({ combo, initial, activate, pending, save, cancel, suggestio
   const chips = structuralChips(levels);
   const tp = creditPreset(combo.entryNetPriceSigned, 50);
   const sl = creditPreset(combo.entryNetPriceSigned, 200);
+  const effectiveRuleKind: RuleKind = isV2Venue ? draft.ruleKind : 'BRACKET';
+  const effectiveTimeframe: RuleTimeframe = isV2Venue || draft.timeframe !== '1m' ? draft.timeframe : '1h';
+  const allowedTimeframes: readonly RuleTimeframe[] = isV2Venue ? ['1m', '5m', '15m', '1h'] : ['5m', '15m', '1h'];
   function set<K extends keyof RuleDraft>(field: K, value: RuleDraft[K]): void {
     setDraft(prev => ({ ...prev, [field]: value }));
     setError(null);
@@ -79,12 +83,60 @@ function RuleEditor({ combo, initial, activate, pending, save, cancel, suggestio
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (pending) return;
-    const result = validateRuleDraft(draft, Date.now(), initial === undefined ? null : storedRuleWalker(initial));
+    const normalizedDraft: RuleDraft = isV2Venue
+      ? draft
+      : { ...draft, ruleKind: 'BRACKET', triggerMode: 'COMBO_MARK', ocaGroupId: '', timeframe: effectiveTimeframe };
+    const result = validateRuleDraft(normalizedDraft, Date.now(), initial === undefined ? null : storedRuleWalker(initial));
     if (!result.ok) { setError(result.error); return; }
     save(result.fields);
   };
   return <form onSubmit={submit} className="grid gap-3 text-[12px]" aria-label={initial === undefined ? 'Crear regla' : 'Editar regla'}>
     <fieldset className={fieldset} disabled={pending}>
+      <legend className="px-1 font-semibold">Motor de Regla{isV2Venue ? ' & Vínculo OCO' : ''}</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="grid gap-1">Tipo de regla
+          <select className={control} value={effectiveRuleKind} onChange={event => {
+            const nextKind = event.target.value as RuleKind;
+            setDraft(prev => ({
+              ...prev,
+              ruleKind: nextKind,
+              triggerMode: nextKind === 'SPOT_TRIGGER' ? (prev.triggerMode === 'BAR_CLOSE' ? 'BAR_CLOSE' : 'TICK_SPOT') : 'COMBO_MARK',
+              ...(nextKind === 'SPOT_TRIGGER' ? { structuralEnabled: true } : {}),
+            }));
+            setError(null);
+          }}>
+            <option value="BRACKET">Bracket TP / SL + Estructural</option>
+            {isV2Venue && <option value="TRAILING_TP">Trailing TP (HWM Persistido)</option>}
+            {isV2Venue && <option value="SPOT_TRIGGER">Spot Trigger (Tick / Vela)</option>}
+          </select>
+        </label>
+        {isV2Venue && <label className="grid gap-1">Grupo OCO vinculado (TP + SL + Spot)
+          <input className={control} maxLength={64} placeholder="ej. oca-strat-1" value={draft.ocaGroupId}
+            onChange={event => { set('ocaGroupId', event.target.value); }} />
+        </label>}
+      </div>
+    </fieldset>
+    {effectiveRuleKind === 'TRAILING_TP' && <fieldset className={fieldset} disabled={pending}>
+      <legend className="px-1 font-semibold">Trailing Take-Profit sobre HWM (XOR Offset USD vs. Bps)</legend>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <DecimalField value={draft.trailingOffsetUsd} change={value => {
+          setDraft(prev => ({ ...prev, trailingOffsetUsd: value, ...(value.trim() !== '' ? { trailingPctBps: '' } : {}) }));
+          setError(null);
+        }}>Trailing Offset (USD)</DecimalField>
+        <label className="grid gap-1">Trailing % (bps, 1..9999)
+          <input className={control + ' font-mono-num'} inputMode="numeric" value={draft.trailingPctBps}
+            onChange={event => {
+              const v = event.target.value;
+              setDraft(prev => ({ ...prev, trailingPctBps: v, ...(v.trim() !== '' ? { trailingOffsetUsd: '' } : {}) }));
+              setError(null);
+            }} />
+        </label>
+        <DecimalField value={draft.activationProfitUsd} change={value => { set('activationProfitUsd', value); }}>
+          Activación PnL (USD, opc.)
+        </DecimalField>
+      </div>
+    </fieldset>}
+    {effectiveRuleKind === 'BRACKET' && <fieldset className={fieldset} disabled={pending}>
       <legend className="px-1 font-semibold">OCO por Prima de Cierre (USD)</legend>
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="grid content-start gap-1">
@@ -102,16 +154,35 @@ function RuleEditor({ combo, initial, activate, pending, save, cancel, suggestio
         <input className={control} inputMode="numeric" value={draft.debounce}
           onChange={event => { set('debounce', event.target.value); }} />
       </label>
-    </fieldset>
-    <fieldset className={fieldset} disabled={pending}>
-      <legend className="px-1 font-semibold">Invalidación Estructural al Cierre de Vela</legend>
-      <label className="flex items-center gap-2">
+    </fieldset>}
+    {effectiveRuleKind !== 'TRAILING_TP' && <fieldset className={fieldset} disabled={pending}>
+      <legend className="px-1 font-semibold">Gatillo Estructural ({effectiveRuleKind === 'SPOT_TRIGGER' ? 'Tick Spot o Cierre de Vela RTH' : 'Cierre de Vela'})</legend>
+      {effectiveRuleKind === 'SPOT_TRIGGER' ? <div className="grid gap-2 sm:grid-cols-3">
+        <label className="grid gap-1">Modo de gatillo
+          <select className={control} value={draft.triggerMode} onChange={event => {
+            set('triggerMode', event.target.value as RuleTriggerMode);
+          }}>
+            <option value="TICK_SPOT">Tick Spot (MASSIVE_KEY_2)</option>
+            <option value="BAR_CLOSE">Cierre de Vela RTH</option>
+          </select>
+        </label>
+        {draft.triggerMode === 'TICK_SPOT' && <>
+          <label className="grid gap-1">Debounce (ms)
+            <input className={control + ' font-mono-num'} inputMode="numeric" value={draft.debounceMs}
+              onChange={event => { set('debounceMs', event.target.value); }} />
+          </label>
+          <label className="grid gap-1">Histéresis (bps)
+            <input className={control + ' font-mono-num'} inputMode="numeric" value={draft.hysteresisBps}
+              onChange={event => { set('hysteresisBps', event.target.value); }} />
+          </label>
+        </>}
+      </div> : <label className="flex items-center gap-2">
         <input type="checkbox" checked={draft.structuralEnabled}
           onChange={event => { set('structuralEnabled', event.target.checked); }} /> Evaluar cierre de vela
-      </label>
+      </label>}
       <div className="flex flex-wrap gap-1" aria-label="Niveles de la terminal">
         {chips.map(chip => <button type="button" className={action + ' font-mono-num'} key={chip.anchor}
-          disabled={chip.disabled} aria-pressed={draft.structuralEnabled && draft.anchor === chip.anchor && draft.level === chip.value}
+          disabled={chip.disabled} aria-pressed={(effectiveRuleKind === 'SPOT_TRIGGER' || draft.structuralEnabled) && draft.anchor === chip.anchor && draft.level === chip.value}
           onClick={() => {
             const level = chip.value;
             if (level === null) return;
@@ -119,18 +190,18 @@ function RuleEditor({ combo, initial, activate, pending, save, cancel, suggestio
             setError(null);
           }}>{chip.label} · {chip.display}</button>)}
       </div>
-      {draft.structuralEnabled && <div className="grid gap-2 sm:grid-cols-2">
-        <label className="grid gap-1">Temporalidad
-          <select className={control} value={draft.timeframe}
-            onChange={event => { set('timeframe', event.target.value as RuleStructure['timeframe']); }}>
-            {(['5m', '15m', '1h'] as const).map(tf => <option value={tf} key={tf}>{displayRuleTimeframe(tf)}</option>)}
+      {(effectiveRuleKind === 'SPOT_TRIGGER' || draft.structuralEnabled) && <div className="grid gap-2 sm:grid-cols-2">
+        {(effectiveRuleKind !== 'SPOT_TRIGGER' || draft.triggerMode === 'BAR_CLOSE') && <label className="grid gap-1">Temporalidad
+          <select className={control} value={effectiveTimeframe}
+            onChange={event => { set('timeframe', event.target.value as RuleTimeframe); }}>
+            {allowedTimeframes.map(tf => <option value={tf} key={tf}>{displayRuleTimeframe(tf)}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="grid gap-1">Dirección
           <select className={control} value={draft.direction}
             onChange={event => { set('direction', event.target.value as RuleStructure['direction']); }}>
-            <option value="ABOVE">Cierre POR ENCIMA de</option>
-            <option value="BELOW">Cierre POR DEBAJO de</option>
+            <option value="ABOVE">{draft.triggerMode === 'TICK_SPOT' ? 'Spot POR ENCIMA de' : 'Cierre POR ENCIMA de'}</option>
+            <option value="BELOW">{draft.triggerMode === 'TICK_SPOT' ? 'Spot POR DEBAJO de' : 'Cierre POR DEBAJO de'}</option>
           </select>
         </label>
         <DecimalField value={draft.level} change={value => { set('level', value); }}>Nivel exacto</DecimalField>
@@ -142,7 +213,7 @@ function RuleEditor({ combo, initial, activate, pending, save, cancel, suggestio
           </select>
         </label>
       </div>}
-    </fieldset>
+    </fieldset>}
     <fieldset className={fieldset} disabled={pending}>
       <legend className="px-1 font-semibold">Modo de Disparo</legend>
       <label className="grid gap-1">Modo
@@ -190,33 +261,48 @@ function RuleCard({ rule, combo, edit, toggle, remove, pending }: {
   readonly rule: ExecRule; readonly combo: ComboPositionViewDto | undefined; readonly edit: () => void;
   readonly toggle: () => void; readonly remove: () => void; readonly pending: boolean;
 }) {
+  const isEnabled = isExecRuleEnabled(rule);
   const status = rule.triggered_branch !== null ? 'Disparada · ' + triggerBranchLabel(rule.triggered_branch, rule.structural_timeframe)
     : rule.disabled_reason === 'AUTO_DISABLED_NO_OPEN_POSITION' ? RULE_NOTICES.AUTO_DISABLED_NO_OPEN_POSITION
-      : rule.enabled === 1 ? 'Activa' : 'Pausada';
-  const notice = rule.last_notice_code === null ? undefined : RULE_NOTICES[rule.last_notice_code];
+      : isEnabled ? 'Activa' : 'Pausada';
+  const notice = rule.last_notice_code === null ? undefined : (RULE_NOTICES[rule.last_notice_code] ?? rule.last_notice_code);
+  const oca = rule.oca_group_id ?? rule.ocaGroupId ?? null;
   return <article className="grid gap-1 rounded-lg border border-[var(--border-subtle)] p-2 text-[12px]">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="font-semibold">{combo === undefined ? rule.strategy_id : combo.underlying + ' · ' + (combo.label ?? combo.strategyType)}</span>
+      <span className="font-semibold">
+        {combo === undefined ? rule.strategy_id : combo.underlying + ' · ' + (combo.label ?? combo.strategyType)}
+        {rule.ruleKind !== undefined && <span className="ml-1.5 rounded border border-sky-400/40 px-1 py-0.5 text-[10px] font-mono-num">{rule.ruleKind}</span>}
+        {rule.triggerMode !== undefined && <span className="ml-1 rounded border border-[var(--border-subtle)] px-1 py-0.5 text-[10px] font-mono-num">{rule.triggerMode}</span>}
+        {oca !== null && oca !== '' && <span className="ml-1 rounded border border-violet-400/50 px-1 py-0.5 text-[10px] font-mono-num text-violet-300">OCO {oca}</span>}
+      </span>
       <span className={muted}>{rule.mode} · {status}</span>
     </div>
-    <div className={'flex flex-wrap gap-x-3 font-mono-num ' + muted}>
+    <div className={'flex flex-wrap gap-x-3 font-mono-num tabular-nums ' + muted}>
       {rule.tp_close_debit_abs !== null && <span>TP ≤ {formatExecValue(rule.tp_close_debit_abs)}</span>}
       {rule.sl_close_debit_abs !== null && <span>SL ≥ {formatExecValue(rule.sl_close_debit_abs)}</span>}
-      {rule.structural_timeframe !== null && <span>Cierre {displayRuleTimeframe(rule.structural_timeframe)}
-        {' '}{rule.structural_direction === 'ABOVE' ? '>' : '<'} {formatExecValue(rule.structural_level)}</span>}
+      {rule.ruleKind === 'TRAILING_TP' && <>
+        <span>HWM {formatExecValue(rule.highWaterMarkUsd)}</span>
+        {rule.trailingOffsetUsd != null && <span>Trail ${formatExecValue(rule.trailingOffsetUsd)}</span>}
+        {rule.trailingPctBps != null && <span>Trail {rule.trailingPctBps} bps</span>}
+        <span>{rule.trailingArmed === true ? 'Trailing ARMADO' : 'Esperando activación'}</span>
+      </>}
+      {rule.structural_anchor !== null && <span>
+        {rule.triggerMode === 'TICK_SPOT' ? 'Tick Spot' : rule.structural_timeframe !== null ? 'Cierre ' + displayRuleTimeframe(rule.structural_timeframe) : 'Estructural'}
+        {' '}{rule.structural_direction === 'ABOVE' ? '>' : '<'} {formatExecValue(rule.structural_level)}
+      </span>}
     </div>
     {notice !== undefined && notice !== status && <p className="text-amber-300">{notice}</p>}
     <div className="flex flex-wrap gap-1">
       {rule.triggered_branch === null && <button type="button" className={action} onClick={edit}
         disabled={pending || combo === undefined}>Editar</button>}
       {rule.triggered_branch === null && <button type="button" className={action} onClick={toggle}
-        disabled={pending || (rule.enabled === 0 && combo === undefined)}>{rule.enabled === 1 ? 'Pausar' : 'Activar'}</button>}
+        disabled={pending || (!isEnabled && combo === undefined)}>{isEnabled ? 'Pausar' : 'Activar'}</button>}
       <button type="button" className={action} onClick={remove} disabled={pending}>Eliminar</button>
     </div>
   </article>;
 }
 
-function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: string | undefined }) {
+function ScopedRules({ env, venue, scope }: { readonly env: EnvMode; readonly venue: BrokerVenue; readonly scope: string | undefined }) {
   const rules = useAlpacaExec(state => state.rules);
   const positions = useAlpacaExec(state => state.positions);
   const ticket = useAlpacaExec(state => state.draftTicket);
@@ -234,7 +320,7 @@ function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: st
     let active = true;
     void refreshSyntheticRules(env).catch(error => { if (active) setError(execErrorMessage(error)); });
     return () => { active = false; };
-  }, [env]);
+  }, [env, venue]);
 
   const mutate = async (mutation: Parameters<typeof mutateSyntheticRule>[1], closeEditor = false): Promise<void> => {
     setPending(true);
@@ -278,9 +364,9 @@ function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: st
     </div>
     {error !== null && <p role="alert" className="text-[12px] text-red-400">{error}</p>}
     {editor !== null && (editCombo === undefined ? <p role="status" className="text-[12px] text-amber-300">El combo ya no está abierto.</p>
-      : <RuleEditor key={(editor.rule?.rule_id ?? 'new') + '/' + editCombo.strategyId + '/' + String(editor.activate) + JSON.stringify(editor.suggestion)}
+      : <RuleEditor key={(editor.rule?.rule_id ?? 'new') + '/' + venue + '/' + editCombo.strategyId + '/' + String(editor.activate) + JSON.stringify(editor.suggestion)}
         {...(editor.suggestion ? { suggestion: editor.suggestion } : {})}
-        combo={editCombo} {...(editor.rule === undefined ? {} : { initial: editor.rule })} activate={editor.activate} pending={pending}
+        combo={editCombo} venue={venue} {...(editor.rule === undefined ? {} : { initial: editor.rule })} activate={editor.activate} pending={pending}
         cancel={() => { setEditor(null); }} save={fields => {
           void mutate(editor.rule === undefined ? { kind: 'create', fields } : { kind: 'update', id: editor.rule.rule_id, fields }, true);
         }} />)}
@@ -290,8 +376,9 @@ function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: st
         combo={combos.find(combo => combo.strategyId === rule.strategy_id)}
         edit={() => { setEditor({ rule, strategyId: rule.strategy_id, activate: false }); }}
         toggle={() => {
-          if (rule.mode === 'AUTO_EXEC' && rule.enabled === 0) setEditor({ rule, strategyId: rule.strategy_id, activate: true });
-          else void mutate({ kind: 'update', id: rule.rule_id, fields: { enabled: rule.enabled === 0 } });
+          const isEnabled = isExecRuleEnabled(rule);
+          if (rule.mode === 'AUTO_EXEC' && !isEnabled) setEditor({ rule, strategyId: rule.strategy_id, activate: true });
+          else void mutate({ kind: 'update', id: rule.rule_id, fields: { enabled: !isEnabled } });
         }}
         remove={() => { void mutate({ kind: 'delete', id: rule.rule_id }, editor?.rule?.rule_id === rule.rule_id); }} />)}
   </div>;
@@ -299,8 +386,9 @@ function ScopedRules({ env, scope }: { readonly env: EnvMode; readonly scope: st
 
 export function SyntheticRulesPanel({ strategyId }: { readonly strategyId?: string }) {
   const env = useAlpacaExec(state => state.env);
+  const venue = useAlpacaExec(state => state.venue);
   return <section className={panel + ' grid gap-3 p-3'} aria-label="Reglas sintéticas">
     <h2 className="font-semibold">Reglas sintéticas</h2>
-    {env === null ? <p>—</p> : <ScopedRules key={env + '/' + (strategyId ?? '')} env={env} scope={strategyId} />}
+    {env === null ? <p>—</p> : <ScopedRules key={venue + '/' + env + '/' + (strategyId ?? '')} env={env} venue={venue} scope={strategyId} />}
   </section>;
 }

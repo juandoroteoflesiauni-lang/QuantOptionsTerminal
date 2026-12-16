@@ -31,6 +31,7 @@ import {
   type ProjectedLegFill,
   type Xoshiro128State,
 } from '../../../core/execution/cobMatching.js';
+import type { CobTelemetryDto } from '../../../core/execution/types.js';
 import { computeComboAlpha } from '../../../core/execution/syntheticNbbo.js';
 import { parseDecimalToMicros, roundToTickMicros } from '../../../core/execution/decimalMicros.js';
 import { computeIbkrComboExecutionFees, computeIbkrLegExecutionFees } from '../../../core/execution/ibkrFees.js';
@@ -85,10 +86,12 @@ export interface LocalSimConfig {
 }
 
 export interface LocalSimOrderEvent {
-  readonly type: 'order_status' | 'fill' | 'account_reset' | 'expiration_settlement';
+  readonly type: 'order_status' | 'fill' | 'account_reset' | 'expiration_settlement' | 'order_cob_tick';
   readonly occurredAtUtcMs: number;
   readonly order?: BrokerOrderStatusResult;
   readonly fill?: BrokerExecutionFill;
+  readonly orderId?: string;
+  readonly cobTelemetry?: CobTelemetryDto;
   readonly strategyId?: string | null;
   readonly account: BrokerAccountSnapshot;
 }
@@ -495,6 +498,7 @@ export class LocalSimBroker implements ExecutionBroker {
   private readonly cobTrackerByOrderId = new Map<string, CobRetryTrackerState>();
   private readonly lastCobEvalByOrderId = new Map<string, { readonly tsMs: number; readonly nbboKey: string }>();
   private readonly awaitingWsLoggedRevisionByOrderId = new Map<string, number>();
+  private readonly cobTelemetryByOrderId = new Map<string, CobTelemetryDto>();
   private readonly ownedPinKeys = new Set<string>();
   private readonly activityTracker = new RollingTradeActivityTracker();
   private seqCounter = 0;
@@ -712,6 +716,7 @@ export class LocalSimBroker implements ExecutionBroker {
     this.cobTrackerByOrderId.clear();
     this.lastCobEvalByOrderId.clear();
     this.awaitingWsLoggedRevisionByOrderId.clear();
+    this.cobTelemetryByOrderId.clear();
     this.activityTracker.clear();
 
     for (const key of keysToUnpin) {
@@ -1523,6 +1528,7 @@ export class LocalSimBroker implements ExecutionBroker {
     });
     this.lastCobEvalByOrderId.delete(orderId);
     this.awaitingWsLoggedRevisionByOrderId.delete(orderId);
+    this.cobTelemetryByOrderId.delete(orderId);
 
     const result = toOrderStatusResult(updated);
     this.emitEvent({
@@ -1612,6 +1618,7 @@ export class LocalSimBroker implements ExecutionBroker {
     this.cobTrackerByOrderId.delete(orderId);
     this.lastCobEvalByOrderId.delete(orderId);
     this.awaitingWsLoggedRevisionByOrderId.delete(orderId);
+    this.cobTelemetryByOrderId.delete(orderId);
     this.feeSegmentStartFillCountByOrderId.delete(orderId);
     this.pendingModifiedFeeFloorOrders.delete(orderId);
     this.readyAtUtcMsByOrderId.delete(orderId);
@@ -2181,6 +2188,23 @@ export class LocalSimBroker implements ExecutionBroker {
         this.readyAtUtcMsByOrderId.get(order.orderId) ??
         order.updatedAtUtcMs + this.config.latencyMs;
       if (evalNowMs < readyAtMs) {
+        const priorAttempt = this.cobTrackerByOrderId.get(order.orderId);
+        this.publishCobTelemetry(
+          order.orderId,
+          {
+            alpha: null,
+            alphaEff: null,
+            x0: null,
+            pFill: null,
+            qAvail: null,
+            attemptCount: priorAttempt !== undefined && priorAttempt.attemptCount > 0 ? priorAttempt.attemptCount : null,
+            revision: order.revision,
+            queueState: 'QUEUED_LATENCY',
+            matchingPolicy: order.routingPolicy.matchingPolicy,
+            updatedAtUtcMs: evalNowMs,
+          },
+          evalNowMs,
+        );
         continue;
       }
 
@@ -2203,6 +2227,23 @@ export class LocalSimBroker implements ExecutionBroker {
             strategyId: canceled.strategyId,
             account: this.computeAccountSnapshotSync(evalNowMs),
           });
+        } else {
+          this.publishCobTelemetry(
+            order.orderId,
+            {
+              alpha: null,
+              alphaEff: null,
+              x0: null,
+              pFill: null,
+              qAvail: null,
+              attemptCount: null,
+              revision: order.revision,
+              queueState: 'NBBO_UNAVAILABLE',
+              matchingPolicy: order.routingPolicy.matchingPolicy,
+              updatedAtUtcMs: evalNowMs,
+            },
+            evalNowMs,
+          );
         }
         continue;
       }
@@ -2233,6 +2274,24 @@ export class LocalSimBroker implements ExecutionBroker {
               strategyId: canceled.strategyId,
               account: this.computeAccountSnapshotSync(evalNowMs),
             });
+          } else {
+            const rawAlpha = computeComboAlpha(priced.nbbo, order.limitNetDebitMicros);
+            this.publishCobTelemetry(
+              order.orderId,
+              {
+                alpha: Number.isFinite(rawAlpha) ? rawAlpha : null,
+                alphaEff: null,
+                x0: null,
+                pFill: null,
+                qAvail: priced.nbbo.qAvail,
+                attemptCount: null,
+                revision: order.revision,
+                queueState: 'STRICT_NATURAL_WAITING',
+                matchingPolicy: 'STRICT_NATURAL',
+                updatedAtUtcMs: evalNowMs,
+              },
+              evalNowMs,
+            );
           }
           continue;
         }
@@ -2253,6 +2312,8 @@ export class LocalSimBroker implements ExecutionBroker {
       const nbboKey = `${String(order.revision)}:${String(priced.nbbo.pPassMicros)}:${String(priced.nbbo.pNatMicros)}:${String(priced.nbbo.qAvail)}`;
       const minLegTradeCount60s = this.resolveOrderActivityNu60(order, priced, evalNowMs);
       if (!Number.isFinite(minLegTradeCount60s)) {
+        let obsAlpha: number | null = null;
+        let obsAlphaEff: number | null = null;
         const hasRestSnapshot = priced.legs.some((leg) => leg.source === 'REST_SNAPSHOT');
         if (hasRestSnapshot && this.getLegTradeCount60sHook === undefined) {
           const alpha = computeComboAlpha(priced.nbbo, order.limitNetDebitMicros);
@@ -2261,6 +2322,8 @@ export class LocalSimBroker implements ExecutionBroker {
           const denom = Math.max(10_000, Number(priced.nbbo.wComboMicros));
           const adverseDrift = Math.min(0.25, posDiff / denom);
           const alphaEff = alpha - (COB_LATENCY_DELTA_0 + adverseDrift);
+          obsAlpha = Number.isFinite(alpha) ? alpha : null;
+          obsAlphaEff = Number.isFinite(alphaEff) ? alphaEff : null;
           const nextAttemptState = advanceCobAttemptTracker(
             prevAttemptState,
             order.orderId,
@@ -2327,6 +2390,23 @@ export class LocalSimBroker implements ExecutionBroker {
             strategyId: canceled.strategyId,
             account: this.computeAccountSnapshotSync(evalNowMs),
           });
+        } else {
+          this.publishCobTelemetry(
+            order.orderId,
+            {
+              alpha: obsAlpha,
+              alphaEff: obsAlphaEff,
+              x0: null,
+              pFill: null,
+              qAvail: priced.nbbo.qAvail,
+              attemptCount: null,
+              revision: order.revision,
+              queueState: 'AWAITING_WS_ACTIVITY',
+              matchingPolicy: 'CALIBRATED_COB',
+              updatedAtUtcMs: evalNowMs,
+            },
+            evalNowMs,
+          );
         }
         continue;
       }
@@ -2412,6 +2492,23 @@ export class LocalSimBroker implements ExecutionBroker {
             strategyId: canceled.strategyId,
             account: this.computeAccountSnapshotSync(evalNowMs),
           });
+        } else {
+          this.publishCobTelemetry(
+            order.orderId,
+            {
+              alpha: Number.isFinite(cobResult.alpha) ? cobResult.alpha : null,
+              alphaEff: Number.isFinite(cobResult.alphaEff) ? cobResult.alphaEff : null,
+              x0: Number.isFinite(cobResult.x0) ? cobResult.x0 : null,
+              pFill: Number.isFinite(cobResult.pFill) ? cobResult.pFill : null,
+              qAvail: priced.nbbo.qAvail,
+              attemptCount: cobResult.attemptCount > 0 ? cobResult.attemptCount : null,
+              revision: order.revision,
+              queueState: 'COB_EVALUATED',
+              matchingPolicy: 'CALIBRATED_COB',
+              updatedAtUtcMs: evalNowMs,
+            },
+            evalNowMs,
+          );
         }
         continue;
       }
@@ -2433,11 +2530,58 @@ export class LocalSimBroker implements ExecutionBroker {
       }
       if (order.timeInForce === 'IOC' && cobResult.fillQty < remainingQty) {
         this.terminateOrderInternal(order.orderId, 'CANCELED', evalNowMs);
+      } else if (cobResult.fillQty < remainingQty) {
+        this.publishCobTelemetry(
+          order.orderId,
+          {
+            alpha: Number.isFinite(cobResult.alpha) ? cobResult.alpha : null,
+            alphaEff: Number.isFinite(cobResult.alphaEff) ? cobResult.alphaEff : null,
+            x0: Number.isFinite(cobResult.x0) ? cobResult.x0 : null,
+            pFill: Number.isFinite(cobResult.pFill) ? cobResult.pFill : null,
+            qAvail: priced.nbbo.qAvail,
+            attemptCount: cobResult.attemptCount > 0 ? cobResult.attemptCount : null,
+            revision: order.revision,
+            queueState: 'COB_EVALUATED',
+            matchingPolicy: 'CALIBRATED_COB',
+            updatedAtUtcMs: evalNowMs,
+          },
+          evalNowMs,
+        );
       }
       producedFills.push(applied.executionEvent);
     }
 
     return producedFills;
+  }
+
+  public getOrderCobTelemetry(orderId: string): CobTelemetryDto | undefined {
+    return this.cobTelemetryByOrderId.get(orderId);
+  }
+
+  private publishCobTelemetry(
+    orderId: string,
+    next: CobTelemetryDto,
+    occurredAtUtcMs: number,
+  ): void {
+    const prev = this.cobTelemetryByOrderId.get(orderId);
+    const floatChanged = (a: number | null, b: number | null): boolean =>
+      (a === null) !== (b === null) || (a !== null && b !== null && Math.abs(a - b) > 1e-6);
+    const shouldEmit =
+      prev === undefined ||
+      prev.queueState !== next.queueState ||
+      prev.attemptCount !== next.attemptCount ||
+      prev.revision !== next.revision ||
+      floatChanged(prev.pFill, next.pFill) ||
+      floatChanged(prev.alphaEff, next.alphaEff);
+    this.cobTelemetryByOrderId.set(orderId, next);
+    if (!shouldEmit) return;
+    this.emitEvent({
+      type: 'order_cob_tick',
+      occurredAtUtcMs,
+      orderId,
+      cobTelemetry: next,
+      account: this.computeAccountSnapshotSync(occurredAtUtcMs),
+    });
   }
 
   /**

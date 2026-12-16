@@ -1,3 +1,5 @@
+import type { BrokerVenue } from './brokerContract.js';
+
 export type EnvMode = 'PAPER' | 'LIVE';
 export type StrategyType = 'BULL_PUT_CREDIT' | 'BEAR_CALL_CREDIT' | 'BULL_CALL_DEBIT'
   | 'BEAR_PUT_DEBIT' | 'IRON_CONDOR' | 'CUSTOM_DEFINED';
@@ -72,6 +74,46 @@ export interface ResolvedLegDto extends LegIntentInput {
   readonly quoteSource?: LegQuoteSource;
   readonly bid?: DecimalString | null;
   readonly ask?: DecimalString | null;
+  readonly quoteQuality?: string | null;
+  readonly bidSize?: number | null;
+  readonly askSize?: number | null;
+}
+
+export type OrderQueueStateDto =
+  | 'QUEUED_LATENCY'
+  | 'AWAITING_WS_ACTIVITY'
+  | 'NBBO_UNAVAILABLE'
+  | 'STRICT_NATURAL_WAITING'
+  | 'COB_EVALUATED'
+  | 'COB_COOLDOWN';
+
+export interface CobTelemetryDto {
+  readonly alpha: number | null;
+  readonly alphaEff: number | null;
+  readonly x0: number | null;
+  readonly pFill: number | null;
+  readonly qAvail: number | null;
+  readonly attemptCount: number | null;
+  readonly revision: number;
+  readonly queueState: OrderQueueStateDto;
+  readonly matchingPolicy: 'CALIBRATED_COB' | 'STRICT_NATURAL';
+  readonly updatedAtUtcMs: number;
+}
+
+export interface VenueCapabilitiesDto {
+  readonly localSim: boolean;
+  readonly alpacaPaper: boolean;
+  readonly alpacaLive: boolean;
+  readonly ibkrPaper: boolean;
+  readonly ibkrLive: boolean;
+}
+
+export interface LotEfficiencyDto {
+  readonly lots1RoundTripFeeUsd: DecimalString;
+  readonly lots2PerLotRoundTripFeeUsd: DecimalString;
+  readonly lots1PctOfCredit: number | null;
+  readonly lots2PctOfCredit: number | null;
+  readonly warnAbove12Pct: boolean;
 }
 
 export type RiskWarning = 'LOW_BP_BUFFER_LT_10PCT' | 'RISK_ABOVE_2PCT_WARN' | 'WIDE_COMBO_SPREAD_WARN';
@@ -162,10 +204,13 @@ export type ExecWsEventDto = ExecEventBase & (
       readonly status?: 'INIT' | 'SUBMITTED' | 'WORKING' | 'WALKING' | 'PARTIALLY_FILLED' | 'FALLBACK_CANCELING'
         | 'FILLED' | 'MAX_CAP_REACHED' | 'CANCELED' | 'FAILED';
       readonly priceType?: PriceType; readonly startPriceAbs?: DecimalString; readonly hardPriceCapAbs?: DecimalString;
-      readonly filledQty?: number; readonly totalQty?: number }
+      readonly filledQty?: number; readonly totalQty?: number;
+      readonly cobTelemetry?: CobTelemetryDto | null }
+  | { readonly type: 'order_cob_tick'; readonly orderId: string; readonly cobTelemetry: CobTelemetryDto }
   | { readonly type: 'combo_pnl_tick'; readonly combo: ComboPositionViewDto }
   | { readonly type: 'rule_triggered'; readonly ruleId: string; readonly strategyId: string;
       readonly branch: 'TP' | 'SL' | 'STRUCTURAL'; readonly preview: DryRunPreviewResponseDto | null }
   | { readonly type: 'system_health'; readonly isSynchronized: boolean; readonly isLiveArmed: boolean;
-      readonly isKillSwitchActive: boolean }
+      readonly isKillSwitchActive: boolean; readonly venue?: BrokerVenue;
+      readonly venueCapabilities?: VenueCapabilitiesDto }
 );

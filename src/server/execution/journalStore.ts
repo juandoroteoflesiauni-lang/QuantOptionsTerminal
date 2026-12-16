@@ -96,6 +96,7 @@ interface OrderRow {
   readonly filled_qty: number;
   readonly avg_fill_price_signed: string | null;
   readonly mid_at_click_signed: string;
+  readonly submitted_at_utc_ms: number;
   readonly updated_at_utc_ms: number;
   readonly execution_cash_micros: string;
   readonly slippage_vs_mid_usd: string | null;

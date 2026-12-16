@@ -3,11 +3,15 @@ import { requestTerminalBars } from './liveRuntimeBridge';
 import { contextDecimal, semiAutoPreviewAction, storedRuleWalker } from '../components/execution/alpacaExecViewModel';
 import { parseOccSymbol } from '../../../src/core/execution/occ';
 import type {
-  EnvMode, ExecWsEventDto, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto,
-  OrderIntentRequestDto, PriceType, StrategyType,
+  BrokerVenue, CobTelemetryDto, CollateralPositionViewDto, ComboPositionViewDto, EnvMode, ExecWsEventDto,
+  ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto, OrderTimeInForce, PriceType,
+  StrategyType, UngroupedOptionPositionDto, VenueCapabilitiesDto,
 } from '../../../src/core/execution/index';
 import { AlpacaExecRequestError, alpacaExecClient, alpacaExecSocketUrl } from '../api/alpacaExecClient';
-import type { ExecAccount, ExecOrder, ExecPositions, ExecPreview, ExecRule, ExecRuleFields } from '../api/alpacaExecClient';
+import type {
+  ExecAccount, ExecOratsQuota, ExecOrder, ExecPortfolioGreeks, ExecPositions, ExecPreview, ExecRiskAlert,
+  ExecRule, ExecRuleFields, ExecSimConfig,
+} from '../api/alpacaExecClient';
 import type { FloatingPosition } from '../components/execution/alpacaExecViewModel';
 
 interface OptionsDesk {
@@ -41,10 +45,14 @@ export interface ExecDraft {
   readonly underlying: string;
   readonly expiration: string;
   readonly strategyType: StrategyType;
+  readonly ticketPreset?: 'LONG_SINGLE' | null;
   readonly legs: readonly LegIntentInput[];
   readonly qty: number;
   readonly priceType: PriceType;
   readonly limitPriceAbs: string;
+  readonly timeInForce?: OrderTimeInForce;
+  readonly expireAtUtcMs?: number | null;
+  readonly ocaGroupId?: string | null;
   readonly walkerConfig: LimitWalkerConfigDto | null;
   readonly contextSnapshot: ExecutionContextSnapshot | null;
 }
@@ -70,9 +78,16 @@ export interface RuleTrigger {
 
 export interface ExecState {
   readonly env: EnvMode | null;
+  readonly venue: BrokerVenue;
+  readonly venueCapabilities: VenueCapabilitiesDto | null;
+  readonly simConfig: ExecSimConfig | null;
   readonly account: ExecAccount | null;
   readonly positions: ExecPositions | null;
+  readonly greeks: ExecPortfolioGreeks | null;
+  readonly riskAlerts: readonly ExecRiskAlert[] | null;
+  readonly oratsQuota: ExecOratsQuota | null;
   readonly orders: readonly ExecOrder[] | null;
+  readonly cobByOrderId: Readonly<Record<string, CobTelemetryDto>>;
   readonly journalRevision: number;
   readonly walkers: Readonly<Record<string, Walker>>;
   readonly rules: readonly ExecRule[] | null;
@@ -92,12 +107,15 @@ export interface ExecState {
 }
 
 function freshDraft(underlying = '', contextSnapshot: ExecutionContextSnapshot | null = null): ExecDraft {
-  return { underlying, expiration: '', strategyType: 'CUSTOM_DEFINED', legs: [], qty: 1,
-    priceType: 'CREDIT', limitPriceAbs: '', walkerConfig: null, contextSnapshot };
+  return { underlying, expiration: '', strategyType: 'CUSTOM_DEFINED', ticketPreset: null, legs: [], qty: 1,
+    priceType: 'CREDIT', limitPriceAbs: '', timeInForce: 'DAY', expireAtUtcMs: null, ocaGroupId: null,
+    walkerConfig: null, contextSnapshot };
 }
 const INITIAL: ExecState = {
-  env: null, account: null, positions: null, orders: null, walkers: {}, rest: 'idle', ws: 'offline', health: null,
-  journalRevision: 0, rules: null, ruleTriggers: [], windowMode: 'CLOSED', ticketRequest: 0, position: { x: 24, y: 72 }, draftTicket: freshDraft(), preview: null,
+  env: null, venue: 'LOCAL_SIM', venueCapabilities: null, simConfig: null, account: null, positions: null,
+  greeks: null, riskAlerts: null, oratsQuota: null, orders: null, cobByOrderId: {}, walkers: {}, rest: 'idle',
+  ws: 'offline', health: null, journalRevision: 0, rules: null, ruleTriggers: [], windowMode: 'CLOSED',
+  ticketRequest: 0, position: { x: 24, y: 72 }, draftTicket: freshDraft(), preview: null,
   busy: null, error: null, notice: null,
 };
 
@@ -126,6 +144,20 @@ const ERRORS: Readonly<Record<string, string>> = {
   PREVIEW_RISK_CHANGED: 'El riesgo cambió. Generá una nueva vista previa.',
   ALPACA_SUBMIT_OUTCOME_UNKNOWN: 'Alpaca aún no confirmó el resultado. Reintentá con la misma vista previa.',
   ALPACA_KILL_SWITCH_INCOMPLETE: 'Alpaca informó una cancelación incompleta. Revisá las órdenes activas.',
+  OPENING_AUCTION_GUARD_0930_0935_ET: 'Guardrail 09:30–09:35 ET: esperá al cierre de subasta de apertura para abrir posiciones.',
+  NON_STANDARD_OR_BINARY_CONTRACT: 'Contrato ajustado, no estándar o binario rechazado.',
+  VENUE_NOT_IMPLEMENTED: 'El adaptador IBKR TWS aún no está habilitado (próxima pieza EXEC-V2-P6).',
+  LIVE_NOT_ARMED: 'Habilitá EXEC_ALLOW_LIVE y confirmá ENABLE_LIVE_TRADING para operar en LIVE.',
+  VENUE_UNAVAILABLE: 'El venue seleccionado no está disponible en este servidor.',
+  INVALID_SIM_CASH: 'Ingresá un monto inicial positivo válido en USD.',
+  INVALID_TRAILING_CONFIG: 'Configuración Trailing TP inválida (elegí offset USD XOR bps en (0, 10000)).',
+  EXECUTION_VENUE_NOT_LOCAL_SIM: 'Acción disponible únicamente en venue LOCAL_SIM.',
+  INVALID_GTD_EXPIRY: 'Ingresá una expiración GTD futura válida.',
+  INSUFFICIENT_EXCESS_LIQUIDITY: 'Excess Liquidity insuficiente bajo Reg-T.',
+  NO_QUOTE: 'Sin cotización OPRA disponible.',
+  STALE_QUOTE: 'Cotización OPRA vencida.',
+  LOCKED_QUOTE: 'Libro OPRA bloqueado (bid === ask); sin matching automático.',
+  CROSSED_QUOTE: 'Libro OPRA cruzado (bid > ask); sin matching automático.',
 };
 export function execErrorMessage(error: unknown): string {
   const code = typeof error === 'string' ? error : error instanceof AlpacaExecRequestError ? error.code : null;
@@ -159,16 +191,37 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+export function getAlpacaExecState(): ExecState {
+  return state;
+}
+
 export function useAlpacaExec<T>(select: (view: ExecState) => T): T {
   return useSyncExternalStore(subscribe, () => select(state), () => select(INITIAL));
 }
 
-function adoptEnv(env: EnvMode): void {
-  if (state.env === env) return;
+function adoptSessionContext(env: EnvMode, nextVenue?: BrokerVenue): void {
+  const venueChanged = nextVenue !== undefined && nextVenue !== state.venue;
+  if (state.env === env && !venueChanged) return;
   operation++;
   rulesRevision++;
   seenRuleEvents.clear();
-  update({ ocoStrategyId: null, rules: null, ruleTriggers: [], env, account: null, positions: null, orders: null, walkers: {}, preview: null, health: null, busy: null });
+  update({
+    ocoStrategyId: null,
+    rules: null,
+    ruleTriggers: [],
+    env,
+    ...(nextVenue !== undefined ? { venue: nextVenue } : {}),
+    account: null,
+    positions: null,
+    greeks: null,
+    riskAlerts: null,
+    orders: null,
+    cobByOrderId: {},
+    walkers: {},
+    preview: null,
+    health: null,
+    busy: null,
+  });
 }
 
 export async function refreshAlpacaExec(): Promise<void> {
@@ -178,21 +231,58 @@ export async function refreshAlpacaExec(): Promise<void> {
   const id = ++refreshId;
   const revision = eventRevision;
   if (state.rest === 'idle' || state.rest === 'offline') update({ rest: 'loading' });
-  const [account, positions, orders] = await Promise.allSettled([
-    alpacaExecClient.account(controller.signal), alpacaExecClient.positions(controller.signal),
+  const includeGreeks = state.venue === 'LOCAL_SIM';
+  const [account, positions, orders, riskAlerts, greeks] = await Promise.allSettled([
+    alpacaExecClient.account(controller.signal),
+    alpacaExecClient.positions(controller.signal),
     alpacaExecClient.activeOrders(controller.signal),
+    alpacaExecClient.riskAlerts(controller.signal),
+    includeGreeks ? alpacaExecClient.greeks(controller.signal) : Promise.resolve(null),
   ]);
   if (controller.signal.aborted || id !== refreshId) return;
   const env = state.ws === 'connected' && state.health !== null ? state.health.env
     : account.status === 'fulfilled' ? account.value.env : state.env;
-  if (env !== null) adoptEnv(env);
+  const nextVenue = account.status === 'fulfilled' && account.value.venue !== undefined
+    ? account.value.venue
+    : state.ws === 'connected' && state.health?.venue !== undefined
+      ? state.health.venue
+      : state.venue;
+  if (env !== null) adoptSessionContext(env, nextVenue);
+  const cobMap: Record<string, CobTelemetryDto> = revision !== eventRevision ? { ...state.cobByOrderId } : {};
+  if (revision === eventRevision && orders.status === 'fulfilled' && orders.value.env === env) {
+    for (const o of orders.value.orders) {
+      if (o.cobTelemetry != null) cobMap[o.orderId] = o.cobTelemetry;
+    }
+  }
   update({
     rest: account.status === 'fulfilled' ? 'online' : 'offline',
-    ...(account.status === 'fulfilled' && account.value.env === env ? { account: account.value } : { account: null }),
+    ...(account.status === 'fulfilled' && account.value.env === env
+      ? {
+          account: account.value,
+          ...(account.value.simConfig !== undefined ? { simConfig: account.value.simConfig } : {}),
+          ...(account.value.venueCapabilities !== undefined ? { venueCapabilities: account.value.venueCapabilities } : {}),
+        }
+      : { account: null }),
     ...(positions.status === 'fulfilled' && positions.value.env === env ? { positions: positions.value } : { positions: null }),
+    ...(riskAlerts.status === 'fulfilled' && riskAlerts.value.env === env
+      ? {
+          riskAlerts: riskAlerts.value.alerts,
+          oratsQuota: riskAlerts.value.oratsQuota ?? state.oratsQuota,
+        }
+      : {}),
+    ...(nextVenue !== 'LOCAL_SIM'
+      ? { greeks: null }
+      : greeks.status === 'fulfilled' && greeks.value !== null && greeks.value.env === env
+        ? { greeks: greeks.value }
+        : {}),
     ...(revision !== eventRevision ? {}
-      : orders.status === 'fulfilled' && orders.value.env === env ? { orders: orders.value.orders } : { orders: null }),
+      : orders.status === 'fulfilled' && orders.value.env === env
+        ? { orders: orders.value.orders, cobByOrderId: cobMap }
+        : { orders: null }),
   });
+  if (account.status === 'fulfilled' && !includeGreeks && nextVenue === 'LOCAL_SIM') {
+    queueRefresh(0);
+  }
 }
 
 function queueRefresh(delay = 120): void {
@@ -214,11 +304,17 @@ function receive(raw: unknown): void {
   try { event = JSON.parse(raw) as EventWithNotice; } catch { return; }
   if (event == null || (event.env !== 'PAPER' && event.env !== 'LIVE')) return;
   if (event.type === 'system_health') {
-    const changed = state.env !== event.env || state.health?.isSynchronized !== event.isSynchronized;
-    adoptEnv(event.env);
+    const changed = state.env !== event.env || state.health?.isSynchronized !== event.isSynchronized
+      || (event.venue !== undefined && event.venue !== state.venue);
+    adoptSessionContext(event.env, event.venue);
     if (event.isKillSwitchActive) operation++;
-    update({ health: event, ...(event.isKillSwitchActive
-      ? { preview: null, busy: null, walkers: {}, ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia activo.') } : {}) });
+    update({
+      health: event,
+      ...(event.venueCapabilities !== undefined ? { venueCapabilities: event.venueCapabilities } : {}),
+      ...(event.isKillSwitchActive
+        ? { preview: null, busy: null, walkers: {}, cobByOrderId: {}, ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia activo.') }
+        : {}),
+    });
     if (event.ruleNotice !== undefined) {
       if (event.ruleNotice.code === 'RULE_ACTION_FAILED') {
         const notice = event.ruleNotice;
@@ -244,6 +340,7 @@ function receive(raw: unknown): void {
     const tick = state.walkers[event.orderId];
     if (isTerminal) update({
       walkers: Object.fromEntries(Object.entries(state.walkers).filter(([id]) => id !== event.orderId)),
+      cobByOrderId: Object.fromEntries(Object.entries(state.cobByOrderId).filter(([id]) => id !== event.orderId)),
     });
     else if (tick !== undefined) update({ walkers: { ...state.walkers, [event.orderId]: { ...tick,
       filledQty: Math.max(tick.filledQty ?? 0, event.filledQty),
@@ -256,10 +353,24 @@ function receive(raw: unknown): void {
       });
     }
     queueRefresh();
+  } else if (event.type === 'order_cob_tick') {
+    const prevWalker = state.walkers[event.orderId];
+    update({
+      cobByOrderId: { ...state.cobByOrderId, [event.orderId]: event.cobTelemetry },
+      ...(prevWalker === undefined ? {} : { walkers: { ...state.walkers, [event.orderId]: { ...prevWalker, cobTelemetry: event.cobTelemetry } } }),
+    });
   } else if (event.type === 'walker_tick') {
     if (event.status === 'FILLED' || event.status === 'CANCELED' || event.status === 'FAILED') {
-      update({ walkers: Object.fromEntries(Object.entries(state.walkers).filter(([id]) => id !== event.orderId)) });
-    } else update({ walkers: { ...state.walkers, [event.orderId]: event } });
+      update({
+        walkers: Object.fromEntries(Object.entries(state.walkers).filter(([id]) => id !== event.orderId)),
+        cobByOrderId: Object.fromEntries(Object.entries(state.cobByOrderId).filter(([id]) => id !== event.orderId)),
+      });
+    } else {
+      update({
+        walkers: { ...state.walkers, [event.orderId]: event },
+        ...(event.cobTelemetry != null ? { cobByOrderId: { ...state.cobByOrderId, [event.orderId]: event.cobTelemetry } } : {}),
+      });
+    }
   } else if (event.type === 'rule_triggered') {
     const id = event.env + '/' + event.ruleId + '/' + String(event.occurredAtUtcMs);
     if (seenRuleEvents.has(id)) return;
@@ -387,8 +498,24 @@ async function perform<T>(label: string, action: () => Promise<T>, commit: (valu
 export function previewExecDraft(): Promise<void> {
   const { env, draftTicket } = state;
   if (env === null || state.busy !== null || killInFlight) return Promise.resolve();
-  const { expiration: _selectedExpiration, ...fields } = draftTicket;
-  const intent: OrderIntentRequestDto = { ...fields, env, action: 'OPEN' };
+  const {
+    expiration: _selectedExpiration,
+    ticketPreset: _preset,
+    ocaGroupId,
+    expireAtUtcMs,
+    timeInForce,
+    ...fields
+  } = draftTicket;
+  const intent: OrderIntentRequestDto = {
+    ...fields,
+    env,
+    action: 'OPEN',
+    ...(timeInForce !== undefined ? { timeInForce } : {}),
+    ...(expireAtUtcMs !== undefined && expireAtUtcMs !== null ? { expireAtUtcMs } : {}),
+    ...(ocaGroupId !== undefined && ocaGroupId !== null && ocaGroupId.trim() !== ''
+      ? { ocaGroupId: ocaGroupId.trim() }
+      : {}),
+  };
   update({ preview: null });
   return perform('preview', () => alpacaExecClient.preview(intent), preview => { update({ preview }); });
 }
@@ -425,12 +552,153 @@ export function submitAlpacaPreview(): Promise<void> {
 
 export function changeAlpacaMode(env: EnvMode, confirmPhrase?: string): Promise<void> {
   return perform('session', () => alpacaExecClient.setMode(env, confirmPhrase), result => {
-    adoptEnv(result.env);
+    adoptSessionContext(result.env);
     update({ health: { type: 'system_health', env: result.env, occurredAtUtcMs: Date.now(), isSynchronized: false,
       isLiveArmed: result.isLiveArmed, isKillSwitchActive: result.isKillSwitchActive }, preview: null, walkers: {},
       ruleTriggers: invalidatedRuleTriggers('La sesión de ejecución cambió.') });
     queueRefresh();
   });
+}
+
+export function changeExecutionVenue(venue: BrokerVenue, confirmPhrase?: string): Promise<void> {
+  return perform('venue', () => alpacaExecClient.setVenue(venue, confirmPhrase), result => {
+    adoptSessionContext(result.env, result.venue);
+    update({
+      venue: result.venue,
+      ...(result.venueCapabilities !== undefined ? { venueCapabilities: result.venueCapabilities } : {}),
+      health: {
+        type: 'system_health',
+        env: result.env,
+        venue: result.venue,
+        ...(result.venueCapabilities !== undefined ? { venueCapabilities: result.venueCapabilities } : {}),
+        occurredAtUtcMs: Date.now(),
+        isSynchronized: result.venue === 'LOCAL_SIM',
+        isLiveArmed: result.isLiveArmed,
+        isKillSwitchActive: result.isKillSwitchActive,
+      },
+      preview: null,
+      walkers: {},
+      cobByOrderId: {},
+      notice: `Venue activo: ${result.venue}.`,
+      ruleTriggers: invalidatedRuleTriggers('El venue de ejecución cambió.'),
+    });
+    queueRefresh(0);
+  });
+}
+
+export function resetSimAccount(initialCashUsd?: string | number): Promise<void> {
+  return perform('sim-reset', () => alpacaExecClient.resetSim(initialCashUsd), account => {
+    operation++;
+    update({
+      busy: null,
+      journalRevision: state.journalRevision + 1,
+      account,
+      ...(account.simConfig !== undefined ? { simConfig: account.simConfig } : {}),
+      ...(account.riskAlerts !== undefined ? { riskAlerts: account.riskAlerts } : { riskAlerts: [] }),
+      positions: null,
+      greeks: null,
+      orders: null,
+      cobByOrderId: {},
+      walkers: {},
+      preview: null,
+      notice: 'Cuenta LOCAL_SIM reiniciada.',
+    });
+    queueRefresh(0);
+  });
+}
+
+export function updateSimConfig(patch: Partial<ExecSimConfig>): Promise<void> {
+  return perform('sim-config', () => alpacaExecClient.updateSimConfig(patch), result => {
+    update({
+      simConfig: result.simConfig,
+      account: state.account === null ? null : { ...state.account, simConfig: result.simConfig },
+      notice: 'Configuración LOCAL_SIM actualizada.',
+    });
+  });
+}
+
+export function preloadRiskAlertClose(alert: ExecRiskAlert): Promise<void> {
+  if (typeof alert.strategyId === 'string' && alert.strategyId !== '') {
+    return previewComboClose(alert.strategyId, 100);
+  }
+  openAlpacaTicket({ underlying: alert.underlying });
+  return Promise.resolve();
+}
+
+export interface TickerExecSummary {
+  readonly ticker: string;
+  readonly venue: BrokerVenue;
+  readonly combos: readonly ComboPositionViewDto[];
+  readonly collateral: readonly CollateralPositionViewDto[];
+  readonly ungroupedOptions: readonly UngroupedOptionPositionDto[];
+  readonly orders: readonly ExecOrder[];
+  readonly rules: readonly ExecRule[];
+  readonly alerts: readonly ExecRiskAlert[];
+  readonly netDeltaShares: number | null;
+  readonly spyBetaWeightedDelta: number | null;
+}
+
+function normalizeExecTicker(raw: string): string {
+  const upper = raw.trim().toUpperCase();
+  return upper.startsWith('US:') ? upper.slice(3) : upper;
+}
+
+function occUnderlying(rawSymbol: string): string {
+  const upper = rawSymbol.trim().toUpperCase();
+  const compact = upper.startsWith('O:') ? upper.slice(2) : upper;
+  return normalizeExecTicker(parseOccSymbol(compact)?.underlying ?? '');
+}
+
+export function selectExecByTicker(view: ExecState, rawTicker: string): TickerExecSummary {
+  const ticker = normalizeExecTicker(rawTicker);
+  const matchingCombos = view.positions?.combos.filter(c => normalizeExecTicker(c.underlying) === ticker) ?? [];
+  const strategyIds = new Set(matchingCombos.map(c => c.strategyId));
+  const collateral = view.positions?.collateral.filter(c => normalizeExecTicker(c.symbol) === ticker) ?? [];
+  const ungroupedOptions = view.positions?.ungroupedOptions.filter(
+    u => occUnderlying(u.symbol) === ticker,
+  ) ?? [];
+  const orders = (view.orders ?? []).filter(o => {
+    if (o.symbol !== undefined && normalizeExecTicker(o.symbol) === ticker) return true;
+    return o.legs?.some(l => occUnderlying(l.symbol) === ticker) ?? false;
+  });
+  const rules = (view.rules ?? []).filter(r => strategyIds.has(r.strategy_id));
+  const alerts = (view.riskAlerts ?? []).filter(a => normalizeExecTicker(a.underlying) === ticker);
+
+  let netDeltaShares: number | null = null;
+  let spyBetaWeightedDelta: number | null = null;
+  const matchingGreeks = view.greeks?.positions.filter(p => normalizeExecTicker(p.underlying) === ticker) ?? [];
+  if (matchingGreeks.length > 0 && matchingGreeks.every(p => p.status === 'OK')) {
+    let deltaSum = 0;
+    let betaSum = 0;
+    let betaValid = true;
+    for (const p of matchingGreeks) {
+      if (p.deltaShares === null || !Number.isFinite(p.deltaShares)) {
+        deltaSum = Number.NaN;
+        break;
+      }
+      deltaSum += p.deltaShares;
+      if (p.spyBetaWeightedDelta === null || !Number.isFinite(p.spyBetaWeightedDelta)) {
+        betaValid = false;
+      } else {
+        betaSum += p.spyBetaWeightedDelta;
+      }
+    }
+    netDeltaShares = Number.isFinite(deltaSum) ? deltaSum : null;
+    spyBetaWeightedDelta = betaValid && Number.isFinite(betaSum) ? betaSum : null;
+  }
+
+  return {
+    ticker,
+    venue: view.venue,
+    combos: matchingCombos,
+    collateral,
+    ungroupedOptions,
+    orders,
+    rules,
+    alerts,
+    netDeltaShares,
+    spyBetaWeightedDelta,
+  };
 }
 
 export async function verifyAlpacaEnvironment(expected: EnvMode): Promise<void> {

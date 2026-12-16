@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
-import type { LegIntentInput, StrategyType } from '../../../../src/core/execution/types';
+import type { LegIntentInput, OrderTimeInForce, StrategyType } from '../../../../src/core/execution/index';
 import { parseOccSymbol } from '../../../../src/core/execution/occ';
-import { parsePositiveDecimalToMicros } from '../../../../src/core/execution/decimalMicros';
+import { parseDecimalToMicros, parsePositiveDecimalToMicros } from '../../../../src/core/execution/decimalMicros';
 import { alpacaExecClient } from '../../api/alpacaExecClient';
 import type { ExecChainRow, ExecComboQuote, ExecUnderlying } from '../../api/alpacaExecClient';
 import {
   clearExecPreview, execErrorMessage, previewExecDraft, setExecDraft, submitAlpacaPreview, useAlpacaExec,
 } from '../../data/alpacaExecStore';
-import { canonicalOptionSymbol, formatExecValue, previewSeconds, templateSlots } from './alpacaExecViewModel';
+import {
+  canonicalOptionSymbol, formatExecValue, formatLocalDateTimeInput, legQuoteQualityBadge, previewSeconds, projectFeeBreakdown,
+  projectLotEfficiency, supportsMultiVenueSingleLeg, templateSlots,
+} from './alpacaExecViewModel';
 
 export const control = 'min-w-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1.5 text-[12px] text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 disabled:opacity-45';
 export const action = control + ' font-semibold hover:border-sky-400 disabled:hover:border-[var(--border-subtle)]';
@@ -18,16 +21,17 @@ const templates: Readonly<Record<StrategyType, string>> = {
   BULL_CALL_DEBIT: 'Bull Call · débito', BEAR_PUT_DEBIT: 'Bear Put · débito',
   IRON_CONDOR: 'Iron Condor', CUSTOM_DEFINED: 'Personalizado',
 };
+const TIF_OPTIONS: readonly OrderTimeInForce[] = ['DAY', 'GTC', 'IOC', 'GTD'];
 
 type LoadedQuote = { readonly key: string; readonly value: ExecComboQuote; readonly expires: number };
 
-export function useAlpacaComboQuote(legs: readonly LegIntentInput[], enabled: boolean): ExecComboQuote | null {
+export function useAlpacaComboQuote(legs: readonly LegIntentInput[], enabled: boolean, minLegs = 2): ExecComboQuote | null {
   const key = JSON.stringify(legs);
   const [result, setResult] = useState<LoadedQuote | null>(null);
   useEffect(() => {
     if (!enabled) return;
     const payload = JSON.parse(key) as readonly LegIntentInput[];
-    if (payload.length < 2 || payload.length > 4 || payload.some(leg => parseOccSymbol(leg.symbol) === null
+    if (payload.length < minLegs || payload.length > 4 || payload.some(leg => parseOccSymbol(leg.symbol) === null
         || !Number.isSafeInteger(leg.ratioQty) || leg.ratioQty < 1)
         || new Set(payload.map(leg => leg.symbol)).size !== payload.length) return;
     const ctrl = new AbortController();
@@ -52,7 +56,7 @@ export function useAlpacaComboQuote(legs: readonly LegIntentInput[], enabled: bo
     };
     void poll();
     return () => { ctrl.abort(); clearTimeout(timer); clearTimeout(expiryTimer); };
-  }, [enabled, key]);
+  }, [enabled, key, minLegs]);
   return enabled && result?.key === key && result.expires > Date.now() ? result.value : null;
 }
 
@@ -74,30 +78,74 @@ export function ExecPreviewPanel() {
   const remaining = previewSeconds(preview.expiresAtUtcMs, now);
   const ready = preview.isValid && remaining !== null && remaining > 0 && env === preview.env && busy === null
     && !health?.isKillSwitchActive && (env !== 'LIVE' || ws === 'connected' && health?.isLiveArmed === true);
+  const fees = preview.feeBreakdown != null ? projectFeeBreakdown(preview.feeBreakdown, preview.roundTripFeeBreakdown) : null;
+  const lotEff = projectLotEfficiency(preview.lotEfficiency);
+  const whatIf = preview.whatIfMargin ?? null;
   return (
-    <section className="grid gap-2 border-t border-[var(--border-subtle)] pt-3" aria-label="Vista previa Alpaca">
+    <section className="grid gap-2 border-t border-[var(--border-subtle)] pt-3" aria-label="Vista previa de ejecución">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">Dry-Run Preview · {preview.env}</h3>
+        <h3 className="font-semibold">Dry-Run Preview · {preview.venue ?? preview.env}</h3>
         <span className="font-mono-num tabular-nums text-[12px]">
           {remaining === null ? '—' : remaining === 0 ? 'Vencida' : String(remaining) + ' s'}
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] sm:grid-cols-3">
-        <div><dt>Max Profit</dt><dd>{preview.unlimitedProfit ? 'Sin límite' : formatExecValue(preview.maxProfit)}</dd></div>
-        <div><dt>Max Loss</dt><dd>{formatExecValue(preview.maxLoss)}</dd></div>
-        <div><dt>Breakevens</dt><dd>{preview.breakevens.length ? preview.breakevens.map(x => formatExecValue(x)).join(' / ') : '—'}</dd></div>
-        <div><dt>BP After</dt><dd>{formatExecValue(preview.buyingPowerAfter)}</dd></div>
-        <div><dt>% Equity</dt><dd>{formatExecValue(preview.riskPctOfEquity, '%')}</dd></div>
-        <div><dt>Límite Alpaca</dt><dd>{formatExecValue(preview.signedAlpacaLimit)}</dd></div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono-num text-[12px] tabular-nums sm:grid-cols-3">
+        <div><dt className="text-[var(--text-secondary)]">Max Profit</dt><dd>{preview.unlimitedProfit ? 'Sin límite' : formatExecValue(preview.maxProfit)}</dd></div>
+        <div><dt className="text-[var(--text-secondary)]">Max Loss</dt><dd>{formatExecValue(preview.maxLoss)}</dd></div>
+        <div><dt className="text-[var(--text-secondary)]">Breakevens</dt><dd>{preview.breakevens.length ? preview.breakevens.map(x => formatExecValue(x)).join(' / ') : '—'}</dd></div>
+        <div><dt className="text-[var(--text-secondary)]">{whatIf !== null ? 'Avail Funds After' : 'BP After'}</dt><dd>{formatExecValue(whatIf?.availableFundsAfterUsd ?? preview.buyingPowerAfter)}</dd></div>
+        <div><dt className="text-[var(--text-secondary)]">{whatIf !== null ? 'Excess Liq After' : '% Equity'}</dt><dd>{whatIf !== null ? formatExecValue(whatIf.excessLiquidityAfterUsd) : formatExecValue(preview.riskPctOfEquity, '%')}</dd></div>
+        <div><dt className="text-[var(--text-secondary)]">Límite / IMD After</dt><dd>{formatExecValue(preview.signedAlpacaLimit)}{whatIf !== null ? ' · IMD ' + formatExecValue(whatIf.intradayMarginDeficitAfterUsd) : ''}</dd></div>
       </dl>
-      {preview.resolvedLegs.length > 0 && <p className="break-words text-[11px] text-[var(--text-secondary)]">
-        {preview.resolvedLegs.map(leg => leg.symbol + ' ' + leg.positionIntent).join(' · ')}
-      </p>}
+
+      {fees !== null && <div className="grid gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2 text-[11px]"
+        aria-label="Desglose IBKR Pro Tiered">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold">Costos IBKR Pro Tiered (Base $1/pata)</span>
+          <span className="font-mono-num font-semibold tabular-nums">
+            Total ida ${fees.oneWayTotalUsd} · Est. ida y vuelta ${fees.roundTripTotalUsd}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono-num text-[var(--text-secondary)] tabular-nums">
+          <span>Base ${fees.baseUsd}</span>
+          <span>Exch ${fees.exchangeUsd}</span>
+          <span>OCC ${fees.occUsd}</span>
+          <span>ORF ${fees.orfUsd}</span>
+          <span>CAT ${fees.catUsd}</span>
+          <span>TAF ${fees.tafUsd}</span>
+          <span>SEC31 ${fees.sec31Usd}</span>
+          <span>Reg. total ${fees.regulatoryUsd}</span>
+        </div>
+        {lotEff !== null && <div className={'mt-1 flex flex-wrap items-center justify-between gap-2 rounded border px-2 py-1 font-mono-num tabular-nums '
+          + (lotEff.warnAbove12Pct
+            ? 'border-amber-500/60 bg-amber-950/30 text-amber-300'
+            : 'border-[var(--border-subtle)] text-[var(--text-secondary)]')}>
+          <span className="font-semibold">
+            Eficiencia de Lote (1 vs. 2 lotes){lotEff.warnAbove12Pct ? ' · Comisiones > 12 % del crédito' : ''}
+          </span>
+          <span>
+            1 lote RT: ${lotEff.lots1FeeUsd} ({lotEff.lots1PctText}) · 2 lotes RT: ${lotEff.lots2PerLotFeeUsd}/lote ({lotEff.lots2PctText})
+          </span>
+        </div>}
+      </div>}
+
+      {preview.resolvedLegs.length > 0 && <div className="flex flex-wrap gap-2 text-[11px] text-[var(--text-secondary)]">
+        {preview.resolvedLegs.map(leg => {
+          const badge = legQuoteQualityBadge(leg);
+          return <span key={leg.symbol} className="inline-flex flex-wrap items-center gap-1 font-mono-num">
+            <span>{leg.symbol} {leg.positionIntent}</span>
+            {badge !== null && <span className={'rounded border px-1 py-0.5 text-[10px] font-semibold '
+              + (badge.tone === 'warn' ? 'border-amber-500/60 text-amber-300' : 'border-red-500/60 text-red-400')}>
+              {badge.label}
+            </span>}
+          </span>;
+        })}
+      </div>}
       {preview.errors.map(error => <p role="alert" className="text-[12px] text-red-400" key={error}>{execErrorMessage(error)}</p>)}
       {preview.warnings.map(warning => <p className="text-[12px] text-amber-400" key={warning}>{execErrorMessage(warning)}</p>)}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={preview.env === 'LIVE' ? critical : action} disabled={!ready}
-          onClick={() => { void submitAlpacaPreview(); }}>Confirmar {preview.env} · {preview.qty}</button>
+        <button type="button" className={preview.env === 'LIVE' || preview.venue === 'IBKR_LIVE' ? critical : action} disabled={!ready}
+          onClick={() => { void submitAlpacaPreview(); }}>Confirmar {preview.venue ?? preview.env} · {preview.qty}</button>
         <button type="button" className={action} disabled={busy === 'submit'} onClick={clearExecPreview}>Descartar vista previa</button>
       </div>
     </section>
@@ -144,24 +192,31 @@ import { definedTimeSpread } from '../../../../src/core/execution/riskGate';
 export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showPreview?: boolean }) {
   const draft = useAlpacaExec(s => s.draftTicket);
   const env = useAlpacaExec(s => s.env);
+  const venue = useAlpacaExec(s => s.venue);
   const health = useAlpacaExec(s => s.health);
   const busy = useAlpacaExec(s => s.busy);
   const positions = useAlpacaExec(s => s.positions?.env === s.env && s.rest === 'online' ? s.positions : null);
   const { options } = useLiveOptionsSlice(draft.underlying ? 'US:' + draft.underlying : null);
   const greeks = portfolioGreeks(draft.underlying, options, portfolioLots(positions, draft.underlying),
     draft.legs.map(leg => ({ symbol: leg.symbol, quantity: draft.qty * leg.ratioQty * (leg.side === 'buy' ? 1 : -1) })));
+  const allowSingleLeg = supportsMultiVenueSingleLeg(venue);
+  const minLegs = allowSingleLeg ? 1 : 2;
   const { expiration } = draft;
   const { expirations, rows, error } = useOptionRows(draft.underlying, expiration);
-  const quote = useAlpacaComboQuote(draft.legs, env !== null);
+  const quote = useAlpacaComboQuote(draft.legs, env !== null, minLegs);
   const price = quote?.pricing;
-  const timed = draft.strategyType === 'CUSTOM_DEFINED' ? definedTimeSpread(draft.legs) : null;
-  const valid = draft.legs.length >= 2 && draft.legs.length <= 4
+  const timed = draft.strategyType === 'CUSTOM_DEFINED' && draft.legs.length >= 2 ? definedTimeSpread(draft.legs) : null;
+  const limitMicros = parseDecimalToMicros(draft.limitPriceAbs);
+  const limitValid = allowZeroAndSingleValid(allowSingleLeg, limitMicros);
+  const gtdValid = draft.timeInForce !== 'GTD'
+    || (typeof draft.expireAtUtcMs === 'number' && Number.isSafeInteger(draft.expireAtUtcMs) && draft.expireAtUtcMs > Date.now());
+  const valid = draft.legs.length >= minLegs && draft.legs.length <= 4
     && draft.legs.every(leg => {
       const parsed = parseOccSymbol(leg.symbol);
       return parsed?.underlying === draft.underlying && (parsed.expiration === expiration || timed !== null)
         && Number.isSafeInteger(leg.ratioQty) && leg.ratioQty > 0;
     }) && new Set(draft.legs.map(leg => leg.symbol)).size === draft.legs.length
-    && Number.isSafeInteger(draft.qty) && draft.qty > 0 && parsePositiveDecimalToMicros(draft.limitPriceAbs) !== null;
+    && Number.isSafeInteger(draft.qty) && draft.qty > 0 && limitValid && gtdValid;
   const context = draft.contextSnapshot;
   const slots = templateSlots(draft.strategyType);
   const spread = price?.ok === true ? price.spreadPctOfMid : null;
@@ -175,6 +230,10 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
         ? null : { ...draft.walkerConfig, hardPriceCapAbs: limitPriceAbs },
     });
   };
+  const selectedTemplate = draft.ticketPreset === 'LONG_SINGLE' ? 'LONG_SINGLE_CUSTOM' : draft.strategyType;
+  const midMicros = price?.ok === true && price.comboMidAbs !== null ? parseDecimalToMicros(price.comboMidAbs) : null;
+  const canUseMid = price?.ok === true && price.comboMidAbs !== null && price.priceType !== null
+    && (allowSingleLeg ? (midMicros !== null && midMicros >= 0n) : (midMicros !== null && midMicros > 0n));
 
   return (
     <div className="grid gap-3">
@@ -183,16 +242,29 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
           <label className="grid gap-1 text-[11px]">Subyacente
             <input className={control} value={draft.underlying} maxLength={6} autoComplete="off" onChange={event => {
               const underlying = event.target.value.toUpperCase().replace(/[^A-Z]/g, '');
-              setExecDraft({ underlying, expiration: '', legs: [], strategyType: 'CUSTOM_DEFINED', contextSnapshot: null,
-                limitPriceAbs: '', walkerConfig: null });
+              setExecDraft({ underlying, expiration: '', legs: [], strategyType: 'CUSTOM_DEFINED', ticketPreset: null,
+                contextSnapshot: null, limitPriceAbs: '', walkerConfig: null });
             }} />
           </label>
           <label className="grid gap-1 text-[11px]">Plantilla
-            <select className={control} value={draft.strategyType} onChange={event => {
-              const strategyType = event.target.value as StrategyType;
-              setExecDraft({ strategyType, legs: templateSlots(strategyType).map(([, side]) => blankLeg(side)),
+            <select className={control} value={selectedTemplate} onChange={event => {
+              const chosen = event.target.value;
+              if (chosen === 'LONG_SINGLE_CUSTOM') {
+                setExecDraft({
+                  strategyType: 'CUSTOM_DEFINED',
+                  ticketPreset: 'LONG_SINGLE',
+                  legs: [blankLeg('buy')],
+                  priceType: 'DEBIT',
+                  limitPriceAbs: '',
+                  walkerConfig: null,
+                });
+                return;
+              }
+              const strategyType = chosen as StrategyType;
+              setExecDraft({ strategyType, ticketPreset: null, legs: templateSlots(strategyType).map(([, side]) => blankLeg(side)),
                 priceType: strategyType.endsWith('_DEBIT') ? 'DEBIT' : 'CREDIT', limitPriceAbs: '', walkerConfig: null });
             }}>
+              {allowSingleLeg && <option value="LONG_SINGLE_CUSTOM">Long 1-Leg (Call/Put)</option>}
               {Object.entries(templates).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
             </select>
           </label>
@@ -212,6 +284,32 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
             }} />
           </label>
         </div>
+        {allowSingleLeg && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <label className="grid gap-1 text-[11px]">TIF
+            <select className={control} aria-label="Time In Force" value={draft.timeInForce ?? 'DAY'}
+              onChange={event => {
+                const nextTif = event.target.value as OrderTimeInForce;
+                setExecDraft({
+                  timeInForce: nextTif,
+                  ...(nextTif === 'GTD' ? {} : { expireAtUtcMs: null }),
+                });
+              }}>
+              {TIF_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+            </select>
+          </label>
+          {draft.timeInForce === 'GTD' && <label className="grid gap-1 text-[11px]">Expira GTD
+            <input type="datetime-local" aria-label="Expira GTD" className={control + ' font-mono-num'}
+              value={formatLocalDateTimeInput(draft.expireAtUtcMs)}
+              onChange={event => {
+                const parsed = Date.parse(event.target.value);
+                setExecDraft({ expireAtUtcMs: Number.isFinite(parsed) ? parsed : null });
+              }} />
+          </label>}
+          <label className="grid gap-1 text-[11px]">OCA Group (opcional)
+            <input className={control} maxLength={64} placeholder="ej. oca-spy-1" value={draft.ocaGroupId ?? ''}
+              onChange={event => { setExecDraft({ ocaGroupId: event.target.value }); }} />
+          </label>
+        </div>}
         {context !== null && <p className="font-mono-num text-[11px] text-[var(--text-secondary)]">
           Spot {formatExecValue(context.spot)} · Put Wall {formatExecValue(context.putWall)} · Call Wall {formatExecValue(context.callWall)}
           {' · Zero-γ '}{formatExecValue(context.zeroGamma)} · SMA 200 {formatExecValue(context.sma200_1h)}
@@ -230,35 +328,46 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
             const symbol = canonicalOptionSymbol(row.ticker);
             return symbol === null ? [] : [{ ...row, symbol }];
           });
+          const legQuote = quote?.quotes[index];
+          const qBadge = legQuoteQualityBadge(legQuote);
           const change = (patch: Partial<LegIntentInput>): void => { setExecDraft({ legs: draft.legs.map((entry, i) =>
             i === index ? { ...entry, ...patch } : entry) }); };
           return (
-            <div key={index} className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)_3.5rem_auto] items-center gap-2">
-              <select className={control} aria-label={'Lado de pata ' + String(index + 1)} value={leg.side}
-                disabled={slot !== undefined} onChange={event => { change({ side: event.target.value === 'sell' ? 'sell' : 'buy' }); }}>
-                <option value="buy">Compra</option><option value="sell">Venta</option>
-              </select>
-              <select className={control} aria-label={'Contrato de pata ' + String(index + 1)} value={leg.symbol}
-                onChange={event => { change({ symbol: event.target.value }); }}>
-                <option value="">{slot?.[0] === 'C' ? 'Strike Call' : slot?.[0] === 'P' ? 'Strike Put' : 'Contrato OCC'}</option>
-                {leg.symbol !== '' && !available.some(item => item.symbol === leg.symbol)
-                  && <option value={leg.symbol}>{leg.symbol}</option>}
-                {available.map(item => <option value={item.symbol} key={item.symbol}>
-                  {item.contractType === 'call' ? 'C' : 'P'} {formatExecValue(item.strike)} · {item.symbol}
-                </option>)}
-              </select>
-              <input type="number" min="1" className={control} aria-label={'Ratio de pata ' + String(index + 1)}
-                value={leg.ratioQty === 0 ? '' : leg.ratioQty}
-                onChange={event => { change({ ratioQty: Number(event.target.value) }); }} />
-              {slot === undefined && <button type="button" className={action} aria-label={'Quitar pata ' + String(index + 1)}
-                onClick={() => { setExecDraft({ legs: draft.legs.filter((_, i) => i !== index) }); }}>×</button>}
+            <div key={index} className="grid gap-1">
+              <div className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)_3.5rem_auto] items-center gap-2">
+                <select className={control} aria-label={'Lado de pata ' + String(index + 1)} value={leg.side}
+                  disabled={slot !== undefined} onChange={event => { change({ side: event.target.value === 'sell' ? 'sell' : 'buy' }); }}>
+                  <option value="buy">Compra</option><option value="sell">Venta</option>
+                </select>
+                <select className={control} aria-label={'Contrato de pata ' + String(index + 1)} value={leg.symbol}
+                  onChange={event => { change({ symbol: event.target.value }); }}>
+                  <option value="">{slot?.[0] === 'C' ? 'Strike Call' : slot?.[0] === 'P' ? 'Strike Put' : 'Contrato OCC'}</option>
+                  {leg.symbol !== '' && !available.some(item => item.symbol === leg.symbol)
+                    && <option value={leg.symbol}>{leg.symbol}</option>}
+                  {available.map(item => <option value={item.symbol} key={item.symbol}>
+                    {item.contractType === 'call' ? 'C' : 'P'} {formatExecValue(item.strike)} · {item.symbol}
+                  </option>)}
+                </select>
+                <input type="number" min="1" className={control} aria-label={'Ratio de pata ' + String(index + 1)}
+                  value={leg.ratioQty === 0 ? '' : leg.ratioQty}
+                  onChange={event => { change({ ratioQty: Number(event.target.value) }); }} />
+                {slot === undefined && <button type="button" className={action} aria-label={'Quitar pata ' + String(index + 1)}
+                  onClick={() => { setExecDraft({ legs: draft.legs.filter((_, i) => i !== index) }); }}>×</button>}
+              </div>
+              {(legQuote != null || qBadge !== null) && <div className="flex flex-wrap items-center gap-2 pl-1 font-mono-num text-[11px] text-[var(--text-secondary)] tabular-nums">
+                {legQuote != null && <span>Bid {formatExecValue(legQuote.bid)} ({legQuote.bidSize ?? '—'}) · Ask {formatExecValue(legQuote.ask)} ({legQuote.askSize ?? '—'})</span>}
+                {qBadge !== null && <span className={'rounded border px-1.5 py-0.5 text-[10px] font-semibold '
+                  + (qBadge.tone === 'warn' ? 'border-amber-500/60 bg-amber-950/30 text-amber-300' : 'border-red-500/60 bg-red-950/30 text-red-400')}>
+                  {qBadge.label}
+                </span>}
+              </div>}
             </div>
           );
         })}
         {draft.strategyType === 'CUSTOM_DEFINED' && draft.legs.length < 4 && <button type="button"
-          className={action + ' justify-self-start'} onClick={() => { setExecDraft({ legs: [...draft.legs, blankLeg()] }); }}>Añadir pata</button>}
+          className={action + ' justify-self-start'} onClick={() => { setExecDraft({ ticketPreset: null, legs: [...draft.legs, blankLeg()] }); }}>Añadir pata</button>}
         {error && <p role="status" className="text-[12px] text-amber-400">Cadena OPRA no disponible.</p>}
-        <div className="grid grid-cols-3 gap-2 border-y border-[var(--border-subtle)] py-2 font-mono-num text-[12px]">
+        <div className="grid grid-cols-3 gap-2 border-y border-[var(--border-subtle)] py-2 font-mono-num text-[12px] tabular-nums">
           <span>Bid {formatExecValue(price?.ok === true ? price.comboBidAbs : null)}</span>
           <span>Mid {formatExecValue(price?.ok === true ? price.comboMidAbs : null)}</span>
           <span>Ask {formatExecValue(price?.ok === true ? price.comboAskAbs : null)}</span>
@@ -277,11 +386,10 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
             <input className={control + ' w-24 font-mono-num'} value={draft.limitPriceAbs} inputMode="decimal"
               autoComplete="off" onChange={event => { updateLimit(event.target.value); }} />
           </label>
-          <button type="button" className={action} disabled={price?.ok !== true || price.comboMidAbs === null
-              || price.priceType === null || parsePositiveDecimalToMicros(price.comboMidAbs) === null}
+          <button type="button" className={action} disabled={!canUseMid}
             onClick={() => { if (price?.ok && price.comboMidAbs !== null && price.priceType !== null)
               updateLimit(price.comboMidAbs, price.priceType); }}>Usar Mid</button>
-          <label className="flex items-center gap-1 py-1.5 text-[11px]" title="Configuración para el próximo módulo de ejecución">
+          <label className="flex items-center gap-1 py-1.5 text-[11px]" title="Concesión automática progresiva con LimitWalker">
             <input type="checkbox" checked={draft.walkerConfig?.enabled === true}
               onChange={event => { setExecDraft({ walkerConfig: event.target.checked ? {
                 enabled: true, startAt: 'CUSTOM', stepSize: '0.01', intervalSeconds: 20, maxConcessionFromStart: '0.04',
@@ -296,4 +404,9 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
       {showPreview && <ExecPreviewPanel />}
     </div>
   );
+}
+
+function allowZeroAndSingleValid(allowZero: boolean, micros: bigint | null): boolean {
+  if (micros === null) return false;
+  return allowZero ? micros >= 0n : micros > 0n;
 }

@@ -356,8 +356,11 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       if (path === 'orders/active') { send(res, 200, await service.listActiveOrders()); return; }
       if (path === 'rules') { send(res, 200, service.listRules()); return; }
       if (path === 'journal') {
+        const rawVenue = url.searchParams.get('venue');
+        const venueFilter = rawVenue === null ? undefined
+          : choice<BrokerVenue | 'ALL'>(rawVenue, ['ALL', 'LOCAL_SIM', 'ALPACA_PAPER', 'IBKR_PAPER', 'IBKR_LIVE']);
         send(res, 200, service.getJournal(queryInt(url.searchParams.get('limit'), 50, 1, 500),
-          queryInt(url.searchParams.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER))); return;
+          queryInt(url.searchParams.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER), venueFilter)); return;
       }
       if (path === 'quotes/combo') {
         send(res, 200, await service.getComboQuotes(legs(parseJson(text(url.searchParams.get('legs'), 4096)), service.allowsSingleLegAndZeroDebit ? 1 : 2))); return;

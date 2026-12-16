@@ -5,9 +5,9 @@ import {
   groupOptionPositions, parseDecimalToMicros, parseOccSymbol, roundToTickMicros, serializeAlpacaMlegOrder,
 } from '../../core/execution/index.js';
 import type {
-  AlpacaMlegOrder, BrokerPositionInput, BrokerVenue, ComboPositionViewDto, DryRunPreviewResponseDto,
-  EnvMode, ExecWsEventDto, FeeBreakdownMicros, LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, Micros,
-  NormalizedOrderIntent, NormalizedOrderLeg, OrderIntentRequestDto, StrategyType,
+  AlpacaMlegOrder, BrokerPositionInput, BrokerVenue, CobTelemetryDto, ComboPositionViewDto, DryRunPreviewResponseDto,
+  EnvMode, ExecWsEventDto, FeeBreakdownMicros, LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, LotEfficiencyDto, Micros,
+  NormalizedOrderIntent, NormalizedOrderLeg, OrderIntentRequestDto, StrategyType, VenueCapabilitiesDto,
 } from '../../core/execution/index.js';
 import {
   validateTrailingTpConfig,
@@ -85,6 +85,8 @@ type PreviewV2 = Preview & {
   readonly netDebitMicros?: string;
   readonly whatIfMargin?: Readonly<Record<string, unknown>>;
   readonly feeBreakdown?: ReturnType<typeof serializeFeeBreakdown>;
+  readonly roundTripFeeBreakdown?: ReturnType<typeof serializeFeeBreakdown>;
+  readonly lotEfficiency?: LotEfficiencyDto;
 };
 type SubmitResult = {
   readonly orderId: string; readonly alpacaOrderId: string; readonly clientOrderId: string;
@@ -384,9 +386,36 @@ export class ExecutionService {
     return this.activeVenue === 'LOCAL_SIM' && this.opts.localSim !== undefined && this.opts.simStore !== undefined && this.opts.livePricing !== undefined;
   }
 
+  private getVenueCapabilities(): VenueCapabilitiesDto {
+    const hasAlpaca = (mode: EnvMode): boolean => {
+      try {
+        requireAlpacaProfile(this.opts.config, mode);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const ibkrAllowed = this.opts.allowIbkrVenues === true;
+    return {
+      localSim: this.opts.localSim !== undefined && this.opts.simStore !== undefined,
+      alpacaPaper: hasAlpaca('PAPER'),
+      alpacaLive: this.opts.config.allowLiveEnv && hasAlpaca('LIVE'),
+      ibkrPaper: ibkrAllowed,
+      ibkrLive: this.opts.config.allowLiveEnv && ibkrAllowed,
+    };
+  }
+
   public health(): Health {
-    return { type: 'system_health', env: this.env, occurredAtUtcMs: this.now(), isSynchronized: this.synchronized,
-      isLiveArmed: this.armed, isKillSwitchActive: this.kill };
+    return {
+      type: 'system_health',
+      env: this.env,
+      occurredAtUtcMs: this.now(),
+      isSynchronized: this.synchronized,
+      isLiveArmed: this.armed,
+      isKillSwitchActive: this.kill,
+      venue: this.activeVenue,
+      venueCapabilities: this.getVenueCapabilities(),
+    };
   }
 
   public subscribe(listener: (event: ExecutionEvent) => void): () => void {
@@ -449,7 +478,18 @@ export class ExecutionService {
       if (this.stopSimEvents !== undefined) return;
       this.synchronized = true;
       this.stopSimEvents = this.opts.localSim?.subscribeEvents(ev => {
-        if (this.activeVenue !== 'LOCAL_SIM' || ev.order === undefined) return;
+        if (this.activeVenue !== 'LOCAL_SIM') return;
+        if (ev.type === 'order_cob_tick' && ev.orderId !== undefined && ev.cobTelemetry !== undefined) {
+          this.publish({
+            type: 'order_cob_tick',
+            env: this.env,
+            occurredAtUtcMs: ev.occurredAtUtcMs,
+            orderId: ev.orderId,
+            cobTelemetry: ev.cobTelemetry,
+          });
+          return;
+        }
+        if (ev.order === undefined) return;
         const walker = this.walkers.get(ev.order.orderId);
         if (walker !== undefined) {
           walker.observe(
@@ -871,6 +911,7 @@ export class ExecutionService {
       env: this.env,
       venue: this.activeVenue,
       alerts: this.opts.expirationDaemon?.getAlerts() ?? [],
+      oratsQuota: this.opts.oratsClient?.getQuotaTelemetrySnapshot() ?? null,
     };
   }
 
@@ -1381,6 +1422,7 @@ export class ExecutionService {
         marginCallActive: account.marginCallActive,
         simConfig: serializeSimConfig(localSim.getConfig()),
         riskAlerts: this.opts.expirationDaemon?.getAlerts() ?? [],
+        venueCapabilities: this.getVenueCapabilities(),
       };
     }
 
@@ -1403,7 +1445,8 @@ export class ExecutionService {
       if (!risk.ok || risk.payoff === null) { total = null; break; }
       total += risk.payoff.maxLossMicros;
     }
-    return { env: session.env, equity: formatMicrosToDecimal(equity), buyingPower: formatMicrosToDecimal(bp),
+    return { env: session.env, venue: this.activeVenue, venueCapabilities: this.getVenueCapabilities(),
+      equity: formatMicrosToDecimal(equity), buyingPower: formatMicrosToDecimal(bp),
       openDefinedRiskUsd: total === null ? null : formatMicrosToDecimal(total),
       openDefinedRiskPct: total === null || equity <= 0n ? null : Number(roundQuotient(total * 100_000_000n, equity)) / 1e6,
       wsConnected: this.synchronized };
@@ -1784,6 +1827,9 @@ export class ExecutionService {
         quoteSource: 'MASSIVE_OPRA' as const,
         bid: q?.bidMicros == null ? null : formatMicrosToDecimal(q.bidMicros),
         ask: q?.askMicros == null ? null : formatMicrosToDecimal(q.askMicros),
+        quoteQuality: q?.quoteQuality ?? null,
+        bidSize: q?.bidSize ?? null,
+        askSize: q?.askSize ?? null,
       };
     });
 
@@ -1829,25 +1875,81 @@ export class ExecutionService {
       });
     }
 
-    const estFees = computeIbkrComboExecutionFees({
-      filledOrderQty: intent.qty,
-      legs: normalizedLegs.map((leg, i) => {
+    const tradeDate = getEtDateTimeParts(now).tradeDateEt;
+    const buildFeeLegs = (flipSides: boolean) =>
+      normalizedLegs.map((leg, i) => {
         const desc = localSim.describeContract(leg.symbol);
         const q = priced.legs[i];
         const estP = q?.askMicros ?? q?.bidMicros ?? 100_000n;
         return {
           symbol: leg.symbol,
-          assetClass: 'US_OPTION',
-          side: leg.side,
+          assetClass: 'US_OPTION' as const,
+          side: flipSides ? (leg.side === 'buy' ? ('sell' as const) : ('buy' as const)) : leg.side,
           ratioQty: leg.ratioQty,
           multiplier: desc.multiplier,
           fillPriceMicros: estP,
           isIndex: desc.settlementType === 'CASH',
         };
-      }),
-      tradeDate: getEtDateTimeParts(now).tradeDateEt,
+      });
+    const entryLegs = buildFeeLegs(false);
+    const exitLegs = buildFeeLegs(true);
+    const estFees = computeIbkrComboExecutionFees({
+      filledOrderQty: intent.qty,
+      legs: entryLegs,
+      tradeDate,
       exchangeProfile: simConfig.exchangeProfile,
     }).orderFees;
+    const estExitFees = computeIbkrComboExecutionFees({
+      filledOrderQty: intent.qty,
+      legs: exitLegs,
+      tradeDate,
+      exchangeProfile: simConfig.exchangeProfile,
+    }).orderFees;
+    const roundTripFees = addFeeBreakdowns(estFees, estExitFees);
+
+    const rt1Micros =
+      computeIbkrComboExecutionFees({
+        filledOrderQty: 1,
+        legs: entryLegs,
+        tradeDate,
+        exchangeProfile: simConfig.exchangeProfile,
+      }).orderFees.totalFeeMicros +
+      computeIbkrComboExecutionFees({
+        filledOrderQty: 1,
+        legs: exitLegs,
+        tradeDate,
+        exchangeProfile: simConfig.exchangeProfile,
+      }).orderFees.totalFeeMicros;
+    const rt2Micros =
+      computeIbkrComboExecutionFees({
+        filledOrderQty: 2,
+        legs: entryLegs,
+        tradeDate,
+        exchangeProfile: simConfig.exchangeProfile,
+      }).orderFees.totalFeeMicros +
+      computeIbkrComboExecutionFees({
+        filledOrderQty: 2,
+        legs: exitLegs,
+        tradeDate,
+        exchangeProfile: simConfig.exchangeProfile,
+      }).orderFees.totalFeeMicros;
+    const lots2PerLotMicros = roundQuotient(rt2Micros, 2n);
+    const firstMult = localSim.describeContract(normalizedLegs[0]?.symbol ?? '').multiplier;
+    const creditPerLotMicros =
+      intent.priceType === 'CREDIT' && limitAbsMicros > 0n ? limitAbsMicros * BigInt(firstMult) : null;
+    const lotEfficiency: LotEfficiencyDto = {
+      lots1RoundTripFeeUsd: formatMicrosToDecimal(rt1Micros),
+      lots2PerLotRoundTripFeeUsd: formatMicrosToDecimal(lots2PerLotMicros),
+      lots1PctOfCredit:
+        creditPerLotMicros === null
+          ? null
+          : Number(roundQuotient(rt1Micros * 100_000_000n, creditPerLotMicros)) / 1e6,
+      lots2PctOfCredit:
+        creditPerLotMicros === null
+          ? null
+          : Number(roundQuotient(lots2PerLotMicros * 100_000_000n, creditPerLotMicros)) / 1e6,
+      warnAbove12Pct: creditPerLotMicros !== null && rt1Micros * 100n > 12n * creditPerLotMicros,
+    };
 
     return {
       env: session.env,
@@ -1883,6 +1985,8 @@ export class ExecutionService {
         ...(whatIf.rejectReason !== undefined ? { rejectReason: whatIf.rejectReason } : {}),
       },
       feeBreakdown: serializeFeeBreakdown(estFees),
+      roundTripFeeBreakdown: serializeFeeBreakdown(roundTripFees),
+      lotEfficiency,
     };
   }
 
@@ -2552,6 +2656,7 @@ export class ExecutionService {
           netDebitMicros: o.limitNetDebitMicros.toString(),
           submittedAtUtcMs: o.submittedAtUtcMs,
           legs: o.legs,
+          cobTelemetry: this.opts.localSim?.getOrderCobTelemetry(o.orderId) ?? null,
         })),
       };
     }
@@ -2654,7 +2759,18 @@ export class ExecutionService {
 
   public reportWalkerTick(event: Omit<Extract<ExecWsEventDto, { type: 'walker_tick' }>, 'type' | 'occurredAtUtcMs'>): void {
     if (this.kill || !this.walkerRegistry.has(event.orderId)) return;
-    this.publish({ ...event, type: 'walker_tick', occurredAtUtcMs: this.now() });
+    const cobTelemetry: CobTelemetryDto | null | undefined =
+      event.cobTelemetry !== undefined
+        ? event.cobTelemetry
+        : this.isLocalSimActive()
+          ? (this.opts.localSim?.getOrderCobTelemetry(event.orderId) ?? null)
+          : undefined;
+    this.publish({
+      ...event,
+      ...(cobTelemetry !== undefined ? { cobTelemetry } : {}),
+      type: 'walker_tick',
+      occurredAtUtcMs: this.now(),
+    });
   }
 
   public reportRuleTrigger(ruleId: string, branch: 'TP' | 'SL' | 'STRUCTURAL', preview: DryRunPreviewResponseDto | null): boolean {
@@ -2780,7 +2896,7 @@ export class ExecutionService {
         rules: this.opts.simStore.listRulesV2({ venue: 'LOCAL_SIM' }).map((r) => serializeRuleV2(r, this.env)),
       };
     }
-    return { env: this.env, rules: this.opts.journal.listRules(this.env) };
+    return { env: this.env, venue: this.activeVenue, rules: this.opts.journal.listRules(this.env) };
   }
 
   public getRule(ruleId: string) {
@@ -3026,128 +3142,82 @@ export class ExecutionService {
     }
     if (!this.opts.journal.deleteRule(this.env, ruleId)) throw new ExecutionError(404, 'RULE_NOT_FOUND');
   }
-  public getJournal(limit: number, offset: number) {
-    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
-      const simStore = this.opts.simStore;
-      const { entries: allOrders, total } = simStore.listOrders('LOCAL_SIM');
-      const allFills = simStore.listFills('LOCAL_SIM');
-      const fillsByOrder = new Map<string, ReturnType<ExecStoreV2['listFillsByOrder']>[number][]>();
-      for (const fill of allFills) {
-        const list = fillsByOrder.get(fill.orderId);
-        if (list !== undefined) list.push(fill);
-        else fillsByOrder.set(fill.orderId, [fill]);
+  private collectSimJournalRows(simVenue: BrokerVenue) {
+    const simStore = this.opts.simStore;
+    if (simStore === undefined) return [];
+    const { entries: allOrders } = simStore.listOrders(simVenue);
+    const allFills = simStore.listFills(simVenue);
+    const fillsByOrder = new Map<string, ReturnType<ExecStoreV2['listFillsByOrder']>[number][]>();
+    for (const fill of allFills) {
+      const list = fillsByOrder.get(fill.orderId);
+      if (list !== undefined) list.push(fill);
+      else fillsByOrder.set(fill.orderId, [fill]);
+    }
+    return allOrders.map(order => {
+      const orderFills = fillsByOrder.get(order.orderId) ?? [];
+      const latestFee = orderFills.reduce<FeeBreakdownMicros | null>((acc, f) =>
+        acc === null ? f.fees : addFeeBreakdowns(acc, f.fees), null);
+
+      const events = simStore.listOrderEvents(order.orderId);
+      let midAtClick: bigint | null = null;
+      let naturalAtClick: bigint | null = null;
+      let contextJson: string | null = null;
+      let walkerSteps = 0;
+
+      for (const ev of events) {
+        if (ev.payloadJson === null) continue;
+        let parsed: BrokerRecord | undefined;
+        try {
+          const raw: unknown = JSON.parse(ev.payloadJson);
+          parsed = asRecord(raw);
+        } catch {
+          parsed = undefined;
+        }
+        if (parsed === undefined) continue;
+        if (ev.eventType === 'ORDER_CREATED') {
+          midAtClick = parseMicrosMetadataField(parsed['midAtClickNetDebitMicros']);
+          naturalAtClick = parseMicrosMetadataField(parsed['naturalAtClickNetDebitMicros']);
+          if (parsed['contextSnapshot'] !== undefined && parsed['contextSnapshot'] !== null) {
+            contextJson = JSON.stringify(parsed['contextSnapshot']);
+          }
+        } else if (ev.eventType === 'WALKER_STEP') {
+          const stepVal = parsed['step'];
+          if (typeof stepVal === 'number' && Number.isSafeInteger(stepVal) && stepVal > walkerSteps) {
+            walkerSteps = stepVal;
+          }
+        }
       }
-      const totalFeesMicros = allFills.reduce((sum, f) => sum + f.fees.totalFeeMicros, 0n);
 
-      let ordersWithFills = 0;
-      let totalSlippageMicros = 0n;
-      let completedSlippageMicros = 0n;
-      let bpsNumerator = 0n;
-      let bpsDenominator = 1n;
-      let bpsCount = 0;
-      let completedBpsNumerator = 0n;
-      let completedBpsDenominator = 1n;
-      let completedBpsCount = 0;
-      let completed = 0;
-      let completedWithMid = 0;
-      let atOrBetterCount = 0;
-      let completedWalkerSteps = 0;
+      const mult = this.opts.localSim?.describeContract(order.legs[0]?.symbol ?? '').multiplier ?? 100;
+      let slippageMicros: bigint | null = null;
+      let slippageVsMidUsd: string | null = null;
+      let slippageVsMidBps: string | null = null;
+      let scaledBpsNum: bigint | null = null;
+      let scaledBpsDenom: bigint | null = null;
 
-      const mapped = allOrders.map(order => {
-        const orderFills = fillsByOrder.get(order.orderId) ?? [];
-        const latestFee = orderFills.reduce<FeeBreakdownMicros | null>((acc, f) =>
-          acc === null ? f.fees : {
-            commissionBaseMicros: acc.commissionBaseMicros + f.fees.commissionBaseMicros,
-            exchangeFeeMicros: acc.exchangeFeeMicros + f.fees.exchangeFeeMicros,
-            occFeeMicros: acc.occFeeMicros + f.fees.occFeeMicros,
-            orfFeeMicros: acc.orfFeeMicros + f.fees.orfFeeMicros,
-            catFeeMicros: acc.catFeeMicros + f.fees.catFeeMicros,
-            tafFeeMicros: acc.tafFeeMicros + f.fees.tafFeeMicros,
-            sec31FeeMicros: acc.sec31FeeMicros + f.fees.sec31FeeMicros,
-            regulatoryFeeMicros: acc.regulatoryFeeMicros + f.fees.regulatoryFeeMicros,
-            totalFeeMicros: acc.totalFeeMicros + f.fees.totalFeeMicros,
-          }, null);
-
-        const events = simStore.listOrderEvents(order.orderId);
-        let midAtClick: bigint | null = null;
-        let naturalAtClick: bigint | null = null;
-        let contextJson: string | null = null;
-        let walkerSteps = 0;
-
-        for (const ev of events) {
-          if (ev.payloadJson === null) continue;
-          let parsed: BrokerRecord | undefined;
-          try {
-            const raw: unknown = JSON.parse(ev.payloadJson);
-            parsed = asRecord(raw);
-          } catch {
-            parsed = undefined;
-          }
-          if (parsed === undefined) continue;
-          if (ev.eventType === 'ORDER_CREATED') {
-            midAtClick = parseMicrosMetadataField(parsed['midAtClickNetDebitMicros']);
-            naturalAtClick = parseMicrosMetadataField(parsed['naturalAtClickNetDebitMicros']);
-            if (parsed['contextSnapshot'] !== undefined && parsed['contextSnapshot'] !== null) {
-              contextJson = JSON.stringify(parsed['contextSnapshot']);
-            }
-          } else if (ev.eventType === 'WALKER_STEP') {
-            const stepVal = parsed['step'];
-            if (typeof stepVal === 'number' && Number.isSafeInteger(stepVal) && stepVal > walkerSteps) {
-              walkerSteps = stepVal;
-            }
-          }
+      if (order.filledQty > 0 && order.avgFillNetDebitMicros !== null && midAtClick !== null) {
+        slippageMicros =
+          (order.avgFillNetDebitMicros - midAtClick) * BigInt(mult) * BigInt(order.filledQty);
+        slippageVsMidUsd = formatMicrosToDecimal(slippageMicros);
+        if (midAtClick !== 0n) {
+          const absMid = midAtClick < 0n ? -midAtClick : midAtClick;
+          scaledBpsDenom = absMid * BigInt(mult) * BigInt(order.filledQty);
+          scaledBpsNum = slippageMicros * 10_000_000_000n;
+          slippageVsMidBps = formatMicrosToDecimal(roundQuotient(scaledBpsNum, scaledBpsDenom));
         }
+      }
 
-        const mult = this.opts.localSim?.describeContract(order.legs[0]?.symbol ?? '').multiplier ?? 100;
-        let slippageMicros: bigint | null = null;
-        let slippageVsMidUsd: string | null = null;
-        let slippageVsMidBps: string | null = null;
-
-        if (order.filledQty > 0 && order.avgFillNetDebitMicros !== null && midAtClick !== null) {
-          slippageMicros =
-            (order.avgFillNetDebitMicros - midAtClick) * BigInt(mult) * BigInt(order.filledQty);
-          slippageVsMidUsd = formatMicrosToDecimal(slippageMicros);
-          totalSlippageMicros += slippageMicros;
-          ordersWithFills += 1;
-
-          if (midAtClick !== 0n) {
-            const absMid = midAtClick < 0n ? -midAtClick : midAtClick;
-            const denom = absMid * BigInt(mult) * BigInt(order.filledQty);
-            const scaledNum = slippageMicros * 10_000_000_000n;
-            slippageVsMidBps = formatMicrosToDecimal(roundQuotient(scaledNum, denom));
-            [bpsNumerator, bpsDenominator] = addExactRatio(bpsNumerator, bpsDenominator, scaledNum, denom);
-            bpsCount += 1;
-            if (order.state === 'FILLED') {
-              [completedBpsNumerator, completedBpsDenominator] = addExactRatio(
-                completedBpsNumerator,
-                completedBpsDenominator,
-                scaledNum,
-                denom,
-              );
-              completedBpsCount += 1;
-            }
-          }
-        } else if (order.filledQty > 0) {
-          ordersWithFills += 1;
-        }
-
-        if (order.state === 'FILLED') {
-          completed += 1;
-          completedWalkerSteps += walkerSteps;
-          if (slippageMicros !== null) {
-            completedSlippageMicros += slippageMicros;
-            completedWithMid += 1;
-            if (slippageMicros <= 0n) {
-              atOrBetterCount += 1;
-            }
-          }
-        }
-
-        return {
+      return {
+        slippageMicros,
+        scaledBpsNum,
+        scaledBpsDenom,
+        walkerSteps,
+        feeTotalMicros: order.totalFeeMicros,
+        entry: {
           order_id: order.orderId,
           strategy_id: order.strategyId,
           env: this.env,
-          venue: 'LOCAL_SIM' as const,
+          venue: simVenue,
           action: order.action,
           status: order.state,
           qty: order.qty,
@@ -3166,15 +3236,124 @@ export class ExecutionService {
           netDebitMicros: order.avgFillNetDebitMicros?.toString() ?? order.limitNetDebitMicros.toString(),
           feesMicros: order.totalFeeMicros.toString(),
           feeBreakdown: latestFee === null ? null : serializeFeeBreakdown(latestFee),
+        },
+      };
+    });
+  }
+
+  public getJournal(limit: number, offset: number, venueFilter?: BrokerVenue | 'ALL') {
+    const summarizeSimRows = (
+      rows: ReturnType<ExecutionService['collectSimJournalRows']>,
+      venueLabel: BrokerVenue | 'ALL',
+      extraAlpacaRows: ReturnType<JournalStore['listJournal']>['entries'] = [],
+    ) => {
+      type CombinedRow =
+        | { readonly kind: 'SIM'; readonly item: (typeof rows)[number] }
+        | { readonly kind: 'ALPACA'; readonly item: (typeof extraAlpacaRows)[number] };
+      const combined: CombinedRow[] = [
+        ...rows.map((item): CombinedRow => ({ kind: 'SIM', item })),
+        ...extraAlpacaRows.map((item): CombinedRow => ({ kind: 'ALPACA', item })),
+      ];
+      combined.sort((a, b) => {
+        const tsA = a.kind === 'SIM' ? a.item.entry.submitted_at_utc_ms : a.item.submitted_at_utc_ms;
+        const tsB = b.kind === 'SIM' ? b.item.entry.submitted_at_utc_ms : b.item.submitted_at_utc_ms;
+        if (tsB !== tsA) return tsB - tsA;
+        const idA = a.kind === 'SIM' ? a.item.entry.order_id : a.item.order_id;
+        const idB = b.kind === 'SIM' ? b.item.entry.order_id : b.item.order_id;
+        return idB > idA ? 1 : idB < idA ? -1 : 0;
+      });
+
+      let ordersWithFills = 0;
+      let totalSlippageMicros = 0n;
+      let completedSlippageMicros = 0n;
+      let bpsNumerator = 0n;
+      let bpsDenominator = 1n;
+      let bpsCount = 0;
+      let completedBpsNumerator = 0n;
+      let completedBpsDenominator = 1n;
+      let completedBpsCount = 0;
+      let completed = 0;
+      let completedWithMid = 0;
+      let atOrBetterCount = 0;
+      let completedWalkerSteps = 0;
+      let totalFeesMicros = 0n;
+
+      const entries = combined.map(c => {
+        if (c.kind === 'SIM') {
+          const item = c.item;
+          totalFeesMicros += item.feeTotalMicros;
+          if (item.slippageMicros !== null) {
+            ordersWithFills += 1;
+            totalSlippageMicros += item.slippageMicros;
+            if (item.scaledBpsNum !== null && item.scaledBpsDenom !== null) {
+              [bpsNumerator, bpsDenominator] = addExactRatio(bpsNumerator, bpsDenominator, item.scaledBpsNum, item.scaledBpsDenom);
+              bpsCount += 1;
+            }
+          } else if (item.entry.filled_qty > 0) {
+            ordersWithFills += 1;
+          }
+          if (item.entry.status === 'FILLED') {
+            completed += 1;
+            completedWalkerSteps += item.walkerSteps;
+            if (item.slippageMicros !== null) {
+              completedSlippageMicros += item.slippageMicros;
+              completedWithMid += 1;
+              if (item.slippageMicros <= 0n) atOrBetterCount += 1;
+              if (item.scaledBpsNum !== null && item.scaledBpsDenom !== null) {
+                [completedBpsNumerator, completedBpsDenominator] = addExactRatio(
+                  completedBpsNumerator,
+                  completedBpsDenominator,
+                  item.scaledBpsNum,
+                  item.scaledBpsDenom,
+                );
+                completedBpsCount += 1;
+              }
+            }
+          }
+          return item.entry;
+        }
+        const al = c.item;
+        const slMicros = al.slippage_vs_mid_usd === null ? null : parseDecimalToMicros(al.slippage_vs_mid_usd);
+        const normSlMicros = slMicros === null ? null : -slMicros;
+        const mid = parseDecimalToMicros(al.mid_at_click_signed);
+        if (normSlMicros !== null) {
+          ordersWithFills += 1;
+          totalSlippageMicros += normSlMicros;
+          if (mid !== null && mid !== 0n && al.filled_qty > 0) {
+            const num = normSlMicros * 100_000_000n;
+            const den = (mid < 0n ? -mid : mid) * BigInt(al.filled_qty);
+            [bpsNumerator, bpsDenominator] = addExactRatio(bpsNumerator, bpsDenominator, num, den);
+            bpsCount += 1;
+          }
+        }
+        if (al.status === 'FILLED') {
+          completed += 1;
+          completedWalkerSteps += al.walker_steps;
+          if (normSlMicros !== null) {
+            completedSlippageMicros += normSlMicros;
+            completedWithMid += 1;
+            if (normSlMicros <= 0n) atOrBetterCount += 1;
+            if (mid !== null && mid !== 0n && al.filled_qty > 0) {
+              const num = normSlMicros * 100_000_000n;
+              const den = (mid < 0n ? -mid : mid) * BigInt(al.filled_qty);
+              [completedBpsNumerator, completedBpsDenominator] = addExactRatio(completedBpsNumerator, completedBpsDenominator, num, den);
+              completedBpsCount += 1;
+            }
+          }
+        }
+        return {
+          ...al,
+          venue: 'ALPACA_PAPER' as const,
+          feesMicros: null,
+          feeBreakdown: null,
         };
       });
 
-      const pageEntries = mapped.slice(offset, offset + limit);
       return {
         env: this.env,
-        venue: 'LOCAL_SIM' as const,
-        entries: pageEntries,
-        total,
+        venue: venueLabel,
+        entries: entries.slice(offset, offset + limit),
+        total: entries.length,
         metrics: {
           ordersWithFills,
           slippageTotalUsd: formatMicrosToDecimal(totalSlippageMicros),
@@ -3195,6 +3374,38 @@ export class ExecutionService {
           totalFeesUsd: formatMicrosToDecimal(totalFeesMicros),
         },
       };
+    };
+
+    if (venueFilter === 'ALPACA_PAPER') {
+      const alpaca = this.opts.journal.listJournal('PAPER', { limit, offset });
+      return {
+        env: this.env,
+        venue: 'ALPACA_PAPER' as const,
+        entries: alpaca.entries.map(e => ({ ...e, venue: 'ALPACA_PAPER' as const, feesMicros: null, feeBreakdown: null })),
+        total: alpaca.total,
+        metrics: { ...alpaca.metrics, totalFeesUsd: null },
+      };
+    }
+    if (venueFilter === 'LOCAL_SIM' || venueFilter === 'IBKR_PAPER' || venueFilter === 'IBKR_LIVE') {
+      return summarizeSimRows(this.collectSimJournalRows(venueFilter), venueFilter);
+    }
+    if (venueFilter === 'ALL') {
+      const simRows = [
+        ...this.collectSimJournalRows('LOCAL_SIM'),
+        ...this.collectSimJournalRows('IBKR_PAPER'),
+        ...this.collectSimJournalRows('IBKR_LIVE'),
+      ];
+      const alpacaRows: ReturnType<JournalStore['listJournal']>['entries'][number][] = [];
+      for (let off = 0; ; off += 500) {
+        const batch = this.opts.journal.listJournal('PAPER', { offset: off, limit: 500 });
+        alpacaRows.push(...batch.entries);
+        if (off + 500 >= batch.total) break;
+      }
+      return summarizeSimRows(simRows, 'ALL', alpacaRows);
+    }
+
+    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
+      return summarizeSimRows(this.collectSimJournalRows('LOCAL_SIM'), 'LOCAL_SIM');
     }
     return { env: this.env, ...this.opts.journal.listJournal(this.env, { limit, offset }) };
   }
@@ -3317,6 +3528,20 @@ function serializeRuleV2(rule: RuleRecordV2, env: EnvMode) {
     last_notice_at_utc_ms: rule.lastNoticeAtUtcMs,
     created_at_utc_ms: rule.createdAtUtcMs,
     updated_at_utc_ms: rule.updatedAtUtcMs,
+  };
+}
+
+function addFeeBreakdowns(a: FeeBreakdownMicros, b: FeeBreakdownMicros): FeeBreakdownMicros {
+  return {
+    commissionBaseMicros: a.commissionBaseMicros + b.commissionBaseMicros,
+    exchangeFeeMicros: a.exchangeFeeMicros + b.exchangeFeeMicros,
+    occFeeMicros: a.occFeeMicros + b.occFeeMicros,
+    orfFeeMicros: a.orfFeeMicros + b.orfFeeMicros,
+    catFeeMicros: a.catFeeMicros + b.catFeeMicros,
+    tafFeeMicros: a.tafFeeMicros + b.tafFeeMicros,
+    sec31FeeMicros: a.sec31FeeMicros + b.sec31FeeMicros,
+    regulatoryFeeMicros: a.regulatoryFeeMicros + b.regulatoryFeeMicros,
+    totalFeeMicros: a.totalFeeMicros + b.totalFeeMicros,
   };
 }
 

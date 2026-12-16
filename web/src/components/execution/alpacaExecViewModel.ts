@@ -1,10 +1,14 @@
 /// <reference lib="es2021.string" />
-import type { ExecWsEventDto } from '../../../../src/core/execution/types.js';
+import type { BrokerVenue } from '../../../../src/core/execution/brokerContract.js';
+import type { CobTelemetryDto, ExecWsEventDto, LotEfficiencyDto } from '../../../../src/core/execution/types.js';
 import { formatMicrosToDecimal, gcdPositiveInts, parseDecimalToMicros, roundToTickMicros } from '../../../../src/core/execution/decimalMicros.js';
 import { formatOccSymbol, parseOccSymbol } from '../../../../src/core/execution/occ.js';
-import type { ComboPositionViewDto, LegIntentInput, LegSide, LimitWalkerConfigDto, RuleMode, StrategyType } from '../../../../src/core/execution/types.js';
+import type { ComboPositionViewDto, LegIntentInput, LegSide, LimitWalkerConfigDto, ResolvedLegDto, RuleMode, StrategyType } from '../../../../src/core/execution/types.js';
 
-import type { ExecPreview, ExecRule, ExecRuleFields, RuleBranch, RuleStructure } from '../../api/alpacaExecClient.js';
+import type {
+  ExecAccount, ExecFeeBreakdown, ExecLegQuote, ExecPortfolioGreeks, ExecPreview, ExecRiskAlert, ExecRule, ExecRuleFields,
+  RuleBranch, RuleKind, RuleStructure, RuleTimeframe, RuleTriggerMode,
+} from '../../api/alpacaExecClient.js';
 
 import type { ExecPositions } from '../../api/alpacaExecClient.js';
 import type { ArOptionsResponse, ArOptionContractDto } from '../../data/liveTypes.js';
@@ -141,9 +145,9 @@ export function canonicalOptionSymbol(raw: string): string | null {
   return parseOccSymbol(raw.startsWith('O:') ? raw.slice(2) : raw)?.compactSymbol ?? null;
 }
 
-export function createBridgeLegs(underlying: string, candidates: readonly SeedLeg[]):
+export function createBridgeLegs(underlying: string, candidates: readonly SeedLeg[], minLegs = 2):
   { readonly legs: readonly LegIntentInput[]; readonly qty: number } | null {
-  if (candidates.length < 2 || candidates.length > 4) return null;
+  if (candidates.length < minLegs || candidates.length > 4) return null;
   const qty = gcdPositiveInts(candidates.map(leg => leg.qty));
   if (qty === 0) return null;
   const expiry = candidates[0]?.expiration;
@@ -307,12 +311,20 @@ export interface RuleDraft {
   readonly strategyId: string;
   readonly enabled: boolean;
   readonly mode: RuleMode;
+  readonly ruleKind: RuleKind;
+  readonly triggerMode: RuleTriggerMode;
+  readonly ocaGroupId: string;
   readonly tp: string;
   readonly sl: string;
+  readonly trailingOffsetUsd: string;
+  readonly trailingPctBps: string;
+  readonly activationProfitUsd: string;
   readonly debounce: string;
+  readonly debounceMs: string;
+  readonly hysteresisBps: string;
   readonly structuralEnabled: boolean;
   readonly anchor: RuleStructure['anchor'];
-  readonly timeframe: RuleStructure['timeframe'];
+  readonly timeframe: RuleTimeframe;
   readonly direction: RuleStructure['direction'];
   readonly level: string;
   readonly confirmAutoExec: boolean;
@@ -323,6 +335,10 @@ export interface RuleDraft {
   readonly cancelOnCap: boolean;
 }
 
+export function isExecRuleEnabled(rule: Pick<ExecRule, 'enabled'>): boolean {
+  return rule.enabled === 1 || rule.enabled === true;
+}
+
 export function storedRuleWalker(rule: ExecRule): LimitWalkerConfigDto | null {
   if (rule.walker_config_json === null) return null;
   return JSON.parse(rule.walker_config_json) as LimitWalkerConfigDto;
@@ -330,14 +346,40 @@ export function storedRuleWalker(rule: ExecRule): LimitWalkerConfigDto | null {
 
 export function ruleDraft(strategyId: string, rule?: ExecRule): RuleDraft {
   const walker = rule === undefined ? null : storedRuleWalker(rule);
+  const kind: RuleKind = rule?.ruleKind ?? (rule?.trailingOffsetUsd != null || rule?.trailingPctBps != null
+    ? 'TRAILING_TP'
+    : rule?.structural_anchor != null && rule.tp_close_debit_abs === null && rule.sl_close_debit_abs === null
+      ? 'SPOT_TRIGGER'
+      : 'BRACKET');
+  const triggerMode: RuleTriggerMode = rule?.triggerMode ?? (kind === 'SPOT_TRIGGER'
+    ? (rule?.structural_timeframe == null ? 'TICK_SPOT' : 'BAR_CLOSE')
+    : 'COMBO_MARK');
   return {
-    strategyId, enabled: rule === undefined || rule.enabled === 1, mode: rule?.mode ?? 'SEMI_AUTO',
-    tp: rule?.tp_close_debit_abs ?? '', sl: rule?.sl_close_debit_abs ?? '', debounce: String(rule?.debounce_seconds ?? 10),
-    structuralEnabled: rule?.structural_anchor != null, anchor: rule?.structural_anchor ?? 'ZERO_GAMMA',
-    timeframe: rule?.structural_timeframe ?? '1h', direction: rule?.structural_direction ?? 'ABOVE',
-    level: rule?.structural_level ?? '', confirmAutoExec: false, walkerStep: walker?.stepSize ?? '0.01',
-    walkerInterval: String(walker?.intervalSeconds ?? 20), maxConcession: walker?.maxConcessionFromStart ?? '',
-    hardCap: walker?.hardPriceCapAbs ?? '', cancelOnCap: walker?.cancelOnCap === true,
+    strategyId,
+    enabled: rule === undefined || isExecRuleEnabled(rule),
+    mode: rule?.mode ?? 'SEMI_AUTO',
+    ruleKind: kind,
+    triggerMode,
+    ocaGroupId: rule?.oca_group_id ?? rule?.ocaGroupId ?? '',
+    tp: rule?.tp_close_debit_abs ?? '',
+    sl: rule?.sl_close_debit_abs ?? '',
+    trailingOffsetUsd: rule?.trailingOffsetUsd ?? '',
+    trailingPctBps: rule?.trailingPctBps != null ? String(rule.trailingPctBps) : '',
+    activationProfitUsd: rule?.activationProfitUsd ?? '',
+    debounce: String(rule?.debounce_seconds ?? 10),
+    debounceMs: String(rule?.debounceMs ?? 1_500),
+    hysteresisBps: String(rule?.hysteresisBps ?? 0),
+    structuralEnabled: rule?.structural_anchor != null,
+    anchor: rule?.structural_anchor ?? 'ZERO_GAMMA',
+    timeframe: rule?.structural_timeframe ?? '1h',
+    direction: rule?.structural_direction ?? 'ABOVE',
+    level: rule?.structural_level ?? '',
+    confirmAutoExec: false,
+    walkerStep: walker?.stepSize ?? '0.01',
+    walkerInterval: String(walker?.intervalSeconds ?? 20),
+    maxConcession: walker?.maxConcessionFromStart ?? '',
+    hardCap: walker?.hardPriceCapAbs ?? '',
+    cancelOnCap: walker?.cancelOnCap === true,
   };
 }
 
@@ -346,25 +388,26 @@ function positiveMicros(text: string): bigint | null {
   return micros === null || micros <= 0n ? null : micros;
 }
 
+function nonNegativeMicros(text: string): bigint | null {
+  const micros = parseDecimalToMicros(text.trim());
+  return micros === null || micros < 0n ? null : micros;
+}
+
 function wholeSeconds(text: string): number | null {
   const value = Number(text);
   return /^\d+$/.test(text.trim()) && Number.isSafeInteger(value * 1000) ? value : null;
 }
 
+function wholeNonNegativeInt(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
 export function validateRuleDraft(draft: RuleDraft, now: number, existingWalker: LimitWalkerConfigDto | null = null):
   { readonly ok: true; readonly fields: ExecRuleFields } | { readonly ok: false; readonly error: string } {
-  const tp = positiveMicros(draft.tp);
-  const sl = positiveMicros(draft.sl);
-  const debounce = wholeSeconds(draft.debounce);
-  const level = draft.structuralEnabled ? positiveMicros(draft.level) : null;
   if (draft.strategyId === '') return { ok: false, error: 'Seleccioná un combo abierto.' };
-  if (draft.tp.trim() !== '' && tp === null || draft.sl.trim() !== '' && sl === null) {
-    return { ok: false, error: 'Ingresá débitos positivos con hasta seis decimales.' };
-  }
-  if (tp !== null && sl !== null && tp >= sl) return { ok: false, error: 'El TP debe ser menor que el SL.' };
-  if (debounce === null) return { ok: false, error: 'Ingresá el debounce en segundos enteros.' };
-  if (draft.structuralEnabled && level === null) return { ok: false, error: 'Ingresá un nivel estructural positivo.' };
-  if (tp === null && sl === null && level === null) return { ok: false, error: 'Configurá al menos un TP, SL o nivel estructural.' };
   const auto = draft.mode === 'AUTO_EXEC';
   let walkerConfig = existingWalker;
   if (auto) {
@@ -383,8 +426,105 @@ export function validateRuleDraft(draft: RuleDraft, now: number, existingWalker:
       maxConcessionFromStart: formatMicrosToDecimal(concession), hardPriceCapAbs: formatMicrosToDecimal(cap),
       cancelOnCap: draft.cancelOnCap };
   }
+
+  const cleanOca = draft.ocaGroupId.trim() === '' ? null : draft.ocaGroupId.trim();
+
+  if (draft.ruleKind === 'TRAILING_TP') {
+    const offRaw = draft.trailingOffsetUsd.trim();
+    const pctRaw = draft.trailingPctBps.trim();
+    const hasOff = offRaw !== '';
+    const hasPct = pctRaw !== '';
+    if (hasOff === hasPct) {
+      return { ok: false, error: 'Indicá un Trailing Offset USD O un Trailing % (bps), nunca ambos.' };
+    }
+    const offMicros = hasOff ? positiveMicros(offRaw) : null;
+    if (hasOff && offMicros === null) {
+      return { ok: false, error: 'El Trailing Offset debe ser positivo.' };
+    }
+    const pctNum = hasPct ? wholeNonNegativeInt(pctRaw) : null;
+    if (hasPct && (pctNum === null || pctNum <= 0 || pctNum >= 10_000)) {
+      return { ok: false, error: 'El Trailing bps debe ser un entero entre 1 y 9999.' };
+    }
+    const actRaw = draft.activationProfitUsd.trim();
+    const actMicros = actRaw === '' ? null : nonNegativeMicros(actRaw);
+    if (actRaw !== '' && actMicros === null) {
+      return { ok: false, error: 'La ganancia de activación debe ser mayor o igual a cero.' };
+    }
+    return {
+      ok: true,
+      fields: {
+        strategyId: draft.strategyId,
+        enabled: draft.enabled,
+        mode: draft.mode,
+        ruleKind: 'TRAILING_TP',
+        triggerMode: 'COMBO_MARK',
+        ...(cleanOca !== null ? { ocaGroupId: cleanOca } : {}),
+        tpCloseDebitAbs: null,
+        slCloseDebitAbs: null,
+        trailingOffsetUsd: offMicros === null ? null : formatMicrosToDecimal(offMicros),
+        trailingPctBps: pctNum,
+        activationProfitUsd: actMicros === null ? null : formatMicrosToDecimal(actMicros),
+        debounceSeconds: 0,
+        structural: null,
+        walkerConfig,
+        autoExecConfirmedAtUtcMs: auto ? now : null,
+        ...(auto ? { confirmAutoExec: true } : {}),
+      },
+    };
+  }
+
+  if (draft.ruleKind === 'SPOT_TRIGGER') {
+    const level = positiveMicros(draft.level);
+    if (level === null) {
+      return { ok: false, error: 'Ingresá un nivel estructural positivo para el Spot Trigger.' };
+    }
+    const isTick = draft.triggerMode === 'TICK_SPOT';
+    const debounceMs = wholeNonNegativeInt(draft.debounceMs);
+    const hysteresisBps = wholeNonNegativeInt(draft.hysteresisBps);
+    if (debounceMs === null || hysteresisBps === null || hysteresisBps > 9_999) {
+      return { ok: false, error: 'Ingresá debounce (ms) >= 0 e histéresis (bps) entre 0 y 9999.' };
+    }
+    return {
+      ok: true,
+      fields: {
+        strategyId: draft.strategyId,
+        enabled: draft.enabled,
+        mode: draft.mode,
+        ruleKind: 'SPOT_TRIGGER',
+        triggerMode: isTick ? 'TICK_SPOT' : 'BAR_CLOSE',
+        ...(cleanOca !== null ? { ocaGroupId: cleanOca } : {}),
+        tpCloseDebitAbs: null,
+        slCloseDebitAbs: null,
+        debounceSeconds: Math.round(debounceMs / 1_000),
+        debounceMs,
+        hysteresisBps,
+        structural: {
+          anchor: draft.anchor,
+          timeframe: isTick ? null : draft.timeframe,
+          direction: draft.direction,
+          level: formatMicrosToDecimal(level),
+        },
+        walkerConfig,
+        autoExecConfirmedAtUtcMs: auto ? now : null,
+        ...(auto ? { confirmAutoExec: true } : {}),
+      },
+    };
+  }
+
+  const tp = positiveMicros(draft.tp);
+  const sl = positiveMicros(draft.sl);
+  const debounce = wholeSeconds(draft.debounce);
+  const level = draft.structuralEnabled ? positiveMicros(draft.level) : null;
+  if (draft.tp.trim() !== '' && tp === null || draft.sl.trim() !== '' && sl === null) {
+    return { ok: false, error: 'Ingresá débitos positivos con hasta seis decimales.' };
+  }
+  if (tp !== null && sl !== null && tp >= sl) return { ok: false, error: 'El TP debe ser menor que el SL.' };
+  if (debounce === null) return { ok: false, error: 'Ingresá el debounce en segundos enteros.' };
+  if (draft.structuralEnabled && level === null) return { ok: false, error: 'Ingresá un nivel estructural positivo.' };
+  if (tp === null && sl === null && level === null) return { ok: false, error: 'Configurá al menos un TP, SL o nivel estructural.' };
   return { ok: true, fields: {
     strategyId: draft.strategyId, enabled: draft.enabled, mode: draft.mode,
+    ...(cleanOca !== null ? { ocaGroupId: cleanOca } : {}),
     tpCloseDebitAbs: tp === null ? null : formatMicrosToDecimal(tp),
     slCloseDebitAbs: sl === null ? null : formatMicrosToDecimal(sl), debounceSeconds: debounce,
     structural: level === null ? null : { anchor: draft.anchor, timeframe: draft.timeframe, direction: draft.direction,
@@ -417,7 +557,7 @@ export function triggerBranchLabel(branch: RuleBranch, timeframe?: RuleStructure
   return branch === 'STRUCTURAL' ? ('ESTRUCTURAL' + (timeframe == null ? '' : ' ' + displayRuleTimeframe(timeframe))) : branch;
 }
 
-export function displayRuleTimeframe(timeframe: RuleStructure['timeframe']): string {
+export function displayRuleTimeframe(timeframe: NonNullable<RuleStructure['timeframe']>): string {
   return timeframe === '1h' ? '1H' : timeframe;
 }
 
@@ -448,6 +588,7 @@ export function walkerView(tick: WalkerTick, now: number) {
 export interface JournalRow {
   readonly order_id: string;
   readonly strategy_id?: string | null;
+  readonly venue?: BrokerVenue | string | null;
   readonly raw_legs_json?: string | null;
   readonly context_json?: string | null;
   readonly submitted_at_utc_ms?: number | null;
@@ -459,6 +600,8 @@ export interface JournalRow {
   readonly slippage_vs_mid_usd?: string | null;
   readonly slippage_vs_mid_bps?: string | null;
   readonly walker_steps?: number | null;
+  readonly feesMicros?: string | null;
+  readonly feeBreakdown?: ExecFeeBreakdown | null;
 }
 function jsonValue(raw?: string | null): unknown {
   try { return raw == null ? null : JSON.parse(raw) as unknown; } catch { return null; }
@@ -479,11 +622,173 @@ export function journalView(row: JournalRow) {
       : formatExecValue(typeof value === 'number' || typeof value === 'string' ? value : null)] as const;
   });
   const sign = parseDecimalToMicros(row.slippage_vs_mid_usd ?? '');
+  const isCostSignVenue = row.venue === 'LOCAL_SIM' || row.venue === 'IBKR_PAPER' || row.venue === 'IBKR_LIVE';
+  const tone = sign === null || sign === 0n
+    ? 'neutral'
+    : isCostSignVenue
+      ? (sign < 0n ? 'improvement' : 'concession')
+      : (sign > 0n ? 'improvement' : 'concession');
   const time = row.submitted_at_utc_ms;
   return { underlying, strategy: [row.strategy_id, ...symbols].filter(Boolean).join(' · ') || EMPTY_VALUE, context,
     date: time == null || !Number.isFinite(new Date(time).getTime()) ? EMPTY_VALUE : journalTime.format(time),
     action: row.action ?? EMPTY_VALUE, qty: formatExecValue(row.qty), mid: formatExecValue(row.mid_at_click_signed),
     natural: formatExecValue(row.natural_at_click_signed), fill: formatExecValue(row.avg_fill_price_signed),
     usd: formatExecValue(row.slippage_vs_mid_usd), bps: formatExecValue(row.slippage_vs_mid_bps),
-    steps: formatExecValue(row.walker_steps), tone: sign === null || sign === 0n ? 'neutral' : sign > 0n ? 'improvement' : 'concession' };
+    steps: formatExecValue(row.walker_steps), tone };
+}
+
+export function journalV2Meta(row: JournalRow) {
+  const snapshot = jsonValue(row.context_json);
+  const regimeRaw =
+    typeof snapshot === 'object' && snapshot !== null && 'v22VrpRegime' in snapshot
+      ? (snapshot as Record<string, unknown>)['v22VrpRegime']
+      : null;
+  const v22VrpRegime = typeof regimeRaw === 'string' && regimeRaw.trim() !== '' ? regimeRaw.trim() : EMPTY_VALUE;
+  const venueLabel = typeof row.venue === 'string' && row.venue.trim() !== '' ? row.venue.trim() : EMPTY_VALUE;
+  const totalFeeUsd = row.feeBreakdown?.totalFeeUsd != null
+    ? formatExecValue(row.feeBreakdown.totalFeeUsd)
+    : row.feesMicros != null && /^-?\d+$/.test(row.feesMicros)
+      ? formatExecValue(formatMicrosToDecimal(BigInt(row.feesMicros)))
+      : EMPTY_VALUE;
+  return { venue: venueLabel, totalFeeUsd, feeBreakdown: row.feeBreakdown ?? null, v22VrpRegime };
+}
+
+export function supportsMultiVenueSingleLeg(venue: BrokerVenue | null | undefined): boolean {
+  return venue === 'LOCAL_SIM' || venue === 'IBKR_PAPER' || venue === 'IBKR_LIVE';
+}
+
+export function formatLocalDateTimeInput(epochMs: number | null | undefined): string {
+  if (typeof epochMs !== 'number' || !Number.isFinite(epochMs)) return '';
+  const d = new Date(epochMs);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function legQuoteQualityBadge(
+  quote: Pick<ExecLegQuote, 'quoteQuality'> | Pick<ResolvedLegDto, 'quoteQuality'> | null | undefined,
+): { readonly label: string; readonly tone: 'warn' | 'error' } | null {
+  const quality = quote?.quoteQuality;
+  if (quality == null || quality === '' || quality === 'VALID_TWO_SIDED') return null;
+  if (quality === 'ONE_SIDED_ZERO_BID') return { label: 'Bid $0.00 · Ala OTM', tone: 'warn' };
+  if (quality === 'LOCKED_QUOTE') return { label: 'LOCKED · Bloqueado', tone: 'error' };
+  if (quality === 'CROSSED_QUOTE') return { label: 'CROSSED · Cruzado', tone: 'error' };
+  return { label: quality.replace(/_/g, ' '), tone: 'error' };
+}
+
+export function formatCobScalar(value: number | null | undefined, digits = 3, suffix = ''): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return EMPTY_VALUE;
+  return value.toFixed(digits) + suffix;
+}
+
+export function formatQueueStateLabel(queueState: CobTelemetryDto['queueState'] | null | undefined): string {
+  if (queueState == null) return EMPTY_VALUE;
+  switch (queueState) {
+    case 'QUEUED_LATENCY': return 'Latencia cola';
+    case 'AWAITING_WS_ACTIVITY': return 'Esperando WS ν60';
+    case 'NBBO_UNAVAILABLE': return 'Sin NBBO OPRA';
+    case 'STRICT_NATURAL_WAITING': return 'Strict Natural esperando';
+    case 'COB_EVALUATED': return 'COB evaluando';
+    case 'COB_COOLDOWN': return 'COB cooldown';
+  }
+}
+
+export function walkerTelemetryView(
+  tick: WalkerTick,
+  fallbackCob: CobTelemetryDto | null | undefined,
+  now: number,
+) {
+  const base = walkerView(tick, now);
+  const cob = tick.cobTelemetry ?? fallbackCob ?? null;
+  return {
+    ...base,
+    cobAlpha: formatCobScalar(cob?.alpha, 3),
+    cobAlphaEff: formatCobScalar(cob?.alphaEff, 3),
+    cobX0: formatCobScalar(cob?.x0, 3),
+    cobPFill: cob?.pFill == null || !Number.isFinite(cob.pFill) ? EMPTY_VALUE : (cob.pFill * 100).toFixed(1) + '%',
+    cobQAvail: cob?.qAvail == null || !Number.isFinite(cob.qAvail) ? EMPTY_VALUE : String(cob.qAvail),
+    cobAttempt: cob?.attemptCount == null || !Number.isFinite(cob.attemptCount) ? EMPTY_VALUE : String(cob.attemptCount),
+    cobRevision: cob?.revision == null || !Number.isFinite(cob.revision) ? EMPTY_VALUE : String(cob.revision),
+    cobQueueState: formatQueueStateLabel(cob?.queueState),
+  };
+}
+
+export function projectRegTMetrics(account: ExecAccount | null) {
+  const imdMicros = account?.intradayMarginDeficitUsd == null ? null : parseDecimalToMicros(account.intradayMarginDeficitUsd);
+  return {
+    nlv: formatExecValue(account?.netLiquidationUsd ?? account?.equity),
+    elv: formatExecValue(account?.equityWithLoanUsd),
+    availableFunds: formatExecValue(account?.availableFundsUsd ?? account?.buyingPower),
+    excessLiquidity: formatExecValue(account?.excessLiquidityUsd),
+    initMarginReq: formatExecValue(account?.initialMarginReqUsd),
+    maintMarginReq: formatExecValue(account?.maintenanceMarginReqUsd),
+    openOrderReserve: formatExecValue(account?.openOrderReserveUsd),
+    imdUsd: formatExecValue(account?.intradayMarginDeficitUsd),
+    hasImd: imdMicros !== null && imdMicros > 0n,
+  };
+}
+
+export function projectPortfolioGreeksSummary(greeks: ExecPortfolioGreeks | null) {
+  const fmt = (val: number | null | undefined, digits = 2): string =>
+    typeof val === 'number' && Number.isFinite(val) ? val.toFixed(digits) : EMPTY_VALUE;
+  return {
+    netDelta: fmt(greeks?.netDeltaShares, 2),
+    spyBetaDelta: fmt(greeks?.spyBetaWeightedDelta, 2),
+    gamma1Pct: fmt(greeks?.netGammaDollarsPer1Pct, 2),
+    thetaDay: fmt(greeks?.netThetaDollarsPerDay, 2),
+    vega1Pt: fmt(greeks?.netVegaDollarsPer1VolPt, 2),
+    coverageText: greeks == null ? EMPTY_VALUE : `${String(greeks.coveredLegs)}/${String(greeks.totalLegs)} patas`,
+    status: greeks?.summaryStatus ?? null,
+  };
+}
+
+export function projectFeeBreakdown(
+  oneWay: ExecFeeBreakdown | null | undefined,
+  roundTrip: ExecFeeBreakdown | null | undefined,
+) {
+  return {
+    baseUsd: formatExecValue(oneWay?.commissionBaseUsd),
+    exchangeUsd: formatExecValue(oneWay?.exchangeFeeUsd),
+    occUsd: formatExecValue(oneWay?.occFeeUsd),
+    orfUsd: formatExecValue(oneWay?.orfFeeUsd),
+    catUsd: formatExecValue(oneWay?.catFeeUsd),
+    tafUsd: formatExecValue(oneWay?.tafFeeUsd),
+    sec31Usd: formatExecValue(oneWay?.sec31FeeUsd),
+    regulatoryUsd: formatExecValue(oneWay?.regulatoryFeeUsd),
+    oneWayTotalUsd: formatExecValue(oneWay?.totalFeeUsd),
+    roundTripTotalUsd: formatExecValue(roundTrip?.totalFeeUsd),
+  };
+}
+
+export function projectLotEfficiency(lotEfficiency: LotEfficiencyDto | null | undefined) {
+  if (lotEfficiency == null) return null;
+  const pct1 = lotEfficiency.lots1PctOfCredit;
+  const pct2 = lotEfficiency.lots2PctOfCredit;
+  const fmtPct = (v: number | null) => v !== null && Number.isFinite(v) ? v.toFixed(1) + '%' : EMPTY_VALUE;
+  return {
+    lots1FeeUsd: formatExecValue(lotEfficiency.lots1RoundTripFeeUsd),
+    lots2PerLotFeeUsd: formatExecValue(lotEfficiency.lots2PerLotRoundTripFeeUsd),
+    lots1PctText: fmtPct(pct1),
+    lots2PctText: fmtPct(pct2),
+    warnAbove12Pct: lotEfficiency.warnAbove12Pct && pct1 !== null && Number.isFinite(pct1),
+  };
+}
+
+export function projectRiskAlertItems(alerts: readonly ExecRiskAlert[] | null | undefined) {
+  if (alerts == null || alerts.length === 0) return [];
+  return [...alerts]
+    .sort((a, b) => {
+      if (a.severity !== b.severity) return a.severity === 'CRITICAL' ? -1 : 1;
+      return b.occurredAtUtcMs - a.occurredAtUtcMs;
+    })
+    .map(alert => ({
+      alert,
+      tone: alert.severity === 'CRITICAL' ? ('critical' as const) : ('warn' as const),
+      canPreloadClose: typeof alert.strategyId === 'string' && alert.strategyId !== '',
+      actionLabel: alert.kind === 'PIN_RISK_CRITICAL'
+        ? 'Pre-cargar cierre Pin Risk'
+        : alert.kind.startsWith('EARLY_ASSIGNMENT')
+          ? 'Pre-cargar cierre Ex-Div T-1'
+          : 'Revisar cuenta',
+    }));
 }

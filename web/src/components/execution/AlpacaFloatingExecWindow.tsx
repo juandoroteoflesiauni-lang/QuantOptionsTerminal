@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import type { ComboPositionViewDto } from '../../../../src/core/execution/types';
+import type { BrokerVenue, ComboPositionViewDto } from '../../../../src/core/execution/index';
 import {
   cancelAlpacaOrder, clearExecPreview, connectAlpacaExec, killAlpacaOrders, openAlpacaTicket, previewComboClose,
   refreshAlpacaExec, setFloatingMode,
@@ -9,7 +9,10 @@ import {
 import { AlpacaMlegTicketBuilder, ExecPreviewPanel, action, critical, panel } from './AlpacaMlegTicketBuilder';
 import { ActiveWalkersPanel } from './ActiveWalkersPanel';
 import { SyntheticRulesPanel } from './SyntheticRulesPanel';
-import { clampFloatingWindowPosition, formatExecValue, totalNaturalPnl } from './alpacaExecViewModel';
+import {
+  clampFloatingWindowPosition, formatExecValue, formatQueueStateLabel, projectPortfolioGreeksSummary,
+  projectRegTMetrics,
+} from './alpacaExecViewModel';
 
 export function ExecFeedback() {
   const error = useAlpacaExec(s => s.error);
@@ -34,29 +37,52 @@ export function ComboCloseControls({ combo }: { readonly combo: ComboPositionVie
 export function AlpacaActiveOrders() {
   const orders = useAlpacaExec(s => s.orders);
   const walkers = useAlpacaExec(s => s.walkers);
+  const cobByOrderId = useAlpacaExec(s => s.cobByOrderId);
   const busy = useAlpacaExec(s => s.busy);
   return <section className="grid gap-2" aria-label="Órdenes activas">
     <h3 className="font-semibold">Órdenes activas</h3>
     {orders === null ? <p>—</p> : orders.length === 0 ? <p className="text-[12px] text-[var(--text-secondary)]">Sin órdenes activas.</p>
-      : orders.map(order => <div key={order.orderId} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
-        <span className="min-w-0 break-all font-mono-num text-[12px]">
-          {order.symbol ?? order.orderId} · {order.status ?? '—'} · {formatExecValue(order.limit_price)}
-          {walkers[order.orderId] ? ' · Paso ' + String(walkers[order.orderId]?.step) : ''}
-        </span>
-        <button type="button" className={action} disabled={busy !== null}
-          onClick={() => { void cancelAlpacaOrder(order.orderId); }}>Cancelar</button>
-      </div>)}
+      : orders.map(order => {
+        const cob = cobByOrderId[order.orderId] ?? order.cobTelemetry ?? null;
+        return <div key={order.orderId} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+          <span className="min-w-0 break-all font-mono-num text-[12px] tabular-nums">
+            {order.symbol ?? order.orderId} · {order.status ?? '—'}
+            {order.timeInForce ? ' · ' + order.timeInForce : ''}
+            {' · '}{formatExecValue(order.limit_price)}
+            {order.revision != null ? ' · rev ' + String(order.revision) : ''}
+            {walkers[order.orderId] ? ' · Paso ' + String(walkers[order.orderId]?.step) : ''}
+            {cob !== null ? ' · ' + formatQueueStateLabel(cob.queueState)
+              + (cob.pFill != null && Number.isFinite(cob.pFill) ? ' (' + (cob.pFill * 100).toFixed(1) + '%)' : '') : ''}
+          </span>
+          <button type="button" className={action} disabled={busy !== null}
+            onClick={() => { void cancelAlpacaOrder(order.orderId); }}>Cancelar</button>
+        </div>;
+      })}
   </section>;
 }
 
-export function AlpacaEnvironmentBadge({ env }: { readonly env: 'PAPER' | 'LIVE' | null }) {
-  return <span className={'rounded border px-1.5 py-0.5 font-mono-num text-[11px] font-bold ' +
-    (env === 'LIVE' ? 'border-red-500/80 bg-red-950 text-red-200 motion-safe:animate-pulse'
-      : 'border-emerald-500/40 text-emerald-400')}>{env ?? '—'}</span>;
+export function AlpacaEnvironmentBadge({
+  env, venue = 'LOCAL_SIM',
+}: {
+  readonly env: 'PAPER' | 'LIVE' | null;
+  readonly venue?: BrokerVenue | null;
+}) {
+  const activeVenue = venue ?? 'LOCAL_SIM';
+  const isLive = activeVenue === 'IBKR_LIVE' || env === 'LIVE';
+  const tone = isLive
+    ? 'border-red-500/80 bg-red-950 text-red-200 motion-safe:animate-pulse'
+    : activeVenue === 'LOCAL_SIM'
+      ? 'border-violet-400/60 bg-violet-950/50 text-violet-200'
+      : activeVenue === 'IBKR_PAPER'
+        ? 'border-amber-400/50 bg-amber-950/40 text-amber-300'
+        : 'border-emerald-500/40 text-emerald-400';
+  return <span className={'rounded border px-1.5 py-0.5 font-mono-num text-[11px] font-bold ' + tone}>
+    {activeVenue}{env !== null && activeVenue === 'ALPACA_PAPER' ? ' · ' + env : ''}
+  </span>;
 }
 
 function MiniMetric({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return <span className="whitespace-nowrap font-mono-num text-[11px]"><span className="text-[var(--text-secondary)]">
+  return <span className="whitespace-nowrap font-mono-num text-[11px] tabular-nums"><span className="text-[var(--text-secondary)]">
     {label}</span> {children}</span>;
 }
 
@@ -64,7 +90,11 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
   const mode = useAlpacaExec(s => s.windowMode);
   const position = useAlpacaExec(s => s.position);
   const env = useAlpacaExec(s => s.env);
+  const venue = useAlpacaExec(s => s.venue);
+  const account = useAlpacaExec(s => s.account);
   const positions = useAlpacaExec(s => s.positions);
+  const greeks = useAlpacaExec(s => s.greeks);
+  const riskAlerts = useAlpacaExec(s => s.riskAlerts);
   const walkers = useAlpacaExec(s => s.walkers);
   const busy = useAlpacaExec(s => s.busy);
   const preview = useAlpacaExec(s => s.preview);
@@ -122,16 +152,25 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
   const kill = <button type="button" className={critical} disabled={env === null || busy === 'kill'}
     onClick={() => { void killAlpacaOrders(); }}>KILL</button>;
 
+  const regT = projectRegTMetrics(account);
+  const greeksView = projectPortfolioGreeksSummary(greeks);
+  const alertCount = riskAlerts === null && account === null ? null : (riskAlerts?.length ?? 0) + (regT.hasImd ? 1 : 0);
   const walking = Object.values(walkers).filter(tick => tick.nextStepAtUtcMs !== null || tick.status === 'FALLBACK_CANCELING' || tick.status === 'WALKING');
   const latest = walking.reduce<(typeof walking)[number] | undefined>((last, tick) =>
     last === undefined || tick.occurredAtUtcMs >= last.occurredAtUtcMs ? tick : last, undefined);
   if (mode === 'MINIMIZED') {
     return <aside ref={element} style={style} className={panel + ' fixed z-[80] grid w-max max-w-[calc(100vw-8px)] gap-1 rounded-2xl p-2 shadow-xl'}
-      aria-label="Alpaca Quick Desk minimizado">
+      aria-label="Quick Desk minimizado">
       <div className="flex touch-none cursor-grab flex-wrap items-center gap-x-2.5 gap-y-1 select-none" {...grip}>
-        <AlpacaEnvironmentBadge env={env} />
-        <MiniMetric label="P&L Natural">{formatExecValue(totalNaturalPnl(positions?.combos ?? null))}</MiniMetric>
-        <MiniMetric label="Combos">{positions?.combos.length ?? '—'}</MiniMetric>
+        <AlpacaEnvironmentBadge env={env} venue={venue} />
+        <MiniMetric label="NLV">{regT.nlv}</MiniMetric>
+        <MiniMetric label="Avail">{regT.availableFunds}</MiniMetric>
+        <MiniMetric label="Θ/día">{greeksView.thetaDay}</MiniMetric>
+        <MiniMetric label="Alertas">
+          {alertCount === null
+            ? '—'
+            : <span className={alertCount > 0 ? 'font-bold text-red-400' : ''}>{alertCount}</span>}
+        </MiniMetric>
         {latest !== undefined && <MiniMetric label={'WALKER ' + String(walking.length)}>
           · paso {latest.step} · ${formatExecValue(latest.currentLimitPriceAbs)}
         </MiniMetric>}
@@ -143,11 +182,11 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
     </aside>;
   }
   return (
-    <aside ref={element} style={style} aria-label="Alpaca Quick Desk"
-      className={panel + ' fixed z-[80] flex max-h-[calc(100dvh-8px)] w-[min(42rem,calc(100vw-8px))] flex-col shadow-2xl'}>
+    <aside ref={element} style={style} aria-label="Quick Desk de Ejecución"
+      className={panel + ' fixed z-[80] flex max-h-[calc(100dvh-8px)] w-[min(44rem,calc(100vw-8px))] flex-col shadow-2xl'}>
       <header className="flex touch-none cursor-grab flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2 select-none"
         {...grip}>
-        <div className="flex items-center gap-2"><h2 className="text-[13px] font-bold">Alpaca Quick Desk</h2><AlpacaEnvironmentBadge env={env} /></div>
+        <div className="flex items-center gap-2"><h2 className="text-[13px] font-bold">Quick Desk</h2><AlpacaEnvironmentBadge env={env} venue={venue} /></div>
         <div className="flex flex-wrap items-center gap-1">
           <button type="button" className={action} aria-label="Minimizar" onClick={() => { setFloatingMode('MINIMIZED'); }}>—</button>
           <button type="button" className={action} onClick={openStation}>Estación Completa ↗</button>
@@ -156,9 +195,13 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
       </header>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2" role="group" aria-label="Vistas del Quick Desk">
         <button type="button" className={action} aria-pressed={tab === 'ticket'} onClick={() => { setTab('ticket'); }}>1. Armar & Enviar</button>
-        <button type="button" className={action} aria-pressed={tab === 'positions'} onClick={() => { setTab('positions'); }}>2. Combos & Órdenes</button>
+        <button type="button" className={action} aria-pressed={tab === 'positions'} onClick={() => { setTab('positions'); }}>2. Combos & Walkers</button>
         {tab === 'rules' && <button type="button" className={action} onClick={() => { setTab('positions'); }}>Volver a combos</button>}
-        <span className="ml-auto">{kill}</span>
+        <span className="ml-auto flex items-center gap-2 font-mono-num text-[11px] tabular-nums">
+          <span>NLV {regT.nlv}</span>
+          <span>Avail {regT.availableFunds}</span>
+          {kill}
+        </span>
       </div>
       <div className="min-h-0 space-y-3 overflow-auto px-3 pb-3">
         <ExecFeedback />
@@ -193,6 +236,7 @@ export function AlpacaGlobalChrome({ openStation, stationVisible, openRequest }:
   readonly openRequest: number;
 }) {
   const env = useAlpacaExec(state => state.env);
+  const venue = useAlpacaExec(state => state.venue);
   const mode = useAlpacaExec(state => state.windowMode);
   useEffect(connectAlpacaExec, []);
   useEffect(() => { if (openRequest > 0) openAlpacaTicket(); }, [openRequest]);
@@ -203,9 +247,10 @@ export function AlpacaGlobalChrome({ openStation, stationVisible, openRequest }:
     }, 10_000);
     return () => { clearInterval(timer); };
   }, [mode, stationVisible]);
+  const isLiveBanner = venue === 'IBKR_LIVE' || env === 'LIVE';
   return <>
-    {env === 'LIVE' && <div role="status" className="fixed inset-x-0 top-[50px] z-[90] pointer-events-none border-b border-red-300 bg-red-700 px-2 py-1 text-center text-[11px] font-extrabold text-white">
-      MODO LIVE ACTIVO — ÓRDENES REALES EN ALPACA MARKETS
+    {isLiveBanner && <div role="status" className="fixed inset-x-0 top-[50px] z-[90] pointer-events-none border-b border-red-300 bg-red-700 px-2 py-1 text-center text-[11px] font-extrabold text-white">
+      MODO LIVE ACTIVO — ÓRDENES REALES EN {venue === 'IBKR_LIVE' ? 'IBKR' : 'ALPACA MARKETS'}
     </div>}
     {mode !== 'CLOSED' && <AlpacaFloatingExecWindow openStation={openStation} />}
   </>;
