@@ -13,6 +13,7 @@ import type {
   SymbolCatalystsResponseDto,
   TerminalTimeframe,
   UsOptionExpiryChainResponseDto,
+  UsOpportunityRadarDto,
   UsSnapshotResponseDto,
   UsTerminalBarsResponseDto,
   UsVolSurfaceResponseDto,
@@ -1269,6 +1270,19 @@ export async function requestUsSnapshot(
   }, [keyed('usSnapshot', clean)]);
   publishTickerUpdatesFromMemory();
   return published;
+}
+
+export async function requestUsOpportunityRadar(
+  force = false,
+  signal?: AbortSignal,
+): Promise<UsOpportunityRadarDto | null> {
+  const res = await fetchJsonGuarded<UsOpportunityRadarDto>(
+    'us:opportunity-radar',
+    `/api/us/opportunity-radar${force ? '?refresh=1' : ''}`,
+    { force, signal },
+  );
+  if (!res || !Array.isArray(res.rows) || signal?.aborted) return null;
+  return res;
 }
 
 export function startLiveRuntimePolling(enabled: boolean): () => void {

@@ -449,8 +449,9 @@ export default function App() {
       setActivePage(page as PageId);
     }
   }, []);
-  const handleGoToOptions = useCallback((ticker: string) => {
+  const handleGoToOptions = useCallback((ticker: string, subView?: OptionsSubView) => {
     setSelectedOptionsUnderlying(ticker);
+    if (subView) setOptionsSubView(subView);
     setActivePage('opciones');
   }, []);
   const handleBackToMonitor = useCallback(() => {
@@ -943,7 +944,10 @@ export default function App() {
 
                     {activePage === 'macro' && <LazyMacroModule.Component />}
                     {activePage === 'eeuu' && (
-                      <LazyUSMarketModule.Component onSelectStock={handleSelectStockDetail} />
+                      <LazyUSMarketModule.Component
+                        onSelectStock={handleSelectStockDetail}
+                        onOpenOptions={(symbol) => handleGoToOptions(`US:${symbol}`, 'spreads')}
+                      />
                     )}
                     {activePage === 'bonos' && <LazyBondsCurveModule.Component />}
                     {activePage === 'futuros' && <LazyFuturesModule.Component />}

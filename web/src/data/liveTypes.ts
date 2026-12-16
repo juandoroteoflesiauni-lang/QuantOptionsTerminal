@@ -1831,6 +1831,7 @@ export interface UsSnapshotResponseDto {
       readonly close5m?: number | null;
       readonly ema21_15m?: number | null;
       readonly sma50_4h?: number | null;
+      readonly sma200_1h?: number | null;
       readonly sma200_1d?: number | null;
     } | null;
   } | null;
@@ -1996,4 +1997,53 @@ export interface OptionsUnderlyingsResponseDto {
   readonly status: 'OK';
   readonly asOfUtcSec: number;
   readonly underlyings: readonly OptionsUnderlyingMetaDto[];
+}
+
+export interface UsOpportunityRadarRowDto {
+  readonly symbol: string;
+  readonly spot: number | null;
+  readonly spotSource: 'MASSIVE_WS' | 'MASSIVE_REST' | 'MASSIVE_PANEL' | 'ORATS_CORES' | 'UNAVAILABLE';
+  readonly vrpNetPts: number | null;
+  readonly vrpRegimeV22: 'ELEVATED_VRP' | 'NEUTRAL_VRP' | 'COMPRESSED_VRP' | 'STRESS_INVERTED' | 'UNAVAILABLE';
+  readonly v22AnnualizedVol5d: number | null;
+  readonly iv30d: number | null;
+  readonly exErnIv30d: number | null;
+  readonly iv10d: number | null;
+  readonly ivRank1m: number | null;
+  readonly ivRank1y: number | null;
+  readonly ivPct1y: number | null;
+  readonly termContango: number | null;
+  readonly earningsJumpPts: number | null;
+  readonly daysToEarnings: number | null;
+  readonly earnDate: string | null;
+  readonly divDate: string | null;
+  readonly daysToExDiv: number | null;
+  readonly divAmt: number | null;
+  readonly betaToSpy: number | null;
+  readonly mktWidthVol: number | null;
+  readonly estMinSpreadWidthUsd: number | null;
+  readonly estMinSpreadRiskUsd: number | null;
+  readonly accountFit10k: 'FIT' | 'TIGHT' | 'TOO_WIDE_OR_ILLIQUID' | 'UNAVAILABLE';
+  readonly playbook: 'SHORT_VRP_DEFINED' | 'LONG_CONVEXITY' | 'EVENT_VOL' | 'STRESS_INVERTED' | 'NEUTRAL_WAIT';
+}
+
+export interface UsOpportunityRadarDto {
+  readonly status: 'OK' | 'PARTIAL' | 'UNAVAILABLE';
+  readonly asOfUtcSec: number;
+  readonly generatedAtMs: number;
+  readonly todayEtDate: string;
+  readonly cacheState: 'HIT' | 'MISS' | 'STALE';
+  readonly stale: boolean;
+  readonly universeCount: number;
+  readonly oratsActiveCount: number;
+  readonly v22HydratedCount: number;
+  readonly oratsStatus: 'OPERATIONAL' | 'PARTIAL' | 'UNAVAILABLE';
+  readonly quota: {
+    readonly rateLimitLimit?: number | null;
+    readonly rateLimitRemaining?: number | null;
+    readonly monthlyQuotaLimit?: number | null;
+    readonly monthlyQuotaRemaining?: number | null;
+  } | null;
+  readonly reason: string | null;
+  readonly rows: readonly UsOpportunityRadarRowDto[];
 }

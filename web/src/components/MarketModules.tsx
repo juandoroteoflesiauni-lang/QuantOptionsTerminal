@@ -1,5 +1,6 @@
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { layoutCurveLabels } from '../../../src/core/bondCurveLayout';
+import { UsOpportunityRadarPanel } from './UsOpportunityRadarPanel';
 import {
   TrendingUp,
   ArrowUpRight,
@@ -2796,7 +2797,10 @@ const UsLiveVixCard = memo(function UsLiveVixCard({ vixLevel }: { readonly vixLe
 
 export const USMarketModule: React.FC<{
   onSelectStock: (ticker: string) => void;
-}> = ({ onSelectStock }) => {
+  onOpenOptions?: (ticker: string) => void;
+  initialUsTab?: 'panorama' | 'radar';
+}> = ({ onSelectStock, onOpenOptions, initialUsTab = 'panorama' }) => {
+  const [usTab, setUsTab] = useState<'panorama' | 'radar'>(initialUsTab);
   const spySnap = useLiveUsSnapshot('SPY');
   const monitoringUsPanel = useLiveBridgeSelector(['monitoring'], (snapshot) => snapshot.monitoring?.usEquityPanel);
   const [directUsPanelAnalytics, setDirectUsPanelAnalytics] = useState<EquityPanelAnalyticsDto | null>(null);
@@ -3029,6 +3033,43 @@ export const USMarketModule: React.FC<{
         </span>
       </div>
 
+      <div role="tablist" aria-label="Vistas de mercado EE.UU." className="flex items-center gap-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={usTab === 'panorama'}
+          onClick={() => setUsTab('panorama')}
+          className={`rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer ${
+            usTab === 'panorama'
+              ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-white'
+              : 'border-[#232733] bg-[#0F131D] text-[#9CA3AF] hover:text-white'
+          }`}
+        >
+          Panorama US
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={usTab === 'radar'}
+          onClick={() => setUsTab('radar')}
+          className={`rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer ${
+            usTab === 'radar'
+              ? 'border-[#8B7CF6] bg-[#8B7CF6]/15 text-white'
+              : 'border-[#232733] bg-[#0F131D] text-[#9CA3AF] hover:text-white'
+          }`}
+        >
+          Radar Oportunidades v2-2
+        </button>
+      </div>
+
+      {usTab === 'radar' ? (
+        <UsOpportunityRadarPanel
+          onSelectStock={onSelectStock}
+          onOpenOptions={onOpenOptions}
+        />
+      ) : (
+      <>
+
       {/* Estructura superior de 5 índices macro alargados */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <UsLiveIndexCard symbol="SPY" title="S&P 500 (SPY)" ratio="20:1" />
@@ -3248,6 +3289,8 @@ export const USMarketModule: React.FC<{
         sectorOptions={usSectors}
         onSelectRow={handleSelectUsRow}
       />
+      </>
+      )}
     </div>
   );
 };

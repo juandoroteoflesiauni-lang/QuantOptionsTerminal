@@ -14,6 +14,7 @@ import { MAX_TIME_SECONDS } from '../sessions.js';
 import type { Bar } from '../types.js';
 
 export const DEFAULT_SMA_1D_PERIOD = 200;
+export const DEFAULT_SMA_1H_PERIOD = 200;
 export const DEFAULT_SMA_4H_PERIOD = 50;
 export const DEFAULT_EMA_15M_PERIOD = 21;
 export const DEFAULT_HMA_5M_PERIOD = 55;
@@ -21,6 +22,7 @@ export const DEFAULT_ATR_PERIOD = 14;
 
 export const DEFAULT_BAR_SECONDS_1D = 86_400;
 export const DEFAULT_BAR_SECONDS_4H = 14_400;
+export const DEFAULT_BAR_SECONDS_1H = 3_600;
 export const DEFAULT_BAR_SECONDS_15M = 900;
 export const DEFAULT_BAR_SECONDS_5M = 300;
 
@@ -52,6 +54,7 @@ export type MtfSetupStatus =
 export interface MtfStructureInputs {
   readonly bars1d: readonly Bar[];
   readonly bars4h: readonly Bar[];
+  readonly bars1h?: readonly Bar[];
   readonly bars15m: readonly Bar[];
   readonly bars5m: readonly Bar[];
 }
@@ -61,6 +64,7 @@ export interface MtfStructureOptions {
   readonly asOfUtcSec: number;
   readonly barSeconds1d?: number;
   readonly barSeconds4h?: number;
+  readonly barSeconds1h?: number;
   readonly barSeconds15m?: number;
   readonly barSeconds5m?: number;
   /** Override opcional de ATR(14) diario; si se omite se calcula Wilder ATR(14) sobre `1D` cerradas. */
@@ -69,6 +73,7 @@ export interface MtfStructureOptions {
   readonly atr14_15m?: number;
   readonly sma1dPeriod?: number;
   readonly sma4hPeriod?: number;
+  readonly sma1hPeriod?: number;
   readonly ema15mPeriod?: number;
   readonly hma5mPeriod?: number;
   readonly atrPeriod?: number;
@@ -90,7 +95,7 @@ export interface MtfStructureResult {
   readonly excludedFuture15mCount: number;
   readonly excludedFuture5mCount: number;
 
-  // Capa 1 — Macro & Estructural (1D -> 4H)
+  // Capa 1 — Macro & Estructural (1D -> 4H / 1H)
   readonly close1d: number;
   readonly sma200_1d: number;
   readonly atr14_1d: number;
@@ -99,6 +104,7 @@ export interface MtfStructureResult {
   readonly regime1d: MtfRegime1d;
   readonly close4h: number;
   readonly sma50_4h: number;
+  readonly sma200_1h?: number;
   readonly aligned4h: boolean;
   readonly effectiveMacroRegime: MtfEffectiveRegime;
 
@@ -423,6 +429,10 @@ export function evaluateMtfStructure(
     options.barSeconds4h ?? DEFAULT_BAR_SECONDS_4H,
     'barSeconds4h',
   );
+  const barSeconds1h = assertPositiveIntegerOption(
+    options.barSeconds1h ?? DEFAULT_BAR_SECONDS_1H,
+    'barSeconds1h',
+  );
   const barSeconds15m = assertPositiveIntegerOption(
     options.barSeconds15m ?? DEFAULT_BAR_SECONDS_15M,
     'barSeconds15m',
@@ -439,6 +449,10 @@ export function evaluateMtfStructure(
   const sma4hPeriod = assertPositiveIntegerOption(
     options.sma4hPeriod ?? DEFAULT_SMA_4H_PERIOD,
     'sma4hPeriod',
+  );
+  const sma1hPeriod = assertPositiveIntegerOption(
+    options.sma1hPeriod ?? DEFAULT_SMA_1H_PERIOD,
+    'sma1hPeriod',
   );
   const ema15mPeriod = assertPositiveIntegerOption(
     options.ema15mPeriod ?? DEFAULT_EMA_15M_PERIOD,
@@ -477,11 +491,16 @@ export function evaluateMtfStructure(
 
   validateOhlcvBars(inputs.bars1d, 'bars1d');
   validateOhlcvBars(inputs.bars4h, 'bars4h');
+  if (inputs.bars1h !== undefined) {
+    validateOhlcvBars(inputs.bars1h, 'bars1h');
+  }
   validateOhlcvBars(inputs.bars15m, 'bars15m');
   validateOhlcvBars(inputs.bars5m, 'bars5m');
 
   const closed1dRes = filterClosedBars(inputs.bars1d, barSeconds1d, options.asOfUtcSec);
   const closed4hRes = filterClosedBars(inputs.bars4h, barSeconds4h, options.asOfUtcSec);
+  const closed1hRes =
+    inputs.bars1h !== undefined ? filterClosedBars(inputs.bars1h, barSeconds1h, options.asOfUtcSec) : null;
   const closed15mRes = filterClosedBars(inputs.bars15m, barSeconds15m, options.asOfUtcSec);
   const closed5mRes = filterClosedBars(inputs.bars5m, barSeconds5m, options.asOfUtcSec);
 
@@ -519,6 +538,10 @@ export function evaluateMtfStructure(
   const closes4h = bars4h.map((b) => b.close);
   const close4h = resolveClosedClose(bars4h);
   const sma50_4h = getLastFiniteOrNaN(computeSmaSeries(closes4h, sma4hPeriod));
+  const sma200_1h =
+    closed1hRes !== null
+      ? getLastFiniteOrNaN(computeSmaSeries(closed1hRes.closed.map((b) => b.close), sma1hPeriod))
+      : Number.NaN;
 
   let aligned4h = false;
   let effectiveMacroRegime: MtfEffectiveRegime;
@@ -651,6 +674,7 @@ export function evaluateMtfStructure(
     regime1d,
     close4h,
     sma50_4h,
+    sma200_1h,
     aligned4h,
     effectiveMacroRegime,
     close15m,

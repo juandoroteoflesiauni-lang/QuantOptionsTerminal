@@ -1,0 +1,1114 @@
+{
+  "schemaVersion": "exec-v2-p5-synergy-ref-v1",
+  "netEdgeCases": [
+    {
+      "input": {
+        "id": "net_01_neutral_vol_zero_pop_diff",
+        "strategyKind": "VERTICAL_CREDIT",
+        "spot": 580.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-10",
+        "exchangeProfile": "PRO_RATA_NEUTRAL",
+        "rate": 0.0,
+        "dividendYield": 0.0,
+        "marketIvAtm": 0.2,
+        "v22": {
+          "h5DailyVariance": 0.00015873015873015876,
+          "h5StalenessFlag": false,
+          "regimeLabel": "NEUTRAL_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "SPY270115P00560000",
+            "contractType": "P",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 560.0,
+            "expiration": "2027-01-15",
+            "dte": 30,
+            "bid": 5.35383,
+            "ask": 5.45383,
+            "bidSize": 25,
+            "askSize": 25,
+            "tradeCount60s": 10
+          },
+          {
+            "symbol": "SPY270115P00570000",
+            "contractType": "P",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 570.0,
+            "expiration": "2027-01-15",
+            "dte": 30,
+            "bid": 8.701302,
+            "ask": 8.801302,
+            "bidSize": 25,
+            "askSize": 25,
+            "tradeCount60s": 10
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_01_neutral_vol_zero_pop_diff",
+        "horizonMatch": "TIME_SCALED_FROM_5D",
+        "cobActivityAssumed": "LIVE_WS_NU60",
+        "v22Regime": "NEUTRAL_VRP",
+        "sigmaP": 0.05733821790809959,
+        "bgkZeroEodTouch": 0.20747269188750236,
+        "popPhysicalP": 0.6470523177120272,
+        "popRiskNeutralQ": 0.6470523177120272,
+        "edgePopDiff": 0.0,
+        "pPassMicros": -3447472,
+        "pMidMicros": -3347472,
+        "pNatMicros": -3247472,
+        "targetExecPriceMicros": -3310000,
+        "entryFeesMicros": 2050600,
+        "exitFeesMicros": 2050600,
+        "roundTripFeesMicros": 4101200,
+        "expectedSlippageMicros": 3747200,
+        "evGrossPhysicalMicros": 8,
+        "evNetPhysicalMicros": -7848392,
+        "maxRiskPerLotMicros": 665252800,
+        "feeDragPctOfCredit": 1.2251633471467425,
+        "feeDragPctOfCredit2Lots": 0.805443630297729,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_02_elevated_vrp_2_lot_fee_efficiency",
+        "strategyKind": "VERTICAL_CREDIT",
+        "spot": 190.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-10",
+        "exchangeProfile": "CONSERVATIVE_TAKER",
+        "rate": 0.0,
+        "dividendYield": 0.0,
+        "marketIvAtm": 0.36,
+        "limitNetDebitMicros": -300000,
+        "v22": {
+          "h5DailyVariance": 0.00019206349206349205,
+          "h5StalenessFlag": false,
+          "regimeLabel": "ELEVATED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "NVDA270115P00178000",
+            "contractType": "P",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 178.0,
+            "expiration": "2027-01-15",
+            "dte": 14,
+            "bid": 1.15,
+            "ask": 1.25,
+            "bidSize": 40,
+            "askSize": 40,
+            "iv": 0.37
+          },
+          {
+            "symbol": "NVDA270115P00180000",
+            "contractType": "P",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 180.0,
+            "expiration": "2027-01-15",
+            "dte": 14,
+            "bid": 1.45,
+            "ask": 1.55,
+            "bidSize": 40,
+            "askSize": 40,
+            "iv": 0.36
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_02_elevated_vrp_2_lot_fee_efficiency",
+        "horizonMatch": "TIME_SCALED_FROM_5D",
+        "cobActivityAssumed": "CONSERVATIVE_ZERO_NU60",
+        "v22Regime": "ELEVATED_VRP",
+        "sigmaP": 0.043086405700225025,
+        "bgkZeroEodTouch": 0.20747269188750392,
+        "popPhysicalP": 0.8983181866156029,
+        "popRiskNeutralQ": 0.774954233994632,
+        "edgePopDiff": 0.12336395262097088,
+        "pPassMicros": -400000,
+        "pMidMicros": -300000,
+        "pNatMicros": -200000,
+        "targetExecPriceMicros": -250000,
+        "entryFeesMicros": 2540600,
+        "exitFeesMicros": 2540600,
+        "roundTripFeesMicros": 5081200,
+        "expectedSlippageMicros": 5000000,
+        "evGrossPhysicalMicros": 12583059,
+        "evNetPhysicalMicros": 2501859,
+        "maxRiskPerLotMicros": 170000000,
+        "feeDragPctOfCredit": 16.93733333333333,
+        "feeDragPctOfCredit2Lots": 12.237333333333334,
+        "recommendedMinLotsForFeeEfficiency": 2,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_03_exact_2d_cone_bear_call_zero_bid_wing",
+        "strategyKind": "VERTICAL_CREDIT",
+        "spot": 600.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-16",
+        "exchangeProfile": "PRO_RATA_NEUTRAL",
+        "marketIvAtm": 0.28,
+        "v22": {
+          "h2DailyVariance": 0.0001146825396825397,
+          "h2StalenessFlag": false,
+          "h5DailyVariance": 0.00014325396825396825,
+          "h5StalenessFlag": false,
+          "regimeLabel": "ELEVATED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "SPY261219C00605000",
+            "contractType": "C",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 605.0,
+            "expiration": "2026-12-19",
+            "dte": 3,
+            "bid": 0.42,
+            "ask": 0.46,
+            "bidSize": 60,
+            "askSize": 60,
+            "iv": 0.28,
+            "tradeCount60s": 12
+          },
+          {
+            "symbol": "SPY261219C00610000",
+            "contractType": "C",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 610.0,
+            "expiration": "2026-12-19",
+            "dte": 3,
+            "bid": 0.0,
+            "ask": 0.04,
+            "bidSize": 0,
+            "askSize": 80,
+            "quoteQuality": "ONE_SIDED_ZERO_BID",
+            "iv": 0.31,
+            "tradeCount60s": 3
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_03_exact_2d_cone_bear_call_zero_bid_wing",
+        "horizonMatch": "EXACT_2D",
+        "cobActivityAssumed": "LIVE_WS_NU60",
+        "v22Regime": "ELEVATED_VRP",
+        "sigmaP": 0.015412146072995236,
+        "bgkZeroEodTouch": 0.157962210132815,
+        "popPhysicalP": 0.7228042500254925,
+        "popRiskNeutralQ": 0.6431725605208363,
+        "edgePopDiff": 0.07963168950465627,
+        "pPassMicros": -460000,
+        "pMidMicros": -420000,
+        "pNatMicros": -380000,
+        "targetExecPriceMicros": -400000,
+        "entryFeesMicros": 2040600,
+        "exitFeesMicros": 2040600,
+        "roundTripFeesMicros": 4081200,
+        "expectedSlippageMicros": 2000000,
+        "evGrossPhysicalMicros": -63349966,
+        "evNetPhysicalMicros": -69431166,
+        "maxRiskPerLotMicros": 458000000,
+        "feeDragPctOfCredit": 9.717142857142857,
+        "feeDragPctOfCredit2Lots": 5.645714285714286,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_04_iron_condor_5d_exact_2027_statutory_fees",
+        "strategyKind": "IRON_CONDOR",
+        "spot": 500.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2027-02-12",
+        "exchangeProfile": "PRO_RATA_NEUTRAL",
+        "marketIvAtm": 0.32,
+        "v22": {
+          "h5DailyVariance": 0.00015873015873015876,
+          "h5StalenessFlag": false,
+          "regimeLabel": "ELEVATED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "QQQ270219P00480000",
+            "contractType": "P",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 480.0,
+            "expiration": "2027-02-19",
+            "dte": 7,
+            "bid": 0.3,
+            "ask": 0.34,
+            "bidSize": 50,
+            "askSize": 50,
+            "iv": 0.34
+          },
+          {
+            "symbol": "QQQ270219P00485000",
+            "contractType": "P",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 485.0,
+            "expiration": "2027-02-19",
+            "dte": 7,
+            "bid": 0.8,
+            "ask": 0.86,
+            "bidSize": 50,
+            "askSize": 50,
+            "iv": 0.33
+          },
+          {
+            "symbol": "QQQ270219C00515000",
+            "contractType": "C",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 515.0,
+            "expiration": "2027-02-19",
+            "dte": 7,
+            "bid": 0.72,
+            "ask": 0.78,
+            "bidSize": 50,
+            "askSize": 50,
+            "iv": 0.31
+          },
+          {
+            "symbol": "QQQ270219C00520000",
+            "contractType": "C",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 520.0,
+            "expiration": "2027-02-19",
+            "dte": 7,
+            "bid": 0.26,
+            "ask": 0.3,
+            "bidSize": 50,
+            "askSize": 50,
+            "iv": 0.3
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_04_iron_condor_5d_exact_2027_statutory_fees",
+        "horizonMatch": "EXACT_5D",
+        "cobActivityAssumed": "CONSERVATIVE_ZERO_NU60",
+        "v22Regime": "ELEVATED_VRP",
+        "sigmaP": 0.027696990588712576,
+        "bgkZeroEodTouch": 0.20747269188750236,
+        "popPhysicalP": 0.7516215290320736,
+        "popRiskNeutralQ": 0.5289049354979694,
+        "edgePopDiff": 0.22271659353410422,
+        "pPassMicros": -1080000,
+        "pMidMicros": -980000,
+        "pNatMicros": -880000,
+        "targetExecPriceMicros": -910000,
+        "entryFeesMicros": 4187780,
+        "exitFeesMicros": 4187780,
+        "roundTripFeesMicros": 8375560,
+        "expectedSlippageMicros": 7000000,
+        "evGrossPhysicalMicros": -6320079,
+        "evNetPhysicalMicros": -21695639,
+        "maxRiskPerLotMicros": 402000000,
+        "feeDragPctOfCredit": 8.546489795918367,
+        "feeDragPctOfCredit2Lots": 5.668938775510204,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_05_long_single_call_cheap_vol",
+        "strategyKind": "LONG_SINGLE",
+        "spot": 220.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-10",
+        "exchangeProfile": "PASSIVE_MAKER",
+        "marketIvAtm": 0.19,
+        "v22": {
+          "annualizedVol5d": 0.3,
+          "h5StalenessFlag": false,
+          "regimeLabel": "COMPRESSED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "AAPL270115C00225000",
+            "contractType": "C",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 225.0,
+            "expiration": "2027-01-15",
+            "dte": 21,
+            "bid": 2.4,
+            "ask": 2.5,
+            "bidSize": 30,
+            "askSize": 30,
+            "iv": 0.19,
+            "tradeCount60s": 20
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_05_long_single_call_cheap_vol",
+        "horizonMatch": "TIME_SCALED_FROM_5D",
+        "cobActivityAssumed": "LIVE_WS_NU60",
+        "v22Regime": "COMPRESSED_VRP",
+        "sigmaP": 0.07195889237461081,
+        "bgkZeroEodTouch": 0.2074726918875036,
+        "popPhysicalP": 0.30896585569333945,
+        "popRiskNeutralQ": 0.22556554213403762,
+        "edgePopDiff": 0.08340031355930183,
+        "pPassMicros": 2400000,
+        "pMidMicros": 2450000,
+        "pNatMicros": 2500000,
+        "targetExecPriceMicros": 2470000,
+        "entryFeesMicros": 815300,
+        "exitFeesMicros": 825300,
+        "roundTripFeesMicros": 1640600,
+        "expectedSlippageMicros": 2000000,
+        "evGrossPhysicalMicros": 174479383,
+        "evNetPhysicalMicros": 170838783,
+        "maxRiskPerLotMicros": 245000000,
+        "feeDragPctOfCredit": null,
+        "feeDragPctOfCredit2Lots": null,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_06_calendar_debit_honest_unavailable_ev_pop",
+        "strategyKind": "CALENDAR_DEBIT",
+        "spot": 410.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-10",
+        "exchangeProfile": "PRO_RATA_NEUTRAL",
+        "marketIvAtm": 0.25,
+        "backLegIvAtFrontExpiry": null,
+        "v22": {
+          "h5DailyVariance": 0.00015873015873015876,
+          "h5StalenessFlag": false,
+          "regimeLabel": "COMPRESSED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "MSFT270115C00415000",
+            "contractType": "C",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 415.0,
+            "expiration": "2027-01-15",
+            "dte": 10,
+            "bid": 4.1,
+            "ask": 4.2,
+            "bidSize": 15,
+            "askSize": 15,
+            "iv": 0.24
+          },
+          {
+            "symbol": "MSFT270219C00415000",
+            "contractType": "C",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 415.0,
+            "expiration": "2027-02-19",
+            "dte": 45,
+            "bid": 8.4,
+            "ask": 8.56,
+            "bidSize": 15,
+            "askSize": 15,
+            "iv": 0.26
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_06_calendar_debit_honest_unavailable_ev_pop",
+        "horizonMatch": "TIME_SCALED_FROM_5D",
+        "cobActivityAssumed": "CONSERVATIVE_ZERO_NU60",
+        "v22Regime": "COMPRESSED_VRP",
+        "sigmaP": 0.03310423554409472,
+        "bgkZeroEodTouch": 0.20747269188750236,
+        "popPhysicalP": null,
+        "popRiskNeutralQ": null,
+        "edgePopDiff": null,
+        "pPassMicros": 4200000,
+        "pMidMicros": 4330000,
+        "pNatMicros": 4460000,
+        "targetExecPriceMicros": 4380000,
+        "entryFeesMicros": 2040600,
+        "exitFeesMicros": 2050600,
+        "roundTripFeesMicros": 4091200,
+        "expectedSlippageMicros": 5000000,
+        "evGrossPhysicalMicros": null,
+        "evNetPhysicalMicros": null,
+        "maxRiskPerLotMicros": 433000000,
+        "feeDragPctOfCredit": null,
+        "feeDragPctOfCredit2Lots": null,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_07_stale_v22_honest_unavailable",
+        "strategyKind": "VERTICAL_DEBIT",
+        "spot": 100.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-10",
+        "exchangeProfile": "PRO_RATA_NEUTRAL",
+        "marketIvAtm": 0.25,
+        "v22": {
+          "h5DailyVariance": 0.00015873015873015876,
+          "h5StalenessFlag": true,
+          "regimeLabel": "ELEVATED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "AMD270115P00105000",
+            "contractType": "P",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 105.0,
+            "expiration": "2027-01-15",
+            "dte": 15,
+            "bid": 6.1,
+            "ask": 6.2,
+            "bidSize": 20,
+            "askSize": 20,
+            "iv": 0.26
+          },
+          {
+            "symbol": "AMD270115P00100000",
+            "contractType": "P",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 100.0,
+            "expiration": "2027-01-15",
+            "dte": 15,
+            "bid": 2.8,
+            "ask": 2.9,
+            "bidSize": 20,
+            "askSize": 20,
+            "iv": 0.25
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_07_stale_v22_honest_unavailable",
+        "horizonMatch": "UNAVAILABLE",
+        "cobActivityAssumed": "CONSERVATIVE_ZERO_NU60",
+        "v22Regime": "UNAVAILABLE",
+        "sigmaP": null,
+        "bgkZeroEodTouch": null,
+        "popPhysicalP": null,
+        "popRiskNeutralQ": 0.6353953542783871,
+        "edgePopDiff": null,
+        "pPassMicros": 3200000,
+        "pMidMicros": 3300000,
+        "pNatMicros": 3400000,
+        "targetExecPriceMicros": 3340000,
+        "entryFeesMicros": 2040600,
+        "exitFeesMicros": 2050600,
+        "roundTripFeesMicros": 4091200,
+        "expectedSlippageMicros": 4000000,
+        "evGrossPhysicalMicros": null,
+        "evNetPhysicalMicros": null,
+        "maxRiskPerLotMicros": 330000000,
+        "feeDragPctOfCredit": null,
+        "feeDragPctOfCredit2Lots": null,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_08_missing_l1_size_activates_cob",
+        "strategyKind": "VERTICAL_CREDIT",
+        "spot": 190.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-10",
+        "exchangeProfile": "PRO_RATA_NEUTRAL",
+        "marketIvAtm": 0.32,
+        "v22": {
+          "h5DailyVariance": 0.00019206349206349205,
+          "h5StalenessFlag": false,
+          "regimeLabel": "ELEVATED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "NVDA270115P00175000",
+            "contractType": "P",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 175.0,
+            "expiration": "2027-01-15",
+            "dte": 14,
+            "bid": 1.0,
+            "ask": 1.2,
+            "bidSize": null,
+            "askSize": null,
+            "iv": 0.34
+          },
+          {
+            "symbol": "NVDA270115P00180000",
+            "contractType": "P",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 180.0,
+            "expiration": "2027-01-15",
+            "dte": 14,
+            "bid": 1.4,
+            "ask": 1.6,
+            "bidSize": null,
+            "askSize": null,
+            "iv": 0.33
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_08_missing_l1_size_activates_cob",
+        "horizonMatch": "TIME_SCALED_FROM_5D",
+        "cobActivityAssumed": "CONSERVATIVE_ZERO_NU60",
+        "v22Regime": "ELEVATED_VRP",
+        "sigmaP": 0.043086405700225025,
+        "bgkZeroEodTouch": 0.20747269188750392,
+        "popPhysicalP": 0.9005943919962655,
+        "popRiskNeutralQ": 0.7991749530444436,
+        "edgePopDiff": 0.10141943895182182,
+        "pPassMicros": -600000,
+        "pMidMicros": -400000,
+        "pNatMicros": -200000,
+        "targetExecPriceMicros": -280000,
+        "entryFeesMicros": 2040600,
+        "exitFeesMicros": 2040600,
+        "roundTripFeesMicros": 4081200,
+        "expectedSlippageMicros": 12000000,
+        "evGrossPhysicalMicros": 8594984,
+        "evNetPhysicalMicros": -7486216,
+        "maxRiskPerLotMicros": 460000000,
+        "feeDragPctOfCredit": 10.203,
+        "feeDragPctOfCredit2Lots": 6.678000000000001,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    },
+    {
+      "input": {
+        "id": "net_09_explicit_zero_size_blocks_cob",
+        "strategyKind": "VERTICAL_CREDIT",
+        "spot": 190.0,
+        "multiplier": 100,
+        "qty": 1,
+        "tradeDate": "2026-12-10",
+        "exchangeProfile": "PRO_RATA_NEUTRAL",
+        "marketIvAtm": 0.32,
+        "v22": {
+          "h5DailyVariance": 0.00019206349206349205,
+          "h5StalenessFlag": false,
+          "regimeLabel": "ELEVATED_VRP"
+        },
+        "legs": [
+          {
+            "symbol": "NVDA270115P00175000",
+            "contractType": "P",
+            "side": "buy",
+            "ratioQty": 1,
+            "strike": 175.0,
+            "expiration": "2027-01-15",
+            "dte": 14,
+            "bid": 1.0,
+            "ask": 1.2,
+            "bidSize": 20,
+            "askSize": 20,
+            "iv": 0.34
+          },
+          {
+            "symbol": "NVDA270115P00180000",
+            "contractType": "P",
+            "side": "sell",
+            "ratioQty": 1,
+            "strike": 180.0,
+            "expiration": "2027-01-15",
+            "dte": 14,
+            "bid": 1.4,
+            "ask": 1.6,
+            "bidSize": 0,
+            "askSize": 20,
+            "iv": 0.33
+          }
+        ]
+      },
+      "expected": {
+        "id": "net_09_explicit_zero_size_blocks_cob",
+        "horizonMatch": "TIME_SCALED_FROM_5D",
+        "cobActivityAssumed": "CONSERVATIVE_ZERO_NU60",
+        "v22Regime": "ELEVATED_VRP",
+        "sigmaP": 0.043086405700225025,
+        "bgkZeroEodTouch": 0.20747269188750392,
+        "popPhysicalP": 0.9005943919962655,
+        "popRiskNeutralQ": 0.7991749530444436,
+        "edgePopDiff": 0.10141943895182182,
+        "pPassMicros": -600000,
+        "pMidMicros": -400000,
+        "pNatMicros": -200000,
+        "targetExecPriceMicros": -200000,
+        "entryFeesMicros": 2040600,
+        "exitFeesMicros": 2040600,
+        "roundTripFeesMicros": 4081200,
+        "expectedSlippageMicros": 20000000,
+        "evGrossPhysicalMicros": 8594984,
+        "evNetPhysicalMicros": -15486216,
+        "maxRiskPerLotMicros": 460000000,
+        "feeDragPctOfCredit": 10.203,
+        "feeDragPctOfCredit2Lots": 6.678000000000001,
+        "recommendedMinLotsForFeeEfficiency": 1,
+        "fitsAccountBudget": true
+      }
+    }
+  ],
+  "radarCases": [
+    {
+      "input": {
+        "symbol": "SPY",
+        "spot": 685.2,
+        "spotSource": "MASSIVE_WS",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.195,
+          "exErnIv30d": 0.192,
+          "iv10d": 0.188,
+          "contango": 0.04,
+          "mktWidthVol": 0.012,
+          "daysToNextErn": 999,
+          "earnDate": null,
+          "divDate": "2026-12-19",
+          "divAmt": 1.78,
+          "nextDiv": 1.78,
+          "betaToSpy": 1.0,
+          "riskFree30": 0.043,
+          "yieldRate": 0.012,
+          "stockPrice": 684.9
+        },
+        "oratsIvRank": {
+          "iv": 0.195,
+          "ivRank1m": 62.5,
+          "ivPct1m": 64.0,
+          "ivRank1y": 71.2,
+          "ivPct1y": 74.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "ELEVATED_VRP",
+          "h5AnnualizedVol": 0.141,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "SPY",
+        "spot": 685.2,
+        "spotSource": "MASSIVE_WS",
+        "vrpNetPts": 5.100000000000001,
+        "vrpRegimeV22": "ELEVATED_VRP",
+        "v22AnnualizedVol5d": 0.141,
+        "earningsJumpPts": -0.40000000000000036,
+        "termContango": 0.04,
+        "daysToExDiv": 1,
+        "ivRank1y": 71.2,
+        "estMinSpreadWidthUsd": 1,
+        "estMinSpreadRiskUsd": 100,
+        "accountFit10k": "FIT",
+        "playbook": "SHORT_VRP_DEFINED"
+      }
+    },
+    {
+      "input": {
+        "symbol": "QQQ",
+        "spot": 592.4,
+        "spotSource": "MASSIVE_REST",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.175,
+          "exErnIv30d": 0.172,
+          "iv10d": 0.169,
+          "contango": 0.02,
+          "mktWidthVol": 0.015,
+          "daysToNextErn": 25,
+          "earnDate": null,
+          "divDate": "2026-12-22",
+          "divAmt": 0.68,
+          "nextDiv": 0.68,
+          "betaToSpy": 1.18,
+          "riskFree30": 0.043,
+          "yieldRate": 0.005,
+          "stockPrice": 592.0
+        },
+        "oratsIvRank": {
+          "iv": 0.175,
+          "ivRank1m": 18.0,
+          "ivPct1m": 19.0,
+          "ivRank1y": 21.0,
+          "ivPct1y": 22.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "COMPRESSED_VRP",
+          "h5AnnualizedVol": 0.215,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "QQQ",
+        "spot": 592.4,
+        "spotSource": "MASSIVE_REST",
+        "vrpNetPts": -4.300000000000001,
+        "vrpRegimeV22": "COMPRESSED_VRP",
+        "v22AnnualizedVol5d": 0.215,
+        "earningsJumpPts": -0.2999999999999975,
+        "termContango": 0.02,
+        "daysToExDiv": 4,
+        "ivRank1y": 21.0,
+        "estMinSpreadWidthUsd": 1,
+        "estMinSpreadRiskUsd": 100,
+        "accountFit10k": "FIT",
+        "playbook": "LONG_CONVEXITY"
+      }
+    },
+    {
+      "input": {
+        "symbol": "NVDA",
+        "spot": 185.0,
+        "spotSource": "MASSIVE_WS",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.56,
+          "exErnIv30d": 0.44,
+          "iv10d": 0.68,
+          "contango": -0.02,
+          "mktWidthVol": 0.022,
+          "daysToNextErn": 3,
+          "earnDate": "2026-12-21",
+          "divDate": null,
+          "divAmt": 0.01,
+          "nextDiv": 0.0,
+          "betaToSpy": 1.72,
+          "riskFree30": 0.043,
+          "yieldRate": 0.001,
+          "stockPrice": 184.5
+        },
+        "oratsIvRank": {
+          "iv": 0.56,
+          "ivRank1m": 88.0,
+          "ivPct1m": 90.0,
+          "ivRank1y": 79.0,
+          "ivPct1y": 82.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "ELEVATED_VRP",
+          "h5AnnualizedVol": 0.35,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "NVDA",
+        "spot": 185.0,
+        "spotSource": "MASSIVE_WS",
+        "vrpNetPts": 9.000000000000002,
+        "vrpRegimeV22": "ELEVATED_VRP",
+        "v22AnnualizedVol5d": 0.35,
+        "earningsJumpPts": 24.000000000000004,
+        "termContango": -0.02,
+        "daysToExDiv": null,
+        "ivRank1y": 79.0,
+        "estMinSpreadWidthUsd": 1,
+        "estMinSpreadRiskUsd": 100,
+        "accountFit10k": "FIT",
+        "playbook": "EVENT_VOL"
+      }
+    },
+    {
+      "input": {
+        "symbol": "COST",
+        "spot": 940.0,
+        "spotSource": "MASSIVE_PANEL",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.27,
+          "exErnIv30d": 0.26,
+          "iv10d": 0.25,
+          "contango": 0.03,
+          "mktWidthVol": 0.024,
+          "daysToNextErn": 40,
+          "earnDate": "2027-01-27",
+          "divDate": null,
+          "divAmt": 1.16,
+          "nextDiv": 0.0,
+          "betaToSpy": 0.88,
+          "riskFree30": 0.043,
+          "yieldRate": 0.005,
+          "stockPrice": 939.5
+        },
+        "oratsIvRank": {
+          "iv": 0.27,
+          "ivRank1m": 60.0,
+          "ivPct1m": 62.0,
+          "ivRank1y": 65.0,
+          "ivPct1y": 68.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "ELEVATED_VRP",
+          "h5AnnualizedVol": 0.19,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "COST",
+        "spot": 940.0,
+        "spotSource": "MASSIVE_PANEL",
+        "vrpNetPts": 7.000000000000001,
+        "vrpRegimeV22": "ELEVATED_VRP",
+        "v22AnnualizedVol5d": 0.19,
+        "earningsJumpPts": -1.0000000000000009,
+        "termContango": 0.03,
+        "daysToExDiv": null,
+        "ivRank1y": 65.0,
+        "estMinSpreadWidthUsd": 10,
+        "estMinSpreadRiskUsd": 1000,
+        "accountFit10k": "TIGHT",
+        "playbook": "SHORT_VRP_DEFINED"
+      }
+    },
+    {
+      "input": {
+        "symbol": "BKNG",
+        "spot": 4850.0,
+        "spotSource": "ORATS_CORES",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.31,
+          "exErnIv30d": 0.3,
+          "iv10d": 0.29,
+          "contango": 0.03,
+          "mktWidthVol": 0.025,
+          "daysToNextErn": 45,
+          "earnDate": "2027-02-01",
+          "divDate": null,
+          "divAmt": 8.75,
+          "nextDiv": 0.0,
+          "betaToSpy": 1.12,
+          "riskFree30": 0.043,
+          "yieldRate": 0.007,
+          "stockPrice": 4850.0
+        },
+        "oratsIvRank": {
+          "iv": 0.31,
+          "ivRank1m": 52.0,
+          "ivPct1m": 50.0,
+          "ivRank1y": 54.0,
+          "ivPct1y": 51.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "ELEVATED_VRP",
+          "h5AnnualizedVol": 0.22,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "BKNG",
+        "spot": 4850.0,
+        "spotSource": "ORATS_CORES",
+        "vrpNetPts": 7.999999999999999,
+        "vrpRegimeV22": "ELEVATED_VRP",
+        "v22AnnualizedVol5d": 0.22,
+        "earningsJumpPts": -1.0000000000000009,
+        "termContango": 0.03,
+        "daysToExDiv": null,
+        "ivRank1y": 54.0,
+        "estMinSpreadWidthUsd": 20,
+        "estMinSpreadRiskUsd": 2000,
+        "accountFit10k": "TOO_WIDE_OR_ILLIQUID",
+        "playbook": "NEUTRAL_WAIT"
+      }
+    },
+    {
+      "input": {
+        "symbol": "IWM",
+        "spot": null,
+        "spotSource": "UNAVAILABLE",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.24,
+          "exErnIv30d": 0.24,
+          "iv10d": 0.23,
+          "contango": -1000000000.0,
+          "mktWidthVol": 0.018,
+          "daysToNextErn": 999,
+          "earnDate": null,
+          "divDate": "2026-12-23",
+          "divAmt": 0.9,
+          "nextDiv": 0.9,
+          "betaToSpy": 1.15,
+          "riskFree30": 0.043,
+          "yieldRate": 0.013,
+          "stockPrice": 228.4
+        },
+        "oratsIvRank": {
+          "iv": 0.24,
+          "ivRank1m": 55.0,
+          "ivPct1m": 55.0,
+          "ivRank1y": 58.0,
+          "ivPct1y": 58.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "ELEVATED_VRP",
+          "h5AnnualizedVol": 0.18,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "IWM",
+        "spot": 228.4,
+        "spotSource": "ORATS_CORES",
+        "vrpNetPts": 6.0,
+        "vrpRegimeV22": "ELEVATED_VRP",
+        "v22AnnualizedVol5d": 0.18,
+        "earningsJumpPts": -0.9999999999999981,
+        "termContango": null,
+        "daysToExDiv": 5,
+        "ivRank1y": 58.0,
+        "estMinSpreadWidthUsd": 1,
+        "estMinSpreadRiskUsd": 100,
+        "accountFit10k": "FIT",
+        "playbook": "SHORT_VRP_DEFINED"
+      }
+    },
+    {
+      "input": {
+        "symbol": "META",
+        "spot": 612.0,
+        "spotSource": "MASSIVE_WS",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.42,
+          "exErnIv30d": 0.41,
+          "iv10d": 0.48,
+          "contango": -0.09,
+          "mktWidthVol": 0.035,
+          "daysToNextErn": 20,
+          "earnDate": "2027-01-29",
+          "divDate": null,
+          "divAmt": 0.5,
+          "nextDiv": 0.0,
+          "betaToSpy": 1.32,
+          "riskFree30": 0.043,
+          "yieldRate": 0.003,
+          "stockPrice": 611.0
+        },
+        "oratsIvRank": {
+          "iv": 0.42,
+          "ivRank1m": 82.0,
+          "ivPct1m": 80.0,
+          "ivRank1y": 78.0,
+          "ivPct1y": 77.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "NEUTRAL_VRP",
+          "h5AnnualizedVol": 0.34,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "META",
+        "spot": 612.0,
+        "spotSource": "MASSIVE_WS",
+        "vrpNetPts": 6.999999999999995,
+        "vrpRegimeV22": "NEUTRAL_VRP",
+        "v22AnnualizedVol5d": 0.34,
+        "earningsJumpPts": 7.000000000000001,
+        "termContango": -0.09,
+        "daysToExDiv": null,
+        "ivRank1y": 78.0,
+        "estMinSpreadWidthUsd": 10,
+        "estMinSpreadRiskUsd": 1000,
+        "accountFit10k": "TIGHT",
+        "playbook": "STRESS_INVERTED"
+      }
+    },
+    {
+      "input": {
+        "symbol": "AMD",
+        "spot": 148.0,
+        "spotSource": "MASSIVE_WS",
+        "todayEtDate": "2026-12-18",
+        "oratsCore": {
+          "iv30d": 0.48,
+          "exErnIv30d": 0.46,
+          "iv10d": 0.47,
+          "contango": 0.01,
+          "mktWidthVol": 0.095,
+          "daysToNextErn": 32,
+          "earnDate": "2027-01-20",
+          "divDate": null,
+          "divAmt": 0.0,
+          "nextDiv": 0.0,
+          "betaToSpy": 1.65,
+          "riskFree30": 0.043,
+          "yieldRate": 0.0,
+          "stockPrice": 147.8
+        },
+        "oratsIvRank": {
+          "iv": 0.48,
+          "ivRank1m": 67.0,
+          "ivPct1m": 66.0,
+          "ivRank1y": 64.0,
+          "ivPct1y": 63.0
+        },
+        "v22": {
+          "status": "VALID",
+          "regimeLabel": "ELEVATED_VRP",
+          "h5AnnualizedVol": 0.36,
+          "h5StalenessFlag": false
+        }
+      },
+      "expected": {
+        "symbol": "AMD",
+        "spot": 148.0,
+        "spotSource": "MASSIVE_WS",
+        "vrpNetPts": 10.000000000000004,
+        "vrpRegimeV22": "ELEVATED_VRP",
+        "v22AnnualizedVol5d": 0.36,
+        "earningsJumpPts": 0.9999999999999953,
+        "termContango": 0.01,
+        "daysToExDiv": null,
+        "ivRank1y": 64.0,
+        "estMinSpreadWidthUsd": 1,
+        "estMinSpreadRiskUsd": 100,
+        "accountFit10k": "TOO_WIDE_OR_ILLIQUID",
+        "playbook": "NEUTRAL_WAIT"
+      }
+    }
+  ]
+}

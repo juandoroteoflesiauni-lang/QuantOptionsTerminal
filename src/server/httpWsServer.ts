@@ -1070,6 +1070,13 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
         return;
       }
 
+      if (pathname === '/api/us/opportunity-radar') {
+        const forceRefresh = parseBooleanFlag(params.get('refresh')) || parseBooleanFlag(params.get('force'));
+        const radar = await runtime.getUsOpportunityRadar(forceRefresh);
+        sendJson(res, 200, radar);
+        return;
+      }
+
       if (pathname === '/api/options/catalysts') {
         const symbol = params.get('symbol')?.trim() || 'SPY';
         const forceRefresh = parseBooleanFlag(params.get('refresh')) || parseBooleanFlag(params.get('force'));

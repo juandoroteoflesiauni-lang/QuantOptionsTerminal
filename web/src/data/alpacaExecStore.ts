@@ -53,6 +53,11 @@ export interface ExecDraft {
   readonly timeInForce?: OrderTimeInForce;
   readonly expireAtUtcMs?: number | null;
   readonly ocaGroupId?: string | null;
+  readonly ocoPreset?: {
+    readonly tpLimitAbs: string;
+    readonly slTriggerAbs: string;
+    readonly label: string;
+  } | null;
   readonly walkerConfig: LimitWalkerConfigDto | null;
   readonly contextSnapshot: ExecutionContextSnapshot | null;
 }
@@ -109,7 +114,7 @@ export interface ExecState {
 function freshDraft(underlying = '', contextSnapshot: ExecutionContextSnapshot | null = null): ExecDraft {
   return { underlying, expiration: '', strategyType: 'CUSTOM_DEFINED', ticketPreset: null, legs: [], qty: 1,
     priceType: 'CREDIT', limitPriceAbs: '', timeInForce: 'DAY', expireAtUtcMs: null, ocaGroupId: null,
-    walkerConfig: null, contextSnapshot };
+    ocoPreset: null, walkerConfig: null, contextSnapshot };
 }
 const INITIAL: ExecState = {
   env: null, venue: 'LOCAL_SIM', venueCapabilities: null, simConfig: null, account: null, positions: null,
@@ -501,6 +506,7 @@ export function previewExecDraft(): Promise<void> {
   const {
     expiration: _selectedExpiration,
     ticketPreset: _preset,
+    ocoPreset: _ocoPreset,
     ocaGroupId,
     expireAtUtcMs,
     timeInForce,

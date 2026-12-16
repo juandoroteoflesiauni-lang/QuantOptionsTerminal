@@ -8,9 +8,15 @@ import { SpreadPayoff, curveColors } from './SpreadPayoff';
 import './spreads.css';
 
 import { protectionScore, protectionSummary, type ProtectionContext } from '../execution/alpacaExecViewModel';
+import {
+  evaluateSpreadRowNetEdge,
+  type SpreadNetEdgeContext,
+} from './netEdgeViewModel';
+import type { NetEdgeEvaluationResult } from '../../../../src/core/options/netEdgeEvaluator';
 
 interface Props {
   protection: ProtectionContext;
+  netEdgeContext?: SpreadNetEdgeContext | null;
   mode: SpreadExecutionMode;
   currency: string;
   spot: number;
@@ -32,12 +38,14 @@ interface Props {
 const pageSize = 20;
 const numeric = (value: number, suffix = '', digits = 2) =>
   Number.isFinite(value) ? fmtNum(value, digits) + suffix : '—';
+const microsToUsdNum = (m: bigint | null | undefined): number =>
+  m === null || m === undefined ? Number.NaN : Number(m) / 1_000_000;
 
 export function SpreadWorkspace(props: Props) {
-  const { mode, currency, spot, multiplier, midAtClose, credits, debits, initialDebit, bestCall, bestPut } = props;
+  const { mode, currency, spot, multiplier, midAtClose, credits, debits, initialDebit, bestCall, bestPut, netEdgeContext } = props;
   const credit = mode === 'CREDIT';
   const [kind, setKind] = useState<'ALL' | CreditStructureKind>('ALL');
-  const [sort, setSort] = useState<SpreadSort | 'engine'>(credit ? 'engine' : 'return');
+  const [sort, setSort] = useState<SpreadSort | 'engine' | 'netEv'>(credit ? 'engine' : 'return');
   const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
   const [chosen, choose] = useState<string | null>(null);
@@ -55,15 +63,35 @@ export function SpreadWorkspace(props: Props) {
     // compositeScore is in unit fractions. A missing bonus leaves engine order intact.
     return [c.id, Number.isFinite(bonus) ? c.compositeScore + bonus/100 : c.compositeScore];
   })), [credit, credits, rows, props.protection]);
+  const netEdgeByRowId = useMemo(() => {
+    const map = new Map<string, NetEdgeEvaluationResult>();
+    if (!netEdgeContext) return map;
+    for (const row of rows) {
+      const evaluated = evaluateSpreadRowNetEdge(row, spot, multiplier, netEdgeContext);
+      if (evaluated) map.set(row.id, evaluated);
+    }
+    return map;
+  }, [rows, spot, multiplier, netEdgeContext]);
   const ranked = useMemo(() => {
     const subset = kind === 'ALL' ? rows : rows.filter(row => row.kind === kind);
+    if (sort === 'netEv') {
+      return [...subset].sort((a, b) => {
+        const eva = microsToUsdNum(netEdgeByRowId.get(a.id)?.evNetPhysicalMicros);
+        const evb = microsToUsdNum(netEdgeByRowId.get(b.id)?.evNetPhysicalMicros);
+        const fa = Number.isFinite(eva);
+        const fb = Number.isFinite(evb);
+        if (fa && !fb) return -1;
+        if (!fa && fb) return 1;
+        return fa && fb ? evb - eva : 0;
+      });
+    }
     if (sort !== 'engine') return rankSpreads(subset, sort);
     return subset.filter(row => row.eligibleForAutoRanking).sort((a,b) => {
       const left = scores.get(a.id);
       const right = scores.get(b.id);
       return left !== undefined && right !== undefined && Number.isFinite(left) && Number.isFinite(right) ? right-left : 0;
     });
-  }, [rows, sort, kind, scores]);
+  }, [rows, sort, kind, scores, netEdgeByRowId]);
   const pages = Math.max(1, Math.ceil(ranked.length / pageSize));
   const current = Math.min(page, pages - 1);
   const best = credit ? ranked[0]?.id
@@ -73,6 +101,7 @@ export function SpreadWorkspace(props: Props) {
   const cell = active && !credit ? debits.get(active.id) : null;
   const lookup = useMemo(() => new Map(credits.allCandidates.map(c => [c.id, c])), [credits]);
   const candidate = active && credit ? lookup.get(active.id) : null;
+  const activeNetEdge = active ? (netEdgeByRowId.get(active.id) ?? null) : null;
   const source = candidate?.popSource === 'BL_DENSITY' ? 'Densidad BL'
     : candidate?.popSource === 'LOGNORMAL' ? 'Lognormal' : 'Sin distribución';
   const fixed = pins.filter(id => rows.some(row => row.id === id));
@@ -105,6 +134,17 @@ export function SpreadWorkspace(props: Props) {
       <div><dt>{credit ? 'Prob. de ganancia' : cell?.side === 'PUT' ? 'Prob. bajo equilibrio' : 'Prob. sobre equilibrio'}</dt>
         <dd>{active ? numeric(active.probPct, '%', 1) : '—'}
           <small>{credit ? source : cell && Number.isFinite(cell.probBePct) ? 'Lognormal · IV ATM' : 'Requiere IV, tasa y plazo'}</small></dd></div>
+      {netEdgeContext && <div><dt>EV Neto Físico (v2-2)</dt>
+        <dd className={microsToUsdNum(activeNetEdge?.evNetPhysicalMicros) > 0 ? 'sp-gain' : microsToUsdNum(activeNetEdge?.evNetPhysicalMicros) < 0 ? 'sp-loss' : ''}>
+          {activeNetEdge?.evNetPhysicalMicros != null ? cash(microsToUsdNum(activeNetEdge.evNetPhysicalMicros)) : '—'}
+          <small>
+            PoP_P {activeNetEdge?.popPhysicalP != null ? numeric(activeNetEdge.popPhysicalP * 100, '%', 1) : '—'}
+            {' · Δ(P−Q) '}
+            {activeNetEdge?.edgePopDiff != null ? numeric(activeNetEdge.edgePopDiff * 100, ' pp', 1) : '—'}
+            {' · Fees I/V '}
+            {activeNetEdge?.roundTripFeesMicros != null ? cash(microsToUsdNum(activeNetEdge.roundTripFeesMicros)) : '—'}
+          </small>
+        </dd></div>}
     </dl>
     <div className="sp-grid">
       <section className="sp-panel sp-payoff">
@@ -149,6 +189,7 @@ export function SpreadWorkspace(props: Props) {
           <label>Ordenar por <select aria-label="Ordenar por" data-testid="spread-sort" value={sort}
             onChange={e => { setSort(e.target.value as typeof sort); setPage(0); }}>
             {credit && <option value="engine">Puntaje del modelo</option>}
+            {netEdgeContext && <option value="netEv">EV Neto v2-2</option>}
             <option value="liquidity">Liquidez</option>
             <option value="risk">Menor riesgo</option>
             <option value="return">Retorno / riesgo</option>
@@ -172,6 +213,7 @@ export function SpreadWorkspace(props: Props) {
               {expanded && <>
                 <th>{credit ? 'Crédito' : 'Débito'} / acción</th><th>Beneficio / lote</th>
                 <th>Equilibrio</th><th>Riesgo / acción</th>
+                {netEdgeContext && <><th>PoP_P</th><th>PoP_Q</th><th>Δ(P−Q)</th><th>Fees I/V</th><th>EV Neto</th><th>Lotes</th></>}
                 {credit ? <><th>Créd. / ancho</th><th>EV / acción</th><th>|θ/ν|</th><th>Fuente POP</th></>
                   : <><th>Amplitud</th><th>Distancia</th><th>Precio de entrada</th></>}
               </>}
@@ -202,6 +244,17 @@ export function SpreadWorkspace(props: Props) {
                   {expanded && <>
                     <td>{cash(row.premium)}</td><td>{cash(row.gain)}</td>
                     <td>{row.breakevens.map(v => fmtNum(v)).join(' · ')}</td><td>{cash(row.risk / multiplier)}</td>
+                    {netEdgeContext && (() => {
+                      const ne = netEdgeByRowId.get(row.id);
+                      return <>
+                        <td>{ne?.popPhysicalP != null ? numeric(ne.popPhysicalP * 100, '%', 1) : '—'}</td>
+                        <td>{ne?.popRiskNeutralQ != null ? numeric(ne.popRiskNeutralQ * 100, '%', 1) : '—'}</td>
+                        <td>{ne?.edgePopDiff != null ? numeric(ne.edgePopDiff * 100, ' pp', 1) : '—'}</td>
+                        <td>{ne?.roundTripFeesMicros != null ? cash(microsToUsdNum(ne.roundTripFeesMicros)) : '—'}</td>
+                        <td>{ne?.evNetPhysicalMicros != null ? cash(microsToUsdNum(ne.evNetPhysicalMicros)) : '—'}</td>
+                        <td>{ne?.recommendedMinLotsForFeeEfficiency != null ? (ne.recommendedMinLotsForFeeEfficiency === 0 ? 'Exc. 15%' : ne.recommendedMinLotsForFeeEfficiency + ' lot') : '—'}</td>
+                      </>;
+                    })()}
                     {quote && <><td>{numeric(quote.creditPctOfWidth, '%')}</td><td>{cash(quote.expectedValuePerShare)}</td>
                       <td>{numeric(quote.absThetaToVegaRatio, '×')}</td>
                       <td>{quote.popSource === 'BL_DENSITY' ? 'BL' : quote.popSource === 'LOGNORMAL' ? 'Lognormal' : '—'}</td></>}
@@ -252,6 +305,28 @@ export function SpreadWorkspace(props: Props) {
       <p className="spread-note">Importes brutos sin comisiones. {credit
         ? 'La probabilidad y el valor esperado se estiman con la densidad disponible.'
         : 'La ventaja es la probabilidad de terminar con ganancia menos el débito como porcentaje del ancho. El modelo de débito no calcula valor esperado.'}</p>
+      {activeNetEdge && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-[#232733] bg-[#0B0E14] px-2.5 py-2 text-[11px] font-mono-num">
+          <span>
+            v2-2 ({activeNetEdge.horizonMatch}): PoP_P {activeNetEdge.popPhysicalP != null ? numeric(activeNetEdge.popPhysicalP * 100, '%', 1) : '—'}
+            {' · '}PoP_Q {activeNetEdge.popRiskNeutralQ != null ? numeric(activeNetEdge.popRiskNeutralQ * 100, '%', 1) : '—'}
+            {' · '}Δ(P−Q) {activeNetEdge.edgePopDiff != null ? numeric(activeNetEdge.edgePopDiff * 100, ' pp', 1) : '—'}
+          </span>
+          <span>
+            IBKR I/V: {activeNetEdge.roundTripFeesMicros != null ? cash(microsToUsdNum(activeNetEdge.roundTripFeesMicros)) : '—'}
+            {' · '}Slippage COB: {activeNetEdge.expectedSlippageMicros != null ? cash(microsToUsdNum(activeNetEdge.expectedSlippageMicros)) : '—'}
+            {' · '}EV Neto: <strong>{activeNetEdge.evNetPhysicalMicros != null ? cash(microsToUsdNum(activeNetEdge.evNetPhysicalMicros)) : '—'}</strong>
+          </span>
+          {activeNetEdge.feeEfficiencyWarning && (
+            <span className="rounded border border-amber-500/50 bg-amber-950/35 px-1.5 py-0.5 text-amber-300 font-semibold">
+              1 lote: {numeric(activeNetEdge.feeDragPctOfCredit, '%', 1)} fees s/crédito ·{' '}
+              {activeNetEdge.recommendedMinLotsForFeeEfficiency === 2
+                ? `2 lotes sugeridos (${numeric(activeNetEdge.feeDragPctOfCredit2Lots, '%', 1)})`
+                : 'Presupuesto USD 10k limita a 1 lote'}
+            </span>
+          )}
+        </div>
+      )}
     </details>}
     {highlights.length > 0 && <details className="sp-panel sp-detail">
       <summary>Mejores por estrategia <span>{credit ? 'Puntaje del modelo' : 'Beneficio / riesgo'}</span></summary>

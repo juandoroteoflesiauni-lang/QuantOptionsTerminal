@@ -529,6 +529,27 @@ function invalidCalibratedCob(
 }
 
 /**
+ * Inflection point `x0` of the logistic fill-probability curve in `CALIBRATED_COB`.
+ */
+export function computeCobInflectionPointX0(
+  legCount: 1 | 2 | 3 | 4,
+  wRel: number,
+  minLegTradeCount60s: number,
+  remainingQty: number,
+  qAvail: number,
+): number {
+  const lambdaLegs = COB_LAMBDA_LEGS[legCount];
+  const sizeRatioExcess = Math.max(0.0, remainingQty / qAvail - 0.5);
+  const rawX0 =
+    0.5 +
+    lambdaLegs +
+    Math.min(0.18, 0.45 * wRel) -
+    0.05 * Math.min(1.0, Math.log(1 + minLegTradeCount60s) / Math.log(21)) +
+    0.08 * sizeRatioExcess;
+  return clampFloat(rawX0, 0.45, 0.88);
+}
+
+/**
  * Pure calibrated COB probabilistic matching engine (`CALIBRATED_COB`) using deterministic `xoshiro128**`.
  */
 export function evaluateCalibratedCobMatch(
@@ -571,7 +592,6 @@ export function evaluateCalibratedCobMatch(
   }
 
   const nLegs = nbbo.legs.length as 1 | 2 | 3 | 4;
-  const lambdaLegs = COB_LAMBDA_LEGS[nLegs];
 
   if (alphaEff <= 0 || nbbo.qAvail <= 0) {
     return {
@@ -594,14 +614,13 @@ export function evaluateCalibratedCobMatch(
     };
   }
 
-  const sizeRatioExcess = Math.max(0.0, input.remainingQty / nbbo.qAvail - 0.5);
-  const rawX0 =
-    0.5 +
-    lambdaLegs +
-    Math.min(0.18, 0.45 * nbbo.wRel) -
-    0.05 * Math.min(1.0, Math.log(1 + nu60) / Math.log(21)) +
-    0.08 * sizeRatioExcess;
-  const x0 = clampFloat(rawX0, 0.45, 0.88);
+  const x0 = computeCobInflectionPointX0(
+    nLegs,
+    nbbo.wRel,
+    nu60,
+    input.remainingQty,
+    nbbo.qAvail,
+  );
 
   const m = nextAttemptState.attemptCount;
   const deterministicFull = alphaEff >= 1.0 && input.remainingQty <= nbbo.qAvail;

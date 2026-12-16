@@ -163,6 +163,7 @@ import type { PriceType } from '../../../src/core/execution/types';
 import { openAlpacaTicket, useAlpacaExec, useOptionsDesk, updateOptionsDesk } from '../data/alpacaExecStore';
 import { independentZone, protectionScore, protectionSummary, type ProtectionContext, portfolioLots, chainHoldings, portfolioGreeks, greekSummary, contextDecimal, createBridgeLegs, readGammaRegime } from './execution/alpacaExecViewModel';
 import type { SeedLeg } from './execution/alpacaExecViewModel';
+import { suggestOcoDraftPreset, todayEtCalendarDate } from './options/netEdgeViewModel';
 import { WhatIfPayoffSimulator } from './options/WhatIfPayoffSimulator';
 import { ChainWorkspace } from './options/ChainWorkspace';
 import type { OrderTicketPreset } from './Overlays';
@@ -1480,13 +1481,17 @@ export const OptionsModule: React.FC<{
               const v22 = usSnapshot?.v22PromotedVolatility;
               const dr1 = usSnapshot?.dr1VolatilityContext?.vrpDual.vrpVolSpread;
               const variance = v22?.h2.staleness_flag === false ? v22.h2.value : null;
+              const premiumAbs = structure?.premium ?? Math.abs(cost);
+              const ocoPreset = suggestOcoDraftPreset(alpacaBridge.priceType, premiumAbs);
               openAlpacaTicket({ underlying: upperUnderlying, ...alpacaBridge.prepared,
                 ...(alpacaBridge.priceType === null ? {} : { priceType: alpacaBridge.priceType }),
+                ...(ocoPreset ? { ocoPreset } : {}),
                 contextSnapshot: {
                   spot: contextDecimal(displaySpot), gammaRegime: readGammaRegime(usSnapshot?.envelope?.snapshot),
                   zeroGamma: contextDecimal(activeExposureSummary?.gammaFlipSpot),
                   callWall: contextDecimal(activeExposureSummary?.callWallStrike),
-                  putWall: contextDecimal(activeExposureSummary?.putWallStrike), sma200_1h: null,
+                  putWall: contextDecimal(activeExposureSummary?.putWallStrike),
+                  sma200_1h: contextDecimal(usSnapshot?.microstructure?.mtf?.sma200_1h),
                   dr1VrpSpreadPts: contextDecimal(dr1 == null ? null : dr1 * 100),
                   v22VrpRegime: v22?.h2.staleness_flag === false ? v22.regimeLabel : null,
                   v22Sigma2dPct: contextDecimal(variance != null && variance > 0 ? Math.sqrt(2 * variance) * 100 : null),
@@ -2767,6 +2772,17 @@ export const OptionsModule: React.FC<{
           </div>
             <SpreadWorkspace
               protection={protection}
+              netEdgeContext={isUsMarket && activeExpiry ? {
+                expiration: activeExpiry.expiryDate,
+                daysToExpiry: activeDays,
+                rows: safeActiveRows,
+                v22Bundle: usSnapshot?.v22PromotedVolatility ?? null,
+                atmIvDec: activeAtmIvDec,
+                rateDec: effectiveRateDec,
+                divYieldDec: activeDividendYield,
+                tradeDate: todayEtCalendarDate(),
+                isIndex: usSnapshot?.isIndex === true,
+              } : null}
               renderExecution={renderAlpaca}
               key={spreadModeToken + activeSpreadMode}
               mode={activeSpreadMode}

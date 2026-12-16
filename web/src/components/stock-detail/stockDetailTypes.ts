@@ -36,6 +36,7 @@ export interface OverlayVisibilityState {
   readonly nakedPocs: boolean;
   readonly fvgFob: boolean;
   readonly optionWalls: boolean;
+  readonly executionPositions?: boolean;
 }
 
 export interface ChartKeyLevels {
@@ -172,6 +173,7 @@ export interface StockExecutionDeckData {
     readonly close5m: number | null;
     readonly ema21_15m: number | null;
     readonly sma50_4h: number | null;
+    readonly sma200_1h?: number | null;
     readonly sma200_1d: number | null;
   } | null;
   readonly nextExpiry: {

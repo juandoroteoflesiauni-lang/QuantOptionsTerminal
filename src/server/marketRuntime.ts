@@ -409,6 +409,10 @@ import {
   type OratsHybridSurfacePayload,
 } from './oratsHybridClient.js';
 import {
+  UsOpportunityRadarService,
+  type UsOpportunityRadarDto,
+} from './usOpportunityRadar.js';
+import {
   fetchTradierOptionChain,
   fetchTradierQuotes,
   resolveTradierConfig,
@@ -982,6 +986,7 @@ export interface SerializedMicrostructureSummary {
     readonly setupStatus: MtfSetupStatus;
     readonly sma200_1d: number | null;
     readonly sma50_4h: number | null;
+    readonly sma200_1h?: number | null;
     readonly ema21_15m: number | null;
     readonly hma55: number | null;
     readonly close5m: number | null;
@@ -3979,6 +3984,7 @@ function serializeMicrostructure(params: {
       setupStatus: mtf.setupStatus,
       sma200_1d: sanitizeFinite(mtf.sma200_1d),
       sma50_4h: sanitizeFinite(mtf.sma50_4h),
+      sma200_1h: sanitizeFinite(mtf.sma200_1h ?? Number.NaN),
       ema21_15m: sanitizeFinite(mtf.ema21_15m),
       hma55: sanitizeFinite(mtf.hma55),
       close5m: sanitizeFinite(mtf.close5m),
@@ -5322,6 +5328,7 @@ export class MarketRuntime {
   private readonly usExpiryCatalogCache: SingleFlightRuntimeCache<UsExpiryCatalogResult>;
   /** Pieza 50.2: cadena on-demand por vencimiento exacto (TTL dinámico RTH/fuera de RTH). */
   private readonly usExpiryChainCache: SingleFlightRuntimeCache<UsOptionExpiryChainResponse>;
+  private usOpportunityRadar: UsOpportunityRadarService | null = null;
   /** Perf-1: caché dedicada para las 7 consultas auxiliares de barras en computeSnapshot. */
   private readonly snapshotBarsAuxCache: SingleFlightRuntimeCache<Awaited<ReturnType<typeof loadBars>>>;
   private readonly snapshotBarsAuxUseFixedTtl: boolean;
@@ -9628,6 +9635,7 @@ export class MarketRuntime {
       v2StocksRes,
       bars1dRes,
       bars4hRes,
+      bars1hRes,
       bars15mRes,
       bars5mRes,
       corrBars5mRes,
@@ -9667,6 +9675,13 @@ export class MarketRuntime {
         warmupBars: 60,
         maxPages: 3,
       }),
+      loadCachedSnapshotBars({
+        symbol: canonicalSymbol,
+        timeframe: '1h',
+        visibleBars: 60,
+        warmupBars: 220,
+        maxPages: 3,
+      }).catch(() => null),
       loadCachedSnapshotBars({
         symbol: canonicalSymbol,
         timeframe: '15m',
@@ -10605,6 +10620,7 @@ export class MarketRuntime {
       {
         bars1d: bars1dRes.bars,
         bars4h: bars4hRes.bars,
+        ...(bars1hRes !== null && bars1hRes.bars.length > 0 ? { bars1h: bars1hRes.bars } : {}),
         bars15m: bars15mRes.bars,
         bars5m: bars5mRes.bars,
       },
@@ -13815,6 +13831,24 @@ export class MarketRuntime {
     const clean = symbol.trim().toUpperCase();
     if (clean === '') return null;
     return this.snapshotCache.peek(`snapshot:${clean}`)?.value ?? null;
+  }
+
+  /** Read-only cache lookup of `v2-2` promoted volatility without triggering upstream fetches. */
+  public getCachedUsV22PromotedVolatility(symbol: string): V22PromotedBundleDto | null {
+    const clean = symbol.trim().toUpperCase();
+    if (clean === '') return null;
+    return this.snapshotCache.peek(`snapshot:${clean}`)?.value.v22PromotedVolatility ?? null;
+  }
+
+  /** Radar transversal de oportunidades US (`V22_PRODUCTION_SYMBOL_LEVELS`, 2 batch ORATS calls, SWR 60 s). */
+  public async getUsOpportunityRadar(forceRefresh = false): Promise<UsOpportunityRadarDto> {
+    this.usOpportunityRadar ??= new UsOpportunityRadarService({
+      oratsClient: this.oratsClient,
+      getLiveQuotes: () => this.getLiveUsQuotes(),
+      getCachedV22: (symbol) => this.getCachedUsV22PromotedVolatility(symbol),
+      nowMsFn: this.nowMsFn,
+    });
+    return this.usOpportunityRadar.getRadar(forceRefresh);
   }
 
   /**

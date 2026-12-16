@@ -9,6 +9,8 @@ import {
   fmtSignedNullable,
 } from './optionsDerived';
 import { brokenWingStrike } from '../execution/alpacaExecViewModel';
+import { evaluateQuotedTab5NetEdge, todayEtCalendarDate } from './netEdgeViewModel';
+import type { V22PromotedBundleDto } from '../../../../src/core/volatility/context/v22PromotedBridge';
 import { quotedStructure, ratioLegs, structureLegs } from './volatilityReading';
 import './volatilityTrades.css';
 
@@ -143,7 +145,12 @@ export const Tab5EstructurasCosto: React.FC<ExpiryProps & {
   readonly raw: ArOptionExpiryDto | undefined;
   readonly active: OptionExpiryGroup | null;
   readonly onSendToBuilder: (legs: ReturnType<typeof quotedStructure>, name: string) => void;
-}> = ({ expirySuite, currencyPrefix, raw, active, onSendToBuilder }) => {
+  readonly spot?: number;
+  readonly multiplier?: number;
+  readonly rateDec?: number;
+  readonly divYieldDec?: number;
+  readonly v22Bundle?: V22PromotedBundleDto | null;
+}> = ({ expirySuite, currencyPrefix, raw, active, onSendToBuilder, spot, multiplier = 100, rateDec = 0, divYieldDec = 0, v22Bundle = null }) => {
   const rs = expirySuite?.ratiosAndStructures;
   if (!rs || !expirySuite || rs.status !== 'OK' || expirySuite.expiryCode !== active?.id) {
     return <p role="status" className="vt-card vt-empty">Sin contratos suficientes para comparar estructuras y ratios de este vencimiento.</p>;
@@ -163,6 +170,20 @@ export const Tab5EstructurasCosto: React.FC<ExpiryProps & {
         const percentile = item.bs2002HistoricalPercentile;
         const ranked = percentile !== null && Number.isFinite(percentile) && percentile >= 0 && percentile <= 100 &&
           item.bs2002HistoricalObs > 0;
+        const netEval = spot !== undefined && Number.isFinite(spot) && spot > 0 && quoted.length > 0
+          ? evaluateQuotedTab5NetEdge({
+              structureId: item.id,
+              quotedLegs: quoted,
+              activeExpiry: active,
+              spot,
+              multiplier,
+              v22Bundle,
+              atmIvDec: active?.atmIV && active.atmIV > 0 ? active.atmIV / 100 : Number.NaN,
+              rateDec,
+              divYieldDec,
+              tradeDate: todayEtCalendarDate(),
+            })
+          : null;
         return <article key={item.id} className="vt-card vt-structure" data-structure={item.id}>
           <header className="vt-head">
             <h4>{item.name}</h4>
@@ -188,12 +209,32 @@ export const Tab5EstructurasCosto: React.FC<ExpiryProps & {
             {ranked && <div className="vt-track" aria-hidden="true">
               <i data-testid="vol-percentile" style={{ width: percentile + '%' }} />
             </div>}
-            <div className="vt-bounds">
+          <div className="vt-bounds">
               <span>Mín. {fmtNullableNumber(item.bs2002HistoricalMinPct, 1, '%')}</span>
               <span>Mediana {fmtNullableNumber(item.bs2002HistoricalMedianPct, 1, '%')}</span>
               <span>Máx. {fmtNullableNumber(item.bs2002HistoricalMaxPct, 1, '%')}</span>
             </div>
           </div>
+          {netEval && (
+            <div className="vt-net-edge mt-2 border-t border-white/10 pt-2 text-[11px] font-mono-num space-y-1">
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                <span>PoP_P (v2-2): <b>{netEval.popPhysicalP != null ? fmtNullableNumber(netEval.popPhysicalP * 100, 1, '%') : '—'}</b></span>
+                <span>PoP_Q: <b>{netEval.popRiskNeutralQ != null ? fmtNullableNumber(netEval.popRiskNeutralQ * 100, 1, '%') : '—'}</b></span>
+                <span>Δ(P−Q): <b>{netEval.edgePopDiff != null ? fmtSignedNullable(netEval.edgePopDiff * 100, 1, ' pp') : '—'}</b></span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span>Fees IBKR I/V: <b>{netEval.roundTripFeesMicros != null ? fmtNullableNumber(Number(netEval.roundTripFeesMicros) / 1e6, 2, '', currencyPrefix) : '—'}</b></span>
+                <span>EV Neto: <b>{netEval.evNetPhysicalMicros != null ? fmtNullableNumber(Number(netEval.evNetPhysicalMicros) / 1e6, 2, '', currencyPrefix) : '—'}</b></span>
+                {netEval.recommendedMinLotsForFeeEfficiency !== null && (
+                  <span className={netEval.feeEfficiencyWarning ? 'text-amber-300 font-semibold' : ''}>
+                    {netEval.recommendedMinLotsForFeeEfficiency === 0
+                      ? 'Excede 15% cuenta'
+                      : `${netEval.recommendedMinLotsForFeeEfficiency} ${netEval.recommendedMinLotsForFeeEfficiency === 1 ? 'lote' : 'lotes'}`}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           <footer>
             <button type="button" disabled={!quoted.length} onClick={() => onSendToBuilder(quoted, item.name)}>
               Llevar a Planificación

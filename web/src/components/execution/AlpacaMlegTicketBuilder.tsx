@@ -376,6 +376,35 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
             {price?.ok === false ? ' · ' + execErrorMessage(price.reason) : ''}
           </span>
         </div>
+        {draft.ocoPreset != null && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-950/20 px-2.5 py-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 font-mono-num">
+              <strong className="text-emerald-300">Sugerencia OCO</strong>
+              <label className="inline-flex items-center gap-1">TP
+                <input
+                  className={control + ' w-16 font-mono-num'}
+                  value={draft.ocoPreset.tpLimitAbs}
+                  onChange={e => setExecDraft({ ocoPreset: { ...draft.ocoPreset!, tpLimitAbs: e.target.value } })}
+                />
+              </label>
+              <label className="inline-flex items-center gap-1">SL
+                <input
+                  className={control + ' w-16 font-mono-num'}
+                  value={draft.ocoPreset.slTriggerAbs}
+                  onChange={e => setExecDraft({ ocoPreset: { ...draft.ocoPreset!, slTriggerAbs: e.target.value } })}
+                />
+              </label>
+              <span className="text-[10px] text-[var(--text-secondary)]">(50% créd. / 2× créd.)</span>
+            </div>
+            <button
+              type="button"
+              className={action}
+              onClick={() => setExecDraft({ ocaGroupId: draft.ocaGroupId?.trim() || `oco-${draft.underlying.toLowerCase()}-${Date.now().toString(36)}` })}
+            >
+              Asignar Grupo OCO
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 text-[11px]">Flujo
             <select className={control} value={draft.priceType} onChange={event => {

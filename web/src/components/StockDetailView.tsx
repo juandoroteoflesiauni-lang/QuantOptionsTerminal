@@ -127,7 +127,17 @@ import { setUsBarsMemoryEntry } from '../data/usBarsMemoryCache';
 import { useLiveOptionsSlice } from '../data/liveRuntimeBridge';
 import { openAlpacaTicket, useAlpacaExec, useOptionsDesk, updateOptionsDesk } from '../data/alpacaExecStore';
 import type { ExecutionContextSnapshot } from '../../../src/core/execution/types';
-import { contextDecimal, formatExecValue, readGammaRegime } from './execution/alpacaExecViewModel';
+import { contextDecimal, createBridgeLegs, formatExecValue, readGammaRegime } from './execution/alpacaExecViewModel';
+import {
+  buildExecutionOverlayFromState,
+  computeV22StrikeSigmaDistance,
+  sortExpiriesForV22Cone,
+  suggestOcoDraftPreset,
+  suggestStrikesOutsideV22Cone,
+} from './options/netEdgeViewModel';
+import type { ExecutionChartOverlay } from './stock-detail/PanoramicBandsPrimitive';
+import { parseOccSymbol } from '../../../src/core/execution/occ';
+import type { V22PromotedBundleDto } from '../../../src/core/volatility/context/v22PromotedBridge';
 const V22PromotedVolatilityPanel = React.lazy(
   () => import('./stock-detail/V22PromotedVolatilityPanel'),
 );
@@ -640,7 +650,13 @@ export const StockDetailView: React.FC<{
     nakedPocs: false,
     fvgFob: true,
     optionWalls: true,
+    executionPositions: true,
   });
+
+  const [cached1hSma200, setCached1hSma200] = useState<{
+    readonly key: string;
+    readonly value: number | null;
+  } | null>(null);
 
   const [usBarsByKey, setUsBarsByKey] = useState<Readonly<Record<string, UsTerminalBarsResponseDto>>>({});
   // Pieza 38: velas reales ARS de /api/bars?market=AR para tickers argentinos.
@@ -1067,6 +1083,34 @@ export const StockDetailView: React.FC<{
       });
     return () => controller.abort();
   }, [cleanTicker, currentStockKey, isArMarket, timeframe, usBarsResp, vpHorizon]);
+
+  useEffect(() => {
+    if (isArMarket || effectiveChartTimeframe === '1h') return;
+    const server1h = usSnap?.microstructure?.mtf?.sma200_1h;
+    if (server1h !== undefined && server1h !== null && Number.isFinite(server1h)) return;
+    if (cached1hSma200?.key === currentStockKey) return;
+    const controller = new AbortController();
+    void requestTerminalBars(cleanTicker, '1h', {
+      market: 'US',
+      visibleBars: 2,
+      includeOverlays: false,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const val = res?.movingAverages?.values.sma200.at(-1);
+        setCached1hSma200({
+          key: currentStockKey,
+          value: val !== undefined && val !== null && Number.isFinite(val) ? val : null,
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setCached1hSma200({ key: currentStockKey, value: null });
+        }
+      });
+    return () => controller.abort();
+  }, [isArMarket, effectiveChartTimeframe, usSnap?.microstructure?.mtf?.sma200_1h, cached1hSma200?.key, currentStockKey, cleanTicker]);
 
   const arFallbackInfoText = isArIntradayFallbackActive
     ? `BYMA sin histórico ${timeframe.toUpperCase()} · mostrando 1D real`
@@ -1816,6 +1860,13 @@ export const StockDetailView: React.FC<{
     const frontSlice = usSnap?.volSurfaceSummary?.frontSlice;
     const engines = usSnap?.terminalEngines;
     const mtf = usSnap?.microstructure?.mtf;
+    const resolved1hSma =
+      mtf?.sma200_1h ??
+      (effectiveChartTimeframe === '1h'
+        ? (chartBundle.movingAverages?.values.sma200.at(-1) ?? null)
+        : cached1hSma200?.key === currentStockKey
+          ? cached1hSma200.value
+          : null);
     return {
       market: 'US',
       ticker: cleanTicker,
@@ -1833,6 +1884,7 @@ export const StockDetailView: React.FC<{
             close5m: mtf.close5m ?? null,
             ema21_15m: mtf.ema21_15m ?? null,
             sma50_4h: mtf.sma50_4h ?? null,
+            sma200_1h: resolved1hSma,
             sma200_1d: mtf.sma200_1d ?? null,
           }
         : null,
@@ -1939,6 +1991,26 @@ export const StockDetailView: React.FC<{
   const v22Overlay = useMemo(
     () => buildV22ChartOverlay(activeV22Snapshot, v22HorizonMode),
     [activeV22Snapshot, v22HorizonMode],
+  );
+  const execPositions = useAlpacaExec(s => s.positions);
+  const execOrders = useAlpacaExec(s => s.orders);
+  const execRules = useAlpacaExec(s => s.rules);
+  const execRiskAlerts = useAlpacaExec(s => s.riskAlerts);
+  const executionChartOverlay = useMemo(
+    () =>
+      isArMarket
+        ? null
+        : buildExecutionOverlayFromState({
+            enabled: overlays.executionPositions !== false,
+            ticker: cleanTicker,
+            spot: contextInfo.spot,
+            horizonSigma: v22Overlay?.horizonSigma ?? null,
+            positions: execPositions,
+            orders: execOrders,
+            rules: execRules,
+            riskAlerts: execRiskAlerts,
+          }),
+    [isArMarket, overlays.executionPositions, cleanTicker, contextInfo.spot, v22Overlay?.horizonSigma, execPositions, execOrders, execRules, execRiskAlerts],
   );
   const v22HorizonControl = (
     <div role="group" aria-label="Horizonte de proyección v2-2" className="flex flex-wrap items-center gap-1">
@@ -2181,6 +2253,7 @@ export const StockDetailView: React.FC<{
           vpHorizon={vpHorizon}
           showVpNodes={showVpNodes}
           v22Overlay={v22Overlay}
+          executionOverlay={executionChartOverlay}
           intradayTriggersEnabled={intradayTriggersEnabled}
           vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
           highlightedLevel={highlightedLevel}
@@ -2695,6 +2768,14 @@ export const StockDetailView: React.FC<{
                       label="Walls"
                       onClick={() => handleToggleOverlay('optionWalls')}
                     />
+                    {!isArMarket && (
+                      <ToolbarChip
+                        active={overlays.executionPositions !== false}
+                        label="Posiciones"
+                        title="Proyectar en el canvas strikes cortos/largos, breakevens, triggers OCO y distancia σ v2-2"
+                        onClick={() => handleToggleOverlay('executionPositions')}
+                      />
+                    )}
                     {(effectiveChartTimeframe === '1m' || effectiveChartTimeframe === '5m') && (
                       <ToolbarChip
                         active={intradayTriggersEnabled}
@@ -3052,23 +3133,28 @@ export const StockDetailView: React.FC<{
                       />
                     </div>
 
-                    {!isArMarket && <AlpacaStockTicketBridge ticker={cleanTicker} contextSnapshot={() => {
-                      const promoted = buildV22ChartOverlay(activeV22Snapshot, '2D');
-                      const dr1 = activeDr1Snapshot?.vrpDual.vrpVolSpread;
-                      return {
-                        spot: contextDecimal(contextInfo.spot),
-                        gammaRegime: readGammaRegime(usSnap?.envelope?.snapshot),
-                        zeroGamma: contextDecimal(keyLevels.zeroGamma),
-                        callWall: contextDecimal(keyLevels.callWall),
-                        putWall: contextDecimal(keyLevels.putWall),
-                        sma200_1h: effectiveChartTimeframe === '1h'
-                          ? contextDecimal(chartBundle.movingAverages?.values.sma200.at(-1)) : null,
-                        dr1VrpSpreadPts: contextDecimal(dr1 == null ? null : dr1 * 100),
-                        v22VrpRegime: promoted == null || promoted.stalenessFlag ? null : promoted.regime,
-                        v22Sigma2dPct: contextDecimal(promoted == null || promoted.stalenessFlag || promoted.horizonSigma === null
-                          ? null : promoted.horizonSigma * 100),
-                      };
-                    }} />}
+                    {!isArMarket && <AlpacaStockTicketBridge
+                      ticker={cleanTicker}
+                      optionKey={optionKey}
+                      spot={contextInfo.spot}
+                      v22Snapshot={activeV22Snapshot}
+                      contextSnapshot={() => {
+                        const promoted = buildV22ChartOverlay(activeV22Snapshot, '2D');
+                        const dr1 = activeDr1Snapshot?.vrpDual.vrpVolSpread;
+                        return {
+                          spot: contextDecimal(contextInfo.spot),
+                          gammaRegime: readGammaRegime(usSnap?.envelope?.snapshot),
+                          zeroGamma: contextDecimal(keyLevels.zeroGamma),
+                          callWall: contextDecimal(keyLevels.callWall),
+                          putWall: contextDecimal(keyLevels.putWall),
+                          sma200_1h: contextDecimal(executionDeck.mtfSummary?.sma200_1h),
+                          dr1VrpSpreadPts: contextDecimal(dr1 == null ? null : dr1 * 100),
+                          v22VrpRegime: promoted == null || promoted.stalenessFlag ? null : promoted.regime,
+                          v22Sigma2dPct: contextDecimal(promoted == null || promoted.stalenessFlag || promoted.horizonSigma === null
+                            ? null : promoted.horizonSigma * 100),
+                        };
+                      }}
+                    />}
                     {isArMarket &&
                       stockDetail?.preTradeGuardrail !== undefined &&
                       stockDetail.preTradeGuardrail !== null && (
@@ -3336,6 +3422,7 @@ const PanoramicPriceChart: React.FC<{
   readonly vpHorizon: VolumeProfileHorizon;
   readonly showVpNodes: boolean;
   readonly v22Overlay: V22ChartOverlay | null;
+  readonly executionOverlay?: ExecutionChartOverlay | null;
   readonly intradayTriggersEnabled: boolean;
   readonly vpLiveSeed: MultiHorizonVpLiveSeed | null;
   readonly highlightedLevel: HighlightLevelId;
@@ -3368,6 +3455,7 @@ const PanoramicPriceChart: React.FC<{
   vpHorizon,
   showVpNodes,
   v22Overlay,
+  executionOverlay = null,
   intradayTriggersEnabled,
   vpLiveSeed,
   highlightedLevel,
@@ -3792,8 +3880,11 @@ const PanoramicPriceChart: React.FC<{
   }, [ticker, timeframe, bundle.barsAvailable]);
 
   useEffect(() => {
-    bandsPrimitiveRef.current?.patchState({ v22Overlay: bundle.barsAvailable ? v22Overlay : null });
-  }, [bundle.barsAvailable, v22Overlay]);
+    bandsPrimitiveRef.current?.patchState({
+      v22Overlay: bundle.barsAvailable ? v22Overlay : null,
+      executionOverlay: bundle.barsAvailable ? executionOverlay : null,
+    });
+  }, [bundle.barsAvailable, v22Overlay, executionOverlay]);
 
   // Carga histórica: setData únicamente cuando cambian símbolo, moneda, timeframe o dataset histórico.
   useEffect(() => {
@@ -4967,20 +5058,113 @@ const StockDetailExecutionSection: React.FC<{
   );
 });
 
-function AlpacaStockTicketBridge({ ticker, contextSnapshot }: {
+export function AlpacaStockTicketBridge({ ticker, optionKey, spot = null, v22Snapshot = null, contextSnapshot }: {
   readonly ticker: string;
+  readonly optionKey?: string;
+  readonly spot?: number | null;
+  readonly v22Snapshot?: V22PromotedBundleDto | null;
   readonly contextSnapshot: () => ExecutionContextSnapshot;
 }) {
   const positions = useAlpacaExec(s => s.positions);
+  const riskAlerts = useAlpacaExec(s => s.riskAlerts);
+  const { expiries } = useLiveOptionsSlice(optionKey ?? null);
   const combos = positions?.combos.filter(combo => combo.underlying === ticker);
+  const activeAlerts = (riskAlerts ?? []).filter(a => a.underlying === ticker || (combos ?? []).some(c => c.strategyId === a.strategyId));
+  const v22 = v22Snapshot;
+  const h2Var = v22 && v22.h2.staleness_flag === false ? v22.h2.value : null;
+  const h5Var = v22 && v22.h5.staleness_flag === false ? v22.h5.value : null;
+  const sigmaRef = h5Var !== null && h5Var > 0 ? Math.sqrt(5 * h5Var) : h2Var !== null && h2Var > 0 ? Math.sqrt(2 * h2Var) : null;
+  const coneSuggestion = useMemo(() => {
+    const orderedExpiries = sortExpiriesForV22Cone(expiries, v22);
+    for (const exp of orderedExpiries) {
+      const suggestion = suggestStrikesOutsideV22Cone({ v22, expiry: exp, spot });
+      if (suggestion !== null) return { suggestion, expiry: exp };
+    }
+    return null;
+  }, [expiries, v22, spot]);
+
   return <section className="grid gap-2 rounded border border-[var(--border-subtle)] p-2.5 text-[12px]">
-    <h3 className="font-semibold">Ejecución Opciones Multi-Leg (Alpaca)</h3>
+    <h3 className="font-semibold">Ejecución Opciones Multi-Leg (v2-2 + Sim/IBKR)</h3>
+    {activeAlerts.length > 0 && (
+      <div className="flex flex-wrap gap-1">
+        {activeAlerts.map(alert => (
+          <span
+            key={alert.alertId}
+            className={`rounded border px-1.5 py-0.5 text-[10px] font-mono-num font-semibold ${
+              alert.severity === 'CRITICAL'
+                ? 'border-rose-500/60 bg-rose-950/35 text-rose-300'
+                : 'border-amber-500/60 bg-amber-950/35 text-amber-300'
+            }`}
+          >
+            {alert.kind === 'PIN_RISK_CRITICAL' ? 'Pin Risk' : alert.kind.startsWith('EARLY_ASSIGNMENT') ? 'Ex-Div T-1' : alert.kind} · {alert.message}
+          </span>
+        ))}
+      </div>
+    )}
     {combos === undefined ? <span>Combos activos · —</span> : combos.length === 0 ? <span>Sin combos activos de {ticker}.</span>
-      : combos.map(combo => <div key={combo.strategyId} className="font-mono-num">
-        {combo.openQty} × {combo.label ?? combo.strategyType} · {formatExecValue(combo.unrealizedPnlNatural)}
-      </div>)}
-    <button type="button" className="justify-self-start rounded border border-sky-400/50 px-2 py-1 font-semibold text-sky-300 disabled:opacity-45" onClick={() => {
-      openAlpacaTicket({ underlying: ticker, contextSnapshot: contextSnapshot() });
-    }}>Abrir Ticket Multi-Leg Flotante</button>
+      : combos.map(combo => {
+          const shortDistances = combo.legs
+            .filter(l => l.side === 'sell')
+            .flatMap(l => {
+              const p = parseOccSymbol(l.symbol);
+              if (!p) return [];
+              const d = computeV22StrikeSigmaDistance(Number(p.strikeMicros) / 1_000_000, spot, sigmaRef);
+              return d === null ? [] : [d];
+            });
+          const minSigmaDist = shortDistances.length > 0 ? Math.min(...shortDistances) : null;
+          return (
+            <div key={combo.strategyId} className="font-mono-num flex flex-wrap items-center justify-between gap-2">
+              <span>{combo.openQty} × {combo.label ?? combo.strategyType} · {formatExecValue(combo.unrealizedPnlNatural)}</span>
+              <span className="text-[10.5px] text-[#C4B5FD]">
+                Dist. cono: {minSigmaDist !== null ? `${minSigmaDist.toFixed(2)}σ v2-2` : '—'}
+              </span>
+            </div>
+          );
+        })}
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className="rounded border border-sky-400/50 px-2 py-1 font-semibold text-sky-300 disabled:opacity-45 cursor-pointer" onClick={() => {
+        openAlpacaTicket({ underlying: ticker, contextSnapshot: contextSnapshot() });
+      }}>Abrir Ticket Multi-Leg Flotante</button>
+      <button
+        type="button"
+        disabled={coneSuggestion === null}
+        title={
+          coneSuggestion
+            ? `Iron Condor fuera del cono [p05=${coneSuggestion.suggestion.p05Level.toFixed(2)}, p95=${coneSuggestion.suggestion.p95Level.toFixed(2)}]: P ${coneSuggestion.suggestion.longPutStrike}/${coneSuggestion.suggestion.shortPutStrike} · C ${coneSuggestion.suggestion.shortCallStrike}/${coneSuggestion.suggestion.longCallStrike}`
+            : 'Requiere pronóstico v2-2 válido y cadena de opciones con puntas válidas'
+        }
+        className="rounded border border-[#8B7CF6]/55 bg-[#8B7CF6]/15 px-2 py-1 font-semibold text-[#C4B5FD] disabled:opacity-45 cursor-pointer"
+        onClick={() => {
+          if (!coneSuggestion) return;
+          const { suggestion, expiry } = coneSuggestion;
+          const bridge = createBridgeLegs(ticker, [
+            { expiration: suggestion.expiration, strike: suggestion.longPutStrike, optionType: 'P', side: 'buy', qty: 1 },
+            { expiration: suggestion.expiration, strike: suggestion.shortPutStrike, optionType: 'P', side: 'sell', qty: 1 },
+            { expiration: suggestion.expiration, strike: suggestion.shortCallStrike, optionType: 'C', side: 'sell', qty: 1 },
+            { expiration: suggestion.expiration, strike: suggestion.longCallStrike, optionType: 'C', side: 'buy', qty: 1 },
+          ]);
+          const rShortPut = expiry.rows.find(r => r.strike === suggestion.shortPutStrike);
+          const rLongPut = expiry.rows.find(r => r.strike === suggestion.longPutStrike);
+          const rShortCall = expiry.rows.find(r => r.strike === suggestion.shortCallStrike);
+          const rLongCall = expiry.rows.find(r => r.strike === suggestion.longCallStrike);
+          const estCredit =
+            rShortPut && rLongPut && rShortCall && rLongCall
+              ? Math.max(0, (rShortPut.putBid - rLongPut.putAsk) + (rShortCall.callBid - rLongCall.callAsk))
+              : 0;
+          const ocoPreset = suggestOcoDraftPreset('CREDIT', estCredit > 0 ? estCredit : null);
+          openAlpacaTicket({
+            underlying: ticker,
+            strategyType: 'IRON_CONDOR',
+            ...(bridge ?? { expiration: suggestion.expiration }),
+            priceType: 'CREDIT',
+            ...(estCredit > 0 ? { limitPriceAbs: estCredit.toFixed(2) } : {}),
+            ...(ocoPreset ? { ocoPreset } : {}),
+            contextSnapshot: contextSnapshot(),
+          });
+        }}
+      >
+        Sugerir Strikes fuera del Cono v2-2 [p05, p95]
+      </button>
+    </div>
   </section>;
 }

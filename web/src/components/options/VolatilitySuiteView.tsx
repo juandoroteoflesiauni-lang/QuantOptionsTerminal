@@ -44,6 +44,8 @@ export interface VolatilitySuiteViewProps {
   readonly loading: boolean;
   readonly surfaceStatus: string;
   readonly onSendToBuilder: (legs: ReturnType<typeof quotedStructure>, name: string) => void;
+  readonly rateDec?: number;
+  readonly dividendYieldDec?: number;
 }
 
 const tabs: readonly [VolatilitySubTabId, string][] = [
@@ -306,7 +308,12 @@ function Workspace({
       {activeTab === 'paridad' && <Tab4ParidadTasas expirySuite={expirySuite}
         unifiedQuant={rates} currencyPrefix={currencyPrefix} />}
       {activeTab === 'estructuras' && <Tab5EstructurasCosto expirySuite={expirySuite} currencyPrefix={currencyPrefix}
-        active={activeExpiry} raw={raw} onSendToBuilder={onSendToBuilder} />}
+        active={activeExpiry} raw={raw} onSendToBuilder={onSendToBuilder}
+        spot={displaySpot}
+        multiplier={liveOptions.lotSize ?? 100}
+        rateDec={effectiveTlrPct / 100}
+        divYieldDec={liveOptions.dividendYield ?? 0}
+        v22Bundle={us ? (usSnapshot?.v22PromotedVolatility ?? null) : null} />}
       {activeTab === 'dual' && suite && <VolatilityDual suite={suite} onGoToTab2={() => setActiveTab('sonrisa')} />}
       {!suite && ['sonrisa','historica','dual'].includes(activeTab) && <div className="vol-card vol-blank">
         Faltan las series de volatilidad para {underlying}.

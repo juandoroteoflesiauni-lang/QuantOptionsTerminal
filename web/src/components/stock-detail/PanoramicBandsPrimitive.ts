@@ -377,6 +377,103 @@ function drawV22Projection(
   });
 }
 
+export type ExecutionOverlayLevelKind =
+  | 'SHORT_STRIKE'
+  | 'LONG_STRIKE'
+  | 'BREAKEVEN'
+  | 'OCO_TP'
+  | 'OCO_SL'
+  | 'SPOT_TRIGGER';
+
+export interface ExecutionChartOverlayLevel {
+  readonly id: string;
+  readonly price: number;
+  readonly kind: ExecutionOverlayLevelKind;
+  readonly label: string;
+  readonly sigmaDistance?: number | null;
+}
+
+export interface ExecutionChartOverlay {
+  readonly enabled: boolean;
+  readonly ticker: string;
+  readonly levels: readonly ExecutionChartOverlayLevel[];
+}
+
+function executionLevelStyle(kind: ExecutionOverlayLevelKind): {
+  readonly color: string;
+  readonly dash: number[];
+  readonly lineWidth: number;
+} {
+  switch (kind) {
+    case 'SHORT_STRIKE':
+      return { color: '#F43F5E', dash: [6, 3], lineWidth: 1.4 };
+    case 'LONG_STRIKE':
+      return { color: '#38BDF8', dash: [3, 3], lineWidth: 1.2 };
+    case 'BREAKEVEN':
+      return { color: '#F59E0B', dash: [2, 4], lineWidth: 1.2 };
+    case 'OCO_TP':
+      return { color: '#10B981', dash: [5, 3], lineWidth: 1.2 };
+    case 'OCO_SL':
+      return { color: '#EF4444', dash: [5, 3], lineWidth: 1.2 };
+    case 'SPOT_TRIGGER':
+      return { color: '#C084FC', dash: [], lineWidth: 1.4 };
+  }
+}
+
+function drawExecutionOverlay(
+  target: Parameters<IPrimitivePaneRenderer['draw']>[0],
+  series: SeriesAttachedParameter<Time, SeriesType>['series'],
+  overlay: ExecutionChartOverlay,
+): void {
+  if (!overlay.enabled || overlay.levels.length === 0) return;
+  target.useMediaCoordinateSpace(({ context, mediaSize: { width, height } }) => {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 48 || height < 24) return;
+    context.save();
+    context.font = "9.5px 'Geist Mono', ui-monospace, SFMono-Regular, monospace";
+    const lineLeft = Math.round(width * 0.62);
+    const lineRight = Math.max(lineLeft + 16, width - 8);
+    const placedY: number[] = [];
+
+    for (const lvl of overlay.levels) {
+      if (!Number.isFinite(lvl.price) || lvl.price <= 0) continue;
+      const y = series.priceToCoordinate(lvl.price);
+      if (y === null || !Number.isFinite(y) || y < 6 || y > height - 6) continue;
+      const style = executionLevelStyle(lvl.kind);
+      context.strokeStyle = style.color;
+      context.lineWidth = style.lineWidth;
+      context.globalAlpha = 0.85;
+      context.setLineDash(style.dash);
+      context.beginPath();
+      context.moveTo(lineLeft, y);
+      context.lineTo(lineRight, y);
+      context.stroke();
+
+      let labelY = y - 3;
+      for (const prevY of placedY) {
+        if (Math.abs(labelY - prevY) < 12) {
+          labelY = prevY + 12;
+        }
+      }
+      if (labelY >= 10 && labelY <= height - 4) {
+        placedY.push(labelY);
+        const textW = context.measureText(lvl.label).width;
+        const boxW = Math.min(width - 16, Math.ceil(textW) + 10);
+        const boxX = Math.max(8, lineLeft - boxW - 6);
+        context.setLineDash([]);
+        context.globalAlpha = 0.88;
+        context.fillStyle = '#090D16';
+        context.fillRect(boxX, labelY - 10, boxW, 13);
+        context.strokeStyle = style.color;
+        context.lineWidth = 0.8;
+        context.strokeRect(boxX + 0.5, labelY - 9.5, boxW - 1, 12);
+        context.fillStyle = style.color;
+        context.fillText(lvl.label, boxX + 5, labelY);
+      }
+    }
+    context.restore();
+  });
+}
+
 export interface PanoramicBandsDrawState {
   readonly enabled: boolean;
   readonly tickSize: number | null;
@@ -386,6 +483,7 @@ export interface PanoramicBandsDrawState {
   readonly triggerZones?: readonly IntradayTriggerZoneDto[];
   readonly sweepMarkers?: readonly LiquiditySweepEventDto[];
   readonly v22Overlay?: V22ChartOverlay | null;
+  readonly executionOverlay?: ExecutionChartOverlay | null;
 }
 
 export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
@@ -415,6 +513,8 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
     const nextSweeps = next.sweepMarkers ?? this.state.sweepMarkers ?? [];
     const nextTriggersEnabled = next.triggersEnabled ?? this.state.triggersEnabled ?? false;
     const nextV22Overlay = next.v22Overlay === undefined ? this.state.v22Overlay ?? null : next.v22Overlay;
+    const nextExecutionOverlay =
+      next.executionOverlay === undefined ? this.state.executionOverlay ?? null : next.executionOverlay;
     if (
       this.state.enabled === next.enabled &&
       this.state.tickSize === next.tickSize &&
@@ -423,7 +523,8 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       (this.state.triggersEnabled ?? false) === nextTriggersEnabled &&
       (this.state.triggerZones ?? []) === nextTriggerZones &&
       (this.state.sweepMarkers ?? []) === nextSweeps &&
-      (this.state.v22Overlay ?? null) === nextV22Overlay
+      (this.state.v22Overlay ?? null) === nextV22Overlay &&
+      (this.state.executionOverlay ?? null) === nextExecutionOverlay
     ) {
       return;
     }
@@ -433,6 +534,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       triggerZones: nextTriggerZones,
       sweepMarkers: nextSweeps,
       v22Overlay: nextV22Overlay,
+      executionOverlay: nextExecutionOverlay,
     };
     this.cachedSignature = '';
     this.param?.requestUpdate();
@@ -451,6 +553,10 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       triggerZones: partial.triggerZones ?? this.state.triggerZones ?? [],
       sweepMarkers: partial.sweepMarkers ?? this.state.sweepMarkers ?? [],
       v22Overlay: partial.v22Overlay === undefined ? this.state.v22Overlay ?? null : partial.v22Overlay,
+      executionOverlay:
+        partial.executionOverlay === undefined
+          ? this.state.executionOverlay ?? null
+          : partial.executionOverlay,
     });
   }
 
@@ -480,10 +586,12 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       triggerZones = [],
       sweepMarkers = [],
       v22Overlay = null,
+      executionOverlay = null,
     } = this.state;
     const hasBands = enabled && (hvnZones.length > 0 || lvnZones.length > 0);
     const hasTriggers = triggersEnabled && (triggerZones.length > 0 || sweepMarkers.length > 0);
-    if (param === null || (!hasBands && !hasTriggers && v22Overlay === null)) {
+    const hasExecution = executionOverlay !== null && executionOverlay.enabled && executionOverlay.levels.length > 0;
+    if (param === null || (!hasBands && !hasTriggers && v22Overlay === null && !hasExecution)) {
       if (this.cachedViews.length > 0) {
         this.cachedViews = [];
         this.cachedSignature = '';
@@ -495,7 +603,10 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       v22Overlay === null
         ? 'none'
         : `${String(v22Overlay.horizon)}|${v22Overlay.regime}|${v22Overlay.status}|${String(v22Overlay.barrierPrice)}|${String(v22Overlay.pTouch)}|${String(v22Overlay.annualizedVol)}|${String(v22Overlay.horizonSigma)}|${v22Overlay.quantiles.map(q => String(q.price)).join(',')}`;
-    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${v22Sig}`;
+    const execSig = !hasExecution
+      ? 'exec:none'
+      : `${executionOverlay.ticker}:${executionOverlay.levels.map(l => `${l.id}@${l.price}:${l.label}`).join(',')}`;
+    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${v22Sig}|${execSig}`;
     if (this.cachedViews.length === 1 && this.cachedSignature === sig) {
       return this.cachedViews;
     }
@@ -685,6 +796,9 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
           }
         });
         if (this.state.v22Overlay) drawV22Projection(target, param.series, this.state.v22Overlay);
+        if (this.state.executionOverlay) {
+          drawExecutionOverlay(target, param.series, this.state.executionOverlay);
+        }
       },
     };
 
