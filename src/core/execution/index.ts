@@ -15,3 +15,5 @@ export * from './regTMargin.js';
 export * from './syntheticNbbo.js';
 export * from './cobMatching.js';
 export * from './earlyAssignment.js';
+export * from './portfolioGreeks.js';
+export * from './advancedRules.js';

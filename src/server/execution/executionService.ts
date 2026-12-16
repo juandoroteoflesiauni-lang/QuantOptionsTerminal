@@ -9,24 +9,49 @@ import type {
   EnvMode, ExecWsEventDto, FeeBreakdownMicros, LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, Micros,
   NormalizedOrderIntent, NormalizedOrderLeg, OrderIntentRequestDto, StrategyType,
 } from '../../core/execution/index.js';
+import {
+  validateTrailingTpConfig,
+  type SpotTriggerDirection,
+} from '../../core/execution/advancedRules.js';
 import { computeIbkrComboExecutionFees } from '../../core/execution/ibkrFees.js';
+import {
+  computePortfolioGreeks,
+  PORTFOLIO_GREEKS_UNITS,
+  type PortfolioPositionGreeksInput,
+} from '../../core/execution/portfolioGreeks.js';
 import { evaluateStrategyRegTMargin, type MarginLegSpec } from '../../core/execution/regTMargin.js';
+import type { DiscreteCashDividend } from '../../core/options/american.js';
 import type { LiveOptionQuoteSnapshot } from '../../core/opraOptionIntegrity.js';
 import type { OptionPinMutationResult, PinnedOptionContractsSnapshot } from '../../core/optionSubscriptionPlanner.js';
+import type { OratsHybridClient } from '../oratsHybridClient.js';
 import type { AlpacaStreamEvent, BrokerRecord } from './alpacaBrokerClient.js';
 import { AlpacaBrokerClient, AlpacaHttpError } from './alpacaBrokerClient.js';
 import type { AlpacaConfig } from './alpacaConfig.js';
 import { loadAlpacaConfig, requireAlpacaProfile } from './alpacaConfig.js';
 import { AlpacaPricingService, createMarketRuntimeOpraQuoteProvider } from './alpacaPricingService.js';
 import type { OpraQuoteProvider } from './alpacaPricingService.js';
-import { ExecStoreV2, resolveExecV2SqlitePath } from './execStoreV2.js';
+import {
+  ExecStoreV2,
+  resolveExecV2SqlitePath,
+  type RuleKindV2,
+  type RuleRecordV2,
+  type RuleTriggerModeV2,
+  type TriggeredRuleBranchV2,
+} from './execStoreV2.js';
 import { JournalStore } from './journalStore.js';
 import type { RuleBranch, SyntheticRuleInput, WatchedRule } from './journalStore.js';
 import { LivePricingService, type LivePricingLegSpec, type LivePricingRuntimePort } from './livePricingService.js';
+import { SessionLifecycleDaemon } from './sessionLifecycleDaemon.js';
 import { ExpirationRiskDaemon } from './sim/expirationDaemon.js';
 import { getEtDateTimeParts, LocalSimBroker, type LocalSimConfig } from './sim/localSimBroker.js';
-import { SyntheticWatcher } from './syntheticWatcher.js';
-import type { ClosedBarProvider, RuleNoticeCode } from './syntheticWatcher.js';
+import {
+  SyntheticWatcher,
+  V2RuleWatcher,
+  type ClosedBarProvider,
+  type RuleNoticeCode,
+  type V2ClosedBarProvider,
+  type V2ClosedBarTimeframe,
+} from './syntheticWatcher.js';
 import type { MarketRuntime } from '../marketRuntime.js';
 import { LimitWalker, prepareWalker } from './limitWalker.js';
 import type { WalkerClock, WalkerPlan } from './limitWalker.js';
@@ -45,9 +70,14 @@ type Broker = Pick<AlpacaBrokerClient, 'getAccount' | 'listPositions' | 'listOpe
 type Pricing = Pick<AlpacaPricingService, 'priceCombo'>;
 type PriceResult = Awaited<ReturnType<Pricing['priceCombo']>>;
 type Health = Extract<ExecWsEventDto, { type: 'system_health' }>;
-type ExecutionEvent = ExecWsEventDto | (Health & {
-  readonly ruleNotice: { readonly ruleId: string; readonly strategyId: string; readonly code: RuleNoticeCode };
-});
+type ExecutionEvent =
+  | ExecWsEventDto
+  | (Health & {
+      readonly ruleNotice: { readonly ruleId: string; readonly strategyId: string; readonly code: RuleNoticeCode };
+    })
+  | (Extract<ExecWsEventDto, { type: 'rule_triggered' }> & {
+      readonly branchV2?: TriggeredRuleBranchV2;
+    });
 type Session = { readonly env: EnvMode; readonly epoch: number };
 type Preview = DryRunPreviewResponseDto & { readonly signedAlpacaLimit: string | null };
 type PreviewV2 = Preview & {
@@ -83,7 +113,36 @@ type PreviewEntry = {
 type CloseRequest = {
   readonly closePct: 50 | 100; readonly priceMode: 'MID' | 'NATURAL';
   readonly limitPriceOverrideAbs?: string; readonly walkerConfig?: LimitWalkerConfigDto | null;
+  readonly ocaGroupId?: string | null;
+  readonly timeInForce?: 'DAY' | 'GTC' | 'IOC' | 'GTD';
+  readonly expireAtUtcMs?: number | null;
 };
+
+export interface V2RuleUpsertRequest {
+  readonly env: EnvMode;
+  readonly ruleId: string;
+  readonly strategyId: string;
+  readonly ocaGroupId?: string | null;
+  readonly enabled: boolean;
+  readonly mode: SyntheticRuleInput['mode'];
+  readonly autoExecConfirmedAtUtcMs: number | null;
+  readonly ruleKind: RuleKindV2;
+  readonly triggerMode: RuleTriggerModeV2;
+  readonly tpCloseDebitAbs?: string | null;
+  readonly slCloseDebitAbs?: string | null;
+  readonly activationProfitUsd?: string | null;
+  readonly trailingOffsetUsd?: string | null;
+  readonly trailingPctBps?: number | null;
+  readonly debounceMs?: number;
+  readonly hysteresisBps?: number;
+  readonly structural: {
+    readonly timeframe: V2ClosedBarTimeframe | null;
+    readonly anchor: NonNullable<SyntheticRuleInput['structural']>['anchor'];
+    readonly direction: SpotTriggerDirection;
+    readonly level?: string | null;
+  } | null;
+  readonly walkerConfig?: LimitWalkerConfigDto | null;
+}
 
 export interface ExecutionServiceOptions {
   readonly config: AlpacaConfig;
@@ -94,13 +153,25 @@ export interface ExecutionServiceOptions {
   readonly scheduleWalker?: WalkerClock['schedule'];
   readonly walkerTickMicros?: bigint;
   readonly closedBars?: ClosedBarProvider;
+  readonly v2ClosedBars?: V2ClosedBarProvider;
   readonly watcherIntervalMs?: number;
+  readonly ruleWatcherIntervalMs?: number;
+  readonly ruleWatcherEnforceRth?: boolean;
   readonly closeJournal?: boolean;
   readonly defaultVenue?: BrokerVenue;
   readonly localSim?: LocalSimBroker;
   readonly simStore?: ExecStoreV2;
   readonly livePricing?: LivePricingService;
   readonly expirationDaemon?: ExpirationRiskDaemon;
+  readonly sessionLifecycleDaemon?: SessionLifecycleDaemon;
+  readonly oratsClient?: OratsHybridClient | null;
+  readonly subscribeUsQuoteTicks?: (
+    listener: (quote: { readonly symbol: string; readonly price: number; readonly asOfUtcSec: number | null }) => void,
+  ) => () => void;
+  readonly pinning?: {
+    pinOptionContracts(ownerKey: string, contracts: readonly string[]): OptionPinMutationResult;
+    unpinOptionContracts(ownerKey: string, contracts?: readonly string[]): OptionPinMutationResult;
+  };
   readonly closeSimStore?: boolean;
   readonly allowIbkrVenues?: boolean;
   readonly simMatchIntervalMs?: number;
@@ -263,6 +334,7 @@ export class ExecutionService {
   private killVersion = 0;
   private stopUpdates: (() => void) | undefined;
   private stopSimEvents: (() => void) | undefined;
+  private stopUsTickFeed: (() => void) | undefined;
   private simMatchTimer: ReturnType<typeof setTimeout> | undefined;
   private simMatchInFlight = false;
   private simMatchStopped = true;
@@ -280,6 +352,8 @@ export class ExecutionService {
   private submitTail: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
   private watcher: SyntheticWatcher | undefined;
+  private v2Watcher: V2RuleWatcher | undefined;
+  private usTickFeedStoppedByKill = false;
   private killTask: Promise<{ readonly env: EnvMode; readonly results: readonly BrokerRecord[] }> | undefined;
   public readonly walkerRegistry = new Map<string, () => void>();
   public readonly watcherRegistry = new Map<string, () => void>();
@@ -294,6 +368,7 @@ export class ExecutionService {
 
   public get sessionEnv(): EnvMode { return this.env; }
   public get venue(): BrokerVenue { return this.activeVenue; }
+  public get isLocalSimVenue(): boolean { return this.isLocalSimActive(); }
   public get allowsSingleLegAndZeroDebit(): boolean {
     return this.activeVenue === 'LOCAL_SIM' || this.activeVenue === 'IBKR_PAPER' || this.activeVenue === 'IBKR_LIVE';
   }
@@ -400,7 +475,12 @@ export class ExecutionService {
             ? null : formatMicrosToDecimal(ev.order.avgFillNetDebitMicros),
         });
       });
+      this.opts.sessionLifecycleDaemon?.hydrateOnStartup();
+      this.opts.sessionLifecycleDaemon?.start();
       this.opts.expirationDaemon?.start();
+      this.startV2Watcher(this.session());
+      this.usTickFeedStoppedByKill = false;
+      this.ensureUsTickFeed();
       this.startSimMatchLoop();
       this.publish(this.health());
       return;
@@ -477,11 +557,109 @@ export class ExecutionService {
     return { combos, unresolved };
   }
 
+  private startV2Watcher(session: Session): void {
+    const simStore = this.opts.simStore;
+    const localSim = this.opts.localSim;
+    const livePricing = this.opts.livePricing;
+    if (simStore === undefined || localSim === undefined || livePricing === undefined) return;
+    const fallbackBars = this.opts.closedBars;
+    const v2ClosedBars: V2ClosedBarProvider | undefined =
+      this.opts.v2ClosedBars ??
+      (fallbackBars === undefined
+        ? undefined
+        : (underlying, timeframe) => {
+            if (timeframe === '1m') {
+              return Promise.reject(new Error('1M_BARS_UNAVAILABLE'));
+            }
+            return fallbackBars(underlying, timeframe);
+          });
+    const watcher = new V2RuleWatcher({
+      venue: 'LOCAL_SIM',
+      store: simStore,
+      now: this.now,
+      isReady: () => this.sameSession(session) && this.synchronized && !this.kill && this.isLocalSimActive(),
+      positions: async () => {
+        const grouped = await this.getCombos(session, [], false);
+        return { combos: grouped.combos, unresolved: new Set<string>() };
+      },
+      quoteCloseNetDebitMicros: async (combo) => {
+        const closeSpecs: LivePricingLegSpec[] = combo.legs.map((leg) => ({
+          symbol: leg.symbol,
+          side: leg.side === 'buy' ? 'sell' : 'buy',
+          ratioQty: leg.ratioQty,
+          minTickMicros: localSim.describeContract(leg.symbol).minTickMicros,
+        }));
+        const priced = await livePricing.priceCombo(combo.underlying, closeSpecs);
+        return priced.nbbo.ok ? priced.nbbo.pNatMicros : null;
+      },
+      latestSpotPrice: (underlying) => livePricing.getLiveUnderlyingQuote(underlying)?.price ?? null,
+      ...(v2ClosedBars === undefined ? {} : { bars: v2ClosedBars }),
+      ...(this.opts.pinning === undefined ? {} : { pinning: this.opts.pinning }),
+      ...(this.opts.ruleWatcherEnforceRth === undefined
+        ? {}
+        : { enforceRth: this.opts.ruleWatcherEnforceRth }),
+      ...(this.opts.ruleWatcherIntervalMs !== undefined
+        ? { intervalMs: this.opts.ruleWatcherIntervalMs }
+        : this.opts.watcherIntervalMs !== undefined
+          ? { intervalMs: this.opts.watcherIntervalMs }
+          : {}),
+      notice: (rule, code) => {
+        if (this.sameSession(session) && !this.kill) {
+          this.publish({
+            ...this.health(),
+            ruleNotice: { ruleId: rule.ruleId, strategyId: rule.strategyId, code },
+          });
+        }
+      },
+      trigger: (rule, branch, canAct) => this.actOnRuleV2(rule, branch, canAct),
+    });
+    this.v2Watcher = watcher;
+    this.watcherRegistry.set('v2rules', () => {
+      watcher.stop();
+      if (this.v2Watcher === watcher) {
+        this.v2Watcher = undefined;
+      }
+    });
+    watcher.start();
+  }
+
+  private ensureUsTickFeed(): void {
+    if (this.stopUsTickFeed !== undefined || this.opts.subscribeUsQuoteTicks === undefined) {
+      return;
+    }
+    this.stopUsTickFeed = this.opts.subscribeUsQuoteTicks((q) => {
+      void this.v2Watcher?.ingestSpotTick(q.symbol, q.price, this.now()).catch(() => undefined);
+    });
+  }
+
+  private stopUsTickSubscription(stoppedByKill = false): void {
+    const hadFeed = this.stopUsTickFeed !== undefined;
+    if (this.stopUsTickFeed !== undefined) {
+      this.stopUsTickFeed();
+      this.stopUsTickFeed = undefined;
+    }
+    this.usTickFeedStoppedByKill = stoppedByKill
+      ? hadFeed || this.usTickFeedStoppedByKill
+      : false;
+  }
+
   public tickSyntheticWatcher(nowUtcMs: number): Promise<void> {
+    if (this.isLocalSimActive()) {
+      return this.v2Watcher?.tickOnce(nowUtcMs) ?? Promise.resolve();
+    }
     return this.watcher?.tickOnce(nowUtcMs) ?? Promise.resolve();
   }
 
-  public get syntheticWatcherStatus() { return this.watcher?.status; }
+  public get syntheticWatcherStatus() {
+    return this.isLocalSimActive() ? this.v2Watcher?.status : this.watcher?.status;
+  }
+
+  public async reconcileSessionLifecycle(nowUtcMs = this.now()) {
+    if (!this.isLocalSimActive() || this.opts.sessionLifecycleDaemon === undefined) {
+      return null;
+    }
+    return await this.opts.sessionLifecycleDaemon.tick(nowUtcMs);
+  }
 
   public async close(): Promise<void> {
     this.kill = true;
@@ -491,15 +669,23 @@ export class ExecutionService {
     this.stopUpdates = undefined;
     this.stopSimEvents?.();
     this.stopSimEvents = undefined;
+    this.stopUsTickSubscription(false);
     this.stopSimMatchLoop();
     this.opts.expirationDaemon?.stop();
+    this.opts.sessionLifecycleDaemon?.stop();
     this.listeners.clear();
     const walkerOperations = this.walkerOperations();
     const watcherOperation = this.watcher?.inFlight;
+    const v2WatcherOperation = this.v2Watcher?.inFlight;
     this.stopAll(this.walkerRegistry);
     this.stopAll(this.watcherRegistry);
-    await Promise.allSettled([...this.inFlight, ...walkerOperations,
-      ...(watcherOperation === undefined ? [] : [watcherOperation]), ...(this.killTask === undefined ? [] : [this.killTask])]);
+    await Promise.allSettled([
+      ...this.inFlight,
+      ...walkerOperations,
+      ...(watcherOperation === undefined ? [] : [watcherOperation]),
+      ...(v2WatcherOperation === undefined ? [] : [v2WatcherOperation]),
+      ...(this.killTask === undefined ? [] : [this.killTask]),
+    ]);
     if (this.opts.closeJournal) this.opts.journal.close();
     if (this.opts.closeSimStore) this.opts.simStore?.close();
   }
@@ -537,8 +723,10 @@ export class ExecutionService {
     this.stopUpdates = undefined;
     this.stopSimEvents?.();
     this.stopSimEvents = undefined;
+    this.stopUsTickSubscription(false);
     this.stopSimMatchLoop();
     this.opts.expirationDaemon?.stop();
+    this.opts.sessionLifecycleDaemon?.stop();
     this.env = env;
     this.activeVenue = env === 'PAPER' && this.opts.localSim !== undefined && this.activeVenue === 'LOCAL_SIM'
       ? 'LOCAL_SIM' : 'ALPACA_PAPER';
@@ -579,6 +767,7 @@ export class ExecutionService {
       this.stopUpdates = undefined;
       this.stopSimEvents?.();
       this.stopSimEvents = undefined;
+      this.stopUsTickSubscription(false);
       this.stopSimMatchLoop();
       this.activeVenue = 'LOCAL_SIM';
       this.env = 'PAPER';
@@ -602,8 +791,10 @@ export class ExecutionService {
     this.stopUpdates = undefined;
     this.stopSimEvents?.();
     this.stopSimEvents = undefined;
+    this.stopUsTickSubscription(false);
     this.stopSimMatchLoop();
     this.opts.expirationDaemon?.stop();
+    this.opts.sessionLifecycleDaemon?.stop();
     this.activeVenue = 'ALPACA_PAPER';
     this.env = 'PAPER';
     this.armed = false;
@@ -636,11 +827,25 @@ export class ExecutionService {
       cashMicros = parsed;
     }
     this.stopAll(this.walkerRegistry);
+    this.v2Watcher?.clearRuleState();
+    if (this.opts.pinning !== undefined && this.opts.simStore !== undefined) {
+      for (const existingRule of this.opts.simStore.listRulesV2({ venue: 'LOCAL_SIM', status: 'ARMED' })) {
+        this.opts.pinning.unpinOptionContracts(`RULE:${existingRule.ruleId}`);
+      }
+    }
     this.previews.clear();
     this.keys.clear();
     await this.opts.localSim.resetAccount(cashMicros);
     this.opts.expirationDaemon?.clearAlerts();
     this.kill = false;
+    this.opts.sessionLifecycleDaemon?.start();
+    if (this.v2Watcher === undefined) {
+      this.startV2Watcher(this.session());
+    }
+    if (this.usTickFeedStoppedByKill && this.stopUsTickFeed === undefined) {
+      this.ensureUsTickFeed();
+    }
+    this.usTickFeedStoppedByKill = false;
     this.startSimMatchLoop();
     return await this.getAccountSummary();
   }
@@ -674,6 +879,209 @@ export class ExecutionService {
       return [];
     }
     return await this.opts.localSim.evaluateWorkingOrders(nowUtcMs);
+  }
+
+  /**
+   * Sub-second portfolio Greeks read purely from cached WS/ORATS state and ExecStoreV2 open lots
+   * (zero external HTTP requests on the hot path).
+   */
+  public getPortfolioGreeks(nowUtcMs = this.now()) {
+    if (!this.isLocalSimActive() || this.opts.localSim === undefined || this.opts.simStore === undefined || this.opts.livePricing === undefined) {
+      throw new ExecutionError(409, 'EXECUTION_VENUE_NOT_LOCAL_SIM');
+    }
+    const localSim = this.opts.localSim;
+    const simStore = this.opts.simStore;
+    const livePricing = this.opts.livePricing;
+    const orats = this.opts.oratsClient ?? null;
+
+    const spySpotRaw =
+      livePricing.getLiveUnderlyingQuote('SPY')?.price ??
+      orats?.getCachedLiveSummarySnapshot('SPY')?.row?.stockPrice ??
+      orats?.getCachedBatchCoreRow('SPY')?.stockPrice ??
+      orats?.getCachedHybridSurface('SPY')?.stockPrice ??
+      null;
+    const spySpot = spySpotRaw !== null && Number.isFinite(spySpotRaw) && spySpotRaw > 0 ? spySpotRaw : null;
+
+    const openLots = simStore.listPositionLots({ venue: 'LOCAL_SIM', status: 'OPEN' });
+    const inputs: PortfolioPositionGreeksInput[] = [];
+
+    for (const lot of openLots) {
+      if (lot.signedQty === 0n) continue;
+      const underlying = lot.underlying.trim().toUpperCase();
+      const batchCore = orats?.getCachedBatchCoreRow(underlying);
+      const liveSummary = orats?.getCachedLiveSummarySnapshot(underlying)?.row ?? null;
+      const liveStrikes = orats?.getCachedLiveStrikesSnapshot(underlying)?.rows;
+      const liveOptQuote = orats?.getCachedLiveOptionQuote(lot.symbol);
+      const hybridSurface = orats?.getCachedHybridSurface(underlying);
+
+      const spotCandidate =
+        livePricing.getLiveUnderlyingQuote(underlying)?.price ??
+        liveSummary?.stockPrice ??
+        batchCore?.stockPrice ??
+        liveOptQuote?.stockPrice ??
+        hybridSurface?.stockPrice ??
+        Number.NaN;
+
+      const betaCandidate = firstFiniteNumber(batchCore?.betaToSpy, liveSummary?.betaToSpy);
+
+      if (lot.assetClass === 'US_EQUITY') {
+        inputs.push({
+          id: lot.lotId,
+          assetClass: 'US_EQUITY',
+          symbol: lot.symbol,
+          underlying,
+          signedQty: Number(lot.signedQty),
+          multiplier: lot.multiplier,
+          spot: spotCandidate,
+          betaToSpy: betaCandidate,
+        });
+        continue;
+      }
+
+      const desc = localSim.describeContract(lot.symbol);
+      const strike = lot.strikeMicros !== undefined ? Number(lot.strikeMicros) / 1_000_000 : Number.NaN;
+      const expirationStr = lot.expiration ?? null;
+      const settlementMs =
+        expirationStr !== null
+          ? etWallTimeToUtcMs(
+              expirationStr,
+              desc.settlementTime === 'AM' ? 9 : 16,
+              desc.settlementTime === 'AM' ? 30 : 0,
+            )
+          : null;
+      const timeToExpiryYears =
+        settlementMs !== null && settlementMs > nowUtcMs
+          ? (settlementMs - nowUtcMs) / (365 * 86_400_000)
+          : Number.NaN;
+
+      const optionType = lot.optionType === 'C' ? 'call' : lot.optionType === 'P' ? 'put' : undefined;
+      const matchingLiveStrike =
+        expirationStr !== null && Number.isFinite(strike) && liveStrikes !== undefined
+          ? liveStrikes.find(
+              (r) => r.expirDate === expirationStr && Math.abs(r.strike - strike) <= 1e-6,
+            )
+          : undefined;
+      const matchingHybridStrike =
+        expirationStr !== null && Number.isFinite(strike) && hybridSurface !== undefined
+          ? hybridSurface.strikes.find(
+              (r) => r.expirDate === expirationStr && Math.abs(r.strike - strike) <= 1e-6,
+            )
+          : undefined;
+
+      const ivCandidate = firstPositiveNumber(
+        liveOptQuote?.smvVol,
+        liveOptQuote?.iv,
+        optionType === 'call' ? matchingLiveStrike?.callMidIv : matchingLiveStrike?.putMidIv,
+        matchingLiveStrike?.smvVol,
+        optionType === 'call' ? matchingHybridStrike?.callMidIv : matchingHybridStrike?.putMidIv,
+        matchingHybridStrike?.smvVol,
+      );
+
+      const rateCandidate = firstFiniteNumber(
+        liveOptQuote?.riskFree30,
+        matchingLiveStrike?.riskFree30,
+        liveSummary?.riskFree30,
+        batchCore?.riskFree30,
+      );
+
+      const discreteDividends: DiscreteCashDividend[] = [];
+      if (
+        batchCore !== undefined &&
+        Number.isFinite(batchCore.divAmt) &&
+        batchCore.divAmt > 0 &&
+        batchCore.divDate !== null &&
+        Number.isFinite(timeToExpiryYears) &&
+        timeToExpiryYears > 0
+      ) {
+        const exDivMs = etWallTimeToUtcMs(batchCore.divDate, 9, 30);
+        if (exDivMs !== null && exDivMs > nowUtcMs) {
+          const divTimeYears = (exDivMs - nowUtcMs) / (365 * 86_400_000);
+          if (divTimeYears > 0 && divTimeYears <= timeToExpiryYears) {
+            discreteDividends.push({ time: divTimeYears, amount: batchCore.divAmt });
+          }
+        }
+      }
+
+      const rawYield = firstNonNegativeNumber(
+        liveOptQuote?.yieldRate,
+        matchingLiveStrike?.yieldRate,
+        liveSummary?.yieldRate,
+        batchCore?.yieldRate,
+        hybridSurface?.yieldRate,
+      );
+      const dividendYield = discreteDividends.length > 0 ? 0 : (rawYield ?? Number.NaN);
+
+      const exerciseStyle: 'AMERICAN' | 'EUROPEAN' | undefined =
+        lot.exerciseStyle === 'EUROPEAN'
+          ? 'EUROPEAN'
+          : lot.exerciseStyle === 'AMERICAN'
+            ? 'AMERICAN'
+            : desc.exerciseStyle === 'EUROPEAN'
+              ? 'EUROPEAN'
+              : desc.exerciseStyle === 'AMERICAN'
+                ? 'AMERICAN'
+                : undefined;
+
+      inputs.push({
+        id: lot.lotId,
+        assetClass: 'US_OPTION',
+        symbol: lot.symbol,
+        underlying,
+        signedQty: Number(lot.signedQty),
+        multiplier: lot.multiplier,
+        spot: spotCandidate,
+        betaToSpy: betaCandidate,
+        ...(Number.isFinite(strike) ? { strike } : {}),
+        ...(Number.isFinite(timeToExpiryYears) ? { timeToExpiryYears } : {}),
+        ...(rateCandidate !== null ? { rate: rateCandidate } : {}),
+        ...(Number.isFinite(dividendYield) ? { dividendYield } : {}),
+        ...(ivCandidate !== null ? { iv: ivCandidate } : {}),
+        ...(optionType !== undefined ? { optionType } : {}),
+        ...(exerciseStyle !== undefined ? { exerciseStyle } : {}),
+        ...(discreteDividends.length > 0 ? { discreteDividends } : {}),
+      });
+    }
+
+    const summary = computePortfolioGreeks({ spySpot, positions: inputs });
+    return {
+      env: this.env,
+      venue: this.activeVenue,
+      computedAtUtcMs: nowUtcMs,
+      spySpot,
+      coveredLegs: summary.coveredLegs,
+      totalLegs: summary.totalLegs,
+      summaryStatus:
+        summary.totalLegs === 0
+          ? ('EMPTY' as const)
+          : summary.coveredLegs === summary.totalLegs && Number.isFinite(summary.netDeltaShares)
+            ? ('COMPLETE' as const)
+            : ('PARTIAL_OR_UNAVAILABLE' as const),
+      units: PORTFOLIO_GREEKS_UNITS,
+      netDeltaShares: finiteOrNull(summary.netDeltaShares),
+      spyBetaWeightedDelta: finiteOrNull(summary.spyBetaWeightedDelta),
+      netGammaDollarsPer1Pct: finiteOrNull(summary.netGammaDollarsPer1Pct),
+      netThetaDollarsPerDay: finiteOrNull(summary.netThetaDollarsPerDay),
+      netVegaDollarsPer1VolPt: finiteOrNull(summary.netVegaDollarsPer1VolPt),
+      netVannaDollarsPer1VolPt: finiteOrNull(summary.netVannaDollarsPer1VolPt),
+      netCharmDollarsPerDay: finiteOrNull(summary.netCharmDollarsPerDay),
+      positions: summary.positions.map((p) => ({
+        id: p.id,
+        assetClass: p.assetClass,
+        symbol: p.symbol,
+        underlying: p.underlying,
+        signedQty: p.signedQty,
+        multiplier: p.multiplier,
+        status: p.status,
+        model: p.model,
+        deltaShares: finiteOrNull(p.deltaShares),
+        spyBetaWeightedDelta: finiteOrNull(p.spyBetaWeightedDelta),
+        gammaDollarsPer1Pct: finiteOrNull(p.gammaDollarsPer1Pct),
+        thetaDollarsPerDay: finiteOrNull(p.thetaDollarsPerDay),
+        vegaDollarsPer1VolPt: finiteOrNull(p.vegaDollarsPer1VolPt),
+        vannaDollarsPer1VolPt: finiteOrNull(p.vannaDollarsPer1VolPt),
+        charmDollarsPerDay: finiteOrNull(p.charmDollarsPerDay),
+      })),
+    };
   }
 
   private session(): Session { return { env: this.env, epoch: this.epoch }; }
@@ -1271,6 +1679,12 @@ export class ExecutionService {
       };
     });
 
+    const timeInForce = intent.timeInForce ?? 'DAY';
+    const expireAtUtcMs = intent.expireAtUtcMs ?? null;
+    if (timeInForce === 'GTD' && (expireAtUtcMs === null || !Number.isSafeInteger(expireAtUtcMs) || expireAtUtcMs <= now)) {
+      errors.push('INVALID_GTD_EXPIRY');
+    }
+
     const normalizedIntent: NormalizedOrderIntent = {
       orderId,
       clientOrderId: 'qot_' + session.env + '_' + orderId,
@@ -1281,7 +1695,11 @@ export class ExecutionService {
       qty: intent.qty,
       legs: normalizedLegs,
       limitNetDebitMicros,
-      timeInForce: 'DAY',
+      timeInForce,
+      ...(expireAtUtcMs !== null ? { expireAtUtcMs } : {}),
+      ...(intent.ocaGroupId !== undefined && intent.ocaGroupId !== null
+        ? { ocaGroupId: intent.ocaGroupId }
+        : {}),
       routingPolicy: {
         matchingPolicy: simConfig.matchingPolicy,
         algorithm: walker === undefined ? 'DIRECT_COB' : 'LIMIT_WALKER',
@@ -1496,6 +1914,9 @@ export class ExecutionService {
         legs,
         limitPriceAbs,
         priceType: selected < 0n ? 'CREDIT' : 'DEBIT',
+        ...(req.timeInForce === undefined ? {} : { timeInForce: req.timeInForce }),
+        ...(req.expireAtUtcMs === undefined ? {} : { expireAtUtcMs: req.expireAtUtcMs }),
+        ...(req.ocaGroupId === undefined ? {} : { ocaGroupId: req.ocaGroupId }),
         ...(req.walkerConfig === undefined ? {} : { walkerConfig: req.walkerConfig }),
       });
     }
@@ -2198,6 +2619,8 @@ export class ExecutionService {
     this.kill = true;
     this.killVersion++;
     this.armed = false;
+    this.stopUsTickSubscription(true);
+    this.opts.sessionLifecycleDaemon?.stop();
     this.stopSimMatchLoop();
     this.stopAll(this.walkerRegistry);
     this.stopAll(this.watcherRegistry);
@@ -2281,13 +2704,132 @@ export class ExecutionService {
     await this.submitPreview({ previewToken: token, confirmEnv: env });
   }
 
-  public listRules() { return { env: this.env, rules: this.opts.journal.listRules(this.env) }; }
+  private async actOnRuleV2(
+    rule: RuleRecordV2,
+    branch: TriggeredRuleBranchV2,
+    canAct: () => boolean,
+  ): Promise<void> {
+    if (!canAct()) throw new ExecutionError(409, 'RULE_ACTION_PAUSED');
+    const env = this.env;
+    const { ruleId, strategyId } = rule;
+    const wsBranch: 'TP' | 'SL' | 'STRUCTURAL' = branch === 'TRAILING_TP' ? 'TP' : branch;
+    const emit = (preview: DryRunPreviewResponseDto | null) => {
+      this.publish({
+        type: 'rule_triggered',
+        env,
+        occurredAtUtcMs: this.now(),
+        ruleId,
+        strategyId,
+        branch: wsBranch,
+        branchV2: branch,
+        preview,
+      });
+    };
+    if (rule.mode === 'ALERT_ONLY') {
+      emit(null);
+      return;
+    }
+
+    const walkerConfig = rule.walkerConfig;
+    if (
+      rule.mode === 'AUTO_EXEC' &&
+      (rule.autoExecConfirmedAtUtcMs === null || walkerConfig?.enabled !== true)
+    ) {
+      emit(null);
+      throw new ExecutionError(400, 'AUTO_EXEC_REQUIRES_CONFIRMATION_AND_WALKER');
+    }
+
+    let preview: PreviewV2;
+    try {
+      preview = await this.createCloseComboPreview(strategyId, {
+        closePct: 100,
+        priceMode: 'MID',
+        walkerConfig,
+        ...(rule.ocaGroupId !== null ? { ocaGroupId: rule.ocaGroupId } : {}),
+      });
+    } catch (error) {
+      if (canAct()) emit(null);
+      throw error;
+    }
+    if (!canAct()) throw new ExecutionError(409, 'RULE_ACTION_PAUSED');
+    const token = preview.previewToken;
+    if (!preview.isValid || token === null) {
+      emit(null);
+      throw new ExecutionError(409, 'RULE_CLOSE_PREVIEW_INVALID');
+    }
+    if (rule.mode === 'SEMI_AUTO') {
+      emit(preview);
+      return;
+    }
+
+    const pending = this.previews.get(token);
+    if (pending?.walker === undefined) {
+      emit(null);
+      throw new ExecutionError(409, 'AUTO_EXEC_REQUIRES_WALKER');
+    }
+    pending.autoGuard = canAct;
+    emit(null);
+    await this.submitPreview({ previewToken: token, confirmEnv: env });
+  }
+
+  public listRules() {
+    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
+      return {
+        env: this.env,
+        venue: 'LOCAL_SIM' as const,
+        rules: this.opts.simStore.listRulesV2({ venue: 'LOCAL_SIM' }).map((r) => serializeRuleV2(r, this.env)),
+      };
+    }
+    return { env: this.env, rules: this.opts.journal.listRules(this.env) };
+  }
+
   public getRule(ruleId: string) {
+    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
+      const rule = this.opts.simStore.getRuleV2(ruleId);
+      if (rule === undefined || rule.venue !== 'LOCAL_SIM') throw new ExecutionError(404, 'RULE_NOT_FOUND');
+      return serializeRuleV2(rule, this.env);
+    }
     const rule = this.opts.journal.getRule(this.env, ruleId);
     if (rule === undefined) throw new ExecutionError(404, 'RULE_NOT_FOUND');
     return rule;
   }
+
   public async upsertRule(rule: SyntheticRuleInput, mode: 'create' | 'update') {
+    if (this.isLocalSimActive()) {
+      const inferredKind: RuleKindV2 =
+        rule.structural !== null && rule.tpCloseDebitAbs === null && rule.slCloseDebitAbs === null
+          ? 'SPOT_TRIGGER'
+          : 'BRACKET';
+      const inferredMode: RuleTriggerModeV2 =
+        inferredKind === 'SPOT_TRIGGER' ? 'BAR_CLOSE' : 'COMBO_MARK';
+      return this.upsertRuleV2(
+        {
+          env: rule.env,
+          ruleId: rule.ruleId,
+          strategyId: rule.strategyId,
+          enabled: rule.enabled,
+          mode: rule.mode,
+          autoExecConfirmedAtUtcMs: rule.autoExecConfirmedAtUtcMs,
+          ruleKind: inferredKind,
+          triggerMode: inferredMode,
+          tpCloseDebitAbs: rule.tpCloseDebitAbs,
+          slCloseDebitAbs: rule.slCloseDebitAbs,
+          debounceMs: rule.debounceSeconds * 1_000,
+          hysteresisBps: 0,
+          structural:
+            rule.structural === null
+              ? null
+              : {
+                  timeframe: rule.structural.timeframe,
+                  anchor: rule.structural.anchor,
+                  direction: rule.structural.direction,
+                  level: rule.structural.level ?? null,
+                },
+          walkerConfig: rule.walkerConfig ?? null,
+        },
+        mode,
+      );
+    }
     const session = this.session();
     this.checkIntentEnv(session, rule.env);
     if (rule.mode === 'AUTO_EXEC') {
@@ -2319,7 +2861,165 @@ export class ExecutionService {
     }
     return this.getRule(rule.ruleId);
   }
+
+  public upsertRuleV2(rule: V2RuleUpsertRequest, mode: 'create' | 'update') {
+    if (!this.isLocalSimActive() || this.opts.simStore === undefined) {
+      throw new ExecutionError(409, 'EXECUTION_VENUE_NOT_LOCAL_SIM');
+    }
+    const simStore = this.opts.simStore;
+    const session = this.session();
+    this.checkIntentEnv(session, rule.env);
+    if (rule.mode === 'AUTO_EXEC') {
+      if (rule.autoExecConfirmedAtUtcMs === null || rule.autoExecConfirmedAtUtcMs > this.now()) {
+        throw new ExecutionError(400, 'AUTO_EXEC_REQUIRES_CONFIRMATION');
+      }
+      if (rule.walkerConfig?.enabled !== true) {
+        throw new ExecutionError(400, 'AUTO_EXEC_REQUIRES_WALKER');
+      }
+    }
+
+    const strat = simStore.getStrategy(rule.strategyId);
+    if (strat === undefined || strat.venue !== 'LOCAL_SIM') {
+      throw new ExecutionError(404, 'COMBO_NOT_FOUND');
+    }
+    const previous = simStore.getRuleV2(rule.ruleId);
+    if (mode === 'create' && previous !== undefined) throw new ExecutionError(409, 'RULE_ALREADY_EXISTS');
+    if (mode === 'update' && (previous === undefined || previous.venue !== 'LOCAL_SIM')) {
+      throw new ExecutionError(404, 'RULE_NOT_FOUND');
+    }
+    if (previous?.triggeredBranch !== null && previous !== undefined) {
+      throw new ExecutionError(409, 'RULE_ALREADY_TRIGGERED');
+    }
+
+    const tpCloseDebitMicros =
+      rule.tpCloseDebitAbs === undefined || rule.tpCloseDebitAbs === null
+        ? null
+        : toMoney(rule.tpCloseDebitAbs, 400);
+    const slCloseDebitMicros =
+      rule.slCloseDebitAbs === undefined || rule.slCloseDebitAbs === null
+        ? null
+        : toMoney(rule.slCloseDebitAbs, 400);
+
+    let activationProfitMicros: Micros = 1n;
+    let trailingOffsetMicros: Micros | null = null;
+    let trailingPctBps: number | null = null;
+
+    if (rule.ruleKind === 'TRAILING_TP') {
+      if (rule.activationProfitUsd !== undefined && rule.activationProfitUsd !== null) {
+        const parsedAct = parseDecimalToMicros(rule.activationProfitUsd);
+        if (parsedAct === null || parsedAct < 0n) {
+          throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', 'activationProfitUsd must be >= 0');
+        }
+        activationProfitMicros = parsedAct;
+      }
+      if (rule.trailingOffsetUsd !== undefined && rule.trailingOffsetUsd !== null) {
+        const parsedOff = parseDecimalToMicros(rule.trailingOffsetUsd);
+        if (parsedOff === null || parsedOff <= 0n) {
+          throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', 'trailingOffsetUsd must be > 0');
+        }
+        trailingOffsetMicros = parsedOff;
+      }
+      trailingPctBps = rule.trailingPctBps ?? null;
+      const validTrail = validateTrailingTpConfig({
+        trailingOffsetMicros,
+        trailingPctBps,
+        activationProfitMicros,
+      });
+      if (!validTrail.ok) {
+        throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', validTrail.reason);
+      }
+    }
+
+    let structuralAnchor: string | null = null;
+    let structuralDirection: SpotTriggerDirection | null = null;
+    let structuralTimeframe: V2ClosedBarTimeframe | null = null;
+    let structuralLevelMicros: Micros | null = null;
+
+    if (rule.structural !== null) {
+      structuralAnchor = rule.structural.anchor;
+      structuralDirection = rule.structural.direction;
+      structuralTimeframe = rule.structural.timeframe;
+      if (rule.triggerMode === 'BAR_CLOSE' && structuralTimeframe === null) {
+        throw new ExecutionError(400, 'INVALID_RULE_TIMEFRAME');
+      }
+      let resolvedLevelStr: string | null = rule.structural.level ?? null;
+      if (resolvedLevelStr === null && rule.structural.anchor === 'SHORT_STRIKE') {
+        const shortStrikes = strat.legs
+          .filter((l) => l.side === 'sell')
+          .map((l) => parseOccSymbol(l.symbol)?.strikeMicros)
+          .filter((s): s is Micros => s !== undefined);
+        if (shortStrikes.length === 1 && shortStrikes[0] !== undefined) {
+          resolvedLevelStr = formatMicrosToDecimal(shortStrikes[0]);
+        }
+      }
+      if (resolvedLevelStr === null && rule.structural.anchor !== 'SHORT_STRIKE') {
+        const context = resolveLatestContextSnapshotForStrategy(simStore, rule.strategyId);
+        const val = context?.[structuralAnchorKeys[rule.structural.anchor]];
+        if (typeof val === 'string') resolvedLevelStr = val;
+      }
+      if (resolvedLevelStr === null) {
+        throw new ExecutionError(400, 'STRUCTURAL_LEVEL_UNAVAILABLE');
+      }
+      const parsedLevel = parseDecimalToMicros(resolvedLevelStr);
+      if (parsedLevel === null || parsedLevel <= 0n) {
+        throw new ExecutionError(400, 'STRUCTURAL_LEVEL_UNAVAILABLE');
+      }
+      structuralLevelMicros = parsedLevel;
+    } else if (rule.ruleKind === 'SPOT_TRIGGER') {
+      throw new ExecutionError(400, 'STRUCTURAL_LEVEL_UNAVAILABLE');
+    }
+
+    const saved = simStore.upsertRuleV2({
+      ruleId: rule.ruleId,
+      venue: 'LOCAL_SIM',
+      strategyId: rule.strategyId,
+      ocaGroupId: rule.ocaGroupId ?? null,
+      enabled: rule.enabled,
+      mode: rule.mode,
+      autoExecConfirmedAtUtcMs: rule.autoExecConfirmedAtUtcMs,
+      ruleKind: rule.ruleKind,
+      triggerMode: rule.triggerMode,
+      tpCloseDebitMicros,
+      slCloseDebitMicros,
+      activationProfitMicros,
+      trailingOffsetMicros,
+      trailingPctBps,
+      structuralAnchor,
+      structuralDirection,
+      structuralTimeframe,
+      structuralLevelMicros,
+      debounceMs: rule.debounceMs ?? (rule.ruleKind === 'SPOT_TRIGGER' ? 1_500 : 0),
+      hysteresisBps: rule.hysteresisBps ?? 0,
+      walkerConfig: rule.walkerConfig ?? null,
+      legs: strat.legs,
+      underlying: strat.underlying,
+      nowUtcMs: this.now(),
+    });
+    this.v2Watcher?.clearRuleState(saved.ruleId);
+    if (saved.status === 'ARMED' && saved.enabled) {
+      this.opts.pinning?.pinOptionContracts(
+        `RULE:${saved.ruleId}`,
+        saved.legs.map((l) => l.symbol),
+      );
+    } else {
+      this.opts.pinning?.unpinOptionContracts(`RULE:${saved.ruleId}`);
+    }
+    return serializeRuleV2(saved, this.env);
+  }
+
   public deleteRule(ruleId: string, expectedEnv?: EnvMode): void {
+    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
+      if (expectedEnv !== undefined && expectedEnv !== this.env) {
+        throw new ExecutionError(409, 'EXECUTION_ENV_MISMATCH');
+      }
+      const existing = this.opts.simStore.getRuleV2(ruleId);
+      if (existing === undefined || existing.venue !== 'LOCAL_SIM' || !this.opts.simStore.deleteRuleV2(ruleId)) {
+        throw new ExecutionError(404, 'RULE_NOT_FOUND');
+      }
+      this.v2Watcher?.clearRuleState(ruleId);
+      this.opts.pinning?.unpinOptionContracts(`RULE:${ruleId}`);
+      return;
+    }
     if (expectedEnv !== undefined ? expectedEnv !== this.env
       : this.opts.journal.getRule(this.env === 'PAPER' ? 'LIVE' : 'PAPER', ruleId) !== undefined) {
       throw new ExecutionError(409, 'EXECUTION_ENV_MISMATCH');
@@ -2500,6 +3200,126 @@ export class ExecutionService {
   }
 }
 
+function firstFiniteNumber(...candidates: readonly (number | null | undefined)[]): number | null {
+  for (const val of candidates) {
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+  }
+  return null;
+}
+
+function firstPositiveNumber(...candidates: readonly (number | null | undefined)[]): number | null {
+  for (const val of candidates) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  }
+  return null;
+}
+
+function firstNonNegativeNumber(...candidates: readonly (number | null | undefined)[]): number | null {
+  for (const val of candidates) {
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) return val;
+  }
+  return null;
+}
+
+function finiteOrNull(value: number): number | null {
+  return Number.isFinite(value) ? value : null;
+}
+
+function etWallTimeToUtcMs(dateStr: string, hour: number, minute: number): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const parts = dateStr.split('-');
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  if (!Number.isSafeInteger(y) || !Number.isSafeInteger(m) || !Number.isSafeInteger(d)) return null;
+  const targetMidnightUtc = Date.UTC(y, m - 1, d);
+  const targetMinOfDay = hour * 60 + minute;
+  let guess = Date.UTC(y, m - 1, d, hour + 4, minute, 0, 0);
+  for (let i = 0; i < 3; i++) {
+    const cur = getEtDateTimeParts(guess);
+    const curParts = cur.tradeDateEt.split('-');
+    const curMidnightUtc = Date.UTC(Number(curParts[0]), Number(curParts[1]) - 1, Number(curParts[2]));
+    const dayDiff = Math.round((targetMidnightUtc - curMidnightUtc) / 86_400_000);
+    const minDiff = targetMinOfDay - cur.minuteOfDay;
+    if (dayDiff === 0 && minDiff === 0) break;
+    guess += dayDiff * 86_400_000 + minDiff * 60_000;
+  }
+  return guess;
+}
+
+function resolveLatestContextSnapshotForStrategy(
+  simStore: ExecStoreV2,
+  strategyId: string,
+): BrokerRecord | undefined {
+  const { entries } = simStore.listOrders('LOCAL_SIM');
+  for (const order of entries) {
+    if (order.strategyId !== strategyId) continue;
+    for (const ev of simStore.listOrderEvents(order.orderId)) {
+      if (ev.eventType !== 'ORDER_CREATED' || ev.payloadJson === null) continue;
+      try {
+        const parsed = asRecord(JSON.parse(ev.payloadJson) as unknown);
+        const ctx = asRecord(parsed?.['contextSnapshot']);
+        if (ctx !== undefined) return ctx;
+      } catch {
+        continue;
+      }
+    }
+  }
+  return undefined;
+}
+
+function serializeRuleV2(rule: RuleRecordV2, env: EnvMode) {
+  return {
+    env,
+    venue: rule.venue,
+    ruleId: rule.ruleId,
+    strategyId: rule.strategyId,
+    ocaGroupId: rule.ocaGroupId,
+    enabled: rule.enabled,
+    mode: rule.mode,
+    ruleKind: rule.ruleKind,
+    triggerMode: rule.triggerMode,
+    status: rule.status,
+    highWaterMarkUsd:
+      rule.highWaterMarkMicros === null ? null : formatMicrosToDecimal(rule.highWaterMarkMicros),
+    highWaterMarkMicros:
+      rule.highWaterMarkMicros === null ? null : rule.highWaterMarkMicros.toString(),
+    activationProfitUsd: formatMicrosToDecimal(rule.activationProfitMicros),
+    activationProfitMicros: rule.activationProfitMicros.toString(),
+    trailingArmed: rule.trailingArmed,
+    trailingOffsetUsd:
+      rule.trailingOffsetMicros === null ? null : formatMicrosToDecimal(rule.trailingOffsetMicros),
+    trailingOffsetMicros:
+      rule.trailingOffsetMicros === null ? null : rule.trailingOffsetMicros.toString(),
+    trailingPctBps: rule.trailingPctBps,
+    debounceMs: rule.debounceMs,
+    hysteresisBps: rule.hysteresisBps,
+    revision: rule.revision,
+    rule_id: rule.ruleId,
+    strategy_id: rule.strategyId,
+    oca_group_id: rule.ocaGroupId,
+    auto_exec_confirmed_at_utc_ms: rule.autoExecConfirmedAtUtcMs,
+    tp_close_debit_abs:
+      rule.tpCloseDebitMicros === null ? null : formatMicrosToDecimal(rule.tpCloseDebitMicros),
+    sl_close_debit_abs:
+      rule.slCloseDebitMicros === null ? null : formatMicrosToDecimal(rule.slCloseDebitMicros),
+    debounce_seconds: Math.round(rule.debounceMs / 1_000),
+    structural_anchor: rule.structuralAnchor,
+    structural_direction: rule.structuralDirection,
+    structural_timeframe: rule.structuralTimeframe,
+    structural_level:
+      rule.structuralLevelMicros === null ? null : formatMicrosToDecimal(rule.structuralLevelMicros),
+    last_evaluated_bar_open_sec: rule.lastEvaluatedBarOpenSec,
+    walker_config_json: rule.walkerConfig === null ? null : JSON.stringify(rule.walkerConfig),
+    triggered_branch: rule.triggeredBranch,
+    triggered_at_utc_ms: rule.triggeredAtUtcMs,
+    last_notice_code: rule.lastNoticeCode,
+    last_notice_at_utc_ms: rule.lastNoticeAtUtcMs,
+    created_at_utc_ms: rule.createdAtUtcMs,
+    updated_at_utc_ms: rule.updatedAtUtcMs,
+  };
+}
+
 function serializeFeeBreakdown(f: FeeBreakdownMicros) {
   return {
     commissionBaseUsd: formatMicrosToDecimal(f.commissionBaseMicros),
@@ -2537,6 +3357,10 @@ function serializeSimConfig(cfg: LocalSimConfig) {
 export interface DefaultExecutionRuntimePort {
   readonly getSnapshot: OpraQuoteProvider['getSnapshot'];
   readonly getBars: MarketRuntime['getBars'];
+  getOratsClient?(): OratsHybridClient | null;
+  subscribeUsQuoteTicks?(
+    listener: (quote: { readonly symbol: string; readonly price: number; readonly asOfUtcSec: number | null }) => void,
+  ): () => void;
   getLiveOptionQuoteSnapshot?(symbol: string): LiveOptionQuoteSnapshot | undefined;
   getLiveUsQuotes?(): ReturnType<MarketRuntime['getLiveUsQuotes']>;
   getOptionsUnifiedSnapshotFetcher?(): LivePricingRuntimePort['fetchOptionsUnifiedSnapshot'];
@@ -2604,6 +3428,11 @@ export function createDefaultExecutionService(env: NodeJS.ProcessEnv,
     store: simStore,
     pricing: livePricing,
   });
+  const sessionLifecycleDaemon = new SessionLifecycleDaemon({
+    store: simStore,
+    broker: localSim,
+    ...(pinning !== undefined ? { pinning } : {}),
+  });
 
   return new ExecutionService({
     config,
@@ -2616,8 +3445,19 @@ export function createDefaultExecutionService(env: NodeJS.ProcessEnv,
     simStore,
     livePricing,
     expirationDaemon,
+    sessionLifecycleDaemon,
+    oratsClient: runtime.getOratsClient?.() ?? null,
+    ...(runtime.subscribeUsQuoteTicks === undefined
+      ? {}
+      : { subscribeUsQuoteTicks: runtime.subscribeUsQuoteTicks.bind(runtime) }),
+    ...(pinning === undefined ? {} : { pinning }),
     closeSimStore: true,
     closedBars: async (underlying, timeframe) => {
+      const response = await runtime.getBars(underlying, timeframe,
+        { rthOnly: true, includeOverlays: false, visibleBars: 2, fullHistory: false });
+      return { bars: response.bars, asOfUtcSec: response.asOfUtcSec };
+    },
+    v2ClosedBars: async (underlying, timeframe) => {
       const response = await runtime.getBars(underlying, timeframe,
         { rthOnly: true, includeOverlays: false, visibleBars: 2, fullHistory: false });
       return { bars: response.bars, asOfUtcSec: response.asOfUtcSec };

@@ -5360,6 +5360,7 @@ export class MarketRuntime {
     createOptionSubscriptionPlannerState();
   private readonly liveOptionStates = new Map<string, OpraContractLiveState>();
   private readonly wsListeners = new Set<(event: RuntimeWsBroadcast) => void>();
+  private readonly usQuoteTickListeners = new Set<(quote: MarketTickQuote) => void>();
   private readonly wheelHistoryBySymbol = new Map<string, WheelSnapshotInput[]>();
   private readonly usPriorSmileCache = new Map<
     string,
@@ -6267,6 +6268,23 @@ export class MarketRuntime {
   }
 
   public getOratsClient() { return this.oratsClient; }
+
+  public subscribeUsQuoteTicks(listener: (quote: MarketTickQuote) => void): () => void {
+    this.usQuoteTickListeners.add(listener);
+    return () => {
+      this.usQuoteTickListeners.delete(listener);
+    };
+  }
+
+  private emitUsQuoteTick(quote: MarketTickQuote): void {
+    for (const listener of this.usQuoteTickListeners) {
+      try {
+        listener(quote);
+      } catch {
+        this.usQuoteTickListeners.delete(listener);
+      }
+    }
+  }
 
   public getOratsFeedHealth() { return this.oratsClient?.getHealthSnapshot(this.nowMsFn()) ?? null; }
 
@@ -7231,6 +7249,21 @@ export class MarketRuntime {
             eventTimeMs: ev.eventTimeMs,
             ...(ev.sequence !== undefined ? { seq: ev.sequence } : {}),
           });
+          this.emitUsQuoteTick({
+            market: 'US',
+            symbol: cleanSymbol,
+            kind: 'stock',
+            currency: 'USD',
+            price: mid,
+            previousClose: null,
+            changePct: null,
+            dayLow: null,
+            dayHigh: null,
+            volume: null,
+            turnover: null,
+            asOfUtcSec: ev.timeSec,
+            source: 'MASSIVE_WS_QUOTE',
+          });
         }
         continue;
       }
@@ -7244,6 +7277,24 @@ export class MarketRuntime {
           size: ev.size,
         });
         if (isValidUtcSeconds(ev.timeSec)) {
+          const cleanSymbol = ev.sym.trim().toUpperCase();
+          if (cleanSymbol !== '' && Number.isFinite(ev.price) && ev.price > 0) {
+            this.emitUsQuoteTick({
+              market: 'US',
+              symbol: cleanSymbol,
+              kind: 'stock',
+              currency: 'USD',
+              price: ev.price,
+              previousClose: null,
+              changePct: null,
+              dayLow: null,
+              dayHigh: null,
+              volume: ev.size,
+              turnover: null,
+              asOfUtcSec: ev.timeSec,
+              source: 'MASSIVE_WS',
+            });
+          }
           this.institutionalAvwapRuntime.ingestLiveTradeTick({
             symbol: ev.sym,
             price: ev.price,

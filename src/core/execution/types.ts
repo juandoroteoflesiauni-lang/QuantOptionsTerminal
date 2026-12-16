@@ -60,6 +60,9 @@ export interface OrderIntentRequestDto {
   readonly legs: readonly LegIntentInput[];
   readonly priceType: PriceType;
   readonly limitPriceAbs: DecimalString;
+  readonly timeInForce?: 'DAY' | 'GTC' | 'IOC' | 'GTD';
+  readonly expireAtUtcMs?: number | null;
+  readonly ocaGroupId?: string | null;
   readonly walkerConfig?: LimitWalkerConfigDto | null;
   readonly contextSnapshot?: ExecutionContextSnapshot | null;
 }

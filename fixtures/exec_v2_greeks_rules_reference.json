@@ -1,0 +1,906 @@
+{
+  "oratsCallPutSplits": [
+    {
+      "batches": [
+        [
+          "SPY260717C00690000"
+        ],
+        [
+          "SPY260717P00690000"
+        ]
+      ],
+      "id": "straddle_same_strike",
+      "inputOccs": [
+        "SPY260717C00690000",
+        "SPY260717P00690000"
+      ],
+      "requestsIssued": 2,
+      "splitCollisionDetected": true
+    },
+    {
+      "batches": [
+        [
+          "SPY260717C00690000",
+          "SPY260717C00695000"
+        ],
+        [
+          "SPY260717P00685000",
+          "SPY260717P00690000"
+        ]
+      ],
+      "id": "iron_butterfly_collision",
+      "inputOccs": [
+        "O:SPY260717P00685000",
+        "O:SPY260717P00690000",
+        "O:SPY260717C00690000",
+        "O:SPY260717C00695000"
+      ],
+      "requestsIssued": 2,
+      "splitCollisionDetected": true
+    },
+    {
+      "batches": [
+        [
+          "SPY260717P00680000",
+          "SPY260717P00685000",
+          "SPY260717C00695000",
+          "SPY260717C00700000"
+        ]
+      ],
+      "id": "disjoint_iron_condor",
+      "inputOccs": [
+        "SPY260717P00680000",
+        "SPY260717P00685000",
+        "SPY260717C00695000",
+        "SPY260717C00700000"
+      ],
+      "requestsIssued": 1,
+      "splitCollisionDetected": false
+    }
+  ],
+  "oratsTimestamps": [
+    {
+      "expectedUtcSec": 1781533930,
+      "input": "2026-06-15T14:32:10Z"
+    },
+    {
+      "expectedUtcSec": 1781533930,
+      "input": "2026-06-15T14:32:10.750Z"
+    },
+    {
+      "expectedUtcSec": 1781533930,
+      "input": "2026-06-15T10:32:10-04:00"
+    },
+    {
+      "expectedUtcSec": 1781533930,
+      "input": "2026-06-15 14:32:10"
+    },
+    {
+      "expectedUtcSec": 1781533930,
+      "input": "2026-06-15 14:32:10.500"
+    },
+    {
+      "expectedUtcSec": null,
+      "input": "2026-11-20T18:00:00"
+    },
+    {
+      "expectedUtcSec": null,
+      "input": "2026-02-30 10:00:00"
+    },
+    {
+      "expectedUtcSec": null,
+      "input": "not-a-timestamp"
+    },
+    {
+      "expectedUtcSec": null,
+      "input": ""
+    }
+  ],
+  "piece": "EXEC-V2-P3",
+  "portfolioGreeks": [
+    {
+      "expected": {
+        "coveredLegs": 4,
+        "netCharmDollarsPerDay": 283.5255671820738,
+        "netDeltaShares": 518.5818191871858,
+        "netGammaDollarsPer1Pct": -13542.279067707841,
+        "netThetaDollarsPerDay": -34.24393722539779,
+        "netVannaDollarsPer1VolPt": 390.63849901972355,
+        "netVegaDollarsPer1VolPt": -68.23629622667218,
+        "positions": [
+          {
+            "charmDollarsPerDay": 7.103630444704375,
+            "deltaShares": 88.0142952920353,
+            "gammaDollarsPer1Pct": -10878.877018755407,
+            "id": "xsp_euro_short_put",
+            "model": "BSM_EUROPEAN",
+            "spyBetaWeightedDelta": 87.82406266532341,
+            "status": "OK",
+            "thetaDollarsPerDay": 40.00574313407955,
+            "vannaDollarsPer1VolPt": 310.0924935364391,
+            "vegaDollarsPer1VolPt": -156.476998214975
+          },
+          {
+            "charmDollarsPerDay": 332.2493238706126,
+            "deltaShares": 184.33586592913107,
+            "gammaDollarsPer1Pct": -3.197442310920451e-06,
+            "id": "spy_amer_crr_div_call",
+            "model": "AMERICAN_CRR_DISCRETE_FD",
+            "spyBetaWeightedDelta": 184.33586592913107,
+            "status": "OK",
+            "thetaDollarsPerDay": -104.54649557787482,
+            "vannaDollarsPer1VolPt": -139.2538575678851,
+            "vegaDollarsPer1VolPt": 185.71862301644683
+          },
+          {
+            "charmDollarsPerDay": -55.82738713324319,
+            "deltaShares": 146.23165796601944,
+            "gammaDollarsPer1Pct": -2663.402045754992,
+            "id": "orcl_amer_bs2002_put",
+            "model": "AMERICAN_BS2002_FD",
+            "spyBetaWeightedDelta": 45.997652642625425,
+            "status": "OK",
+            "thetaDollarsPerDay": 30.296815218397484,
+            "vannaDollarsPer1VolPt": 219.79986305116952,
+            "vegaDollarsPer1VolPt": -97.47792102814401
+          },
+          {
+            "charmDollarsPerDay": 0.0,
+            "deltaShares": 100,
+            "gammaDollarsPer1Pct": 0.0,
+            "id": "spy_assigned_shares",
+            "model": "EQUITY_SPOT",
+            "spyBetaWeightedDelta": 100.0,
+            "status": "OK",
+            "thetaDollarsPerDay": 0.0,
+            "vannaDollarsPer1VolPt": 0.0,
+            "vegaDollarsPer1VolPt": 0.0
+          }
+        ],
+        "spyBetaWeightedDelta": 418.1575812370799,
+        "totalLegs": 4
+      },
+      "id": "greeks_01_mixed_complete",
+      "positions": [
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.0,
+          "dividendYield": 0.013,
+          "exerciseStyle": "EUROPEAN",
+          "id": "xsp_euro_short_put",
+          "iv": 0.175,
+          "multiplier": 100,
+          "optionType": "put",
+          "rate": 0.045,
+          "signedQty": -2,
+          "spot": 692.5,
+          "strike": 690.0,
+          "symbol": "XSP260717P00690000",
+          "timeToExpiryYears": 0.0821917808219178,
+          "underlying": "XSP"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.0,
+          "crrSteps": 200,
+          "discreteDividends": [
+            {
+              "amount": 1.8,
+              "time": 0.0136986301369863
+            }
+          ],
+          "dividendYield": 0.0,
+          "exerciseStyle": "AMERICAN",
+          "id": "spy_amer_crr_div_call",
+          "iv": 0.19,
+          "multiplier": 100,
+          "optionType": "call",
+          "rate": 0.045,
+          "signedQty": 3,
+          "spot": 694.0,
+          "strike": 685.0,
+          "symbol": "SPY260717C00685000",
+          "timeToExpiryYears": 0.0547945205479452,
+          "underlying": "SPY"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.18,
+          "dividendYield": 0.015,
+          "exerciseStyle": "AMERICAN",
+          "id": "orcl_amer_bs2002_put",
+          "iv": 0.3,
+          "multiplier": 100,
+          "optionType": "put",
+          "rate": 0.045,
+          "signedQty": -4,
+          "spot": 185.0,
+          "strike": 180.0,
+          "symbol": "ORCL260717P00180000",
+          "timeToExpiryYears": 0.1232876712328767,
+          "underlying": "ORCL"
+        },
+        {
+          "assetClass": "US_EQUITY",
+          "betaToSpy": 1.0,
+          "id": "spy_assigned_shares",
+          "multiplier": 1,
+          "signedQty": 100,
+          "spot": 694.0,
+          "symbol": "SPY",
+          "underlying": "SPY"
+        }
+      ],
+      "spySpot": 694.0
+    },
+    {
+      "expected": {
+        "coveredLegs": 2,
+        "netCharmDollarsPerDay": 276.42193673736944,
+        "netDeltaShares": 330.56752389515054,
+        "netGammaDollarsPer1Pct": -2663.402048952434,
+        "netThetaDollarsPerDay": -74.24968035947734,
+        "netVannaDollarsPer1VolPt": 80.54600548328443,
+        "netVegaDollarsPer1VolPt": 88.24070198830282,
+        "positions": [
+          {
+            "charmDollarsPerDay": 332.2493238706126,
+            "deltaShares": 184.33586592913107,
+            "gammaDollarsPer1Pct": -3.197442310920451e-06,
+            "id": "spy_amer_crr_div_call",
+            "model": "AMERICAN_CRR_DISCRETE_FD",
+            "spyBetaWeightedDelta": 184.33586592913107,
+            "status": "OK",
+            "thetaDollarsPerDay": -104.54649557787482,
+            "vannaDollarsPer1VolPt": -139.2538575678851,
+            "vegaDollarsPer1VolPt": 185.71862301644683
+          },
+          {
+            "charmDollarsPerDay": -55.82738713324319,
+            "deltaShares": 146.23165796601944,
+            "gammaDollarsPer1Pct": -2663.402045754992,
+            "id": "orcl_missing_beta",
+            "model": "AMERICAN_BS2002_FD",
+            "spyBetaWeightedDelta": null,
+            "status": "OK",
+            "thetaDollarsPerDay": 30.296815218397484,
+            "vannaDollarsPer1VolPt": 219.79986305116952,
+            "vegaDollarsPer1VolPt": -97.47792102814401
+          }
+        ],
+        "spyBetaWeightedDelta": null,
+        "totalLegs": 2
+      },
+      "id": "greeks_02_missing_beta_honest_nan",
+      "positions": [
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.0,
+          "crrSteps": 200,
+          "discreteDividends": [
+            {
+              "amount": 1.8,
+              "time": 0.0136986301369863
+            }
+          ],
+          "dividendYield": 0.0,
+          "exerciseStyle": "AMERICAN",
+          "id": "spy_amer_crr_div_call",
+          "iv": 0.19,
+          "multiplier": 100,
+          "optionType": "call",
+          "rate": 0.045,
+          "signedQty": 3,
+          "spot": 694.0,
+          "strike": 685.0,
+          "symbol": "SPY260717C00685000",
+          "timeToExpiryYears": 0.0547945205479452,
+          "underlying": "SPY"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": null,
+          "dividendYield": 0.015,
+          "exerciseStyle": "AMERICAN",
+          "id": "orcl_missing_beta",
+          "iv": 0.3,
+          "multiplier": 100,
+          "optionType": "put",
+          "rate": 0.045,
+          "signedQty": -4,
+          "spot": 185.0,
+          "strike": 180.0,
+          "symbol": "ORCL260717P00180000",
+          "timeToExpiryYears": 0.1232876712328767,
+          "underlying": "ORCL"
+        }
+      ],
+      "spySpot": 694.0
+    },
+    {
+      "expected": {
+        "coveredLegs": 1,
+        "netCharmDollarsPerDay": null,
+        "netDeltaShares": null,
+        "netGammaDollarsPer1Pct": null,
+        "netThetaDollarsPerDay": null,
+        "netVannaDollarsPer1VolPt": null,
+        "netVegaDollarsPer1VolPt": null,
+        "positions": [
+          {
+            "charmDollarsPerDay": 7.103630444704375,
+            "deltaShares": 88.0142952920353,
+            "gammaDollarsPer1Pct": -10878.877018755407,
+            "id": "xsp_euro_short_put",
+            "model": "BSM_EUROPEAN",
+            "spyBetaWeightedDelta": 87.82406266532341,
+            "status": "OK",
+            "thetaDollarsPerDay": 40.00574313407955,
+            "vannaDollarsPer1VolPt": 310.0924935364391,
+            "vegaDollarsPer1VolPt": -156.476998214975
+          },
+          {
+            "id": "orcl_missing_iv",
+            "model": "UNAVAILABLE",
+            "status": "UNAVAILABLE"
+          }
+        ],
+        "spyBetaWeightedDelta": null,
+        "totalLegs": 2
+      },
+      "id": "greeks_03_missing_iv_unavailable_honest",
+      "positions": [
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.0,
+          "dividendYield": 0.013,
+          "exerciseStyle": "EUROPEAN",
+          "id": "xsp_euro_short_put",
+          "iv": 0.175,
+          "multiplier": 100,
+          "optionType": "put",
+          "rate": 0.045,
+          "signedQty": -2,
+          "spot": 692.5,
+          "strike": 690.0,
+          "symbol": "XSP260717P00690000",
+          "timeToExpiryYears": 0.0821917808219178,
+          "underlying": "XSP"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.18,
+          "dividendYield": 0.015,
+          "exerciseStyle": "AMERICAN",
+          "id": "orcl_missing_iv",
+          "iv": null,
+          "multiplier": 100,
+          "optionType": "put",
+          "rate": 0.045,
+          "signedQty": -4,
+          "spot": 185.0,
+          "strike": 180.0,
+          "symbol": "ORCL260717P00180000",
+          "timeToExpiryYears": 0.1232876712328767,
+          "underlying": "ORCL"
+        }
+      ],
+      "spySpot": 694.0
+    },
+    {
+      "expected": {
+        "coveredLegs": 2,
+        "netCharmDollarsPerDay": -5.574894287586417,
+        "netDeltaShares": 109.03017454548392,
+        "netGammaDollarsPer1Pct": -518.7550318197508,
+        "netThetaDollarsPerDay": -7.725710071494724,
+        "netVannaDollarsPer1VolPt": -23.05226209919908,
+        "netVegaDollarsPer1VolPt": -1.0297522853086605,
+        "positions": [
+          {
+            "charmDollarsPerDay": -72.96921187227153,
+            "deltaShares": 57.74775396525902,
+            "gammaDollarsPer1Pct": -2.4868995751603502e-06,
+            "id": "spy_opex_div_at_expiry",
+            "model": "AMERICAN_CRR_DISCRETE_FD",
+            "spyBetaWeightedDelta": 57.74775396525902,
+            "status": "OK",
+            "thetaDollarsPerDay": -49.59114229019816,
+            "vannaDollarsPer1VolPt": -28.065199941806892,
+            "vegaDollarsPer1VolPt": 44.70667517422199
+          },
+          {
+            "charmDollarsPerDay": 67.39431758468511,
+            "deltaShares": 51.282420580224894,
+            "gammaDollarsPer1Pct": -518.7550293328512,
+            "id": "spy_imminent_div_near_zero",
+            "model": "AMERICAN_CRR_DISCRETE_FD",
+            "spyBetaWeightedDelta": 51.282420580224894,
+            "status": "OK",
+            "thetaDollarsPerDay": 41.86543221870343,
+            "vannaDollarsPer1VolPt": 5.012937842607811,
+            "vegaDollarsPer1VolPt": -45.73642745953065
+          }
+        ],
+        "spyBetaWeightedDelta": 109.03017454548392,
+        "totalLegs": 2
+      },
+      "id": "greeks_04_crr_boundary_and_near_zero_div",
+      "positions": [
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.0,
+          "crrSteps": 200,
+          "discreteDividends": [
+            {
+              "amount": 1.8,
+              "time": 0.0273972602739726
+            }
+          ],
+          "dividendYield": 0.0,
+          "exerciseStyle": "AMERICAN",
+          "id": "spy_opex_div_at_expiry",
+          "iv": 0.2,
+          "multiplier": 100,
+          "optionType": "call",
+          "rate": 0.045,
+          "signedQty": 1,
+          "spot": 694.0,
+          "strike": 690.0,
+          "symbol": "SPY260717C00690000",
+          "timeToExpiryYears": 0.0273972602739726,
+          "underlying": "SPY"
+        },
+        {
+          "assetClass": "US_OPTION",
+          "betaToSpy": 1.0,
+          "crrSteps": 200,
+          "discreteDividends": [
+            {
+              "amount": 1.8,
+              "time": 5e-08
+            }
+          ],
+          "dividendYield": 0.0,
+          "exerciseStyle": "AMERICAN",
+          "id": "spy_imminent_div_near_zero",
+          "iv": 0.2,
+          "multiplier": 100,
+          "optionType": "put",
+          "rate": 0.045,
+          "signedQty": -1,
+          "spot": 694.0,
+          "strike": 695.0,
+          "symbol": "SPY260717P00695000",
+          "timeToExpiryYears": 0.0273972602739726,
+          "underlying": "SPY"
+        }
+      ],
+      "spySpot": 694.0
+    }
+  ],
+  "spotTriggers": [
+    {
+      "debounceMs": 1500,
+      "direction": "ABOVE",
+      "hysteresisBps": 25,
+      "id": "spot_01_above_wick_rejected_then_sustained",
+      "levelMicros": "690000000",
+      "steps": [
+        {
+          "conditionMet": false,
+          "conditionSinceMs": null,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "691725000",
+          "errorCode": null,
+          "nowUtcMs": 1000,
+          "ok": true,
+          "spotMicros": "691000000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 1100,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "691725000",
+          "errorCode": null,
+          "nowUtcMs": 1100,
+          "ok": true,
+          "spotMicros": "692000000",
+          "triggered": false
+        },
+        {
+          "conditionMet": false,
+          "conditionSinceMs": null,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "691725000",
+          "errorCode": null,
+          "nowUtcMs": 1400,
+          "ok": true,
+          "spotMicros": "689900000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 2000,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "691725000",
+          "errorCode": null,
+          "nowUtcMs": 2000,
+          "ok": true,
+          "spotMicros": "691800000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 2000,
+          "elapsedMs": 800,
+          "entryThresholdMicros": "691725000",
+          "errorCode": null,
+          "nowUtcMs": 2800,
+          "ok": true,
+          "spotMicros": "690500000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 2000,
+          "elapsedMs": 1500,
+          "entryThresholdMicros": "691725000",
+          "errorCode": null,
+          "nowUtcMs": 3500,
+          "ok": true,
+          "spotMicros": "690200000",
+          "triggered": true
+        }
+      ]
+    },
+    {
+      "debounceMs": 1000,
+      "direction": "BELOW",
+      "hysteresisBps": 15,
+      "id": "spot_02_below_sustained",
+      "levelMicros": "685000000",
+      "steps": [
+        {
+          "conditionMet": false,
+          "conditionSinceMs": null,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "683972500",
+          "errorCode": null,
+          "nowUtcMs": 100,
+          "ok": true,
+          "spotMicros": "684500000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 200,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "683972500",
+          "errorCode": null,
+          "nowUtcMs": 200,
+          "ok": true,
+          "spotMicros": "683900000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 200,
+          "elapsedMs": 700,
+          "entryThresholdMicros": "683972500",
+          "errorCode": null,
+          "nowUtcMs": 900,
+          "ok": true,
+          "spotMicros": "684800000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 200,
+          "elapsedMs": 1000,
+          "entryThresholdMicros": "683972500",
+          "errorCode": null,
+          "nowUtcMs": 1200,
+          "ok": true,
+          "spotMicros": "684900000",
+          "triggered": true
+        }
+      ]
+    },
+    {
+      "debounceMs": 0,
+      "direction": "ABOVE",
+      "hysteresisBps": 0,
+      "id": "spot_03_zero_debounce_instant",
+      "levelMicros": "500000000",
+      "steps": [
+        {
+          "conditionMet": false,
+          "conditionSinceMs": null,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "500000000",
+          "errorCode": null,
+          "nowUtcMs": 100,
+          "ok": true,
+          "spotMicros": "500000000",
+          "triggered": false
+        },
+        {
+          "conditionMet": true,
+          "conditionSinceMs": 110,
+          "elapsedMs": 0,
+          "entryThresholdMicros": "500000000",
+          "errorCode": null,
+          "nowUtcMs": 110,
+          "ok": true,
+          "spotMicros": "500010000",
+          "triggered": true
+        }
+      ]
+    }
+  ],
+  "trailingTp": [
+    {
+      "activationProfitMicros": "1",
+      "id": "trail_01_offset_credit_hwm_and_trigger",
+      "openNetDebitMicros": "-2000000",
+      "steps": [
+        {
+          "armed": false,
+          "closeNetDebitMicros": "2100000",
+          "errorCode": null,
+          "hwmMicros": null,
+          "ok": true,
+          "pnlUnitMicros": "-100000",
+          "stopLevelMicros": null,
+          "trailMicros": "0",
+          "triggered": false
+        },
+        {
+          "armed": false,
+          "closeNetDebitMicros": "2000000",
+          "errorCode": null,
+          "hwmMicros": null,
+          "ok": true,
+          "pnlUnitMicros": "0",
+          "stopLevelMicros": null,
+          "trailMicros": "0",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "1400000",
+          "errorCode": null,
+          "hwmMicros": "600000",
+          "ok": true,
+          "pnlUnitMicros": "600000",
+          "stopLevelMicros": "300000",
+          "trailMicros": "300000",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "900000",
+          "errorCode": null,
+          "hwmMicros": "1100000",
+          "ok": true,
+          "pnlUnitMicros": "1100000",
+          "stopLevelMicros": "800000",
+          "trailMicros": "300000",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "1100000",
+          "errorCode": null,
+          "hwmMicros": "1100000",
+          "ok": true,
+          "pnlUnitMicros": "900000",
+          "stopLevelMicros": "800000",
+          "trailMicros": "300000",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "1200000",
+          "errorCode": null,
+          "hwmMicros": "1100000",
+          "ok": true,
+          "pnlUnitMicros": "800000",
+          "stopLevelMicros": "800000",
+          "trailMicros": "300000",
+          "triggered": true
+        }
+      ],
+      "trailingOffsetMicros": "300000",
+      "trailingPctBps": null
+    },
+    {
+      "activationProfitMicros": "500000",
+      "id": "trail_02_pct_bps_integer_truncation",
+      "openNetDebitMicros": "-2500000",
+      "steps": [
+        {
+          "armed": false,
+          "closeNetDebitMicros": "2100000",
+          "errorCode": null,
+          "hwmMicros": null,
+          "ok": true,
+          "pnlUnitMicros": "400000",
+          "stopLevelMicros": null,
+          "trailMicros": "0",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "1900000",
+          "errorCode": null,
+          "hwmMicros": "600000",
+          "ok": true,
+          "pnlUnitMicros": "600000",
+          "stopLevelMicros": "450000",
+          "trailMicros": "150000",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "1400003",
+          "errorCode": null,
+          "hwmMicros": "1099997",
+          "ok": true,
+          "pnlUnitMicros": "1099997",
+          "stopLevelMicros": "824998",
+          "trailMicros": "274999",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "1675002",
+          "errorCode": null,
+          "hwmMicros": "1099997",
+          "ok": true,
+          "pnlUnitMicros": "824998",
+          "stopLevelMicros": "824998",
+          "trailMicros": "274999",
+          "triggered": true
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "1675003",
+          "errorCode": null,
+          "hwmMicros": "1099997",
+          "ok": true,
+          "pnlUnitMicros": "824997",
+          "stopLevelMicros": "824998",
+          "trailMicros": "274999",
+          "triggered": true
+        }
+      ],
+      "trailingOffsetMicros": null,
+      "trailingPctBps": 2500
+    },
+    {
+      "activationProfitMicros": "1",
+      "id": "trail_03_debit_spread_positive",
+      "openNetDebitMicros": "1500000",
+      "steps": [
+        {
+          "armed": false,
+          "closeNetDebitMicros": "-1400000",
+          "errorCode": null,
+          "hwmMicros": null,
+          "ok": true,
+          "pnlUnitMicros": "-100000",
+          "stopLevelMicros": null,
+          "trailMicros": "0",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "-2000000",
+          "errorCode": null,
+          "hwmMicros": "500000",
+          "ok": true,
+          "pnlUnitMicros": "500000",
+          "stopLevelMicros": "250000",
+          "trailMicros": "250000",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "-2500000",
+          "errorCode": null,
+          "hwmMicros": "1000000",
+          "ok": true,
+          "pnlUnitMicros": "1000000",
+          "stopLevelMicros": "750000",
+          "trailMicros": "250000",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "-2300000",
+          "errorCode": null,
+          "hwmMicros": "1000000",
+          "ok": true,
+          "pnlUnitMicros": "800000",
+          "stopLevelMicros": "750000",
+          "trailMicros": "250000",
+          "triggered": false
+        },
+        {
+          "armed": true,
+          "closeNetDebitMicros": "-2250000",
+          "errorCode": null,
+          "hwmMicros": "1000000",
+          "ok": true,
+          "pnlUnitMicros": "750000",
+          "stopLevelMicros": "750000",
+          "trailMicros": "250000",
+          "triggered": true
+        }
+      ],
+      "trailingOffsetMicros": "250000",
+      "trailingPctBps": null
+    }
+  ],
+  "trailingXorRejections": [
+    {
+      "activationProfitMicros": "1",
+      "armed": false,
+      "errorCode": "INVALID_TRAILING_CONFIG",
+      "hwmMicros": null,
+      "id": "xor_both_set",
+      "ok": false,
+      "pnlUnitMicros": "500000",
+      "stopLevelMicros": null,
+      "trailMicros": "0",
+      "trailingOffsetMicros": "200000",
+      "trailingPctBps": 2000,
+      "triggered": false
+    },
+    {
+      "activationProfitMicros": "1",
+      "armed": false,
+      "errorCode": "INVALID_TRAILING_CONFIG",
+      "hwmMicros": null,
+      "id": "xor_neither_set",
+      "ok": false,
+      "pnlUnitMicros": "500000",
+      "stopLevelMicros": null,
+      "trailMicros": "0",
+      "trailingOffsetMicros": null,
+      "trailingPctBps": null,
+      "triggered": false
+    },
+    {
+      "activationProfitMicros": "1",
+      "armed": false,
+      "errorCode": "INVALID_TRAILING_CONFIG",
+      "hwmMicros": null,
+      "id": "xor_zero_offset",
+      "ok": false,
+      "pnlUnitMicros": "500000",
+      "stopLevelMicros": null,
+      "trailMicros": "0",
+      "trailingOffsetMicros": "0",
+      "trailingPctBps": null,
+      "triggered": false
+    },
+    {
+      "activationProfitMicros": "1",
+      "armed": false,
+      "errorCode": "INVALID_TRAILING_CONFIG",
+      "hwmMicros": null,
+      "id": "xor_pct_10000",
+      "ok": false,
+      "pnlUnitMicros": "500000",
+      "stopLevelMicros": null,
+      "trailMicros": "0",
+      "trailingOffsetMicros": null,
+      "trailingPctBps": 10000,
+      "triggered": false
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import type {
   FeeBreakdownMicros,
   MatchingPolicy,
   Micros,
+  NormalizedBrokerError,
   NormalizedOrderIntent,
   NormalizedOrderLeg,
   WhatIfMarginPreview,
@@ -1107,26 +1108,68 @@ export class LocalSimBroker implements ExecutionBroker {
       );
     }
 
+    const ocaCommitByGroupAndSide = new Map<string, Map<string, { sell: bigint; buy: bigint }>>();
+    const nonOcaSell = new Map<string, bigint>();
+    const nonOcaBuy = new Map<string, bigint>();
+
     for (const working of this.store.listOpenOrders(this.venue)) {
       if (working.action === 'OPEN' || working.orderId === intent.orderId) continue;
+      if (intent.ocaGroupId !== undefined && working.ocaGroupId === intent.ocaGroupId) {
+        // Mutually exclusive siblings inside the same OCA group share closing capacity.
+        continue;
+      }
       const rem = BigInt(working.qty - working.filledQty);
-      for (const leg of working.legs) {
-        const prev = availableBySymbol.get(leg.symbol) ?? 0n;
-        const signedCommit =
-          leg.side === 'sell' ? -(rem * BigInt(leg.ratioQty)) : rem * BigInt(leg.ratioQty);
-        availableBySymbol.set(leg.symbol, prev + signedCommit);
+      if (rem <= 0n) continue;
+      if (working.ocaGroupId === null) {
+        for (const leg of working.legs) {
+          const amt = rem * BigInt(leg.ratioQty);
+          if (leg.side === 'sell') {
+            nonOcaSell.set(leg.symbol, (nonOcaSell.get(leg.symbol) ?? 0n) + amt);
+          } else {
+            nonOcaBuy.set(leg.symbol, (nonOcaBuy.get(leg.symbol) ?? 0n) + amt);
+          }
+        }
+      } else {
+        let symMap = ocaCommitByGroupAndSide.get(working.ocaGroupId);
+        if (symMap === undefined) {
+          symMap = new Map();
+          ocaCommitByGroupAndSide.set(working.ocaGroupId, symMap);
+        }
+        for (const leg of working.legs) {
+          const amt = rem * BigInt(leg.ratioQty);
+          const prev = symMap.get(leg.symbol) ?? { sell: 0n, buy: 0n };
+          symMap.set(leg.symbol, {
+            sell: leg.side === 'sell' && amt > prev.sell ? amt : prev.sell,
+            buy: leg.side === 'buy' && amt > prev.buy ? amt : prev.buy,
+          });
+        }
+      }
+    }
+
+    for (const symMap of ocaCommitByGroupAndSide.values()) {
+      for (const [sym, maxCommit] of symMap.entries()) {
+        if (maxCommit.sell > 0n) {
+          nonOcaSell.set(sym, (nonOcaSell.get(sym) ?? 0n) + maxCommit.sell);
+        }
+        if (maxCommit.buy > 0n) {
+          nonOcaBuy.set(sym, (nonOcaBuy.get(sym) ?? 0n) + maxCommit.buy);
+        }
       }
     }
 
     for (const leg of intent.legs) {
-      const symQty = availableBySymbol.get(leg.symbol) ?? 0n;
+      const openQty = availableBySymbol.get(leg.symbol) ?? 0n;
       const needed = BigInt(intent.qty * leg.ratioQty);
       if (leg.side === 'sell') {
-        if (symQty < needed) {
+        const committedSell = nonOcaSell.get(leg.symbol) ?? 0n;
+        if (openQty - committedSell < needed) {
           return `Insufficient open long position in ${leg.symbol} to ${intent.action}`;
         }
-      } else if (-symQty < needed) {
-        return `Insufficient open short position in ${leg.symbol} to ${intent.action}`;
+      } else {
+        const committedBuy = nonOcaBuy.get(leg.symbol) ?? 0n;
+        if (-openQty - committedBuy < needed) {
+          return `Insufficient open short position in ${leg.symbol} to ${intent.action}`;
+        }
       }
     }
     return null;
@@ -1518,6 +1561,7 @@ export class LocalSimBroker implements ExecutionBroker {
     orderId: string,
     terminalState: 'CANCELED' | 'EXPIRED',
     nowUtcMs: number,
+    errorOverride: NormalizedBrokerError | null = null,
   ): OrderRecordV2 {
     const existing = this.store.getOrder(orderId);
     if (existing === undefined) {
@@ -1529,7 +1573,12 @@ export class LocalSimBroker implements ExecutionBroker {
     const reserveToRelease = this.orderRemainingReserve.get(orderId) ?? 0n;
 
     const updated = this.store.transaction(() => {
-      const next = this.store.updateOrderState(orderId, terminalState, nowUtcMs);
+      const next = this.store.updateOrderState(
+        orderId,
+        terminalState,
+        nowUtcMs,
+        errorOverride !== null ? { error: errorOverride } : {},
+      );
       const acc = this.store.getAccount(this.accountId);
       if (acc !== undefined && reserveToRelease > 0n) {
         const nextTotalReserve = acc.openOrderReserveMicros - reserveToRelease;
@@ -1552,6 +1601,12 @@ export class LocalSimBroker implements ExecutionBroker {
       return next;
     });
 
+    this.clearOrderInMemoryState(orderId);
+    this.unpinOwner(`ORD:${orderId}`);
+    return updated;
+  }
+
+  private clearOrderInMemoryState(orderId: string): void {
     this.orderRemainingReserve.delete(orderId);
     this.prevMidByOrderId.delete(orderId);
     this.cobTrackerByOrderId.delete(orderId);
@@ -1560,8 +1615,58 @@ export class LocalSimBroker implements ExecutionBroker {
     this.feeSegmentStartFillCountByOrderId.delete(orderId);
     this.pendingModifiedFeeFloorOrders.delete(orderId);
     this.readyAtUtcMsByOrderId.delete(orderId);
-    this.unpinOwner(`ORD:${orderId}`);
-    return updated;
+  }
+
+  public cancelOrderWithReason(
+    orderId: string,
+    code: BrokerErrorCode,
+    message: string,
+    nowUtcMs = this.nowMs(),
+  ): BrokerOrderStatusResult {
+    const updated = this.terminateOrderInternal(orderId, 'CANCELED', nowUtcMs, {
+      code,
+      message,
+      retryable: false,
+    });
+    const result = toOrderStatusResult(updated);
+    this.emitEvent({
+      type: 'order_status',
+      occurredAtUtcMs: nowUtcMs,
+      order: result,
+      strategyId: updated.strategyId,
+      account: this.computeAccountSnapshotSync(nowUtcMs),
+    });
+    return result;
+  }
+
+  public reconcileTimeInForceExpirations(nowUtcMs = this.nowMs()): readonly BrokerOrderStatusResult[] {
+    const openOrders = this.store.listOpenOrders(this.venue);
+    const expiredResults: BrokerOrderStatusResult[] = [];
+    for (const order of openOrders) {
+      if (order.state !== 'WORKING' && order.state !== 'PARTIALLY_FILLED') {
+        continue;
+      }
+      const gtdExpired =
+        order.timeInForce === 'GTD' &&
+        order.expireAtUtcMs !== null &&
+        nowUtcMs >= order.expireAtUtcMs;
+      const dayExpired =
+        order.timeInForce === 'DAY' && isDayOrderExpired(order.submittedAtUtcMs, nowUtcMs);
+      if (!gtdExpired && !dayExpired) {
+        continue;
+      }
+      const expired = this.terminateOrderInternal(order.orderId, 'EXPIRED', nowUtcMs);
+      const result = toOrderStatusResult(expired);
+      this.emitEvent({
+        type: 'order_status',
+        occurredAtUtcMs: nowUtcMs,
+        order: result,
+        strategyId: expired.strategyId,
+        account: this.computeAccountSnapshotSync(nowUtcMs),
+      });
+      expiredResults.push(result);
+    }
+    return expiredResults;
   }
 
   public getOrderStatus(orderId: string): Promise<BrokerOrderStatusResult> {
@@ -1941,11 +2046,22 @@ export class LocalSimBroker implements ExecutionBroker {
         ...(nextStrategy !== undefined ? { strategyUpdate: nextStrategy } : {}),
       });
 
+      const canceledOcaRecords =
+        order.ocaGroupId !== null
+          ? this.store.listOcaCanceledSiblingsForExecution(executionId, this.venue)
+          : [];
+      let ocaReleasedReserve = 0n;
+      for (const sib of canceledOcaRecords) {
+        ocaReleasedReserve += this.orderRemainingReserve.get(sib.order.orderId) ?? sib.reserveReleasedMicros;
+      }
+
       const marginReqs = this.recomputeMarginRequirementsInternal();
-      const nextReserveTotal =
+      const rawAfterSelf =
         rawAccount.openOrderReserveMicros >= releasedOrderReserve
           ? rawAccount.openOrderReserveMicros - releasedOrderReserve
           : 0n;
+      const nextReserveTotal =
+        rawAfterSelf >= ocaReleasedReserve ? rawAfterSelf - ocaReleasedReserve : 0n;
 
       const updatedAccount: AccountRecordV2 = {
         accountId: rawAccount.accountId,
@@ -1961,21 +2077,21 @@ export class LocalSimBroker implements ExecutionBroker {
       return {
         fillRecord,
         account: updatedAccount,
+        canceledOcaRecords,
       };
     });
 
     this.pendingModifiedFeeFloorOrders.delete(order.orderId);
     if (newRemainingQty === 0) {
-      this.orderRemainingReserve.delete(order.orderId);
-      this.prevMidByOrderId.delete(order.orderId);
-      this.cobTrackerByOrderId.delete(order.orderId);
-      this.lastCobEvalByOrderId.delete(order.orderId);
-      this.awaitingWsLoggedRevisionByOrderId.delete(order.orderId);
-      this.feeSegmentStartFillCountByOrderId.delete(order.orderId);
-      this.readyAtUtcMsByOrderId.delete(order.orderId);
+      this.clearOrderInMemoryState(order.orderId);
       this.unpinOwner(`ORD:${order.orderId}`);
     } else {
       this.orderRemainingReserve.set(order.orderId, nextOrderReserve);
+    }
+
+    for (const sib of result.canceledOcaRecords) {
+      this.clearOrderInMemoryState(sib.order.orderId);
+      this.unpinOwner(`ORD:${sib.order.orderId}`);
     }
 
     for (const p of pinsToAdd) {
@@ -2007,8 +2123,17 @@ export class LocalSimBroker implements ExecutionBroker {
       strategyId: order.strategyId,
       account: acctSnapshot,
     });
+    for (const sib of result.canceledOcaRecords) {
+      this.emitEvent({
+        type: 'order_status',
+        occurredAtUtcMs,
+        order: toOrderStatusResult(sib.order),
+        strategyId: sib.order.strategyId,
+        account: acctSnapshot,
+      });
+    }
 
-    return { ...result, executionEvent };
+    return { fillRecord: result.fillRecord, account: result.account, executionEvent };
   }
 
   public async evaluateWorkingOrders(
@@ -2018,8 +2143,9 @@ export class LocalSimBroker implements ExecutionBroker {
     const openOrders = this.store.listOpenOrders(this.venue);
     const producedFills: BrokerExecutionFill[] = [];
 
-    for (const order of openOrders) {
-      if (order.state !== 'WORKING' && order.state !== 'PARTIALLY_FILLED') {
+    for (const staleOrder of openOrders) {
+      const order = this.store.getOrder(staleOrder.orderId);
+      if (order === undefined || (order.state !== 'WORKING' && order.state !== 'PARTIALLY_FILLED')) {
         continue;
       }
 

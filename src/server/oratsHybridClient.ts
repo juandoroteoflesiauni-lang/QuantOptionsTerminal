@@ -31,12 +31,162 @@ import {
   parseOratsTradeDate, parseOratsUpdatedAtUtcSec, recordEndpointOutcome, type EndpointOutcome, type OratsEndpoint,
   type OratsEndpointHealth, type OratsEndpoints, type OratsError, type OratsMetadata,
 } from '../core/oratsIntegrity.js';
+import { parseOccSymbol } from '../core/execution/occ.js';
 import {
   normalizeOratsSignedRateToDecimal,
   normalizeOratsVolToDecimal,
 } from '../core/options/zeroDteFixes.js';
 
 export { normalizeOratsSignedRateToDecimal, normalizeOratsVolToDecimal };
+
+export type OratsEffectiveTier = 'LIVE' | 'DELAYED';
+
+export interface OratsQuotaTelemetry {
+  readonly rateLimitLimit: number | null;
+  readonly rateLimitRemaining: number | null;
+  readonly monthlyQuotaLimit: number | null;
+  readonly monthlyQuotaRemaining: number | null;
+}
+
+export interface OratsLiveSummaryRow {
+  readonly ticker: string;
+  readonly tradeDate: string | null;
+  readonly updatedAtUtcSec: number | null;
+  readonly stockPrice: number;
+  readonly smvVol: number;
+  readonly iv10d: number;
+  readonly iv20d: number;
+  readonly iv30d: number;
+  readonly iv60d: number;
+  readonly iv90d: number;
+  readonly exErnIv30d: number;
+  readonly riskFree30: number;
+  readonly yieldRate: number;
+  readonly impliedMove: number;
+  readonly contango: number;
+  readonly betaToSpy: number;
+}
+
+export interface OratsLiveSummaryPayload extends OratsMetadata {
+  readonly status: 'OPERATIONAL' | 'UNAVAILABLE';
+  readonly ticker: string;
+  readonly effectiveTier: OratsEffectiveTier | null;
+  readonly row: OratsLiveSummaryRow | null;
+  readonly quota: OratsQuotaTelemetry;
+  readonly reason: string | null;
+}
+
+export interface OratsLiveStrikeRow extends OratsSurfaceStrikeRow {
+  readonly callOpenInterest: number;
+  readonly putOpenInterest: number;
+  readonly callVolume: number;
+  readonly putVolume: number;
+  readonly riskFree30: number;
+  readonly yieldRate: number;
+  readonly stockPrice: number;
+  readonly callBidPrice: number;
+  readonly callAskPrice: number;
+  readonly putBidPrice: number;
+  readonly putAskPrice: number;
+  readonly updatedAtUtcSec: number | null;
+}
+
+export interface OratsLiveStrikesPayload extends OratsMetadata {
+  readonly status: 'OPERATIONAL' | 'UNAVAILABLE';
+  readonly ticker: string;
+  readonly effectiveTier: OratsEffectiveTier | null;
+  readonly rows: readonly OratsLiveStrikeRow[];
+  readonly quota: OratsQuotaTelemetry;
+  readonly reason: string | null;
+}
+
+export interface OratsLiveOptionQuoteRow {
+  readonly occSymbol: string;
+  readonly ticker: string;
+  readonly expirDate: string;
+  readonly strike: number;
+  readonly optionType: 'C' | 'P';
+  readonly dte: number;
+  readonly smvVol: number;
+  readonly iv: number;
+  readonly bidPrice: number;
+  readonly askPrice: number;
+  readonly theoreticalValue: number;
+  readonly delta: number;
+  readonly gamma: number;
+  readonly theta: number;
+  readonly vega: number;
+  readonly openInterest: number;
+  readonly volume: number;
+  readonly riskFree30: number;
+  readonly yieldRate: number;
+  readonly stockPrice: number;
+  readonly updatedAtUtcSec: number | null;
+}
+
+export interface OratsLiveOptionQuotesPayload extends OratsMetadata {
+  readonly status: 'OPERATIONAL' | 'PARTIAL_FAILURE' | 'UNAVAILABLE';
+  readonly effectiveTier: OratsEffectiveTier | null;
+  readonly splitCollisionDetected: boolean;
+  readonly requestsIssued: number;
+  readonly quotesByOcc: Readonly<Record<string, OratsLiveOptionQuoteRow>>;
+  readonly rows: readonly OratsLiveOptionQuoteRow[];
+  readonly quota: OratsQuotaTelemetry;
+  readonly reason: string | null;
+}
+
+export interface OratsBatchIvRankRow {
+  readonly ticker: string;
+  readonly tradeDate: string | null;
+  readonly iv: number;
+  readonly ivRank1m: number;
+  readonly ivPct1m: number;
+  readonly ivRank1y: number;
+  readonly ivPct1y: number;
+  readonly updatedAtUtcSec: number | null;
+}
+
+export interface OratsBatchIvRankPayload {
+  readonly status: 'OPERATIONAL' | 'UNAVAILABLE';
+  readonly fetchedAtMs: number;
+  readonly rows: readonly OratsBatchIvRankRow[];
+  readonly byTicker: Readonly<Record<string, OratsBatchIvRankRow>>;
+  readonly quota: OratsQuotaTelemetry;
+  readonly reason: string | null;
+}
+
+export interface OratsBatchCoreRow {
+  readonly ticker: string;
+  readonly tradeDate: string | null;
+  readonly updatedAtUtcSec: number | null;
+  readonly stockPrice: number;
+  readonly divDate: string | null;
+  readonly divAmt: number;
+  readonly divFreq: number;
+  readonly nextDiv: number;
+  readonly impliedNextDiv: number;
+  readonly earnDate: string | null;
+  readonly daysToNextErn: number;
+  readonly iv30d: number;
+  readonly exErnIv30d: number;
+  readonly iv10d: number;
+  readonly contango: number;
+  readonly mktWidthVol: number;
+  readonly riskFree30: number;
+  readonly iRate5wk: number;
+  readonly yieldRate: number;
+  readonly borrow30: number;
+  readonly betaToSpy: number;
+}
+
+export interface OratsBatchCoresPayload {
+  readonly status: 'OPERATIONAL' | 'UNAVAILABLE';
+  readonly fetchedAtMs: number;
+  readonly rows: readonly OratsBatchCoreRow[];
+  readonly byTicker: Readonly<Record<string, OratsBatchCoreRow>>;
+  readonly quota: OratsQuotaTelemetry;
+  readonly reason: string | null;
+}
 
 interface OratsHttpResponse {
   readonly ok: boolean;
@@ -61,6 +211,8 @@ export interface OratsHybridClientDeps {
   readonly fetchFn: OratsHttpFn;
   readonly nowMsFn: () => number;
   readonly cacheTtlMs: number;
+  readonly liveCacheTtlMs: number;
+  readonly batchCacheTtlMs: number;
   readonly secrets: readonly string[];
 }
 
@@ -74,6 +226,8 @@ export interface FetchOratsHybridInput {
 
 const DEFAULT_ORATS_BASE_URL = 'https://api.orats.io/datav2';
 const DEFAULT_ORATS_CACHE_TTL_MS = 30_000;
+const DEFAULT_ORATS_LIVE_TTL_MS = 5_000;
+const DEFAULT_ORATS_BATCH_TTL_MS = 60_000;
 async function defaultOratsFetch(
   url: string,
   init?: {
@@ -132,6 +286,49 @@ function readStr(row: Record<string, unknown>, key: string): string {
   const v = row[key];
   return typeof v === 'string' ? v.trim() : '';
 }
+
+function readPctDecimalStrict(row: Record<string, unknown>, key: string, signed = false): number {
+  const n = readNum(row, key);
+  if (!Number.isFinite(n)) return Number.NaN;
+  if (!signed && n < 0) return Number.NaN;
+  return n / 100;
+}
+
+function parseOratsNullableDate(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed === '' || trimmed === '0000-00-00') return null;
+  return parseOratsTradeDate(trimmed);
+}
+
+function parseQuotaHeaderInt(headers: Pick<Headers, 'get'> | undefined, name: string): number | null {
+  if (headers === undefined) return null;
+  const raw = headers.get(name);
+  if (raw === null || raw.trim() === '') return null;
+  const parsed = Number(raw.trim());
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function extractQuotaTelemetry(headers: Pick<Headers, 'get'> | undefined): OratsQuotaTelemetry {
+  const monthlyAllowed = parseQuotaHeaderInt(headers, 'x-monthly-quota-allowed');
+  const monthlyLimit = monthlyAllowed ?? parseQuotaHeaderInt(headers, 'x-monthly-quota-limit');
+  return {
+    rateLimitLimit: parseQuotaHeaderInt(headers, 'x-ratelimit-limit'),
+    rateLimitRemaining: parseQuotaHeaderInt(headers, 'x-ratelimit-remaining'),
+    monthlyQuotaLimit: monthlyLimit,
+    monthlyQuotaRemaining: parseQuotaHeaderInt(headers, 'x-monthly-quota-remaining'),
+  };
+}
+
+function resolveBetaToSpy(row: Record<string, unknown>): number {
+  for (const key of ['beta', 'beta1y', 'beta30', 'beta1m', 'betaToSpy']) {
+    const val = readNum(row, key);
+    if (Number.isFinite(val)) return val;
+  }
+  return Number.NaN;
+}
+
+const SINGLE_TICKER_RE = /^[A-Z0-9./-]{1,12}$/;
 
 export function loadOratsClientConfigFromEnv(env: NodeJS.ProcessEnv): {
   readonly apiKey: string | null;
@@ -286,6 +483,30 @@ export class OratsHybridClient {
     string,
     { readonly fetchedAtMs: number; readonly row: OratsIvRankRow }
   >();
+  private readonly liveSummaryCache = new Map<
+    string,
+    { readonly fetchedAtMs: number; readonly payload: OratsLiveSummaryPayload }
+  >();
+  private readonly liveStrikesCache = new Map<
+    string,
+    { readonly fetchedAtMs: number; readonly payload: OratsLiveStrikesPayload }
+  >();
+  private readonly liveOptionQuoteCache = new Map<
+    string,
+    { readonly fetchedAtMs: number; readonly row: OratsLiveOptionQuoteRow }
+  >();
+  private readonly batchIvRankCache = new Map<
+    string,
+    { readonly fetchedAtMs: number; readonly payload: OratsBatchIvRankPayload }
+  >();
+  private readonly batchCoresCache = new Map<
+    string,
+    { readonly fetchedAtMs: number; readonly payload: OratsBatchCoresPayload }
+  >();
+  private readonly batchCoreByTicker = new Map<
+    string,
+    { readonly fetchedAtMs: number; readonly row: OratsBatchCoreRow }
+  >();
   private readonly v22HistoryCache = new Map<string, {
     readonly asOfEtDate: string;
     readonly history: OratsV22History;
@@ -302,6 +523,13 @@ export class OratsHybridClient {
   };
   private readonly servingStale = new Set<OratsEndpoint>();
   private readonly jitterUnit: number;
+  private latestQuota: OratsQuotaTelemetry = {
+    rateLimitLimit: null,
+    rateLimitRemaining: null,
+    monthlyQuotaLimit: null,
+    monthlyQuotaRemaining: null,
+  };
+  private latestEffectiveTier: OratsEffectiveTier | null = null;
 
   public constructor(opts?: {
     readonly jitterUnit?: number;
@@ -309,6 +537,8 @@ export class OratsHybridClient {
     readonly fetchFn?: OratsHttpFn;
     readonly nowMsFn?: () => number;
     readonly cacheTtlMs?: number;
+    readonly liveCacheTtlMs?: number;
+    readonly batchCacheTtlMs?: number;
     readonly secrets?: readonly string[];
   }) {
     this.jitterUnit = opts?.jitterUnit ?? 0;
@@ -324,6 +554,8 @@ export class OratsHybridClient {
       fetchFn: opts?.fetchFn ?? defaultOratsFetch,
       nowMsFn: opts?.nowMsFn ?? (() => Date.now()),
       cacheTtlMs: opts?.cacheTtlMs ?? DEFAULT_ORATS_CACHE_TTL_MS,
+      liveCacheTtlMs: opts?.liveCacheTtlMs ?? DEFAULT_ORATS_LIVE_TTL_MS,
+      batchCacheTtlMs: opts?.batchCacheTtlMs ?? DEFAULT_ORATS_BATCH_TTL_MS,
       secrets,
     };
   }
@@ -334,6 +566,34 @@ export class OratsHybridClient {
 
   public getFeedTelemetrySnapshot(nowMs: number): FeedTelemetrySnapshot {
     return this.telemetry.snapshot(nowMs);
+  }
+
+  public getQuotaTelemetrySnapshot(): OratsQuotaTelemetry & { readonly effectiveTier: OratsEffectiveTier | null } {
+    return {
+      ...this.latestQuota,
+      effectiveTier: this.latestEffectiveTier,
+    };
+  }
+
+  public getCachedLiveSummarySnapshot(rawTicker: string): OratsLiveSummaryPayload | undefined {
+    return this.liveSummaryCache.get(rawTicker.trim().toUpperCase())?.payload;
+  }
+
+  public getCachedLiveStrikesSnapshot(rawTicker: string): OratsLiveStrikesPayload | undefined {
+    return this.liveStrikesCache.get(rawTicker.trim().toUpperCase())?.payload;
+  }
+
+  public getCachedLiveOptionQuote(rawOcc: string): OratsLiveOptionQuoteRow | undefined {
+    const clean = rawOcc.trim().toUpperCase().replace(/^O:/, '');
+    return this.liveOptionQuoteCache.get(clean)?.row;
+  }
+
+  public getCachedBatchCoreRow(rawTicker: string): OratsBatchCoreRow | undefined {
+    return this.batchCoreByTicker.get(rawTicker.trim().toUpperCase())?.row;
+  }
+
+  public getCachedHybridSurface(rawTicker: string): OratsHybridSurfaceOperational | undefined {
+    return this.surfaceCache.get(rawTicker.trim().toUpperCase())?.payload;
   }
 
   public getCircuitBreaker(nowMs: number) {
@@ -353,11 +613,29 @@ export class OratsHybridClient {
     const all = Object.values(endpoints).sort((a, b) => (b.receivedAtMs ?? 0) - (a.receivedAtMs ?? 0));
     const received = all[0]?.receivedAtMs;
     const configured = this.isConfigured();
-    return { configured, healthStatus, connected: configured && received == null ? null : healthStatus === 'OPERATIONAL',
+    const quotaRemaining = this.latestQuota.monthlyQuotaRemaining ?? this.latestQuota.rateLimitRemaining;
+    const quotaLimit = this.latestQuota.monthlyQuotaLimit ?? this.latestQuota.rateLimitLimit;
+    return {
+      configured,
+      healthStatus,
+      connected: configured && received == null ? null : healthStatus === 'OPERATIONAL',
       providerTradeDate: endpoints.cores.providerTradeDate ?? endpoints.ivrank.providerTradeDate,
-      endpoints, circuitBreaker, lastError: all.find(e => e.ok === false)?.errorMessage ?? null,
-      lastFetchAtUtcSec: received == null ? null : Math.floor(received / 1000), lastStatus: received == null ? null : healthStatus,
-      planTier: null, quotaRemaining: null, quotaLimit: null, quotaResetAtUtcSec: null, telemetry: this.telemetry.snapshot(now) };
+      endpoints,
+      circuitBreaker,
+      lastError: all.find(e => e.ok === false)?.errorMessage ?? null,
+      lastFetchAtUtcSec: received == null ? null : Math.floor(received / 1000),
+      lastStatus: received == null ? null : healthStatus,
+      planTier: this.latestEffectiveTier,
+      effectiveTier: this.latestEffectiveTier,
+      quotaRemaining,
+      quotaLimit,
+      rateLimitLimit: this.latestQuota.rateLimitLimit,
+      rateLimitRemaining: this.latestQuota.rateLimitRemaining,
+      monthlyQuotaLimit: this.latestQuota.monthlyQuotaLimit,
+      monthlyQuotaRemaining: this.latestQuota.monthlyQuotaRemaining,
+      quotaResetAtUtcSec: null,
+      telemetry: this.telemetry.snapshot(now),
+    };
   }
 
   private async fetchEndpoint(endpoint: OratsEndpoint, ticker: string) {
@@ -414,6 +692,14 @@ export class OratsHybridClient {
     const startedAtMs = this.deps.nowMsFn();
     try {
       const response = await this.deps.fetchFn(url, { timeoutMs });
+      const extractedQuota = extractQuotaTelemetry(response.headers);
+      this.latestQuota = {
+        rateLimitLimit: extractedQuota.rateLimitLimit ?? this.latestQuota.rateLimitLimit,
+        rateLimitRemaining: extractedQuota.rateLimitRemaining ?? this.latestQuota.rateLimitRemaining,
+        monthlyQuotaLimit: extractedQuota.monthlyQuotaLimit ?? this.latestQuota.monthlyQuotaLimit,
+        monthlyQuotaRemaining:
+          extractedQuota.monthlyQuotaRemaining ?? this.latestQuota.monthlyQuotaRemaining,
+      };
       this.telemetry.record({
         atMs: this.deps.nowMsFn(),
         latencyMs: this.deps.nowMsFn() - startedAtMs,
@@ -664,5 +950,789 @@ export class OratsHybridClient {
     const healthy = { ...operational, cachedAtUtcSec: receivedAtUtcSec };
     this.surfaceCache.set(ticker, { fetchedAtMs: receivedMs, payload: healthy });
     return healthy;
+  }
+
+  private async fetchJsonWithTierFallback(
+    livePath: string,
+    delayedPath: string | null,
+    params: Readonly<Record<string, string>>,
+    trackLiveTier = true,
+  ): Promise<{
+    readonly ok: boolean;
+    readonly status: number | null;
+    readonly effectiveTier: OratsEffectiveTier | null;
+    readonly quota: OratsQuotaTelemetry;
+    readonly json: unknown;
+    readonly reason: string | null;
+  }> {
+    const buildUrl = (path: string): string => {
+      const url = new URL(`${this.deps.baseUrl}${path}`);
+      url.searchParams.set('token', this.deps.apiKey ?? '');
+      for (const [k, v] of Object.entries(params)) {
+        url.searchParams.set(k, v);
+      }
+      return url.href;
+    };
+
+    const callSingle = async (path: string) => {
+      try {
+        const resp = await this.timedFetch(buildUrl(path), 10_000);
+        const quota = extractQuotaTelemetry(resp.headers);
+        if (!resp.ok) {
+          return {
+            ok: false,
+            status: resp.status,
+            quota,
+            json: null,
+            reason: resp.status === 429 ? 'HTTP_429' : resp.status >= 500 ? 'HTTP_5XX' : `HTTP_${String(resp.status)}`,
+          };
+        }
+        try {
+          const json = await resp.json();
+          return { ok: true, status: resp.status, quota, json, reason: null };
+        } catch {
+          return { ok: false, status: resp.status, quota, json: null, reason: 'INVALID_JSON' };
+        }
+      } catch (err) {
+        const reason = err instanceof Error && err.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR';
+        return {
+          ok: false,
+          status: null,
+          quota: this.latestQuota,
+          json: null,
+          reason,
+        };
+      }
+    };
+
+    const first = await callSingle(livePath);
+    if (first.ok) {
+      if (trackLiveTier) {
+        this.latestEffectiveTier = 'LIVE';
+      }
+      return { ...first, effectiveTier: 'LIVE' };
+    }
+    if (delayedPath !== null && (first.status === 403 || first.status === 404)) {
+      const second = await callSingle(delayedPath);
+      if (trackLiveTier && second.ok) {
+        this.latestEffectiveTier = 'DELAYED';
+      }
+      return {
+        ...second,
+        effectiveTier: second.ok ? 'DELAYED' : null,
+      };
+    }
+    return { ...first, effectiveTier: null };
+  }
+
+  /**
+   * Velocity 1 (`ORATS LIVE` ~3-12s, decimal scale): single-ticker summary with explicit fallback
+   * to `/datav2/summaries` ONLY on HTTP 403/404. Rejects multi-ticker strings cleanly.
+   */
+  public async fetchLiveSummary(
+    rawTicker: string,
+    forceRefresh = false,
+  ): Promise<OratsLiveSummaryPayload> {
+    const ticker = rawTicker.trim().toUpperCase();
+    const nowMs = this.deps.nowMsFn();
+    const receivedAtUtcSec = Math.floor(nowMs / 1_000);
+
+    if (this.deps.apiKey === null) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: null,
+        row: null,
+        quota: this.latestQuota,
+        receivedAtUtcSec,
+        reason: 'ORATS_API_KEY_NOT_CONFIGURED',
+      };
+    }
+    if (!SINGLE_TICKER_RE.test(ticker)) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: null,
+        row: null,
+        quota: this.latestQuota,
+        receivedAtUtcSec,
+        reason: 'INVALID_SINGLE_TICKER',
+      };
+    }
+
+    if (!forceRefresh) {
+      const cached = this.liveSummaryCache.get(ticker);
+      if (cached !== undefined && nowMs - cached.fetchedAtMs < this.deps.liveCacheTtlMs) {
+        return {
+          ...cached.payload,
+          cachedAtUtcSec: Math.floor(cached.fetchedAtMs / 1_000),
+          cacheAgeMs: nowMs - cached.fetchedAtMs,
+        };
+      }
+    }
+
+    const res = await this.fetchJsonWithTierFallback('/live/summaries', '/summaries', { ticker });
+    const doneMs = this.deps.nowMsFn();
+    const doneSec = Math.floor(doneMs / 1_000);
+    if (!res.ok || res.effectiveTier === null) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: res.effectiveTier,
+        row: null,
+        quota: res.quota,
+        receivedAtUtcSec: doneSec,
+        reason: res.reason ?? 'ORATS_LIVE_SUMMARY_ERROR',
+      };
+    }
+
+    const rows = extractStrictOratsRows(
+      res.json,
+      (row) => row['ticker'] === undefined || readStr(row, 'ticker').toUpperCase() === ticker,
+    );
+    const raw = rows?.[0];
+    if (raw === undefined) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: res.effectiveTier,
+        row: null,
+        quota: res.quota,
+        receivedAtUtcSec: doneSec,
+        reason: 'ORATS_LIVE_SUMMARY_EMPTY_OR_INVALID',
+      };
+    }
+
+    const readRate = (key: string): number => readNum(raw, key);
+    const readIv = (key: string): number => readVol(raw, key);
+    const betaVal = resolveBetaToSpy(raw);
+
+    const parsed: OratsLiveSummaryRow = {
+      ticker,
+      tradeDate: parseOratsTradeDate(raw['tradeDate']),
+      updatedAtUtcSec: parseOratsUpdatedAtUtcSec(raw['updatedAt']),
+      stockPrice: readNum(raw, 'stockPrice'),
+      smvVol: readIv('smvVol'),
+      iv10d: readIv('iv10d'),
+      iv20d: readIv('iv20d'),
+      iv30d: readIv('iv30d'),
+      iv60d: readIv('iv60d'),
+      iv90d: readIv('iv90d'),
+      exErnIv30d: readIv('exErnIv30d'),
+      riskFree30: readRate('riskFree30'),
+      yieldRate: readRate('yieldRate'),
+      impliedMove: readIv('impliedMove'),
+      contango: readNum(raw, 'contango'),
+      betaToSpy: betaVal,
+    };
+
+    const payload: OratsLiveSummaryPayload = {
+      status: 'OPERATIONAL',
+      ticker,
+      effectiveTier: res.effectiveTier,
+      row: parsed,
+      quota: res.quota,
+      providerTradeDate: parsed.tradeDate,
+      providerUpdatedAtUtcSec: parsed.updatedAtUtcSec,
+      receivedAtUtcSec: doneSec,
+      cachedAtUtcSec: doneSec,
+      stale: false,
+      reason: null,
+    };
+    this.liveSummaryCache.set(ticker, { fetchedAtMs: doneMs, payload });
+    return payload;
+  }
+
+  /**
+   * Velocity 1 (`ORATS LIVE` ~3-12s, decimal scale): single-ticker strikes chain with
+   * OI, volume, `smvVol`, `riskFree30` and `yieldRate`, falling back to `/datav2/strikes`
+   * strictly on HTTP 403/404.
+   */
+  public async fetchLiveStrikes(
+    rawTicker: string,
+    forceRefresh = false,
+  ): Promise<OratsLiveStrikesPayload> {
+    const ticker = rawTicker.trim().toUpperCase();
+    const nowMs = this.deps.nowMsFn();
+    const receivedAtUtcSec = Math.floor(nowMs / 1_000);
+
+    if (this.deps.apiKey === null) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: null,
+        rows: [],
+        quota: this.latestQuota,
+        receivedAtUtcSec,
+        reason: 'ORATS_API_KEY_NOT_CONFIGURED',
+      };
+    }
+    if (!SINGLE_TICKER_RE.test(ticker)) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: null,
+        rows: [],
+        quota: this.latestQuota,
+        receivedAtUtcSec,
+        reason: 'INVALID_SINGLE_TICKER',
+      };
+    }
+
+    if (!forceRefresh) {
+      const cached = this.liveStrikesCache.get(ticker);
+      if (cached !== undefined && nowMs - cached.fetchedAtMs < this.deps.liveCacheTtlMs) {
+        return {
+          ...cached.payload,
+          cachedAtUtcSec: Math.floor(cached.fetchedAtMs / 1_000),
+          cacheAgeMs: nowMs - cached.fetchedAtMs,
+        };
+      }
+    }
+
+    const res = await this.fetchJsonWithTierFallback('/live/strikes', '/strikes', { ticker });
+    const doneMs = this.deps.nowMsFn();
+    const doneSec = Math.floor(doneMs / 1_000);
+    if (!res.ok || res.effectiveTier === null) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: res.effectiveTier,
+        rows: [],
+        quota: res.quota,
+        receivedAtUtcSec: doneSec,
+        reason: res.reason ?? 'ORATS_LIVE_STRIKES_ERROR',
+      };
+    }
+
+    const rawRows = extractStrictOratsRows(
+      res.json,
+      (row) => row['ticker'] === undefined || readStr(row, 'ticker').toUpperCase() === ticker,
+    );
+    if (rawRows === null) {
+      return {
+        status: 'UNAVAILABLE',
+        ticker,
+        effectiveTier: res.effectiveTier,
+        rows: [],
+        quota: res.quota,
+        receivedAtUtcSec: doneSec,
+        reason: 'ORATS_LIVE_STRIKES_INVALID_SCHEMA',
+      };
+    }
+
+    const rows: OratsLiveStrikeRow[] = [];
+    for (const row of rawRows) {
+      const strike = readNum(row, 'strike');
+      const expirDate = readStr(row, 'expirDate');
+      const dte = readNum(row, 'dte');
+      if (!Number.isFinite(strike) || strike <= 0 || expirDate === '' || !Number.isFinite(dte)) {
+        continue;
+      }
+      const readIv = (k: string) => readVol(row, k);
+      const readRate = (k: string) => readNum(row, k);
+      const rf = Number.isFinite(readRate('riskFree30'))
+        ? readRate('riskFree30')
+        : readRate('iRate');
+      rows.push({
+        strike,
+        expirDate,
+        dte,
+        smvVol: readIv('smvVol'),
+        callValue: readNum(row, 'callValue'),
+        putValue: readNum(row, 'putValue'),
+        callMidIv: readIv('callMidIv'),
+        putMidIv: readIv('putMidIv'),
+        delta: readNum(row, 'delta'),
+        gamma: readNum(row, 'gamma'),
+        theta: readNum(row, 'theta'),
+        vega: readNum(row, 'vega'),
+        callOpenInterest: readNum(row, 'callOpenInterest'),
+        putOpenInterest: readNum(row, 'putOpenInterest'),
+        callVolume: readNum(row, 'callVolume'),
+        putVolume: readNum(row, 'putVolume'),
+        riskFree30: rf,
+        yieldRate: readRate('yieldRate'),
+        stockPrice: readNum(row, 'stockPrice'),
+        callBidPrice: readNum(row, 'callBidPrice'),
+        callAskPrice: readNum(row, 'callAskPrice'),
+        putBidPrice: readNum(row, 'putBidPrice'),
+        putAskPrice: readNum(row, 'putAskPrice'),
+        updatedAtUtcSec: parseOratsUpdatedAtUtcSec(row['updatedAt']),
+      });
+    }
+
+    const payload: OratsLiveStrikesPayload = {
+      status: 'OPERATIONAL',
+      ticker,
+      effectiveTier: res.effectiveTier,
+      rows,
+      quota: res.quota,
+      providerTradeDate: parseOratsTradeDate(rawRows[0]?.['tradeDate']),
+      receivedAtUtcSec: doneSec,
+      cachedAtUtcSec: doneSec,
+      stale: false,
+      reason: null,
+    };
+    this.liveStrikesCache.set(ticker, { fetchedAtMs: doneMs, payload });
+    return payload;
+  }
+
+  /**
+   * Velocity 1 (`GET /datav2/live/strikes/options?tickers=...`):
+   * Automatically splits requests into 2 separate queries (Calls vs Puts) whenever both a Call
+   * and a Put appear on the same `(expirDate, strike)` (prevents the ORATS bug that drops Calls in straddles/iron butterflies).
+   */
+  public async fetchLiveOptionQuotesByOcc(
+    rawTickers: readonly string[],
+    forceRefresh = false,
+  ): Promise<OratsLiveOptionQuotesPayload> {
+    const nowMs = this.deps.nowMsFn();
+    const receivedAtUtcSec = Math.floor(nowMs / 1_000);
+    if (this.deps.apiKey === null) {
+      return {
+        status: 'UNAVAILABLE',
+        effectiveTier: null,
+        splitCollisionDetected: false,
+        requestsIssued: 0,
+        quotesByOcc: {},
+        rows: [],
+        quota: this.latestQuota,
+        receivedAtUtcSec,
+        reason: 'ORATS_API_KEY_NOT_CONFIGURED',
+      };
+    }
+
+    const normalizedList: Array<{
+      readonly compactSymbol: string;
+      readonly underlying: string;
+      readonly expirDate: string;
+      readonly strikeMicros: bigint;
+      readonly optionType: 'C' | 'P';
+    }> = [];
+    const seenOcc = new Set<string>();
+    for (const raw of rawTickers) {
+      const stripped = raw.trim().toUpperCase().replace(/^O:/, '');
+      const parsed = parseOccSymbol(stripped);
+      if (parsed === null || seenOcc.has(parsed.compactSymbol)) continue;
+      seenOcc.add(parsed.compactSymbol);
+      normalizedList.push({
+        compactSymbol: parsed.compactSymbol,
+        underlying: parsed.underlying,
+        expirDate: parsed.expiration,
+        strikeMicros: parsed.strikeMicros,
+        optionType: parsed.optionType,
+      });
+    }
+
+    if (normalizedList.length === 0) {
+      return {
+        status: 'UNAVAILABLE',
+        effectiveTier: null,
+        splitCollisionDetected: false,
+        requestsIssued: 0,
+        quotesByOcc: {},
+        rows: [],
+        quota: this.latestQuota,
+        receivedAtUtcSec,
+        reason: 'INVALID_OCC_TICKERS',
+      };
+    }
+
+    if (!forceRefresh) {
+      const cachedRows: OratsLiveOptionQuoteRow[] = [];
+      let allCached = true;
+      for (const item of normalizedList) {
+        const hit = this.liveOptionQuoteCache.get(item.compactSymbol);
+        if (hit === undefined || nowMs - hit.fetchedAtMs >= this.deps.liveCacheTtlMs) {
+          allCached = false;
+          break;
+        }
+        cachedRows.push(hit.row);
+      }
+      if (allCached) {
+        const byOcc: Record<string, OratsLiveOptionQuoteRow> = {};
+        for (const r of cachedRows) byOcc[r.occSymbol] = r;
+        return {
+          status: 'OPERATIONAL',
+          effectiveTier: this.latestEffectiveTier,
+          splitCollisionDetected: false,
+          requestsIssued: 0,
+          quotesByOcc: byOcc,
+          rows: cachedRows,
+          quota: this.latestQuota,
+          receivedAtUtcSec,
+          stale: false,
+          reason: null,
+        };
+      }
+    }
+
+    const pairSides = new Map<string, Set<'C' | 'P'>>();
+    for (const item of normalizedList) {
+      const key = `${item.underlying}|${item.expirDate}|${item.strikeMicros.toString()}`;
+      const set = pairSides.get(key) ?? new Set<'C' | 'P'>();
+      set.add(item.optionType);
+      pairSides.set(key, set);
+    }
+    const splitCollisionDetected = [...pairSides.values()].some(
+      (s) => s.has('C') && s.has('P'),
+    );
+
+    const batches: readonly (readonly typeof normalizedList[number][])[] = splitCollisionDetected
+      ? [
+          normalizedList.filter((x) => x.optionType === 'C'),
+          normalizedList.filter((x) => x.optionType === 'P'),
+        ].filter((b) => b.length > 0)
+      : [normalizedList];
+
+    const responses = await Promise.all(
+      batches.map((batch) =>
+        this.fetchJsonWithTierFallback('/live/strikes/options', '/strikes/options', {
+          tickers: batch.map((b) => b.compactSymbol).join(','),
+        }),
+      ),
+    );
+
+    const doneMs = this.deps.nowMsFn();
+    const doneSec = Math.floor(doneMs / 1_000);
+    const byOcc: Record<string, OratsLiveOptionQuoteRow> = {};
+    const rows: OratsLiveOptionQuoteRow[] = [];
+    let effectiveTier: OratsEffectiveTier | null = null;
+    let lastQuota = this.latestQuota;
+    let failures = 0;
+    let lastError: string | null = null;
+
+    for (const res of responses) {
+      lastQuota = res.quota;
+      if (res.effectiveTier !== null) effectiveTier = res.effectiveTier;
+      if (!res.ok || res.effectiveTier === null) {
+        failures += 1;
+        lastError = res.reason ?? 'ORATS_LIVE_OPTION_QUOTES_ERROR';
+        continue;
+      }
+      const parsedRows = extractStrictOratsRows(res.json, (row) => {
+        const occ = readStr(row, 'optionSymbol') || readStr(row, 'occSymbol') || readStr(row, 'ticker');
+        return occ.length > 0 || Number.isFinite(readNum(row, 'strike'));
+      });
+      if (parsedRows === null) {
+        failures += 1;
+        lastError = 'ORATS_LIVE_OPTION_QUOTES_INVALID_SCHEMA';
+        continue;
+      }
+
+      for (const row of parsedRows) {
+        const rawSym = (readStr(row, 'optionSymbol') || readStr(row, 'occSymbol')).replace(/^O:/i, '').toUpperCase();
+        const occParsed = parseOccSymbol(rawSym);
+        const strike = readNum(row, 'strike');
+        const expirDate = readStr(row, 'expirDate') || occParsed?.expiration || '';
+        const tickerSym = (readStr(row, 'ticker') || occParsed?.underlying || '').toUpperCase();
+        const optTypeRaw = readStr(row, 'putCall').toUpperCase() || readStr(row, 'optionType').toUpperCase();
+        const inferredSide: 'C' | 'P' | null =
+          occParsed?.optionType ??
+          (optTypeRaw === 'C' || optTypeRaw === 'CALL'
+            ? 'C'
+            : optTypeRaw === 'P' || optTypeRaw === 'PUT'
+              ? 'P'
+              : null);
+        if (rawSym === '' || inferredSide === null) continue;
+
+        const readIv = (k: string) => readVol(row, k);
+        const readRate = (k: string) => readNum(row, k);
+        const smvVol = readIv('smvVol');
+        const midIvDirect = readIv('midIv');
+        const sideMidIv = readIv(inferredSide === 'C' ? 'callMidIv' : 'putMidIv');
+        const iv = Number.isFinite(midIvDirect)
+          ? midIvDirect
+          : Number.isFinite(sideMidIv)
+            ? sideMidIv
+            : smvVol;
+        const optValueDirect = readNum(row, 'optValue');
+        const sideOptValue = readNum(row, inferredSide === 'C' ? 'callValue' : 'putValue');
+        const rfRaw = readRate('riskFree30');
+        const riskFree30 = Number.isFinite(rfRaw) ? rfRaw : readRate('iRate');
+        const quoteRow: OratsLiveOptionQuoteRow = {
+          occSymbol: rawSym,
+          ticker: tickerSym,
+          expirDate,
+          strike: Number.isFinite(strike) ? strike : occParsed ? Number(occParsed.strikeMicros) / 1e6 : Number.NaN,
+          optionType: inferredSide,
+          dte: readNum(row, 'dte'),
+          smvVol,
+          iv,
+          bidPrice: readNum(
+            row,
+            inferredSide === 'C'
+              ? (row['callBidPrice'] !== undefined ? 'callBidPrice' : 'bidPrice')
+              : (row['putBidPrice'] !== undefined ? 'putBidPrice' : 'bidPrice'),
+          ),
+          askPrice: readNum(
+            row,
+            inferredSide === 'C'
+              ? (row['callAskPrice'] !== undefined ? 'callAskPrice' : 'askPrice')
+              : (row['putAskPrice'] !== undefined ? 'putAskPrice' : 'askPrice'),
+          ),
+          theoreticalValue: Number.isFinite(optValueDirect) ? optValueDirect : sideOptValue,
+          delta: readNum(row, 'delta'),
+          gamma: readNum(row, 'gamma'),
+          theta: readNum(row, 'theta'),
+          vega: readNum(row, 'vega'),
+          openInterest: readNum(
+            row,
+            inferredSide === 'C'
+              ? (row['callOpenInterest'] !== undefined ? 'callOpenInterest' : 'openInterest')
+              : (row['putOpenInterest'] !== undefined ? 'putOpenInterest' : 'openInterest'),
+          ),
+          volume: readNum(
+            row,
+            inferredSide === 'C'
+              ? (row['callVolume'] !== undefined ? 'callVolume' : 'volume')
+              : (row['putVolume'] !== undefined ? 'putVolume' : 'volume'),
+          ),
+          riskFree30,
+          yieldRate: readRate('yieldRate'),
+          stockPrice: readNum(row, 'stockPrice'),
+          updatedAtUtcSec: parseOratsUpdatedAtUtcSec(row['updatedAt']),
+        };
+        byOcc[rawSym] = quoteRow;
+        rows.push(quoteRow);
+        this.liveOptionQuoteCache.set(rawSym, { fetchedAtMs: doneMs, row: quoteRow });
+      }
+    }
+
+    if (failures === responses.length) {
+      return {
+        status: 'UNAVAILABLE',
+        effectiveTier,
+        splitCollisionDetected,
+        requestsIssued: responses.length,
+        quotesByOcc: {},
+        rows: [],
+        quota: lastQuota,
+        receivedAtUtcSec: doneSec,
+        reason: lastError ?? 'ORATS_LIVE_OPTION_QUOTES_ERROR',
+      };
+    }
+
+    return {
+      status: failures > 0 ? 'PARTIAL_FAILURE' : 'OPERATIONAL',
+      effectiveTier,
+      splitCollisionDetected,
+      requestsIssued: responses.length,
+      quotesByOcc: byOcc,
+      rows,
+      quota: lastQuota,
+      receivedAtUtcSec: doneSec,
+      stale: false,
+      reason: failures > 0 ? lastError : null,
+    };
+  }
+
+  /**
+   * Velocity 2 (Radar batch, `~60s` TTL): fetches `/datav2/ivrank?ticker=A,B,...` across N symbols
+   * in a single HTTP request, converting `iv` strictly to decimal (`/ 100`) and keeping rank/pct in `[0, 100]`.
+   */
+  public async fetchBatchIvRank(
+    rawTickers: readonly string[],
+    forceRefresh = false,
+  ): Promise<OratsBatchIvRankPayload> {
+    const tickers = [...new Set(rawTickers.map((t) => t.trim().toUpperCase()).filter((t) => SINGLE_TICKER_RE.test(t)))].sort();
+    const nowMs = this.deps.nowMsFn();
+    if (this.deps.apiKey === null) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: nowMs,
+        rows: [],
+        byTicker: {},
+        quota: this.latestQuota,
+        reason: 'ORATS_API_KEY_NOT_CONFIGURED',
+      };
+    }
+    if (tickers.length === 0) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: nowMs,
+        rows: [],
+        byTicker: {},
+        quota: this.latestQuota,
+        reason: 'EMPTY_BATCH_TICKERS',
+      };
+    }
+    const cacheKey = tickers.join(',');
+    if (!forceRefresh) {
+      const cached = this.batchIvRankCache.get(cacheKey);
+      if (cached !== undefined && nowMs - cached.fetchedAtMs < this.deps.batchCacheTtlMs) {
+        return cached.payload;
+      }
+    }
+
+    const res = await this.fetchJsonWithTierFallback('/ivrank', null, { ticker: cacheKey }, false);
+    const doneMs = this.deps.nowMsFn();
+    if (!res.ok) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: doneMs,
+        rows: [],
+        byTicker: {},
+        quota: res.quota,
+        reason: res.reason ?? 'ORATS_BATCH_IVRANK_ERROR',
+      };
+    }
+
+    const rawRows = extractStrictOratsRows(res.json, (row) => readStr(row, 'ticker') !== '');
+    if (rawRows === null) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: doneMs,
+        rows: [],
+        byTicker: {},
+        quota: res.quota,
+        reason: 'ORATS_BATCH_IVRANK_INVALID_SCHEMA',
+      };
+    }
+
+    const rows: OratsBatchIvRankRow[] = [];
+    const byTicker: Record<string, OratsBatchIvRankRow> = {};
+    for (const row of rawRows) {
+      const sym = readStr(row, 'ticker').toUpperCase();
+      if (sym === '') continue;
+      const parsed: OratsBatchIvRankRow = {
+        ticker: sym,
+        tradeDate: parseOratsTradeDate(row['tradeDate']),
+        iv: readPctDecimalStrict(row, 'iv', false),
+        ivRank1m: readNum(row, 'ivRank1m'),
+        ivPct1m: readNum(row, 'ivPct1m'),
+        ivRank1y: readNum(row, 'ivRank1y'),
+        ivPct1y: readNum(row, 'ivPct1y'),
+        updatedAtUtcSec: parseOratsUpdatedAtUtcSec(row['updatedAt']),
+      };
+      rows.push(parsed);
+      byTicker[sym] = parsed;
+    }
+
+    const payload: OratsBatchIvRankPayload = {
+      status: 'OPERATIONAL',
+      fetchedAtMs: doneMs,
+      rows,
+      byTicker,
+      quota: res.quota,
+      reason: null,
+    };
+    this.batchIvRankCache.set(cacheKey, { fetchedAtMs: doneMs, payload });
+    return payload;
+  }
+
+  /**
+   * Velocity 2 (Radar batch, `~60s` TTL): fetches `/datav2/cores?ticker=A,B,...` across N symbols
+   * in 1 call, dividing all `% x 100` vols/rates strictly by `100` and sanitizing `'0000-00-00' -> null`.
+   */
+  public async fetchBatchCores(
+    rawTickers: readonly string[],
+    forceRefresh = false,
+  ): Promise<OratsBatchCoresPayload> {
+    const tickers = [...new Set(rawTickers.map((t) => t.trim().toUpperCase()).filter((t) => SINGLE_TICKER_RE.test(t)))].sort();
+    const nowMs = this.deps.nowMsFn();
+    if (this.deps.apiKey === null) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: nowMs,
+        rows: [],
+        byTicker: {},
+        quota: this.latestQuota,
+        reason: 'ORATS_API_KEY_NOT_CONFIGURED',
+      };
+    }
+    if (tickers.length === 0) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: nowMs,
+        rows: [],
+        byTicker: {},
+        quota: this.latestQuota,
+        reason: 'EMPTY_BATCH_TICKERS',
+      };
+    }
+    const cacheKey = tickers.join(',');
+    if (!forceRefresh) {
+      const cached = this.batchCoresCache.get(cacheKey);
+      if (cached !== undefined && nowMs - cached.fetchedAtMs < this.deps.batchCacheTtlMs) {
+        return cached.payload;
+      }
+    }
+
+    const res = await this.fetchJsonWithTierFallback('/cores', null, { ticker: cacheKey }, false);
+    const doneMs = this.deps.nowMsFn();
+    if (!res.ok) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: doneMs,
+        rows: [],
+        byTicker: {},
+        quota: res.quota,
+        reason: res.reason ?? 'ORATS_BATCH_CORES_ERROR',
+      };
+    }
+
+    const rawRows = extractStrictOratsRows(res.json, (row) => readStr(row, 'ticker') !== '');
+    if (rawRows === null) {
+      return {
+        status: 'UNAVAILABLE',
+        fetchedAtMs: doneMs,
+        rows: [],
+        byTicker: {},
+        quota: res.quota,
+        reason: 'ORATS_BATCH_CORES_INVALID_SCHEMA',
+      };
+    }
+
+    const rows: OratsBatchCoreRow[] = [];
+    const byTicker: Record<string, OratsBatchCoreRow> = {};
+    for (const row of rawRows) {
+      const sym = readStr(row, 'ticker').toUpperCase();
+      if (sym === '') continue;
+      const earnDateRaw = row['nextErn'] !== undefined ? row['nextErn'] : row['earnDate'];
+      const daysToNextErn = Number.isFinite(readNum(row, 'daysToNextErn'))
+        ? readNum(row, 'daysToNextErn')
+        : readNum(row, 'ernDaysTo');
+      const betaVal = resolveBetaToSpy(row);
+
+      const parsed: OratsBatchCoreRow = {
+        ticker: sym,
+        tradeDate: parseOratsTradeDate(row['tradeDate']),
+        updatedAtUtcSec: parseOratsUpdatedAtUtcSec(row['updatedAt']),
+        stockPrice: readNum(row, 'stockPrice'),
+        divDate: parseOratsNullableDate(row['divDate']),
+        divAmt: readNum(row, 'divAmt'),
+        divFreq: readNum(row, 'divFreq'),
+        nextDiv: readNum(row, 'nextDiv'),
+        impliedNextDiv: readNum(row, 'impliedNextDiv'),
+        earnDate: parseOratsNullableDate(earnDateRaw),
+        daysToNextErn,
+        iv30d: readPctDecimalStrict(row, 'iv30d', false),
+        exErnIv30d: readPctDecimalStrict(row, 'exErnIv30d', false),
+        iv10d: readPctDecimalStrict(row, 'iv10d', false),
+        contango: readNum(row, 'contango'),
+        mktWidthVol: readPctDecimalStrict(row, 'mktWidthVol', false),
+        riskFree30: readPctDecimalStrict(row, 'riskFree30', false),
+        iRate5wk: readPctDecimalStrict(row, 'iRate5wk', false),
+        yieldRate: readPctDecimalStrict(row, 'yieldRate', false),
+        borrow30: readPctDecimalStrict(row, 'borrow30', true),
+        betaToSpy: betaVal,
+      };
+      rows.push(parsed);
+      byTicker[sym] = parsed;
+      this.batchCoreByTicker.set(sym, { fetchedAtMs: doneMs, row: parsed });
+    }
+
+    const payload: OratsBatchCoresPayload = {
+      status: 'OPERATIONAL',
+      fetchedAtMs: doneMs,
+      rows,
+      byTicker,
+      quota: res.quota,
+      reason: null,
+    };
+    this.batchCoresCache.set(cacheKey, { fetchedAtMs: doneMs, payload });
+    return payload;
   }
 }

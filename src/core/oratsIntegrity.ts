@@ -58,8 +58,41 @@ export function parseOratsTradeDate(value: unknown): string | null {
 }
 
 export function parseOratsUpdatedAtUtcSec(value: unknown): number | null {
-  if (typeof value !== 'string' || !parseOratsTradeDate(value.slice(0, 10)) || !/T.*(?:Z|[+-]\d\d:\d\d)$/i.test(value)) return null;
-  const ms = Date.parse(value);
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const spaceMatch = /^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d(?:\.\d+)?)$/.exec(trimmed);
+  if (spaceMatch !== null) {
+    const [, datePart, hhStr, mmStr, ssStr] = spaceMatch;
+    if (
+      datePart === undefined ||
+      hhStr === undefined ||
+      mmStr === undefined ||
+      ssStr === undefined
+    ) {
+      return null;
+    }
+    const hh = Number(hhStr);
+    const mm = Number(mmStr);
+    const ss = Number(ssStr);
+    if (
+      !parseOratsTradeDate(datePart) ||
+      !Number.isInteger(hh) ||
+      !Number.isInteger(mm) ||
+      !Number.isFinite(ss) ||
+      hh < 0 ||
+      hh > 23 ||
+      mm < 0 ||
+      mm > 59 ||
+      ss < 0 ||
+      ss >= 60
+    ) {
+      return null;
+    }
+    const ms = Date.parse(`${datePart}T${hhStr}:${mmStr}:${ssStr}Z`);
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+  }
+  if (!parseOratsTradeDate(trimmed.slice(0, 10)) || !/T.*(?:Z|[+-]\d\d:\d\d)$/i.test(trimmed)) return null;
+  const ms = Date.parse(trimmed);
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 

@@ -2,9 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BrokerVenue, EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
   StrategyType } from '../../core/execution/index.js';
 import { parseDecimalToMicros } from '../../core/execution/index.js';
+import { validateTrailingTpConfig } from '../../core/execution/advancedRules.js';
+import type { RuleKindV2, RuleTriggerModeV2 } from './execStoreV2.js';
 import { AlpacaHttpError } from './alpacaBrokerClient.js';
 import { ExecutionError } from './executionService.js';
-import type { ExecutionService } from './executionService.js';
+import type { ExecutionService, V2RuleUpsertRequest } from './executionService.js';
 import type { SyntheticRuleInput } from './journalStore.js';
 import type { LocalSimConfig } from './sim/localSimBroker.js';
 
@@ -70,12 +72,24 @@ function intent(body: Obj, allowSingleLegAndZeroDebit: boolean): OrderIntentRequ
   const action = choice(body['action'], ['OPEN','CLOSE','REDUCE']);
   const strategyId = opt(body['strategyId'], key);
   if (action !== 'OPEN' && strategyId === null) invalid('CLOSE_REQUIRES_STRATEGY_ID');
+  const timeInForce = allowSingleLegAndZeroDebit && body['timeInForce'] !== undefined
+    ? choice(body['timeInForce'], ['DAY', 'GTC', 'IOC', 'GTD'])
+    : undefined;
+  const expireAtUtcMs = allowSingleLegAndZeroDebit && body['expireAtUtcMs'] !== undefined
+    ? opt(body['expireAtUtcMs'], x => int(x, 1))
+    : undefined;
+  const ocaGroupId = allowSingleLegAndZeroDebit && body['ocaGroupId'] !== undefined
+    ? opt(body['ocaGroupId'], key)
+    : undefined;
   return {
     action, strategyId, env: choice(body['env'], ['PAPER','LIVE']),
     strategyType: choice<StrategyType>(body['strategyType'], STRATEGIES), underlying: text(body['underlying'], 6),
     qty: int(body['qty']), legs: legs(body['legs'], allowSingleLegAndZeroDebit ? 1 : 2),
     priceType: choice(body['priceType'], ['DEBIT','CREDIT']),
     limitPriceAbs: price(body['limitPriceAbs'], !allowSingleLegAndZeroDebit),
+    ...(timeInForce === undefined ? {} : { timeInForce }),
+    ...(expireAtUtcMs === undefined ? {} : { expireAtUtcMs }),
+    ...(ocaGroupId === undefined ? {} : { ocaGroupId }),
     walkerConfig: opt(body['walkerConfig'], walker),
     contextSnapshot: opt(body['contextSnapshot'], context),
   };
@@ -125,6 +139,166 @@ function rule(body: Obj, env: EnvMode, ruleId: string, prior?: Obj): SyntheticRu
     slCloseDebitAbs: opt(field('slCloseDebitAbs', 'sl_close_debit_abs'), price),
     debounceSeconds: int(field('debounceSeconds', 'debounce_seconds') ?? 10, 0),
     structural: opt('structural' in body ? body['structural'] : oldStructural, structural) };
+}
+
+function v2Structural(value: unknown, allowNullTimeframe: boolean): NonNullable<V2RuleUpsertRequest['structural']> {
+  const row = obj(value);
+  const rawTf = row['timeframe'];
+  let timeframe: '1m' | '5m' | '15m' | '1h' | null;
+  if (rawTf === null || rawTf === undefined) {
+    timeframe = allowNullTimeframe ? null : '1h';
+  } else {
+    const picked = choice(rawTf, ['1m', '5m', '15m', '1h', '1H']);
+    timeframe = picked === '1H' ? '1h' : picked;
+  }
+  const level = opt(row['level'], price);
+  return {
+    timeframe,
+    anchor: choice(row['anchor'], ['ZERO_GAMMA', 'PUT_WALL', 'CALL_WALL', 'SMA_200', 'SHORT_STRIKE']),
+    direction: choice(row['direction'], ['ABOVE', 'BELOW']),
+    level,
+  };
+}
+
+function parseTrailingDecimalStr(raw: unknown): string {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', 'Invalid trailing decimal');
+    return raw.toFixed(6);
+  }
+  if (typeof raw === 'string' && raw.trim().length <= 80) {
+    return raw.trim();
+  }
+  throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', 'Invalid trailing decimal');
+}
+
+function v2Rule(body: Obj, env: EnvMode, ruleId: string, prior?: Obj): V2RuleUpsertRequest {
+  const field = (json: string, sql: string): unknown => json in body ? body[json] : prior?.[sql];
+  if (body['env'] !== undefined && body['env'] !== env || body['ruleId'] !== undefined && body['ruleId'] !== ruleId) invalid();
+  const strategyId = key(field('strategyId', 'strategy_id'));
+  const enabled = field('enabled', 'enabled');
+  const active = enabled === 0 || enabled === 1 ? enabled === 1 : bool(enabled);
+  const mode = choice(field('mode', 'mode'), ['ALERT_ONLY', 'SEMI_AUTO', 'AUTO_EXEC']);
+  const confirmed = opt(field('autoExecConfirmedAtUtcMs', 'auto_exec_confirmed_at_utc_ms'), int);
+  if (mode === 'AUTO_EXEC' && confirmed === null) invalid('AUTO_EXEC_REQUIRES_CONFIRMATION');
+  const savedWalker = prior?.['walker_config_json'];
+  const walkerConfig = opt('walkerConfig' in body ? body['walkerConfig']
+    : typeof savedWalker === 'string' ? JSON.parse(savedWalker) as unknown : null, walker);
+  if (mode === 'AUTO_EXEC' && walkerConfig?.enabled !== true) invalid('AUTO_EXEC_REQUIRES_WALKER');
+
+  const tpCloseDebitAbs = opt(field('tpCloseDebitAbs', 'tp_close_debit_abs'), price);
+  const slCloseDebitAbs = opt(field('slCloseDebitAbs', 'sl_close_debit_abs'), price);
+  const oldStructural = prior?.['structural_anchor'] == null ? null : {
+    anchor: prior['structural_anchor'],
+    timeframe: prior['structural_timeframe'],
+    direction: prior['structural_direction'],
+    level: prior['strategy_id'] === strategyId ? prior['structural_level'] : null,
+  };
+  const rawStruct = 'structural' in body ? body['structural'] : oldStructural;
+  const rawRuleKind = 'ruleKind' in body ? body['ruleKind'] : prior?.['ruleKind'];
+  const hasTrailingInput =
+    'trailingOffsetUsd' in body ||
+    'trailingPctBps' in body ||
+    prior?.['trailingOffsetUsd'] != null ||
+    prior?.['trailingPctBps'] != null;
+  const ruleKind: RuleKindV2 =
+    rawRuleKind !== undefined
+      ? choice<RuleKindV2>(rawRuleKind, ['BRACKET', 'TRAILING_TP', 'SPOT_TRIGGER'])
+      : hasTrailingInput
+        ? 'TRAILING_TP'
+        : rawStruct !== null && rawStruct !== undefined && tpCloseDebitAbs === null && slCloseDebitAbs === null
+          ? 'SPOT_TRIGGER'
+          : 'BRACKET';
+
+  const rawTriggerMode = 'triggerMode' in body ? body['triggerMode'] : prior?.['triggerMode'];
+  const parsedStruct = opt(rawStruct, x => v2Structural(x, true));
+  const triggerMode: RuleTriggerModeV2 =
+    rawTriggerMode !== undefined
+      ? choice<RuleTriggerModeV2>(rawTriggerMode, ['TICK_SPOT', 'BAR_CLOSE', 'COMBO_MARK'])
+      : ruleKind === 'SPOT_TRIGGER'
+        ? parsedStruct?.timeframe != null
+          ? 'BAR_CLOSE'
+          : 'TICK_SPOT'
+        : 'COMBO_MARK';
+
+  const ocaGroupId = opt('ocaGroupId' in body ? body['ocaGroupId'] : prior?.['ocaGroupId'], key);
+  const hysteresisBps = int('hysteresisBps' in body ? body['hysteresisBps'] : (prior?.['hysteresisBps'] ?? 0), 0, 9_999);
+  const debounceMs =
+    'debounceMs' in body
+      ? int(body['debounceMs'], 0)
+      : 'debounceSeconds' in body
+        ? int(body['debounceSeconds'], 0) * 1_000
+        : typeof prior?.['debounceMs'] === 'number'
+          ? prior['debounceMs']
+          : ruleKind === 'SPOT_TRIGGER'
+            ? 1_500
+            : 0;
+
+  let trailingOffsetUsd: string | null = null;
+  let trailingPctBps: number | null = null;
+  let activationProfitUsd: string | null = null;
+
+  if (ruleKind === 'TRAILING_TP') {
+    const rawOff = 'trailingOffsetUsd' in body ? body['trailingOffsetUsd'] : prior?.['trailingOffsetUsd'];
+    const rawPct = 'trailingPctBps' in body ? body['trailingPctBps'] : prior?.['trailingPctBps'];
+    const rawAct = 'activationProfitUsd' in body ? body['activationProfitUsd'] : prior?.['activationProfitUsd'];
+
+    let offsetMicros: bigint | null = null;
+    if (rawOff !== undefined && rawOff !== null) {
+      const str = parseTrailingDecimalStr(rawOff);
+      offsetMicros = parseDecimalToMicros(str);
+      if (offsetMicros === null || offsetMicros <= 0n) {
+        throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', 'trailingOffsetUsd must be > 0');
+      }
+      trailingOffsetUsd = str;
+    }
+
+    if (rawPct !== undefined && rawPct !== null) {
+      if (typeof rawPct !== 'number' || !Number.isSafeInteger(rawPct)) {
+        throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', 'trailingPctBps must be an integer in (0, 10000)');
+      }
+      trailingPctBps = rawPct;
+    }
+
+    let actMicros: bigint | null = null;
+    if (rawAct !== undefined && rawAct !== null) {
+      const actStr = parseTrailingDecimalStr(rawAct);
+      actMicros = parseDecimalToMicros(actStr);
+      if (actMicros === null || actMicros < 0n) {
+        throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', 'activationProfitUsd must be >= 0');
+      }
+      activationProfitUsd = actStr;
+    }
+
+    const valid = validateTrailingTpConfig({
+      trailingOffsetMicros: offsetMicros,
+      trailingPctBps,
+      activationProfitMicros: actMicros,
+    });
+    if (!valid.ok) {
+      throw new ExecutionError(400, 'INVALID_TRAILING_CONFIG', valid.reason);
+    }
+  }
+
+  return {
+    env,
+    ruleId,
+    strategyId,
+    ocaGroupId,
+    enabled: active,
+    mode,
+    autoExecConfirmedAtUtcMs: confirmed,
+    ruleKind,
+    triggerMode,
+    tpCloseDebitAbs,
+    slCloseDebitAbs,
+    activationProfitUsd,
+    trailingOffsetUsd,
+    trailingPctBps,
+    debounceMs,
+    hysteresisBps,
+    structural: parsedStruct,
+    walkerConfig,
+  };
 }
 
 function parseJson(value: string): unknown {
@@ -191,6 +365,9 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       if (path === 'risk-alerts') {
         send(res, 200, service.getRiskAlerts()); return;
       }
+      if (path === 'greeks') {
+        send(res, 200, service.getPortfolioGreeks()); return;
+      }
     }
     if (method === 'POST') {
       if (path === 'kill-switch') { send(res, 200, await service.triggerKillSwitch()); return; }
@@ -242,14 +419,26 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
         const body = await readBody(req);
         const percent = body['closePct'];
         if (percent !== 50 && percent !== 100) invalid('INVALID_CLOSE_PERCENT');
+        const tif = service.allowsSingleLegAndZeroDebit && body['timeInForce'] !== undefined
+          ? choice(body['timeInForce'], ['DAY', 'GTC', 'IOC', 'GTD'])
+          : undefined;
+        const oca = service.allowsSingleLegAndZeroDebit && body['ocaGroupId'] !== undefined
+          ? opt(body['ocaGroupId'], key)
+          : undefined;
         send(res, 200, await service.createCloseComboPreview(key(id), { closePct: percent,
           priceMode: choice(body['priceMode'], ['MID','NATURAL']),
           ...(body['limitPriceOverrideAbs'] === undefined ? {} : { limitPriceOverrideAbs: price(body['limitPriceOverrideAbs']) }),
+          ...(tif === undefined ? {} : { timeInForce: tif }),
+          ...(oca === undefined ? {} : { ocaGroupId: oca }),
           walkerConfig: opt(body['walkerConfig'], walker),
         })); return;
       }
       if (path === 'rules') {
         const body = await readBody(req);
+        if (service.isLocalSimVenue) {
+          const parsed = v2Rule(body, service.sessionEnv, key(body['ruleId']));
+          send(res, 201, service.upsertRuleV2(parsed, 'create')); return;
+        }
         const parsed = rule(body, service.sessionEnv, key(body['ruleId']));
         send(res, 201, await service.upsertRule(parsed, 'create')); return;
       }
@@ -266,6 +455,10 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
         const session = service.sessionEnv;
         const body = await readBody(req);
         if (session !== service.sessionEnv) throw new ExecutionError(409, 'EXECUTION_SESSION_CHANGED');
+        if (service.isLocalSimVenue) {
+          const prior = service.getRule(key(id));
+          send(res, 200, service.upsertRuleV2(v2Rule(body, session, key(id), prior), 'update')); return;
+        }
         send(res, 200, await service.upsertRule(rule(body, session, key(id), service.getRule(key(id))), 'update')); return;
       }
     }
@@ -278,7 +471,7 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       }
     }
     const expected = path === 'rules' ? 'GET, POST'
-      : ['account','positions/grouped','quotes/combo','orders/active','journal','risk-alerts'].includes(path) ? 'GET'
+      : ['account','positions/grouped','quotes/combo','orders/active','journal','risk-alerts','greeks'].includes(path) ? 'GET'
         : ['session/mode','session/venue','sim/reset','sim/config','preview','submit','kill-switch'].includes(path) ? 'POST'
           : resource === 'combos' && rest.length === 0 && operation === 'metadata' ? 'PATCH'
             : resource === 'combos' && rest.length === 0 && operation === 'close-preview' ? 'POST'
