@@ -1865,9 +1865,16 @@ function computeOratsIvAgeSessions(
   evalSecUs: number,
 ): number | null {
   const oratsDaySec = parseIsoDateToUtcSec(providerTradeDate);
-  if (oratsDaySec === null || dr1Bars.length === 0) return null;
-  const evalDaySec = Math.floor(evalSecUs / 86_400) * 86_400;
-  if (oratsDaySec > evalDaySec + 86_400) return null;
+  if (
+    oratsDaySec === null ||
+    dr1Bars.length === 0 ||
+    !Number.isInteger(evalSecUs) ||
+    Math.abs(evalSecUs) > MAX_TIME_SECONDS
+  ) return null;
+  // ORATS labels US trade dates in ET, not UTC. Tomorrow in ET is not yet observable.
+  const evalDateEt = getMarketParts(evalSecUs, 'EQUITY').dateKey;
+  const providerDate = new Date(oratsDaySec * 1_000).toISOString().slice(0, 10);
+  if (providerDate > evalDateEt) return null;
   let newerSessions = 0;
   for (let i = dr1Bars.length - 1; i >= 0; i -= 1) {
     const bar = dr1Bars[i];
@@ -7916,8 +7923,7 @@ export class MarketRuntime {
     ) {
       return {
         iv30dDec: surf.iv30d,
-        providerTradeDate:
-          surf.providerTradeDate ?? surf.tradeDate ?? cachedSurface.providerTradeDate ?? null,
+        providerTradeDate: surf.providerTradeDate ?? surf.tradeDate ?? null,
       };
     }
     const rank = cachedSurface.ivRank;
@@ -7929,8 +7935,7 @@ export class MarketRuntime {
     ) {
       return {
         iv30dDec: rank.row.iv,
-        providerTradeDate:
-          rank.providerTradeDate ?? rank.row.tradeDate ?? cachedSurface.providerTradeDate ?? null,
+        providerTradeDate: rank.providerTradeDate ?? rank.row.tradeDate ?? null,
       };
     }
     return null;
@@ -7946,11 +7951,13 @@ export class MarketRuntime {
       return null;
     }
     const cachedOrats = this.readCachedOratsIv30d(canonicalSymbol);
-    const impliedVolAnn = cachedOrats !== null ? cachedOrats.iv30dDec : Number.NaN;
     const ivAgeSessions =
       cachedOrats !== null
         ? computeOratsIvAgeSessions(cachedOrats.providerTradeDate, dr1Bars, evalSecUs)
         : null;
+    // An unverifiable trade date invalidates only the IV input, not the OHLC context.
+    const impliedVolAnn =
+      cachedOrats !== null && ivAgeSessions !== null ? cachedOrats.iv30dDec : Number.NaN;
     const snap = evaluateDr1VolatilityContext({
       symbol: canonicalSymbol,
       universe: classifyDr1UsVolatilityUniverse(canonicalSymbol, isIndex),
@@ -7973,9 +7980,10 @@ export class MarketRuntime {
           cachedBars,
           Math.floor(base.asOfUtcSec),
         );
+        const expectedIv = expectedAge === null ? null : cachedOrats.iv30dDec;
         if (
           resolvedDr1 === null ||
-          resolvedDr1.vrpDual.impliedVolAnn !== cachedOrats.iv30dDec ||
+          resolvedDr1.vrpDual.impliedVolAnn !== expectedIv ||
           resolvedDr1.vrpDual.ivAgeSessions !== expectedAge
         ) {
           resolvedDr1 = this.evaluateUsDr1VolatilityContext(
