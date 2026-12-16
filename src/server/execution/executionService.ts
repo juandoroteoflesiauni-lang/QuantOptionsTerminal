@@ -1,13 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  computeCloseComboQty, computeComboCloseValuation, evaluateDefinedRisk, formatMicrosToDecimal,
-  groupOptionPositions, parseDecimalToMicros, parseOccSymbol, roundToTickMicros, serializeAlpacaMlegOrder,
+  computeCloseComboQty, computeComboCloseValuation, computeShadowCalibrationReport, evaluateDefinedRisk,
+  formatMicrosToDecimal, groupOptionPositions, parseDecimalToMicros, parseOccSymbol, roundToTickMicros,
+  serializeAlpacaMlegOrder,
 } from '../../core/execution/index.js';
 import type {
   AlpacaMlegOrder, BrokerPositionInput, BrokerVenue, CobTelemetryDto, ComboPositionViewDto, DryRunPreviewResponseDto,
   EnvMode, ExecWsEventDto, FeeBreakdownMicros, LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, LotEfficiencyDto, Micros,
-  NormalizedOrderIntent, NormalizedOrderLeg, OrderIntentRequestDto, StrategyType, VenueCapabilitiesDto,
+  NormalizedOrderIntent, NormalizedOrderLeg, OrderIntentRequestDto, ShadowVenue, StrategyType, VenueCapabilitiesDto,
 } from '../../core/execution/index.js';
 import {
   validateTrailingTpConfig,
@@ -44,6 +45,16 @@ import { LivePricingService, type LivePricingLegSpec, type LivePricingRuntimePor
 import { SessionLifecycleDaemon } from './sessionLifecycleDaemon.js';
 import { ExpirationRiskDaemon } from './sim/expirationDaemon.js';
 import { getEtDateTimeParts, LocalSimBroker, type LocalSimConfig } from './sim/localSimBroker.js';
+import {
+  IbkrAdapterError,
+  IbkrBrokerAdapter,
+  type IbkrSidecarEvent,
+  type IbkrVenue,
+} from './ibkr/ibkrBrokerAdapter.js';
+import {
+  ShadowComparator,
+  type SerializedShadowReportDto,
+} from './calibration/shadowComparator.js';
 import {
   SyntheticWatcher,
   V2RuleWatcher,
@@ -177,6 +188,11 @@ export interface ExecutionServiceOptions {
   readonly closeSimStore?: boolean;
   readonly allowIbkrVenues?: boolean;
   readonly simMatchIntervalMs?: number;
+  readonly ibkrPaper?: IbkrBrokerAdapter;
+  readonly ibkrLive?: IbkrBrokerAdapter;
+  readonly shadowComparator?: ShadowComparator;
+  readonly closeShadowComparator?: boolean;
+  readonly shadowEvalIntervalMs?: number;
 }
 
 const PREVIEW_TTL_MS = 30_000;
@@ -336,10 +352,14 @@ export class ExecutionService {
   private killVersion = 0;
   private stopUpdates: (() => void) | undefined;
   private stopSimEvents: (() => void) | undefined;
+  private stopIbkrEvents: (() => void) | undefined;
   private stopUsTickFeed: (() => void) | undefined;
   private simMatchTimer: ReturnType<typeof setTimeout> | undefined;
   private simMatchInFlight = false;
   private simMatchStopped = true;
+  private shadowMatchTimer: ReturnType<typeof setTimeout> | undefined;
+  private shadowMatchInFlight = false;
+  private shadowMatchStopped = true;
   private readonly previews = new Map<string, PreviewEntry>();
   private readonly keys = new Map<string, string>();
   private readonly listeners = new Set<(event: ExecutionEvent) => void>();
@@ -356,6 +376,7 @@ export class ExecutionService {
   private watcher: SyntheticWatcher | undefined;
   private v2Watcher: V2RuleWatcher | undefined;
   private usTickFeedStoppedByKill = false;
+  private closed = false;
   private killTask: Promise<{ readonly env: EnvMode; readonly results: readonly BrokerRecord[] }> | undefined;
   public readonly walkerRegistry = new Map<string, () => void>();
   public readonly watcherRegistry = new Map<string, () => void>();
@@ -376,6 +397,7 @@ export class ExecutionService {
   }
   public get localSimBroker(): LocalSimBroker | undefined { return this.opts.localSim; }
   public get simRiskDaemon(): ExpirationRiskDaemon | undefined { return this.opts.expirationDaemon; }
+  public get shadowComparator(): ShadowComparator | undefined { return this.opts.shadowComparator; }
   public get liveSessionArmed(): boolean { return this.armed; }
 
   private isKillSwitchActive(): boolean {
@@ -384,6 +406,24 @@ export class ExecutionService {
 
   private isLocalSimActive(): boolean {
     return this.activeVenue === 'LOCAL_SIM' && this.opts.localSim !== undefined && this.opts.simStore !== undefined && this.opts.livePricing !== undefined;
+  }
+
+  private getActiveIbkrAdapter(): IbkrBrokerAdapter | undefined {
+    if (this.activeVenue === 'IBKR_PAPER') return this.opts.ibkrPaper;
+    if (this.activeVenue === 'IBKR_LIVE') return this.opts.ibkrLive;
+    return undefined;
+  }
+
+  private isIbkrActive(): boolean {
+    return this.getActiveIbkrAdapter() !== undefined;
+  }
+
+  private rethrowIbkrError(err: unknown): never {
+    if (err instanceof ExecutionError) throw err;
+    if (err instanceof IbkrAdapterError) {
+      throw new ExecutionError(err.httpStatus, err.code, err.message);
+    }
+    throw new ExecutionError(503, 'VENUE_UNAVAILABLE', err instanceof Error ? err.message : 'IBKR sidecar error');
   }
 
   private getVenueCapabilities(): VenueCapabilitiesDto {
@@ -395,13 +435,16 @@ export class ExecutionService {
         return false;
       }
     };
-    const ibkrAllowed = this.opts.allowIbkrVenues === true;
+    const ibkrPaperReady = this.opts.ibkrPaper !== undefined || this.opts.allowIbkrVenues === true;
+    const ibkrLiveReady =
+      this.opts.config.allowLiveEnv &&
+      (this.opts.ibkrLive !== undefined || this.opts.allowIbkrVenues === true);
     return {
       localSim: this.opts.localSim !== undefined && this.opts.simStore !== undefined,
       alpacaPaper: hasAlpaca('PAPER'),
       alpacaLive: this.opts.config.allowLiveEnv && hasAlpaca('LIVE'),
-      ibkrPaper: ibkrAllowed,
-      ibkrLive: this.opts.config.allowLiveEnv && ibkrAllowed,
+      ibkrPaper: ibkrPaperReady,
+      ibkrLive: ibkrLiveReady,
     };
   }
 
@@ -473,6 +516,238 @@ export class ExecutionService {
     }
   }
 
+  private startShadowMatchLoop(): void {
+    const intervalMs = this.opts.shadowEvalIntervalMs ?? 250;
+    if (intervalMs <= 0 || this.opts.shadowComparator === undefined || !this.isIbkrActive()) return;
+    if (!this.shadowMatchStopped) return;
+    this.shadowMatchStopped = false;
+    const scheduleNext = (): void => {
+      if (this.shadowMatchStopped || !this.isIbkrActive() || this.kill) {
+        this.shadowMatchTimer = undefined;
+        return;
+      }
+      this.shadowMatchTimer = setTimeout(() => {
+        this.shadowMatchTimer = undefined;
+        if (this.shadowMatchStopped || !this.isIbkrActive() || this.kill) return;
+        if (this.shadowMatchInFlight) {
+          scheduleNext();
+          return;
+        }
+        this.shadowMatchInFlight = true;
+        void Promise.resolve(this.opts.shadowComparator?.evaluateShadowWorkingOrders(this.now()))
+          .catch(() => { /* Passive shadow loop never disrupts execution. */ })
+          .finally(() => {
+            this.shadowMatchInFlight = false;
+            scheduleNext();
+          });
+      }, intervalMs);
+      this.shadowMatchTimer.unref();
+    };
+    scheduleNext();
+  }
+
+  private stopShadowMatchLoop(): void {
+    this.shadowMatchStopped = true;
+    if (this.shadowMatchTimer !== undefined) {
+      clearTimeout(this.shadowMatchTimer);
+      this.shadowMatchTimer = undefined;
+    }
+  }
+
+  private syncIbkrStrategyFill(
+    orderId: string,
+    prevFilledQty: number,
+    nextFilledQty: number,
+    avgFillNetDebitMicros: Micros | null,
+    updatedAtUtcMs: number,
+  ): void {
+    const simStore = this.opts.simStore;
+    if (simStore === undefined || nextFilledQty <= 0) return;
+    const order = simStore.getOrder(orderId);
+    if (order === undefined || order.strategyId === null) return;
+    const strat = simStore.getStrategy(order.strategyId);
+    if (strat === undefined || strat.venue !== order.venue) return;
+
+    const fillDelta = Math.max(0, nextFilledQty - prevFilledQty);
+    if (order.action === 'OPEN') {
+      const nextOpenQty =
+        strat.status === 'PENDING_OPEN'
+          ? Math.max(strat.openQty, nextFilledQty)
+          : strat.openQty + fillDelta;
+      simStore.upsertStrategy({
+        ...strat,
+        openQty: nextOpenQty,
+        openNetDebitMicros: avgFillNetDebitMicros ?? strat.openNetDebitMicros,
+        status: 'OPEN',
+        updatedAtUtcMs,
+      });
+    } else if (fillDelta > 0) {
+      const nextOpenQty = Math.max(0, strat.openQty - fillDelta);
+      simStore.upsertStrategy({
+        ...strat,
+        openQty: nextOpenQty,
+        status: nextOpenQty === 0 ? 'CLOSED' : 'PARTIALLY_CLOSED',
+        updatedAtUtcMs,
+      });
+    }
+  }
+
+  private handleIbkrSidecarEvent(venue: IbkrVenue, ev: IbkrSidecarEvent): void {
+    if (this.activeVenue !== venue) return;
+    if (ev.type === 'health') {
+      this.synchronized = ev.data.connected && ev.data.synchronized;
+      this.publish(this.health());
+      return;
+    }
+    if (ev.type === 'error') {
+      if (ev.data.code === 'VENUE_UNAVAILABLE') {
+        this.synchronized = false;
+        this.publish(this.health());
+      }
+      if (ev.data.orderId !== undefined && ev.data.orderId !== null) {
+        const nextState = ev.data.code === 'CANCELED' ? 'CANCELED' : undefined;
+        this.opts.simStore?.syncExternalOrderSnapshot(ev.data.orderId, {
+          ...(nextState === undefined ? {} : { state: nextState }),
+          error: ev.data,
+          updatedAtUtcMs: ev.occurredAtUtcMs,
+        });
+        if (nextState !== undefined) {
+          this.opts.shadowComparator?.recordRealOrderUpdate({
+            realOrderId: ev.data.orderId,
+            state: nextState,
+            filledQty: this.opts.simStore?.getOrder(ev.data.orderId)?.filledQty ?? 0,
+            avgFillNetDebitMicros: this.opts.simStore?.getOrder(ev.data.orderId)?.avgFillNetDebitMicros ?? null,
+            occurredAtUtcMs: ev.occurredAtUtcMs,
+          });
+        }
+      }
+      return;
+    }
+    if (ev.type === 'orderStatus') {
+      const d = ev.data;
+      const existing = this.opts.simStore?.getOrder(d.orderId);
+      const prevFilled = existing?.filledQty ?? 0;
+      const nextFilled =
+        existing === undefined ? d.filledQty : Math.min(existing.qty, Math.max(prevFilled, d.filledQty));
+      const hasValidFee = d.totalFeeMicros !== undefined && d.totalFeeMicros !== null;
+      this.opts.simStore?.syncExternalOrderSnapshot(d.orderId, {
+        state: d.state,
+        venueOrderId: d.venueOrderId,
+        filledQty: nextFilled,
+        avgFillNetDebitMicros: d.avgFillNetDebitMicros,
+        ...(d.limitNetDebitMicros === undefined ? {} : { limitNetDebitMicros: d.limitNetDebitMicros }),
+        ...(hasValidFee ? { totalFeeMicros: d.totalFeeMicros } : {}),
+        revision: d.revision,
+        ...(d.error === undefined ? {} : { error: d.error }),
+        updatedAtUtcMs: d.updatedAtUtcMs,
+      });
+      if (nextFilled > 0) {
+        this.syncIbkrStrategyFill(d.orderId, prevFilled, nextFilled, d.avgFillNetDebitMicros, d.updatedAtUtcMs);
+      }
+      this.opts.shadowComparator?.recordRealOrderUpdate({
+        realOrderId: d.orderId,
+        state: d.state,
+        filledQty: nextFilled,
+        avgFillNetDebitMicros: d.avgFillNetDebitMicros,
+        ...(hasValidFee && nextFilled > 0 ? { totalFeeMicros: d.totalFeeMicros } : {}),
+        occurredAtUtcMs: d.updatedAtUtcMs,
+      });
+      const walker = this.walkers.get(d.orderId);
+      if (walker !== undefined) {
+        walker.observe(d.orderId, toSimWalkerBrokerStatus(d.state), d.updatedAtUtcMs, nextFilled);
+        if (walker.isFinished() && walker.busy === undefined) {
+          this.walkers.delete(d.orderId);
+          this.walkerRegistry.delete(d.orderId);
+        }
+      }
+      const persisted = this.opts.simStore?.getOrder(d.orderId);
+      this.publish({
+        type: 'order_update',
+        env: this.env,
+        occurredAtUtcMs: ev.occurredAtUtcMs,
+        orderId: d.orderId,
+        strategyId: persisted?.strategyId ?? d.orderId,
+        status: d.state.toLowerCase(),
+        filledQty: nextFilled,
+        avgFillPriceSigned: d.avgFillNetDebitMicros === null
+          ? null
+          : formatMicrosToDecimal(d.avgFillNetDebitMicros),
+      });
+      return;
+    }
+    if (ev.type === 'execDetails') {
+      const d = ev.data;
+      if (d.isComboLegFill === true) {
+        if (d.totalFeeMicros !== null) {
+          this.opts.simStore?.syncExternalOrderSnapshot(d.orderId, {
+            totalFeeMicros: d.totalFeeMicros,
+            updatedAtUtcMs: d.occurredAtUtcMs,
+          });
+        }
+        return;
+      }
+      const existing = this.opts.simStore?.getOrder(d.orderId);
+      const prevFilled = existing?.filledQty ?? 0;
+      let nextFilled: number;
+      let nextAvg: Micros;
+      if (d.cumulativeFilledQty !== undefined) {
+        nextFilled =
+          existing === undefined
+            ? d.cumulativeFilledQty
+            : Math.min(existing.qty, Math.max(prevFilled, d.cumulativeFilledQty));
+        nextAvg =
+          d.avgFillNetDebitMicros !== undefined && d.avgFillNetDebitMicros !== null
+            ? d.avgFillNetDebitMicros
+            : d.fillNetDebitMicros;
+      } else {
+        const addedQty = Math.max(0, d.filledQty);
+        nextFilled = existing === undefined ? addedQty : Math.min(existing.qty, prevFilled + addedQty);
+        const effectiveAdded = Math.max(0, nextFilled - prevFilled);
+        const prevAvg = existing?.avgFillNetDebitMicros ?? null;
+        nextAvg =
+          prevFilled > 0 && prevAvg !== null && effectiveAdded > 0 && nextFilled > 0
+            ? roundQuotient(
+                prevAvg * BigInt(prevFilled) + d.fillNetDebitMicros * BigInt(effectiveAdded),
+                BigInt(nextFilled),
+              )
+            : d.fillNetDebitMicros;
+      }
+      const nextState = existing !== undefined && nextFilled >= existing.qty ? 'FILLED' : 'PARTIALLY_FILLED';
+      this.opts.simStore?.syncExternalOrderSnapshot(d.orderId, {
+        state: nextState,
+        filledQty: nextFilled,
+        avgFillNetDebitMicros: nextAvg,
+        ...(d.totalFeeMicros === null ? {} : { totalFeeMicros: d.totalFeeMicros }),
+        updatedAtUtcMs: d.occurredAtUtcMs,
+      });
+      if (nextFilled > 0) {
+        this.syncIbkrStrategyFill(d.orderId, prevFilled, nextFilled, nextAvg, d.occurredAtUtcMs);
+      }
+      this.opts.shadowComparator?.recordRealOrderUpdate({
+        realOrderId: d.orderId,
+        state: nextState,
+        filledQty: nextFilled,
+        avgFillNetDebitMicros: nextAvg,
+        ...(d.totalFeeMicros === null ? {} : { totalFeeMicros: d.totalFeeMicros }),
+        occurredAtUtcMs: d.occurredAtUtcMs,
+      });
+      void this.opts.shadowComparator?.evaluateShadowWorkingOrders(d.occurredAtUtcMs);
+      return;
+    }
+    const d = ev.data;
+    if (d.orderId !== null && d.orderTotalFeeMicros !== null) {
+      this.opts.simStore?.syncExternalOrderSnapshot(d.orderId, {
+        totalFeeMicros: d.orderTotalFeeMicros,
+        updatedAtUtcMs: ev.occurredAtUtcMs,
+      });
+      this.opts.shadowComparator?.recordRealCommission(
+        d.orderId,
+        d.orderTotalFeeMicros,
+        ev.occurredAtUtcMs,
+      );
+    }
+  }
+
   public start(): void {
     if (this.isLocalSimActive()) {
       if (this.stopSimEvents !== undefined) return;
@@ -522,6 +797,16 @@ export class ExecutionService {
       this.usTickFeedStoppedByKill = false;
       this.ensureUsTickFeed();
       this.startSimMatchLoop();
+      this.publish(this.health());
+      return;
+    }
+    const ibkrAdapter = this.getActiveIbkrAdapter();
+    if (ibkrAdapter !== undefined) {
+      if (this.stopIbkrEvents !== undefined) return;
+      this.stopIbkrEvents = ibkrAdapter.connectEventStream(ev => {
+        this.handleIbkrSidecarEvent(ibkrAdapter.venue, ev);
+      });
+      this.startShadowMatchLoop();
       this.publish(this.health());
       return;
     }
@@ -702,6 +987,8 @@ export class ExecutionService {
   }
 
   public async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
     this.kill = true;
     this.killVersion++;
     this.epoch++;
@@ -709,8 +996,11 @@ export class ExecutionService {
     this.stopUpdates = undefined;
     this.stopSimEvents?.();
     this.stopSimEvents = undefined;
+    this.stopIbkrEvents?.();
+    this.stopIbkrEvents = undefined;
     this.stopUsTickSubscription(false);
     this.stopSimMatchLoop();
+    this.stopShadowMatchLoop();
     this.opts.expirationDaemon?.stop();
     this.opts.sessionLifecycleDaemon?.stop();
     this.listeners.clear();
@@ -726,6 +1016,7 @@ export class ExecutionService {
       ...(v2WatcherOperation === undefined ? [] : [v2WatcherOperation]),
       ...(this.killTask === undefined ? [] : [this.killTask]),
     ]);
+    if (this.opts.closeShadowComparator) this.opts.shadowComparator?.close();
     if (this.opts.closeJournal) this.opts.journal.close();
     if (this.opts.closeSimStore) this.opts.simStore?.close();
   }
@@ -783,18 +1074,84 @@ export class ExecutionService {
     return result;
   }
 
-  public setSessionVenue(input: { readonly venue: BrokerVenue; readonly confirmPhrase?: string }) {
+  public async setSessionVenue(input: { readonly venue: BrokerVenue; readonly confirmPhrase?: string }) {
     if (this.hasPendingOperations()) throw new ExecutionError(409, 'EXECUTION_BUSY');
     if (input.venue === 'IBKR_LIVE') {
       if (!this.opts.config.allowLiveEnv || input.confirmPhrase !== 'ENABLE_LIVE_TRADING') {
         throw new ExecutionError(409, 'LIVE_NOT_ARMED');
       }
-      if (this.opts.allowIbkrVenues !== true) {
+      if (this.opts.ibkrLive === undefined && this.opts.allowIbkrVenues !== true) {
         throw new ExecutionError(409, 'VENUE_NOT_IMPLEMENTED');
       }
+      if (this.opts.ibkrLive === undefined) {
+        throw new ExecutionError(503, 'VENUE_UNAVAILABLE', 'IBKR_LIVE sidecar adapter is not configured');
+      }
+      let sidecarHealth;
+      try {
+        sidecarHealth = await this.opts.ibkrLive.checkHealth();
+      } catch (err) {
+        this.rethrowIbkrError(err);
+      }
+      this.stopAll(this.walkerRegistry);
+      this.stopAll(this.watcherRegistry);
+      this.epoch++;
+      this.stopUpdates?.();
+      this.stopUpdates = undefined;
+      this.stopSimEvents?.();
+      this.stopSimEvents = undefined;
+      this.stopIbkrEvents?.();
+      this.stopIbkrEvents = undefined;
+      this.stopUsTickSubscription(false);
+      this.stopSimMatchLoop();
+      this.stopShadowMatchLoop();
+      this.opts.expirationDaemon?.stop();
+      this.opts.sessionLifecycleDaemon?.stop();
+      this.activeVenue = 'IBKR_LIVE';
+      this.env = 'LIVE';
+      this.armed = true;
+      this.kill = false;
+      this.synchronized = sidecarHealth.synchronized;
+      this.start();
+      const h = { ...this.health(), venue: this.activeVenue };
+      this.publish(this.health());
+      return h;
     }
-    if (input.venue === 'IBKR_PAPER' && this.opts.allowIbkrVenues !== true) {
-      throw new ExecutionError(409, 'VENUE_NOT_IMPLEMENTED');
+    if (input.venue === 'IBKR_PAPER') {
+      if (this.opts.ibkrPaper === undefined && this.opts.allowIbkrVenues !== true) {
+        throw new ExecutionError(409, 'VENUE_NOT_IMPLEMENTED');
+      }
+      if (this.opts.ibkrPaper === undefined) {
+        throw new ExecutionError(503, 'VENUE_UNAVAILABLE', 'IBKR_PAPER sidecar adapter is not configured');
+      }
+      let sidecarHealth;
+      try {
+        sidecarHealth = await this.opts.ibkrPaper.checkHealth();
+      } catch (err) {
+        this.rethrowIbkrError(err);
+      }
+      this.stopAll(this.walkerRegistry);
+      this.stopAll(this.watcherRegistry);
+      this.epoch++;
+      this.stopUpdates?.();
+      this.stopUpdates = undefined;
+      this.stopSimEvents?.();
+      this.stopSimEvents = undefined;
+      this.stopIbkrEvents?.();
+      this.stopIbkrEvents = undefined;
+      this.stopUsTickSubscription(false);
+      this.stopSimMatchLoop();
+      this.stopShadowMatchLoop();
+      this.opts.expirationDaemon?.stop();
+      this.opts.sessionLifecycleDaemon?.stop();
+      this.activeVenue = 'IBKR_PAPER';
+      this.env = 'PAPER';
+      this.armed = false;
+      this.kill = false;
+      this.synchronized = sidecarHealth.synchronized;
+      this.start();
+      const h = { ...this.health(), venue: this.activeVenue };
+      this.publish(this.health());
+      return h;
     }
     if (input.venue === 'LOCAL_SIM') {
       if (this.opts.localSim === undefined) {
@@ -807,8 +1164,11 @@ export class ExecutionService {
       this.stopUpdates = undefined;
       this.stopSimEvents?.();
       this.stopSimEvents = undefined;
+      this.stopIbkrEvents?.();
+      this.stopIbkrEvents = undefined;
       this.stopUsTickSubscription(false);
       this.stopSimMatchLoop();
+      this.stopShadowMatchLoop();
       this.activeVenue = 'LOCAL_SIM';
       this.env = 'PAPER';
       this.armed = false;
@@ -831,8 +1191,11 @@ export class ExecutionService {
     this.stopUpdates = undefined;
     this.stopSimEvents?.();
     this.stopSimEvents = undefined;
+    this.stopIbkrEvents?.();
+    this.stopIbkrEvents = undefined;
     this.stopUsTickSubscription(false);
     this.stopSimMatchLoop();
+    this.stopShadowMatchLoop();
     this.opts.expirationDaemon?.stop();
     this.opts.sessionLifecycleDaemon?.stop();
     this.activeVenue = 'ALPACA_PAPER';
@@ -903,6 +1266,72 @@ export class ExecutionService {
     return {
       venue: 'LOCAL_SIM' as const,
       simConfig: serializeSimConfig(next),
+    };
+  }
+
+  public getShadowReport(venueFilter: ShadowVenue | 'ALL' = 'ALL'): SerializedShadowReportDto {
+    if (this.opts.shadowComparator !== undefined) {
+      return this.opts.shadowComparator.getSerializedReport(venueFilter);
+    }
+    const records = this.opts.simStore?.listShadowComparisons(venueFilter) ?? [];
+    const report = computeShadowCalibrationReport(
+      records.map(r => ({
+        comparisonId: r.comparisonId,
+        venue: r.venue,
+        realState: r.realState,
+        simState: r.simState,
+        realFilledQty: r.realFilledQty,
+        simFilledQty: r.simFilledQty,
+        realAvgFillNetDebitMicros: r.realAvgFillNetDebitMicros,
+        simAvgFillNetDebitMicros: r.simAvgFillNetDebitMicros,
+        realTotalFeeMicros: r.realTotalFeeMicros,
+        simTotalFeeMicros: r.simTotalFeeMicros,
+        realTtfMs: r.realTtfMs,
+        simTtfMs: r.simTtfMs,
+      })),
+      { venueFilter },
+    );
+    return {
+      venue: venueFilter,
+      generatedAtUtcMs: this.now(),
+      status: report.status,
+      breachedMetrics: report.breachedMetrics,
+      ordersTotal: report.ordersTotal,
+      realFilledCount: report.realFilledCount,
+      simFilledCount: report.simFilledCount,
+      pairedSlippageCount: report.pairedSlippageCount,
+      pairedFeeCount: report.pairedFeeCount,
+      pairedTtfCount: report.pairedTtfCount,
+      fillRateReal: finiteOrNull(report.fillRateReal),
+      fillRateSim: finiteOrNull(report.fillRateSim),
+      fillRateErrorPp: finiteOrNull(report.fillRateErrorPp),
+      sumSlippageDiffMicros: report.sumSlippageDiffMicros.toString(),
+      meanSlippageErrorTicks: finiteOrNull(report.meanSlippageErrorTicks),
+      sumAbsFeeErrorMicros: report.sumAbsFeeErrorMicros.toString(),
+      meanAbsFeeErrorMicros: report.meanAbsFeeErrorMicros === null ? null : report.meanAbsFeeErrorMicros.toString(),
+      meanAbsFeeErrorUsd: finiteOrNull(report.meanAbsFeeErrorUsd),
+      medianTtfErrorMs: finiteOrNull(report.medianTtfErrorMs),
+      thresholds: report.thresholds,
+      comparisons: records.map(r => ({
+        comparisonId: r.comparisonId,
+        venue: r.venue,
+        realOrderId: r.realOrderId,
+        simOrderId: r.simOrderId,
+        underlying: r.underlying,
+        qty: r.qty,
+        limitNetDebitUsd: formatMicrosToDecimal(r.limitNetDebitMicros),
+        submittedAtUtcMs: r.submittedAtUtcMs,
+        realState: r.realState,
+        simState: r.simState,
+        realFilledQty: r.realFilledQty,
+        simFilledQty: r.simFilledQty,
+        realAvgFillNetDebitUsd: r.realAvgFillNetDebitMicros === null ? null : formatMicrosToDecimal(r.realAvgFillNetDebitMicros),
+        simAvgFillNetDebitUsd: r.simAvgFillNetDebitMicros === null ? null : formatMicrosToDecimal(r.simAvgFillNetDebitMicros),
+        realTotalFeeUsd: r.realTotalFeeMicros === null ? null : formatMicrosToDecimal(r.realTotalFeeMicros),
+        simTotalFeeUsd: r.simTotalFeeMicros === null ? null : formatMicrosToDecimal(r.simTotalFeeMicros),
+        realTtfMs: r.realTtfMs,
+        simTtfMs: r.simTtfMs,
+      })),
     };
   }
 
@@ -1350,6 +1779,52 @@ export class ExecutionService {
       for (const combo of grouped.combos) this.publish({ type: 'combo_pnl_tick', env: session.env, occurredAtUtcMs: this.now(), combo });
       return grouped;
     }
+    const ibkrAdapter = this.getActiveIbkrAdapter();
+    if (ibkrAdapter !== undefined) {
+      let rawPositions;
+      try {
+        rawPositions = await ibkrAdapter.listPositions();
+      } catch (err) {
+        this.rethrowIbkrError(err);
+      }
+      this.checkSession(session);
+      const inputs: BrokerPositionInput[] = rawPositions.map(pos => {
+        const absAvg = pos.avgNetDebitPerUnitMicros < 0n ? -pos.avgNetDebitPerUnitMicros : pos.avgNetDebitPerUnitMicros;
+        return pos.assetClass === 'US_EQUITY'
+          ? {
+              assetClass: 'us_equity' as const,
+              symbol: pos.symbol,
+              signedQty: pos.signedQty.toString(),
+              averageEntryPrice: formatMicrosToDecimal(absAvg),
+              marketValue: pos.marketValueMicros === null ? null : formatMicrosToDecimal(pos.marketValueMicros),
+            }
+          : {
+              assetClass: 'us_option' as const,
+              symbol: pos.symbol,
+              signedQty: Number(pos.signedQty),
+              averageEntryPrice: formatMicrosToDecimal(absAvg),
+            };
+      });
+      const ledger: LedgerComboInput[] = (this.opts.simStore?.listStrategies(ibkrAdapter.venue, ['OPEN', 'PARTIALLY_CLOSED']) ?? [])
+        .filter(s => s.openQty > 0)
+        .map(s => ({
+          strategyId: s.strategyId,
+          strategyType: (strategies.has(s.strategyType) ? s.strategyType : 'CUSTOM_DEFINED') as StrategyType,
+          underlying: s.underlying,
+          expiration: parseOccSymbol(s.legs[0]?.symbol ?? '')?.expiration ?? '',
+          openQty: s.openQty,
+          entryNetPriceSigned: formatMicrosToDecimal(-s.openNetDebitMicros),
+          legs: s.legs.map(l => ({ symbol: l.symbol, side: l.side, ratioQty: l.ratioQty })),
+        }));
+      const grouped = groupOptionPositions(inputs, ledger);
+      return {
+        env: session.env,
+        venue: ibkrAdapter.venue,
+        combos: grouped.combos,
+        collateral: grouped.collateral,
+        ungroupedOptions: grouped.ungroupedOptions,
+      };
+    }
     const grouped = await this.getCombos(session, await this.opts.broker.listPositions(session.env), true);
     for (const combo of grouped.combos) this.publish({ type: 'combo_pnl_tick', env: session.env, occurredAtUtcMs: this.now(), combo });
     return grouped;
@@ -1426,6 +1901,40 @@ export class ExecutionService {
       };
     }
 
+    const ibkrAdapter = this.getActiveIbkrAdapter();
+    if (ibkrAdapter !== undefined) {
+      let account;
+      try {
+        account = await ibkrAdapter.getAccount();
+      } catch (err) {
+        this.rethrowIbkrError(err);
+      }
+      this.checkSession(session);
+      const nlv = account.netLiquidationMicros;
+      return {
+        env: session.env,
+        venue: ibkrAdapter.venue,
+        equity: formatMicrosToDecimal(nlv),
+        cash: formatMicrosToDecimal(account.cashBalanceMicros),
+        buyingPower: formatMicrosToDecimal(account.availableFundsMicros),
+        openDefinedRiskUsd: null,
+        openDefinedRiskPct: null,
+        wsConnected: this.synchronized,
+        netLiquidationUsd: formatMicrosToDecimal(nlv),
+        equityWithLoanUsd: formatMicrosToDecimal(account.equityWithLoanMicros),
+        initialMarginReqUsd: formatMicrosToDecimal(account.initialMarginReqMicros),
+        maintenanceMarginReqUsd: formatMicrosToDecimal(account.maintenanceMarginReqMicros),
+        openOrderReserveUsd: formatMicrosToDecimal(account.openOrderReserveMicros),
+        availableFundsUsd: formatMicrosToDecimal(account.availableFundsMicros),
+        excessLiquidityUsd: formatMicrosToDecimal(account.excessLiquidityMicros),
+        intradayMarginDeficitUsd: formatMicrosToDecimal(account.intradayMarginDeficitMicros),
+        marginCallActive: account.marginCallActive,
+        simConfig: null,
+        riskAlerts: [],
+        venueCapabilities: this.getVenueCapabilities(),
+      };
+    }
+
     const [account, positions] = await Promise.all([
       this.opts.broker.getAccount(session.env), this.opts.broker.listPositions(session.env),
     ]);
@@ -1453,6 +1962,12 @@ export class ExecutionService {
   }
 
   private async getCombo(session: Session, strategyId: string): Promise<ComboPositionViewDto> {
+    if (this.isIbkrActive()) {
+      const { combos } = await this.getGroupedPositions();
+      const combo = combos.find(item => item.strategyId === strategyId);
+      if (combo === undefined) throw new ExecutionError(404, 'COMBO_NOT_FOUND');
+      return combo;
+    }
     const positions = this.isLocalSimActive() ? [] : await this.opts.broker.listPositions(session.env);
     const { combos } = await this.getCombos(session, positions, false);
     const combo = combos.find(item => item.strategyId === strategyId);
@@ -1483,7 +1998,7 @@ export class ExecutionService {
   }
 
   public async getComboQuotes(legs: readonly LegIntentInput[]) {
-    if (this.isLocalSimActive() && this.opts.localSim !== undefined && this.opts.livePricing !== undefined) {
+    if ((this.isLocalSimActive() || this.isIbkrActive()) && this.opts.livePricing !== undefined) {
       const underlying = parseOccSymbol(legs[0]?.symbol ?? '')?.underlying ?? '';
       const specs: LivePricingLegSpec[] = legs.map(leg => ({
         symbol: leg.symbol,
@@ -1563,6 +2078,10 @@ export class ExecutionService {
     this.checkIntentEnv(session, intent.env);
     if (this.isLocalSimActive()) {
       return await this.buildLocalSimPreview(session, intent);
+    }
+    const ibkrAdapter = this.getActiveIbkrAdapter();
+    if (ibkrAdapter !== undefined) {
+      return await this.buildLocalSimPreview(session, intent, ibkrAdapter);
     }
     const [account, positions, quote] = await Promise.all([this.opts.broker.getAccount(session.env),
       this.opts.broker.listPositions(session.env), this.opts.pricing.priceCombo(intent.legs)]);
@@ -1670,12 +2189,17 @@ export class ExecutionService {
       errors, isValid: previewToken !== null, previewToken, expiresAtUtcMs };
   }
 
-  private async buildLocalSimPreview(session: Session, requested: OrderIntentRequestDto): Promise<PreviewV2> {
+  private async buildLocalSimPreview(
+    session: Session,
+    requested: OrderIntentRequestDto,
+    ibkrAdapter?: IbkrBrokerAdapter,
+  ): Promise<PreviewV2> {
     const localSim = this.opts.localSim;
     const livePricing = this.opts.livePricing;
     if (localSim === undefined || livePricing === undefined) {
       throw new ExecutionError(503, 'LOCAL_SIM_UNAVAILABLE');
     }
+    const targetVenue: 'LOCAL_SIM' | 'IBKR_PAPER' | 'IBKR_LIVE' = ibkrAdapter?.venue ?? 'LOCAL_SIM';
     const simConfig = localSim.getConfig();
     const specs: LivePricingLegSpec[] = requested.legs.map(leg => ({
       symbol: leg.symbol,
@@ -1731,7 +2255,7 @@ export class ExecutionService {
     const normalizedIntent: NormalizedOrderIntent = {
       orderId,
       clientOrderId: 'qot_' + session.env + '_' + orderId,
-      venue: 'LOCAL_SIM',
+      venue: targetVenue,
       strategyId,
       action: intent.action,
       underlying: intent.underlying,
@@ -1751,7 +2275,12 @@ export class ExecutionService {
       submittedAtUtcMs: now,
     };
 
-    const whatIf = await localSim.whatIfMargin(normalizedIntent);
+    let whatIf;
+    try {
+      whatIf = await (ibkrAdapter ?? localSim).whatIfMargin(normalizedIntent);
+    } catch (err) {
+      this.rethrowIbkrError(err);
+    }
     if (!whatIf.ok) {
       errors.push(whatIf.rejectReason === 'OPENING_AUCTION_GUARD_0930_0935_ET'
         ? 'OPENING_AUCTION_GUARD_0930_0935_ET'
@@ -1759,7 +2288,10 @@ export class ExecutionService {
     }
 
     if (intent.action !== 'OPEN') {
-      const { combos } = await this.getCombos(session, [], false);
+      const combos =
+        ibkrAdapter !== undefined
+          ? (await this.getGroupedPositions()).combos
+          : (await this.getCombos(session, [], false)).combos;
       const matchingCombo = combos.find(c => c.strategyId === intent.strategyId);
       const okClose = matchingCombo !== undefined
         && intent.legs.length === matchingCombo.legs.length
@@ -1776,6 +2308,9 @@ export class ExecutionService {
 
     if (intent.legs.length === 1) {
       const single = intent.legs[0];
+      if (ibkrAdapter !== undefined && intent.action === 'OPEN' && single?.side === 'sell') {
+        errors.push('NAKED_SHORT_OPTION');
+      }
       const parsed = single === undefined ? null : parseOccSymbol(single.symbol);
       const desc = single === undefined ? undefined : localSim.describeContract(single.symbol);
       if (single !== undefined && parsed !== null && desc !== undefined) {
@@ -1809,7 +2344,11 @@ export class ExecutionService {
         equityMicros: ceiling,
         maxRiskPerTradePct: '100',
       });
-      if (risk.ok && risk.payoff !== null) {
+      if (!risk.ok) {
+        if (ibkrAdapter !== undefined && intent.action === 'OPEN') {
+          errors.push(risk.reason);
+        }
+      } else if (risk.payoff !== null) {
         maxLossMicros = risk.payoff.maxLossMicros;
         maxProfitMicros = risk.payoff.maxProfitMicros;
         unlimitedProfit = risk.payoff.maxProfitMicros === null && !risk.payoff.profitIndeterminate;
@@ -1843,7 +2382,12 @@ export class ExecutionService {
       legs: resolvedLegs.map(l => ({ symbol: l.symbol, ratio_qty: String(l.ratioQty), side: l.side, position_intent: l.positionIntent })),
     };
 
-    const acctPre = await localSim.getAccount();
+    let acctPre;
+    try {
+      acctPre = await (ibkrAdapter ?? localSim).getAccount();
+    } catch (err) {
+      this.rethrowIbkrError(err);
+    }
     const riskPctOfEquity = maxLossMicros !== null && acctPre.netLiquidationMicros > 0n
       ? Number(roundQuotient(maxLossMicros * 100_000_000n, acctPre.netLiquidationMicros)) / 1e6
       : null;
@@ -1857,7 +2401,7 @@ export class ExecutionService {
       expiresAtUtcMs = now + PREVIEW_TTL_MS;
       this.previews.set(previewToken, {
         session,
-        venue: 'LOCAL_SIM',
+        venue: targetVenue,
         intent,
         order: placeholderOrder,
         normalizedIntent,
@@ -1953,7 +2497,7 @@ export class ExecutionService {
 
     return {
       env: session.env,
-      venue: 'LOCAL_SIM',
+      venue: targetVenue,
       action: intent.action,
       strategyId,
       resolvedLegs,
@@ -1992,7 +2536,7 @@ export class ExecutionService {
 
   public async createCloseComboPreview(strategyId: string, req: CloseRequest): Promise<PreviewV2> {
     const session = this.session();
-    if (this.isLocalSimActive() && this.opts.localSim !== undefined && this.opts.livePricing !== undefined) {
+    if ((this.isLocalSimActive() || this.isIbkrActive()) && this.opts.localSim !== undefined && this.opts.livePricing !== undefined) {
       const combo = await this.getCombo(session, strategyId);
       const qty = computeCloseComboQty(combo.openQty, req.closePct);
       if (!qty.ok) throw new ExecutionError(400, qty.reason);
@@ -2022,7 +2566,7 @@ export class ExecutionService {
         ...(req.expireAtUtcMs === undefined ? {} : { expireAtUtcMs: req.expireAtUtcMs }),
         ...(req.ocaGroupId === undefined ? {} : { ocaGroupId: req.ocaGroupId }),
         ...(req.walkerConfig === undefined ? {} : { walkerConfig: req.walkerConfig }),
-      });
+      }, this.getActiveIbkrAdapter());
     }
     const [positions, account] = await Promise.all([this.opts.broker.listPositions(session.env), this.opts.broker.getAccount(session.env)]);
     const { combos } = await this.getCombos(session, positions, false);
@@ -2126,6 +2670,126 @@ export class ExecutionService {
       ) {
         this.startSimWalker(p, submitted.orderId, p.walker, submitted);
       }
+      const result: SubmitResult = {
+        orderId: submitted.orderId,
+        alpacaOrderId: submitted.venueOrderId ?? submitted.orderId,
+        clientOrderId: submitted.clientOrderId,
+        walkerId: p.walker === undefined ? null : submitted.orderId,
+        status: submitted.state.toLowerCase(),
+      };
+      p.result = result;
+      return result;
+    }
+
+    if (p.venue === 'IBKR_PAPER' || p.venue === 'IBKR_LIVE') {
+      const adapter = this.getActiveIbkrAdapter();
+      if (adapter === undefined || this.activeVenue !== p.venue) {
+        throw new ExecutionError(409, 'EXECUTION_VENUE_CHANGED');
+      }
+      if (this.kill || this.now() > p.expires) throw new ExecutionError(409, 'INVALID_OR_EXPIRED_PREVIEW');
+      if (p.normalizedIntent === undefined) throw new ExecutionError(500, 'INVALID_PREVIEW');
+      if (p.autoGuard !== undefined && !p.autoGuard()) throw new ExecutionError(409, 'AUTO_EXEC_PAUSED');
+      p.sent = true;
+
+      const submittedAtUtcMs = this.now();
+      const submittedIntent: NormalizedOrderIntent = {
+        ...p.normalizedIntent,
+        venue: p.venue,
+        submittedAtUtcMs,
+      };
+      let submitted;
+      try {
+        submitted = await adapter.submitOrder(submittedIntent);
+      } catch (err) {
+        p.rejected = true;
+        this.rethrowIbkrError(err);
+      }
+      if (submitted.state === 'REJECTED') {
+        p.rejected = true;
+        throw new ExecutionError(409, submitted.error?.code ?? 'ORDER_REJECTED', submitted.error?.message);
+      }
+
+      if (this.opts.simStore !== undefined) {
+        if (submittedIntent.action === 'OPEN' && submittedIntent.strategyId !== undefined) {
+          const existingStrat = this.opts.simStore.getStrategy(submittedIntent.strategyId);
+          if (existingStrat === undefined) {
+            this.opts.simStore.upsertStrategy({
+              strategyId: submittedIntent.strategyId,
+              venue: p.venue,
+              strategyType: p.intent.strategyType,
+              underlying: submittedIntent.underlying,
+              multiplier: this.opts.localSim?.describeContract(submittedIntent.legs[0]?.symbol ?? '').multiplier ?? 100,
+              openQty: 0,
+              openNetDebitMicros: submittedIntent.limitNetDebitMicros,
+              realizedPnlMicros: 0n,
+              status: 'PENDING_OPEN',
+              legs: submittedIntent.legs,
+              openedAtUtcMs: submittedAtUtcMs,
+              updatedAtUtcMs: submittedAtUtcMs,
+            });
+          }
+        }
+        if (this.opts.simStore.getOrder(submitted.orderId) === undefined) {
+          this.opts.simStore.createOrder({
+            orderId: submitted.orderId,
+            clientOrderId: submitted.clientOrderId,
+            venue: p.venue,
+            ...(submittedIntent.strategyId === undefined ? {} : { strategyId: submittedIntent.strategyId }),
+            ...(submitted.venueOrderId === null ? {} : { venueOrderId: submitted.venueOrderId }),
+            action: submittedIntent.action,
+            underlying: submittedIntent.underlying,
+            qty: submittedIntent.qty,
+            limitNetDebitMicros: submittedIntent.limitNetDebitMicros,
+            timeInForce: submittedIntent.timeInForce,
+            ...(submittedIntent.expireAtUtcMs === undefined ? {} : { expireAtUtcMs: submittedIntent.expireAtUtcMs }),
+            ...(submittedIntent.ocaGroupId === undefined ? {} : { ocaGroupId: submittedIntent.ocaGroupId }),
+            ...(submittedIntent.nativeConditions === undefined ? {} : { nativeConditions: submittedIntent.nativeConditions }),
+            routingPolicy: submittedIntent.routingPolicy,
+            legs: submittedIntent.legs,
+            initialState: submitted.state,
+            submittedAtUtcMs,
+            ...(p.midNetDebitMicros !== undefined && p.naturalNetDebitMicros !== undefined
+              ? {
+                  metadataPayload: {
+                    midAtClickNetDebitMicros: p.midNetDebitMicros.toString(),
+                    naturalAtClickNetDebitMicros: p.naturalNetDebitMicros.toString(),
+                    ...(p.intent.contextSnapshot === undefined
+                      ? {}
+                      : { contextSnapshot: p.intent.contextSnapshot }),
+                  },
+                }
+              : {}),
+          });
+        }
+      }
+
+      // Passive non-blocking parallel calibration mirror (never sends duplicate IBKR order)
+      void this.opts.shadowComparator
+        ?.mirrorSubmittedOrder(submittedIntent, submitted.state)
+        .catch(() => { /* Shadow mirror is strictly passive and isolated. */ });
+
+      if (
+        p.walker !== undefined &&
+        !this.isKillSwitchActive() &&
+        !terminal.has(submitted.state) &&
+        !this.walkers.has(submitted.orderId)
+      ) {
+        this.startIbkrWalker(p, submitted.orderId, p.walker, submitted, adapter);
+      }
+
+      this.publish({
+        type: 'order_update',
+        env: this.env,
+        occurredAtUtcMs: submitted.updatedAtUtcMs,
+        orderId: submitted.orderId,
+        strategyId: submittedIntent.strategyId ?? submitted.orderId,
+        status: submitted.state.toLowerCase(),
+        filledQty: submitted.filledQty,
+        avgFillPriceSigned: submitted.avgFillNetDebitMicros === null
+          ? null
+          : formatMicrosToDecimal(submitted.avgFillNetDebitMicros),
+      });
+
       const result: SubmitResult = {
         orderId: submitted.orderId,
         alpacaOrderId: submitted.venueOrderId ?? submitted.orderId,
@@ -2320,6 +2984,84 @@ export class ExecutionService {
           );
         }
         return Promise.resolve();
+      },
+      resubmit: () => Promise.resolve(),
+      tick: fields => {
+        this.reportWalkerTick({ ...fields, env, orderId });
+        if (walker.isFinished() && walker.busy === undefined) remove();
+      },
+      idle: () => { if (walker.isFinished() && walker.busy === undefined) remove(); },
+    });
+    const remove = () => { this.walkers.delete(orderId); this.walkerRegistry.delete(orderId); };
+    this.walkers.set(orderId, walker);
+    this.walkerRegistry.set(orderId, () => {
+      walker.stop();
+      if (walker.busy === undefined) remove();
+    });
+    walker.start();
+    walker.observe(
+      orderId,
+      toSimWalkerBrokerStatus(initialStatus.state),
+      initialStatus.updatedAtUtcMs,
+      initialStatus.filledQty,
+    );
+  }
+
+  private startIbkrWalker(
+    p: PreviewEntry,
+    orderId: string,
+    plan: WalkerPlan,
+    initialStatus: Awaited<ReturnType<IbkrBrokerAdapter['submitOrder']>>,
+    adapter: IbkrBrokerAdapter,
+  ): void {
+    const { intent, session } = p;
+    const { env } = session;
+    const clock: WalkerClock = {
+      now: this.now,
+      schedule: this.opts.scheduleWalker ?? ((callback, delay) => {
+        const timer = setTimeout(callback, delay);
+        timer.unref();
+        return () => { clearTimeout(timer); };
+      }),
+    };
+    const walker: LimitWalker = new LimitWalker(orderId, intent.qty, plan, clock, {
+      synchronized: () =>
+        !this.kill && this.sameSession(session) && this.synchronized && this.activeVenue === adapter.venue,
+      replace: async (previousId, limitStr, step) => {
+        const parsed = parseDecimalToMicros(limitStr);
+        if (parsed === null) throw new RangeError('INVALID_WALKER_LIMIT');
+        const abs = parsed < 0n ? -parsed : parsed;
+        const limitNetDebitMicros = plan.priceType === 'CREDIT' ? -abs : abs;
+        const replaced = await adapter.replaceOrder(previousId, { limitNetDebitMicros });
+        this.opts.simStore?.syncExternalOrderSnapshot(previousId, {
+          state: replaced.state,
+          limitNetDebitMicros,
+          revision: replaced.revision,
+          updatedAtUtcMs: replaced.updatedAtUtcMs,
+        });
+        this.opts.simStore?.appendOrderEvent(
+          previousId,
+          'WALKER_STEP',
+          replaced.state,
+          { step, limitNetDebitMicros: limitNetDebitMicros.toString() },
+          this.now(),
+        );
+        void this.opts.shadowComparator?.mirrorReplacedOrder(previousId, { limitNetDebitMicros });
+        walker.adopt(replaced.orderId, limitStr, step);
+        walker.observe(
+          replaced.orderId,
+          toSimWalkerBrokerStatus(replaced.state),
+          replaced.updatedAtUtcMs,
+          replaced.filledQty,
+        );
+      },
+      cancel: async previousId => {
+        await adapter.cancelOrder(previousId);
+        void this.opts.shadowComparator?.mirrorCanceledOrder(previousId);
+      },
+      reconcile: async previousId => {
+        const cur = await adapter.getOrderStatus(previousId);
+        walker.observe(cur.orderId, toSimWalkerBrokerStatus(cur.state), cur.updatedAtUtcMs, cur.filledQty);
       },
       resubmit: () => Promise.resolve(),
       tick: fields => {
@@ -2660,6 +3402,41 @@ export class ExecutionService {
         })),
       };
     }
+    const ibkrAdapter = this.getActiveIbkrAdapter();
+    if (ibkrAdapter !== undefined) {
+      let openOrders;
+      try {
+        openOrders = await ibkrAdapter.listOpenOrders();
+      } catch (err) {
+        this.rethrowIbkrError(err);
+      }
+      this.checkSession(session);
+      return {
+        env: session.env,
+        venue: ibkrAdapter.venue,
+        orders: openOrders
+          .filter(o => !terminal.has(o.state))
+          .map(o => {
+            const persisted = this.opts.simStore?.getOrder(o.orderId);
+            return {
+              id: o.venueOrderId ?? o.orderId,
+              orderId: o.orderId,
+              client_order_id: o.clientOrderId,
+              symbol: persisted?.underlying ?? '',
+              qty: String(o.qty),
+              filled_qty: String(o.filledQty),
+              limit_price: persisted === undefined ? null : formatMicrosToDecimal(persisted.limitNetDebitMicros),
+              status: o.state.toLowerCase(),
+              state: o.state,
+              revision: o.revision,
+              timeInForce: persisted?.timeInForce ?? 'DAY',
+              submittedAtUtcMs: persisted?.submittedAtUtcMs ?? o.updatedAtUtcMs,
+              legs: persisted?.legs ?? [],
+              cobTelemetry: null,
+            };
+          }),
+      };
+    }
     const orders = await this.opts.broker.listOpenOrders(session.env);
     this.checkSession(session);
     return { env: session.env, orders: orders.map(order => {
@@ -2685,6 +3462,30 @@ export class ExecutionService {
         }
         throw new ExecutionError(409, err instanceof Error ? err.message : 'CANCEL_FAILED');
       }
+      return;
+    }
+    const ibkrAdapter = this.getActiveIbkrAdapter();
+    if (ibkrAdapter !== undefined) {
+      const busy = this.walkers.get(orderId)?.busy;
+      const stop = this.walkerRegistry.get(orderId);
+      this.walkerRegistry.delete(orderId);
+      this.walkers.delete(orderId);
+      stop?.();
+      if (busy !== undefined) await busy;
+      let canceled;
+      try {
+        canceled = await ibkrAdapter.cancelOrder(orderId);
+      } catch (err) {
+        if (err instanceof IbkrAdapterError && err.code === 'ORDER_NOT_FOUND') {
+          throw new ExecutionError(404, 'ACTIVE_ORDER_NOT_FOUND');
+        }
+        this.rethrowIbkrError(err);
+      }
+      this.opts.simStore?.syncExternalOrderSnapshot(orderId, {
+        state: canceled.state,
+        updatedAtUtcMs: canceled.updatedAtUtcMs,
+      });
+      void this.opts.shadowComparator?.mirrorCanceledOrder(orderId);
       return;
     }
     const env = this.env;
@@ -2727,6 +3528,7 @@ export class ExecutionService {
     this.stopUsTickSubscription(true);
     this.opts.sessionLifecycleDaemon?.stop();
     this.stopSimMatchLoop();
+    this.stopShadowMatchLoop();
     this.stopAll(this.walkerRegistry);
     this.stopAll(this.watcherRegistry);
     this.publish(this.health());
@@ -2740,6 +3542,39 @@ export class ExecutionService {
           state: item.state,
         })) as unknown as readonly BrokerRecord[],
       })).finally(() => { this.killTask = undefined; });
+      this.killTask = task;
+      return task;
+    }
+    const ibkrAdapter = this.getActiveIbkrAdapter();
+    if (ibkrAdapter !== undefined) {
+      const task = (async () => {
+        let open;
+        try {
+          open = await ibkrAdapter.listOpenOrders();
+        } catch (err) {
+          this.rethrowIbkrError(err);
+        }
+        const results: BrokerRecord[] = [];
+        for (const item of open) {
+          if (terminal.has(item.state)) continue;
+          try {
+            const canceled = await ibkrAdapter.cancelOrder(item.orderId);
+            this.opts.simStore?.syncExternalOrderSnapshot(item.orderId, {
+              state: canceled.state,
+              updatedAtUtcMs: canceled.updatedAtUtcMs,
+            });
+            void this.opts.shadowComparator?.mirrorCanceledOrder(item.orderId);
+            results.push({ id: item.orderId, status: 200, state: canceled.state });
+          } catch (err) {
+            results.push({
+              id: item.orderId,
+              status: err instanceof IbkrAdapterError ? err.httpStatus : 503,
+              code: err instanceof IbkrAdapterError ? err.code : 'VENUE_UNAVAILABLE',
+            });
+          }
+        }
+        return { env, venue: ibkrAdapter.venue, results };
+      })().finally(() => { this.killTask = undefined; });
       this.killTask = task;
       return task;
     }
@@ -2889,20 +3724,21 @@ export class ExecutionService {
   }
 
   public listRules() {
-    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
+    if ((this.isLocalSimActive() || this.isIbkrActive()) && this.opts.simStore !== undefined) {
+      const venue = this.activeVenue;
       return {
         env: this.env,
-        venue: 'LOCAL_SIM' as const,
-        rules: this.opts.simStore.listRulesV2({ venue: 'LOCAL_SIM' }).map((r) => serializeRuleV2(r, this.env)),
+        venue,
+        rules: this.opts.simStore.listRulesV2({ venue }).map((r) => serializeRuleV2(r, this.env)),
       };
     }
     return { env: this.env, venue: this.activeVenue, rules: this.opts.journal.listRules(this.env) };
   }
 
   public getRule(ruleId: string) {
-    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
+    if ((this.isLocalSimActive() || this.isIbkrActive()) && this.opts.simStore !== undefined) {
       const rule = this.opts.simStore.getRuleV2(ruleId);
-      if (rule === undefined || rule.venue !== 'LOCAL_SIM') throw new ExecutionError(404, 'RULE_NOT_FOUND');
+      if (rule === undefined || rule.venue !== this.activeVenue) throw new ExecutionError(404, 'RULE_NOT_FOUND');
       return serializeRuleV2(rule, this.env);
     }
     const rule = this.opts.journal.getRule(this.env, ruleId);
@@ -3124,12 +3960,12 @@ export class ExecutionService {
   }
 
   public deleteRule(ruleId: string, expectedEnv?: EnvMode): void {
-    if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
+    if ((this.isLocalSimActive() || this.isIbkrActive()) && this.opts.simStore !== undefined) {
       if (expectedEnv !== undefined && expectedEnv !== this.env) {
         throw new ExecutionError(409, 'EXECUTION_ENV_MISMATCH');
       }
       const existing = this.opts.simStore.getRuleV2(ruleId);
-      if (existing === undefined || existing.venue !== 'LOCAL_SIM' || !this.opts.simStore.deleteRuleV2(ruleId)) {
+      if (existing === undefined || existing.venue !== this.activeVenue || !this.opts.simStore.deleteRuleV2(ruleId)) {
         throw new ExecutionError(404, 'RULE_NOT_FOUND');
       }
       this.v2Watcher?.clearRuleState(ruleId);
@@ -3407,6 +4243,10 @@ export class ExecutionService {
     if (this.isLocalSimActive() && this.opts.simStore !== undefined) {
       return summarizeSimRows(this.collectSimJournalRows('LOCAL_SIM'), 'LOCAL_SIM');
     }
+    if (this.isIbkrActive() && this.opts.simStore !== undefined) {
+      const venue = this.activeVenue as 'IBKR_PAPER' | 'IBKR_LIVE';
+      return summarizeSimRows(this.collectSimJournalRows(venue), venue);
+    }
     return { env: this.env, ...this.opts.journal.listJournal(this.env, { limit, offset }) };
   }
 }
@@ -3659,6 +4499,33 @@ export function createDefaultExecutionService(env: NodeJS.ProcessEnv,
     ...(pinning !== undefined ? { pinning } : {}),
   });
 
+  const isVitest = env['VITEST'] === 'true';
+  const explicitIbkrUrl = env['IBKR_BRIDGE_URL']?.trim();
+  const explicitEnableIbkr = env['EXEC_ENABLE_IBKR']?.trim().toLowerCase() === 'true';
+  const enableIbkr = !isVitest || Boolean(explicitIbkrUrl) || explicitEnableIbkr;
+  const ibkrToken = env['IBKR_BRIDGE_TOKEN']?.trim() || null;
+  const ibkrPaper = enableIbkr
+    ? new IbkrBrokerAdapter({
+        venue: 'IBKR_PAPER',
+        baseUrl: explicitIbkrUrl || 'http://127.0.0.1:8789',
+        bridgeToken: ibkrToken,
+      })
+    : undefined;
+  const ibkrLive =
+    enableIbkr && config.allowLiveEnv
+      ? new IbkrBrokerAdapter({
+          venue: 'IBKR_LIVE',
+          baseUrl: env['IBKR_LIVE_BRIDGE_URL']?.trim() || explicitIbkrUrl || 'http://127.0.0.1:8789',
+          bridgeToken: ibkrToken,
+        })
+      : undefined;
+  const shadowComparator = enableIbkr
+    ? new ShadowComparator({
+        store: simStore,
+        pricing: livePricing,
+      })
+    : undefined;
+
   return new ExecutionService({
     config,
     pricing: new AlpacaPricingService(provider),
@@ -3677,6 +4544,11 @@ export function createDefaultExecutionService(env: NodeJS.ProcessEnv,
       : { subscribeUsQuoteTicks: runtime.subscribeUsQuoteTicks.bind(runtime) }),
     ...(pinning === undefined ? {} : { pinning }),
     closeSimStore: true,
+    ...(ibkrPaper === undefined ? {} : { ibkrPaper }),
+    ...(ibkrLive === undefined ? {} : { ibkrLive }),
+    ...(shadowComparator === undefined
+      ? {}
+      : { shadowComparator, closeShadowComparator: true }),
     closedBars: async (underlying, timeframe) => {
       const response = await runtime.getBars(underlying, timeframe,
         { rthOnly: true, includeOverlays: false, visibleBars: 2, fullHistory: false });

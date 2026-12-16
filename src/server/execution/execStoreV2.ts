@@ -16,6 +16,7 @@ import type {
   OrderTimeInForce,
   RoutingPolicy,
 } from '../../core/execution/brokerContract.js';
+import type { ShadowVenue } from '../../core/execution/shadowMetrics.js';
 import { validateTrailingTpConfig } from '../../core/execution/advancedRules.js';
 import type { LimitWalkerConfigDto } from '../../core/execution/types.js';
 
@@ -261,6 +262,54 @@ export interface AssignOptionLotToEquityInput {
   readonly occurredAtUtcMs: number;
 }
 
+export interface UpsertShadowComparisonV2Input {
+  readonly comparisonId: string;
+  readonly venue: ShadowVenue;
+  readonly realOrderId: string;
+  readonly simOrderId?: string | null;
+  readonly strategyId?: string | null;
+  readonly underlying: string;
+  readonly legs: readonly NormalizedOrderLeg[];
+  readonly qty: number;
+  readonly limitNetDebitMicros: Micros;
+  readonly submittedAtUtcMs: number;
+  readonly realState: CanonicalOrderState;
+  readonly simState: CanonicalOrderState;
+  readonly realFilledQty?: number;
+  readonly simFilledQty?: number;
+  readonly realAvgFillNetDebitMicros?: Micros | null;
+  readonly simAvgFillNetDebitMicros?: Micros | null;
+  readonly realTotalFeeMicros?: Micros | null;
+  readonly simTotalFeeMicros?: Micros | null;
+  readonly realTtfMs?: number | null;
+  readonly simTtfMs?: number | null;
+  readonly updatedAtUtcMs?: number;
+}
+
+export interface ShadowComparisonRecordV2 {
+  readonly comparisonId: string;
+  readonly venue: ShadowVenue;
+  readonly realOrderId: string;
+  readonly simOrderId: string | null;
+  readonly strategyId: string | null;
+  readonly underlying: string;
+  readonly legs: readonly NormalizedOrderLeg[];
+  readonly qty: number;
+  readonly limitNetDebitMicros: Micros;
+  readonly submittedAtUtcMs: number;
+  readonly realState: CanonicalOrderState;
+  readonly simState: CanonicalOrderState;
+  readonly realFilledQty: number;
+  readonly simFilledQty: number;
+  readonly realAvgFillNetDebitMicros: Micros | null;
+  readonly simAvgFillNetDebitMicros: Micros | null;
+  readonly realTotalFeeMicros: Micros | null;
+  readonly simTotalFeeMicros: Micros | null;
+  readonly realTtfMs: number | null;
+  readonly simTtfMs: number | null;
+  readonly updatedAtUtcMs: number;
+}
+
 const SCHEMA_V2_SQL = [
   'CREATE TABLE IF NOT EXISTS accounts_v2 (',
   '  account_id TEXT PRIMARY KEY NOT NULL,',
@@ -406,6 +455,30 @@ const SCHEMA_V2_SQL = [
   ') STRICT;',
   'CREATE INDEX IF NOT EXISTS idx_rules_v2_lookup ON rules_v2(venue, status, enabled, strategy_id);',
   'CREATE INDEX IF NOT EXISTS idx_rules_v2_oca ON rules_v2(oca_group_id, venue, status);',
+  'CREATE TABLE IF NOT EXISTS shadow_comparisons_v2 (',
+  '  comparison_id TEXT PRIMARY KEY NOT NULL,',
+  "  venue TEXT NOT NULL CHECK(venue IN ('IBKR_PAPER', 'IBKR_LIVE')),",
+  '  real_order_id TEXT NOT NULL UNIQUE,',
+  '  sim_order_id TEXT,',
+  '  strategy_id TEXT,',
+  '  underlying TEXT NOT NULL,',
+  '  legs_json TEXT NOT NULL,',
+  '  qty INTEGER NOT NULL CHECK(qty > 0),',
+  '  limit_net_debit_micros INTEGER NOT NULL,',
+  '  submitted_at_utc_ms INTEGER NOT NULL,',
+  '  real_state TEXT NOT NULL,',
+  '  sim_state TEXT NOT NULL,',
+  '  real_filled_qty INTEGER NOT NULL DEFAULT 0 CHECK(real_filled_qty >= 0),',
+  '  sim_filled_qty INTEGER NOT NULL DEFAULT 0 CHECK(sim_filled_qty >= 0),',
+  '  real_avg_fill_net_debit_micros INTEGER,',
+  '  sim_avg_fill_net_debit_micros INTEGER,',
+  '  real_total_fee_micros INTEGER,',
+  '  sim_total_fee_micros INTEGER,',
+  '  real_ttf_ms INTEGER,',
+  '  sim_ttf_ms INTEGER,',
+  '  updated_at_utc_ms INTEGER NOT NULL',
+  ') STRICT;',
+  'CREATE INDEX IF NOT EXISTS idx_shadow_v2_venue ON shadow_comparisons_v2(venue, submitted_at_utc_ms DESC);',
 ].join('\n');
 
 const OPEN_STATES: readonly CanonicalOrderState[] = [
@@ -696,6 +769,32 @@ function mapRuleV2Row(row: Record<string, SQLOutputValue>): RuleRecordV2 {
   };
 }
 
+function mapShadowComparisonV2Row(row: Record<string, SQLOutputValue>): ShadowComparisonRecordV2 {
+  return {
+    comparisonId: asString(row, 'comparison_id'),
+    venue: asString(row, 'venue') as ShadowVenue,
+    realOrderId: asString(row, 'real_order_id'),
+    simOrderId: asNullableString(row, 'sim_order_id'),
+    strategyId: asNullableString(row, 'strategy_id'),
+    underlying: asString(row, 'underlying'),
+    legs: JSON.parse(asString(row, 'legs_json')) as readonly NormalizedOrderLeg[],
+    qty: asSafeInt(row, 'qty'),
+    limitNetDebitMicros: asBigInt(row, 'limit_net_debit_micros'),
+    submittedAtUtcMs: asSafeInt(row, 'submitted_at_utc_ms'),
+    realState: asString(row, 'real_state') as CanonicalOrderState,
+    simState: asString(row, 'sim_state') as CanonicalOrderState,
+    realFilledQty: asSafeInt(row, 'real_filled_qty'),
+    simFilledQty: asSafeInt(row, 'sim_filled_qty'),
+    realAvgFillNetDebitMicros: asNullableBigInt(row, 'real_avg_fill_net_debit_micros'),
+    simAvgFillNetDebitMicros: asNullableBigInt(row, 'sim_avg_fill_net_debit_micros'),
+    realTotalFeeMicros: asNullableBigInt(row, 'real_total_fee_micros'),
+    simTotalFeeMicros: asNullableBigInt(row, 'sim_total_fee_micros'),
+    realTtfMs: asNullableSafeInt(row, 'real_ttf_ms'),
+    simTtfMs: asNullableSafeInt(row, 'sim_ttf_ms'),
+    updatedAtUtcMs: asSafeInt(row, 'updated_at_utc_ms'),
+  };
+}
+
 /**
  * Execution v2 SQLite transactional store built on `node:sqlite` (`DatabaseSync`)
  * with `WAL`, `STRICT` tables, `foreign_keys = ON`, `busy_timeout = 5000`,
@@ -705,6 +804,7 @@ function mapRuleV2Row(row: Record<string, SQLOutputValue>): RuleRecordV2 {
 export class ExecStoreV2 {
   private readonly db: DatabaseSync;
   private txDepth = 0;
+  private closed = false;
 
   public constructor(path: string = resolveExecV2SqlitePath()) {
     if (path !== ':memory:') {
@@ -730,6 +830,8 @@ export class ExecStoreV2 {
   }
 
   public close(): void {
+    if (this.closed) return;
+    this.closed = true;
     this.db.close();
   }
 
@@ -952,6 +1054,68 @@ export class ExecStoreV2 {
         ? stmt.all(...OPEN_STATES)
         : stmt.all(venue, ...OPEN_STATES);
     return rows.map(mapOrderRow);
+  }
+
+  public syncExternalOrderSnapshot(
+    orderId: string,
+    patch: {
+      readonly state?: CanonicalOrderState;
+      readonly venueOrderId?: string | null;
+      readonly filledQty?: number;
+      readonly avgFillNetDebitMicros?: Micros | null;
+      readonly limitNetDebitMicros?: Micros;
+      readonly totalFeeMicros?: Micros;
+      readonly revision?: number;
+      readonly error?: NormalizedBrokerError | null;
+      readonly updatedAtUtcMs: number;
+    },
+  ): OrderRecordV2 | undefined {
+    return this.transaction(() => {
+      const existing = this.getOrder(orderId);
+      if (existing === undefined) return undefined;
+      const nextState = patch.state ?? existing.state;
+      const nextVenueOrderId =
+        patch.venueOrderId !== undefined ? patch.venueOrderId : existing.venueOrderId;
+      const nextFilledQty =
+        patch.filledQty !== undefined ? Math.min(existing.qty, Math.max(0, patch.filledQty)) : existing.filledQty;
+      const nextAvg =
+        patch.avgFillNetDebitMicros !== undefined
+          ? patch.avgFillNetDebitMicros
+          : existing.avgFillNetDebitMicros;
+      const nextLimit = patch.limitNetDebitMicros ?? existing.limitNetDebitMicros;
+      const nextTotalFee = patch.totalFeeMicros ?? existing.totalFeeMicros;
+      const nextRev = patch.revision ?? existing.revision;
+      const nextErrJson =
+        patch.error !== undefined
+          ? patch.error === null
+            ? null
+            : JSON.stringify(patch.error)
+          : existing.error === null
+            ? null
+            : JSON.stringify(existing.error);
+
+      this.db
+        .prepare(
+          [
+            'UPDATE orders_v2 SET state = ?, venue_order_id = ?, filled_qty = ?,',
+            'avg_fill_net_debit_micros = ?, limit_net_debit_micros = ?, total_fee_micros = ?,',
+            'revision = ?, error_json = ?, updated_at_utc_ms = ? WHERE order_id = ?',
+          ].join(' '),
+        )
+        .run(
+          nextState,
+          nextVenueOrderId,
+          nextFilledQty,
+          nextAvg,
+          nextLimit,
+          nextTotalFee,
+          nextRev,
+          nextErrJson,
+          patch.updatedAtUtcMs,
+          orderId,
+        );
+      return this.getOrder(orderId);
+    });
   }
 
   public updateOrderState(
@@ -1881,6 +2045,173 @@ export class ExecStoreV2 {
       )
       .run(nowUtcMs, nowUtcMs, ruleId, venue, revision);
     return Number(res.changes) === 1;
+  }
+
+  public upsertShadowComparison(input: UpsertShadowComparisonV2Input): ShadowComparisonRecordV2 {
+    const updatedAt = input.updatedAtUtcMs ?? input.submittedAtUtcMs;
+    return this.transaction(() => {
+      this.db
+        .prepare(
+          [
+            'INSERT INTO shadow_comparisons_v2(',
+            'comparison_id, venue, real_order_id, sim_order_id, strategy_id, underlying, legs_json,',
+            'qty, limit_net_debit_micros, submitted_at_utc_ms, real_state, sim_state,',
+            'real_filled_qty, sim_filled_qty, real_avg_fill_net_debit_micros, sim_avg_fill_net_debit_micros,',
+            'real_total_fee_micros, sim_total_fee_micros, real_ttf_ms, sim_ttf_ms, updated_at_utc_ms)',
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'ON CONFLICT(real_order_id) DO UPDATE SET',
+            'sim_order_id = COALESCE(excluded.sim_order_id, shadow_comparisons_v2.sim_order_id),',
+            'limit_net_debit_micros = excluded.limit_net_debit_micros,',
+            'real_state = excluded.real_state,',
+            'sim_state = excluded.sim_state,',
+            'real_filled_qty = excluded.real_filled_qty,',
+            'sim_filled_qty = excluded.sim_filled_qty,',
+            'real_avg_fill_net_debit_micros = COALESCE(excluded.real_avg_fill_net_debit_micros, shadow_comparisons_v2.real_avg_fill_net_debit_micros),',
+            'sim_avg_fill_net_debit_micros = COALESCE(excluded.sim_avg_fill_net_debit_micros, shadow_comparisons_v2.sim_avg_fill_net_debit_micros),',
+            'real_total_fee_micros = COALESCE(excluded.real_total_fee_micros, shadow_comparisons_v2.real_total_fee_micros),',
+            'sim_total_fee_micros = COALESCE(excluded.sim_total_fee_micros, shadow_comparisons_v2.sim_total_fee_micros),',
+            'real_ttf_ms = COALESCE(excluded.real_ttf_ms, shadow_comparisons_v2.real_ttf_ms),',
+            'sim_ttf_ms = COALESCE(excluded.sim_ttf_ms, shadow_comparisons_v2.sim_ttf_ms),',
+            'updated_at_utc_ms = excluded.updated_at_utc_ms',
+          ].join(' '),
+        )
+        .run(
+          input.comparisonId,
+          input.venue,
+          input.realOrderId,
+          input.simOrderId ?? null,
+          input.strategyId ?? null,
+          input.underlying,
+          JSON.stringify(input.legs),
+          input.qty,
+          input.limitNetDebitMicros,
+          input.submittedAtUtcMs,
+          input.realState,
+          input.simState,
+          input.realFilledQty ?? 0,
+          input.simFilledQty ?? 0,
+          input.realAvgFillNetDebitMicros ?? null,
+          input.simAvgFillNetDebitMicros ?? null,
+          input.realTotalFeeMicros ?? null,
+          input.simTotalFeeMicros ?? null,
+          input.realTtfMs ?? null,
+          input.simTtfMs ?? null,
+          updatedAt,
+        );
+      const saved = this.getShadowComparisonByRealOrderId(input.realOrderId);
+      if (saved === undefined) throw new Error('SHADOW_COMPARISON_SAVE_FAILED');
+      return saved;
+    });
+  }
+
+  public getShadowComparisonByRealOrderId(realOrderId: string): ShadowComparisonRecordV2 | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM shadow_comparisons_v2 WHERE real_order_id = ?')
+      .get(realOrderId);
+    return row === undefined ? undefined : mapShadowComparisonV2Row(row);
+  }
+
+  public updateShadowRealOutcome(
+    realOrderId: string,
+    patch: {
+      readonly realState?: CanonicalOrderState;
+      readonly realFilledQty?: number;
+      readonly realAvgFillNetDebitMicros?: Micros | null;
+      readonly realTotalFeeMicros?: Micros | null;
+      readonly realTtfMs?: number | null;
+      readonly limitNetDebitMicros?: Micros;
+      readonly qty?: number;
+      readonly updatedAtUtcMs: number;
+    },
+  ): ShadowComparisonRecordV2 | undefined {
+    return this.transaction(() => {
+      const existing = this.getShadowComparisonByRealOrderId(realOrderId);
+      if (existing === undefined) return undefined;
+      this.db
+        .prepare(
+          [
+            'UPDATE shadow_comparisons_v2 SET',
+            'real_state = ?, real_filled_qty = ?, real_avg_fill_net_debit_micros = ?,',
+            'real_total_fee_micros = ?, real_ttf_ms = ?, limit_net_debit_micros = ?, qty = ?, updated_at_utc_ms = ?',
+            'WHERE real_order_id = ?',
+          ].join(' '),
+        )
+        .run(
+          patch.realState ?? existing.realState,
+          patch.realFilledQty ?? existing.realFilledQty,
+          patch.realAvgFillNetDebitMicros !== undefined
+            ? patch.realAvgFillNetDebitMicros
+            : existing.realAvgFillNetDebitMicros,
+          patch.realTotalFeeMicros !== undefined ? patch.realTotalFeeMicros : existing.realTotalFeeMicros,
+          patch.realTtfMs !== undefined ? patch.realTtfMs : existing.realTtfMs,
+          patch.limitNetDebitMicros ?? existing.limitNetDebitMicros,
+          patch.qty ?? existing.qty,
+          patch.updatedAtUtcMs,
+          realOrderId,
+        );
+      return this.getShadowComparisonByRealOrderId(realOrderId);
+    });
+  }
+
+  public updateShadowSimOutcome(
+    realOrderId: string,
+    patch: {
+      readonly simOrderId?: string | null;
+      readonly simState?: CanonicalOrderState;
+      readonly simFilledQty?: number;
+      readonly simAvgFillNetDebitMicros?: Micros | null;
+      readonly simTotalFeeMicros?: Micros | null;
+      readonly simTtfMs?: number | null;
+      readonly updatedAtUtcMs: number;
+    },
+  ): ShadowComparisonRecordV2 | undefined {
+    return this.transaction(() => {
+      const existing = this.getShadowComparisonByRealOrderId(realOrderId);
+      if (existing === undefined) return undefined;
+      this.db
+        .prepare(
+          [
+            'UPDATE shadow_comparisons_v2 SET',
+            'sim_order_id = ?, sim_state = ?, sim_filled_qty = ?, sim_avg_fill_net_debit_micros = ?,',
+            'sim_total_fee_micros = ?, sim_ttf_ms = ?, updated_at_utc_ms = ?',
+            'WHERE real_order_id = ?',
+          ].join(' '),
+        )
+        .run(
+          patch.simOrderId !== undefined ? patch.simOrderId : existing.simOrderId,
+          patch.simState ?? existing.simState,
+          patch.simFilledQty ?? existing.simFilledQty,
+          patch.simAvgFillNetDebitMicros !== undefined
+            ? patch.simAvgFillNetDebitMicros
+            : existing.simAvgFillNetDebitMicros,
+          patch.simTotalFeeMicros !== undefined ? patch.simTotalFeeMicros : existing.simTotalFeeMicros,
+          patch.simTtfMs !== undefined ? patch.simTtfMs : existing.simTtfMs,
+          patch.updatedAtUtcMs,
+          realOrderId,
+        );
+      return this.getShadowComparisonByRealOrderId(realOrderId);
+    });
+  }
+
+  public listShadowComparisons(
+    venueFilter?: ShadowVenue | 'ALL',
+    limit = 500,
+  ): readonly ShadowComparisonRecordV2[] {
+    const safeLimit = Math.max(1, Math.min(5_000, Math.trunc(limit)));
+    if (venueFilter !== undefined && venueFilter !== 'ALL') {
+      const rows = this.db
+        .prepare(
+          'SELECT * FROM shadow_comparisons_v2 WHERE venue = ? ORDER BY submitted_at_utc_ms DESC, comparison_id DESC LIMIT ?',
+        )
+        .all(venueFilter, safeLimit);
+      return rows.map(mapShadowComparisonV2Row);
+    }
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM shadow_comparisons_v2 ORDER BY submitted_at_utc_ms DESC, comparison_id DESC LIMIT ?',
+      )
+      .all(safeLimit);
+    return rows.map(mapShadowComparisonV2Row);
   }
 
   private upsertLotInternal(lot: UpsertPositionLotV2Input): void {

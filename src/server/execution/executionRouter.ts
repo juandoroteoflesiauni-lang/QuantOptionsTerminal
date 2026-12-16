@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BrokerVenue, EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
-  StrategyType } from '../../core/execution/index.js';
+  ShadowVenue, StrategyType } from '../../core/execution/index.js';
 import { parseDecimalToMicros } from '../../core/execution/index.js';
 import { validateTrailingTpConfig } from '../../core/execution/advancedRules.js';
 import type { RuleKindV2, RuleTriggerModeV2 } from './execStoreV2.js';
@@ -371,6 +371,13 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       if (path === 'greeks') {
         send(res, 200, service.getPortfolioGreeks()); return;
       }
+      if (path === 'shadow/report') {
+        const rawVenue = url.searchParams.get('venue');
+        const venueFilter: ShadowVenue | 'ALL' = rawVenue === null
+          ? 'ALL'
+          : choice<ShadowVenue | 'ALL'>(rawVenue, ['ALL', 'IBKR_PAPER', 'IBKR_LIVE']);
+        send(res, 200, service.getShadowReport(venueFilter)); return;
+      }
     }
     if (method === 'POST') {
       if (path === 'kill-switch') { send(res, 200, await service.triggerKillSwitch()); return; }
@@ -382,7 +389,7 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       }
       if (path === 'session/venue') {
         const body = await readBody(req);
-        send(res, 200, service.setSessionVenue({
+        send(res, 200, await service.setSessionVenue({
           venue: choice<BrokerVenue>(body['venue'], ['LOCAL_SIM', 'ALPACA_PAPER', 'IBKR_PAPER', 'IBKR_LIVE']),
           ...(body['confirmPhrase'] === undefined ? {} : { confirmPhrase: text(body['confirmPhrase']) }),
         })); return;
@@ -474,7 +481,7 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       }
     }
     const expected = path === 'rules' ? 'GET, POST'
-      : ['account','positions/grouped','quotes/combo','orders/active','journal','risk-alerts','greeks'].includes(path) ? 'GET'
+      : ['account','positions/grouped','quotes/combo','orders/active','journal','risk-alerts','greeks','shadow/report'].includes(path) ? 'GET'
         : ['session/mode','session/venue','sim/reset','sim/config','preview','submit','kill-switch'].includes(path) ? 'POST'
           : resource === 'combos' && rest.length === 0 && operation === 'metadata' ? 'PATCH'
             : resource === 'combos' && rest.length === 0 && operation === 'close-preview' ? 'POST'
