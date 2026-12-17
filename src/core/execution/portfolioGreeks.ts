@@ -212,6 +212,27 @@ function evaluateCrrDiscreteFdGreeks(
     return null;
   }
 
+  const vomma = (vUpV - 2 * price + vDnV) / (dSig * dSig);
+  const vUp2S = priceAt(spot + 2 * dS, 0, rate, volatility);
+  const vDn2S = priceAt(spot - 2 * dS, 0, rate, volatility);
+  const speed = (vUp2S - 2 * vUpS + 2 * vDnS - vDn2S) / (2 * dS * dS * dS);
+  const gammaUpV = (vUpSUpV - 2 * vUpV + vDnSUpV) / (dS * dS);
+  const gammaDnV = (vUpSDnV - 2 * vDnV + vDnSDnV) / (dS * dS);
+  const zomma = (gammaUpV - gammaDnV) / (2 * dSig);
+  const gammaUpT =
+    (priceAt(spot + dS, dT, rate, volatility) -
+      2 * vUpT +
+      priceAt(spot - dS, dT, rate, volatility)) /
+    (dS * dS);
+  const color = useBackwardTimeStep
+    ? (gamma - gammaUpT) / dT
+    : ((priceAt(spot + dS, -dT, rate, volatility) -
+        2 * priceAt(spot, -dT, rate, volatility) +
+        priceAt(spot - dS, -dT, rate, volatility)) /
+        (dS * dS) -
+        gammaUpT) /
+      (2 * dT);
+
   return {
     price,
     delta,
@@ -223,6 +244,10 @@ function evaluateCrrDiscreteFdGreeks(
     rho,
     vanna,
     charm,
+    vomma,
+    speed,
+    zomma,
+    color,
   };
 }
 

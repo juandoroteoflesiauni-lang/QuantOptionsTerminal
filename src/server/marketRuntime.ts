@@ -9148,7 +9148,6 @@ export class MarketRuntime {
         strike: c.strikePrice,
         expirationDate: c.expirationDate,
         expiryUtcSec: c.expirationTime,
-        sharesPerContract: sanitizeFinite(c.sharesPerContract),
         bid: serializedBid,
         ask: serializedAsk,
         mid: sanitizeFinite(mid),
