@@ -1,6 +1,7 @@
 export { MICROS_PER_DOLLAR, MICROS_PER_CENT, parseDecimalToMicros, parsePositiveDecimalToMicros,
   formatMicrosToDecimal, roundToTickMicros, gcdPositiveInts } from './decimalMicros.js';
 export type { TickRounding } from './decimalMicros.js';
+export { isLegSide, isOrderAction, isPriceType } from './types.js';
 export type * from './types.js';
 export { parseOccSymbol, formatOccSymbol } from './occ.js';
 export type { OccParts, OccSymbol } from './occ.js';
@@ -18,3 +19,6 @@ export * from './earlyAssignment.js';
 export * from './portfolioGreeks.js';
 export * from './advancedRules.js';
 export * from './shadowMetrics.js';
+export * from './regimeTpSlEngine.js';
+export * from './strategyRollEngine.js';
+export * from './portfolioStressMatrix.js';

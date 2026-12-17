@@ -1,0 +1,2093 @@
+{
+  "convertTpSl": [
+    {
+      "expected": {
+        "captureOrRoiPct": 55.00000000000001,
+        "closeNetDebitMicros": "810000",
+        "closePriceAbsMicros": "810000",
+        "closePriceType": "DEBIT",
+        "grossPnlMicros": "198000000",
+        "netPnlMicros": "189680000",
+        "netRoiOnBasisPct": 52.68888888888888,
+        "ok": true
+      },
+      "id": "credit_by_close_net_debit",
+      "input": {
+        "comboTickMicros": "10000",
+        "mode": "BY_CLOSE_NET_DEBIT",
+        "multiplier": 100,
+        "openNetDebitMicros": "-1800000",
+        "qty": 2,
+        "roundTripFeesMicros": "8320000",
+        "valueMicros": "810000"
+      }
+    },
+    {
+      "expected": {
+        "captureOrRoiPct": 52.22222222222223,
+        "closeNetDebitMicros": "860000",
+        "closePriceAbsMicros": "860000",
+        "closePriceType": "DEBIT",
+        "grossPnlMicros": "188000000",
+        "netPnlMicros": "179680000",
+        "netRoiOnBasisPct": 49.91111111111111,
+        "ok": true
+      },
+      "id": "credit_by_target_net_pnl_usd",
+      "input": {
+        "comboTickMicros": "10000",
+        "mode": "BY_TARGET_NET_PNL_USD",
+        "multiplier": 100,
+        "openNetDebitMicros": "-1800000",
+        "qty": 2,
+        "roundTripFeesMicros": "8320000",
+        "valueMicros": "180000000"
+      }
+    },
+    {
+      "expected": {
+        "captureOrRoiPct": 80.0,
+        "closeNetDebitMicros": "-3420000",
+        "closePriceAbsMicros": "3420000",
+        "closePriceType": "CREDIT",
+        "grossPnlMicros": "304000000",
+        "netPnlMicros": "298640000",
+        "netRoiOnBasisPct": 78.58947368421053,
+        "ok": true
+      },
+      "id": "debit_by_capture_or_roi_pct",
+      "input": {
+        "comboTickMicros": "10000",
+        "mode": "BY_CAPTURE_OR_ROI_PCT",
+        "multiplier": 100,
+        "openNetDebitMicros": "1900000",
+        "pctValue": 80.0,
+        "qty": 2,
+        "roundTripFeesMicros": "5360000"
+      }
+    }
+  ],
+  "portfolioStress": [
+    {
+      "expected": {
+        "activePositionsCount": 3,
+        "cells": [
+          {
+            "coveredPnlUsd": -723.8065293553653,
+            "excessLiquidityPostShockMicros": "4700000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": -5.0,
+            "spyShockPct": -0.05,
+            "totalPnlUsd": -723.8065293553653
+          },
+          {
+            "coveredPnlUsd": -705.9405167402217,
+            "excessLiquidityPostShockMicros": "4700000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": -0.05,
+            "totalPnlUsd": -705.9405167402217
+          },
+          {
+            "coveredPnlUsd": -691.9857822044207,
+            "excessLiquidityPostShockMicros": "4700000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": -0.05,
+            "totalPnlUsd": -691.9857822044207
+          },
+          {
+            "coveredPnlUsd": -680.9071154846308,
+            "excessLiquidityPostShockMicros": "4700000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 10.0,
+            "spyShockPct": -0.05,
+            "totalPnlUsd": -680.9071154846308
+          },
+          {
+            "coveredPnlUsd": -405.1487522115667,
+            "excessLiquidityPostShockMicros": "4820000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": -5.0,
+            "spyShockPct": -0.03,
+            "totalPnlUsd": -405.1487522115667
+          },
+          {
+            "coveredPnlUsd": -409.53787065982704,
+            "excessLiquidityPostShockMicros": "4820000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": -0.03,
+            "totalPnlUsd": -409.53787065982704
+          },
+          {
+            "coveredPnlUsd": -413.45678484945006,
+            "excessLiquidityPostShockMicros": "4820000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": -0.03,
+            "totalPnlUsd": -413.45678484945006
+          },
+          {
+            "coveredPnlUsd": -417.02602241026227,
+            "excessLiquidityPostShockMicros": "4820000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 10.0,
+            "spyShockPct": -0.03,
+            "totalPnlUsd": -417.02602241026227
+          },
+          {
+            "coveredPnlUsd": 27.34082519330059,
+            "excessLiquidityPostShockMicros": "5000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": -5.0,
+            "spyShockPct": 0.0,
+            "totalPnlUsd": 27.34082519330059
+          },
+          {
+            "coveredPnlUsd": 0.0,
+            "excessLiquidityPostShockMicros": "5000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": 0.0,
+            "totalPnlUsd": 0.0
+          },
+          {
+            "coveredPnlUsd": -23.511186350555136,
+            "excessLiquidityPostShockMicros": "5000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": 0.0,
+            "totalPnlUsd": -23.511186350555136
+          },
+          {
+            "coveredPnlUsd": -43.874724417418065,
+            "excessLiquidityPostShockMicros": "5000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 10.0,
+            "spyShockPct": 0.0,
+            "totalPnlUsd": -43.874724417418065
+          },
+          {
+            "coveredPnlUsd": 343.2303130917819,
+            "excessLiquidityPostShockMicros": "5180000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": -5.0,
+            "spyShockPct": 0.03,
+            "totalPnlUsd": 343.2303130917819
+          },
+          {
+            "coveredPnlUsd": 318.90481547781803,
+            "excessLiquidityPostShockMicros": "5180000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": 0.03,
+            "totalPnlUsd": 318.90481547781803
+          },
+          {
+            "coveredPnlUsd": 294.8033031451547,
+            "excessLiquidityPostShockMicros": "5180000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": 0.03,
+            "totalPnlUsd": 294.8033031451547
+          },
+          {
+            "coveredPnlUsd": 271.72101679941136,
+            "excessLiquidityPostShockMicros": "5180000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 10.0,
+            "spyShockPct": 0.03,
+            "totalPnlUsd": 271.72101679941136
+          },
+          {
+            "coveredPnlUsd": 501.45136858751016,
+            "excessLiquidityPostShockMicros": "5300000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": -5.0,
+            "spyShockPct": 0.05,
+            "totalPnlUsd": 501.45136858751016
+          },
+          {
+            "coveredPnlUsd": 485.5628563977916,
+            "excessLiquidityPostShockMicros": "5300000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": 0.05,
+            "totalPnlUsd": 485.5628563977916
+          },
+          {
+            "coveredPnlUsd": 467.495336548626,
+            "excessLiquidityPostShockMicros": "5300000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": 0.05,
+            "totalPnlUsd": 467.495336548626
+          },
+          {
+            "coveredPnlUsd": 448.387542652398,
+            "excessLiquidityPostShockMicros": "5300000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 10.0,
+            "spyShockPct": 0.05,
+            "totalPnlUsd": 448.387542652398
+          }
+        ],
+        "coverageStatus": "COMPLETE",
+        "coveredPositionsCount": 3,
+        "missingBetaSymbols": [],
+        "missingIvSymbols": [],
+        "worstTotalPnlUsd": -723.8065293553653
+      },
+      "id": "complete_coverage_with_muted_and_finra4210_deficit",
+      "input": {
+        "account": {
+          "allowLeaps": false,
+          "cashBalanceMicros": "6500000000",
+          "maintenanceMarginReqMicros": "7500000000"
+        },
+        "ivShocksPts": [
+          -5.0,
+          0.0,
+          5.0,
+          10.0
+        ],
+        "mutedPositionIds": [
+          "muted_pos"
+        ],
+        "positions": [
+          {
+            "assetClass": "US_EQUITY",
+            "betaToSpy": 1.0,
+            "id": "spy_shares",
+            "multiplier": 1,
+            "signedQty": 10,
+            "spot": 600.0,
+            "symbol": "SPY",
+            "underlying": "SPY"
+          },
+          {
+            "assetClass": "US_OPTION",
+            "betaToSpy": 1.75,
+            "dividendYield": 0.0,
+            "exerciseStyle": "AMERICAN",
+            "id": "nvda_short_put",
+            "iv": 0.42,
+            "multiplier": 100,
+            "optionType": "put",
+            "rate": 0.045,
+            "signedQty": -2,
+            "spot": 135.0,
+            "strike": 130.0,
+            "symbol": "NVDA261225P00130000",
+            "timeToExpiryYears": 0.038356164383561646,
+            "underlying": "NVDA"
+          },
+          {
+            "assetClass": "US_OPTION",
+            "betaToSpy": 1.75,
+            "dividendYield": 0.0,
+            "exerciseStyle": "AMERICAN",
+            "id": "nvda_long_put",
+            "iv": 0.44,
+            "multiplier": 100,
+            "optionType": "put",
+            "rate": 0.045,
+            "signedQty": 2,
+            "spot": 135.0,
+            "strike": 125.0,
+            "symbol": "NVDA261225P00125000",
+            "timeToExpiryYears": 0.038356164383561646,
+            "underlying": "NVDA"
+          },
+          {
+            "assetClass": "US_OPTION",
+            "betaToSpy": null,
+            "dividendYield": 0.0,
+            "exerciseStyle": "AMERICAN",
+            "id": "muted_pos",
+            "iv": 0.55,
+            "multiplier": 100,
+            "optionType": "call",
+            "rate": 0.045,
+            "signedQty": 5,
+            "spot": 390.0,
+            "strike": 400.0,
+            "symbol": "TSLA261225C00400000",
+            "timeToExpiryYears": 0.038356164383561646,
+            "underlying": "TSLA"
+          }
+        ],
+        "spySpotShocksPct": [
+          -0.05,
+          -0.03,
+          0.0,
+          0.03,
+          0.05
+        ]
+      }
+    },
+    {
+      "expected": {
+        "activePositionsCount": 2,
+        "cells": [
+          {
+            "coveredPnlUsd": 825.0670661630011,
+            "excessLiquidityPostShockMicros": "9000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": -0.03,
+            "totalPnlUsd": "NaN"
+          },
+          {
+            "coveredPnlUsd": 1002.0527100519985,
+            "excessLiquidityPostShockMicros": "9000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": -0.03,
+            "totalPnlUsd": "NaN"
+          },
+          {
+            "coveredPnlUsd": 0.0,
+            "excessLiquidityPostShockMicros": "9000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": 0.0,
+            "totalPnlUsd": 0.0
+          },
+          {
+            "coveredPnlUsd": 165.57897307226312,
+            "excessLiquidityPostShockMicros": "9000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": 0.0,
+            "totalPnlUsd": 175.04198414428595
+          },
+          {
+            "coveredPnlUsd": -213.3971735057994,
+            "excessLiquidityPostShockMicros": "9000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 0.0,
+            "spyShockPct": 0.03,
+            "totalPnlUsd": "NaN"
+          },
+          {
+            "coveredPnlUsd": -153.1491607355015,
+            "excessLiquidityPostShockMicros": "9000000000",
+            "finra4210DeficitActive": false,
+            "intradayMarginDeficitMicros": "0",
+            "ivShockPts": 5.0,
+            "spyShockPct": 0.03,
+            "totalPnlUsd": "NaN"
+          }
+        ],
+        "coverageStatus": "PARTIAL",
+        "coveredPositionsCount": 1,
+        "missingBetaSymbols": [
+          "IREN261225C00015000"
+        ],
+        "missingIvSymbols": [],
+        "worstTotalPnlUsd": "NaN"
+      },
+      "id": "partial_coverage_missing_beta_honest_nan",
+      "input": {
+        "account": {
+          "allowLeaps": false,
+          "cashBalanceMicros": "10000000000",
+          "maintenanceMarginReqMicros": "1000000000"
+        },
+        "ivShocksPts": [
+          0.0,
+          5.0
+        ],
+        "mutedPositionIds": [],
+        "positions": [
+          {
+            "assetClass": "US_OPTION",
+            "betaToSpy": null,
+            "dividendYield": 0.012,
+            "exerciseStyle": "EUROPEAN",
+            "id": "spy_put",
+            "iv": 0.16,
+            "multiplier": 100,
+            "optionType": "put",
+            "rate": 0.045,
+            "signedQty": 1,
+            "spot": 600.0,
+            "strike": 590.0,
+            "symbol": "SPY261225P00590000",
+            "timeToExpiryYears": 0.0273972602739726,
+            "underlying": "SPY"
+          },
+          {
+            "assetClass": "US_OPTION",
+            "betaToSpy": null,
+            "dividendYield": 0.0,
+            "exerciseStyle": "AMERICAN",
+            "id": "iren_call_no_beta",
+            "iv": 0.85,
+            "multiplier": 100,
+            "optionType": "call",
+            "rate": 0.045,
+            "signedQty": 2,
+            "spot": 14.5,
+            "strike": 15.0,
+            "symbol": "IREN261225C00015000",
+            "timeToExpiryYears": 0.0273972602739726,
+            "underlying": "IREN"
+          }
+        ],
+        "spySpotShocksPct": [
+          -0.03,
+          0.0,
+          0.03
+        ]
+      }
+    }
+  ],
+  "reduceComboQty": [
+    {
+      "expected": {
+        "ok": true,
+        "qty": 1,
+        "remainingQty": 3,
+        "resolvedAction": "REDUCE"
+      },
+      "id": "open_4_reduce_1",
+      "input": {
+        "openComboQty": 4,
+        "reduceLots": 1
+      }
+    },
+    {
+      "expected": {
+        "ok": true,
+        "qty": 2,
+        "remainingQty": 2,
+        "resolvedAction": "REDUCE"
+      },
+      "id": "open_4_reduce_2",
+      "input": {
+        "openComboQty": 4,
+        "reduceLots": 2
+      }
+    },
+    {
+      "expected": {
+        "ok": true,
+        "qty": 3,
+        "remainingQty": 1,
+        "resolvedAction": "REDUCE"
+      },
+      "id": "open_4_reduce_3",
+      "input": {
+        "openComboQty": 4,
+        "reduceLots": 3
+      }
+    },
+    {
+      "expected": {
+        "ok": true,
+        "qty": 4,
+        "remainingQty": 0,
+        "resolvedAction": "CLOSE"
+      },
+      "id": "open_4_reduce_4",
+      "input": {
+        "openComboQty": 4,
+        "reduceLots": 4
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "reason": "REDUCE_EXCEEDS_OPEN_QTY"
+      },
+      "id": "open_4_reduce_5",
+      "input": {
+        "openComboQty": 4,
+        "reduceLots": 5
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "reason": "INVALID_ORDER_QTY"
+      },
+      "id": "open_4_reduce_0",
+      "input": {
+        "openComboQty": 4,
+        "reduceLots": 0
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "reason": "INVALID_ORDER_QTY"
+      },
+      "id": "open_0_reduce_1",
+      "input": {
+        "openComboQty": 0,
+        "reduceLots": 1
+      }
+    },
+    {
+      "expected": {
+        "ok": true,
+        "qty": 1,
+        "remainingQty": 0,
+        "resolvedAction": "CLOSE"
+      },
+      "id": "open_1_reduce_1",
+      "input": {
+        "openComboQty": 1,
+        "reduceLots": 1
+      }
+    }
+  ],
+  "regimeTpSl": [
+    {
+      "expected": {
+        "barTimeframe": "15m",
+        "closePriceType": "DEBIT",
+        "debounceMs": 0,
+        "hysteresisBps": 0,
+        "impliedSpotT0": {
+          "slSpotHigh": 664.447220250295,
+          "slSpotLow": 527.4115190398003,
+          "tpSpotHigh": "NaN",
+          "tpSpotLow": "NaN"
+        },
+        "netRewardToRiskRatio": 0.2971550319588921,
+        "ok": true,
+        "recommendedRuleKind": "BRACKET",
+        "regimeBucket": "CREDIT_POSITIVE_GAMMA",
+        "slCloseNetDebitMicros": "4950000",
+        "slClosePriceAbsMicros": "4950000",
+        "slGrossPnlMicros": "-630000000",
+        "slLossPctOfBasis": 175.0,
+        "slNetPnlMicros": "-638320000",
+        "tpCaptureOrRoiPct": 55.00000000000001,
+        "tpCloseNetDebitMicros": "810000",
+        "tpClosePriceAbsMicros": "810000",
+        "tpGrossPnlMicros": "198000000",
+        "tpNetPnlMicros": "189680000",
+        "trailingActivationProfitUnitMicros": "810000",
+        "trailingPctBps": 1200,
+        "triggerMode": "BAR_CLOSE",
+        "warnings": []
+      },
+      "id": "iron_condor_positive_gamma_rich_vrp_with_t0_spots",
+      "input": {
+        "comboSpreadMicros": "60000",
+        "comboTickMicros": "10000",
+        "daysToEarnings": 28,
+        "dteDays": 14,
+        "gammaRegime": "POSITIVE",
+        "isEventVolThesis": false,
+        "multiplier": 100,
+        "openNetDebitMicros": "-1800000",
+        "qty": 2,
+        "roundTripFeesMicros": "8320000",
+        "strategyFamily": "IRON_CONDOR",
+        "t0Pricing": {
+          "dividendYield": 0.012,
+          "legs": [
+            {
+              "contractType": "put",
+              "entryPrice": 0.85,
+              "iv": 0.2,
+              "quantity": 1,
+              "strike": 580.0,
+              "timeToExpiry": 0.038356164383561646
+            },
+            {
+              "contractType": "put",
+              "entryPrice": 1.75,
+              "iv": 0.19,
+              "quantity": -1,
+              "strike": 585.0,
+              "timeToExpiry": 0.038356164383561646
+            },
+            {
+              "contractType": "call",
+              "entryPrice": 1.65,
+              "iv": 0.17,
+              "quantity": -1,
+              "strike": 615.0,
+              "timeToExpiry": 0.038356164383561646
+            },
+            {
+              "contractType": "call",
+              "entryPrice": 0.75,
+              "iv": 0.165,
+              "quantity": 1,
+              "strike": 620.0,
+              "timeToExpiry": 0.038356164383561646
+            }
+          ],
+          "model": "european",
+          "rate": 0.045,
+          "spot": 600.0
+        },
+        "v22Regime": "ELEVATED_VRP",
+        "widthPerUnitMicros": "5000000"
+      }
+    },
+    {
+      "expected": {
+        "barTimeframe": null,
+        "closePriceType": "DEBIT",
+        "debounceMs": 2500,
+        "hysteresisBps": 15,
+        "impliedSpotT0": {
+          "slSpotHigh": "NaN",
+          "slSpotLow": 123.6313040932111,
+          "tpSpotHigh": "NaN",
+          "tpSpotLow": 134.9433848076344
+        },
+        "netRewardToRiskRatio": 0.21686223381138636,
+        "ok": true,
+        "recommendedRuleKind": "BRACKET",
+        "regimeBucket": "CREDIT_NEGATIVE_GAMMA",
+        "slCloseNetDebitMicros": "3220000",
+        "slClosePriceAbsMicros": "3220000",
+        "slGrossPnlMicros": "-364000000",
+        "slLossPctOfBasis": 130.0,
+        "slNetPnlMicros": "-368160000",
+        "tpCaptureOrRoiPct": 30.0,
+        "tpCloseNetDebitMicros": "980000",
+        "tpClosePriceAbsMicros": "980000",
+        "tpGrossPnlMicros": "84000000",
+        "tpNetPnlMicros": "79840000",
+        "trailingActivationProfitUnitMicros": "420000",
+        "trailingPctBps": 1000,
+        "triggerMode": "TICK_SPOT",
+        "warnings": [
+          "EVENT_GAP_HAZARD"
+        ]
+      },
+      "id": "bull_put_negative_gamma_earnings_hazard",
+      "input": {
+        "comboSpreadMicros": "40000",
+        "comboTickMicros": "10000",
+        "daysToEarnings": 4,
+        "dteDays": 10,
+        "gammaRegime": "NEGATIVE",
+        "isEventVolThesis": false,
+        "multiplier": 100,
+        "openNetDebitMicros": "-1400000",
+        "qty": 2,
+        "roundTripFeesMicros": "4160000",
+        "strategyFamily": "CREDIT_SPREAD",
+        "t0Pricing": {
+          "dividendYield": 0.0,
+          "legs": [
+            {
+              "contractType": "put",
+              "entryPrice": 1.3,
+              "iv": 0.44,
+              "quantity": 1,
+              "strike": 125.0,
+              "timeToExpiry": 0.0273972602739726
+            },
+            {
+              "contractType": "put",
+              "entryPrice": 2.7,
+              "iv": 0.42,
+              "quantity": -1,
+              "strike": 130.0,
+              "timeToExpiry": 0.0273972602739726
+            }
+          ],
+          "model": "american",
+          "rate": 0.045,
+          "spot": 135.0
+        },
+        "v22Regime": "NEUTRAL_VRP",
+        "widthPerUnitMicros": "5000000"
+      }
+    },
+    {
+      "expected": {
+        "barTimeframe": null,
+        "closePriceType": "DEBIT",
+        "debounceMs": 2500,
+        "hysteresisBps": 15,
+        "impliedSpotT0": {
+          "slSpotHigh": "NaN",
+          "slSpotLow": "NaN",
+          "tpSpotHigh": "NaN",
+          "tpSpotLow": "NaN"
+        },
+        "netRewardToRiskRatio": 0.1917960088691796,
+        "ok": true,
+        "recommendedRuleKind": "BRACKET",
+        "regimeBucket": "CREDIT_PIN_RISK_0_2DTE",
+        "slCloseNetDebitMicros": "570000",
+        "slClosePriceAbsMicros": "570000",
+        "slGrossPnlMicros": "-32000000",
+        "slLossPctOfBasis": 128.0,
+        "slNetPnlMicros": "-36080000",
+        "tpCaptureOrRoiPct": 44.0,
+        "tpCloseNetDebitMicros": "140000",
+        "tpClosePriceAbsMicros": "140000",
+        "tpGrossPnlMicros": "11000000",
+        "tpNetPnlMicros": "6920000",
+        "trailingActivationProfitUnitMicros": "62500",
+        "trailingPctBps": 1000,
+        "triggerMode": "TICK_SPOT",
+        "warnings": [
+          "PIN_RISK_TIME_EXIT_1530_ET"
+        ]
+      },
+      "id": "credit_1dte_pin_risk_friction_floor",
+      "input": {
+        "comboSpreadMicros": "50000",
+        "comboTickMicros": "10000",
+        "daysToEarnings": null,
+        "dteDays": 1,
+        "gammaRegime": "NEUTRAL",
+        "isEventVolThesis": false,
+        "multiplier": 100,
+        "openNetDebitMicros": "-250000",
+        "qty": 1,
+        "roundTripFeesMicros": "4080000",
+        "strategyFamily": "CREDIT_SPREAD",
+        "v22Regime": "NEUTRAL_VRP",
+        "widthPerUnitMicros": "2000000"
+      }
+    },
+    {
+      "expected": {
+        "barTimeframe": null,
+        "closePriceType": "CREDIT",
+        "debounceMs": 2500,
+        "hysteresisBps": 15,
+        "impliedSpotT0": {
+          "slSpotHigh": "NaN",
+          "slSpotLow": 585.8924101571845,
+          "tpSpotHigh": 611.5621051684817,
+          "tpSpotLow": "NaN"
+        },
+        "netRewardToRiskRatio": 2.1392984239959327,
+        "ok": true,
+        "recommendedRuleKind": "BRACKET",
+        "regimeBucket": "DEBIT_NEGATIVE_GAMMA_TREND",
+        "slCloseNetDebitMicros": "-1140000",
+        "slClosePriceAbsMicros": "1140000",
+        "slGrossPnlMicros": "-152000000",
+        "slLossPctOfBasis": 40.0,
+        "slNetPnlMicros": "-157360000",
+        "tpCaptureOrRoiPct": 90.0,
+        "tpCloseNetDebitMicros": "-3610000",
+        "tpClosePriceAbsMicros": "3610000",
+        "tpGrossPnlMicros": "342000000",
+        "tpNetPnlMicros": "336640000",
+        "trailingActivationProfitUnitMicros": "855000",
+        "trailingPctBps": 1500,
+        "triggerMode": "TICK_SPOT",
+        "warnings": []
+      },
+      "id": "bull_call_debit_negative_gamma_trend_t0_spots",
+      "input": {
+        "comboSpreadMicros": "40000",
+        "comboTickMicros": "10000",
+        "daysToEarnings": null,
+        "dteDays": 12,
+        "gammaRegime": "NEGATIVE",
+        "isEventVolThesis": false,
+        "multiplier": 100,
+        "openNetDebitMicros": "1900000",
+        "qty": 2,
+        "roundTripFeesMicros": "5360000",
+        "strategyFamily": "DEBIT_VERTICAL",
+        "t0Pricing": {
+          "dividendYield": 0.012,
+          "legs": [
+            {
+              "contractType": "call",
+              "entryPrice": 5.65,
+              "iv": 0.18,
+              "quantity": 1,
+              "strike": 600.0,
+              "timeToExpiry": 0.03287671232876712
+            },
+            {
+              "contractType": "call",
+              "entryPrice": 3.75,
+              "iv": 0.175,
+              "quantity": -1,
+              "strike": 605.0,
+              "timeToExpiry": 0.03287671232876712
+            }
+          ],
+          "model": "european",
+          "rate": 0.045,
+          "spot": 600.0
+        },
+        "v22Regime": "COMPRESSED_VRP",
+        "widthPerUnitMicros": "5000000"
+      }
+    },
+    {
+      "expected": {
+        "barTimeframe": null,
+        "closePriceType": "CREDIT",
+        "debounceMs": 2500,
+        "hysteresisBps": 15,
+        "impliedSpotT0": {
+          "slSpotHigh": "NaN",
+          "slSpotLow": 496.90075794862844,
+          "tpSpotHigh": 504.0719466009159,
+          "tpSpotLow": "NaN"
+        },
+        "netRewardToRiskRatio": 2.249873545776429,
+        "ok": true,
+        "recommendedRuleKind": "TRAILING_TP",
+        "regimeBucket": "LONG_CONVEXITY_TRAILING",
+        "slCloseNetDebitMicros": "-1630000",
+        "slClosePriceAbsMicros": "1630000",
+        "slGrossPnlMicros": "-77000000",
+        "slLossPctOfBasis": 32.083333333333336,
+        "slNetPnlMicros": "-79080000",
+        "tpCaptureOrRoiPct": 75.0,
+        "tpCloseNetDebitMicros": "-4200000",
+        "tpClosePriceAbsMicros": "4200000",
+        "tpGrossPnlMicros": "180000000",
+        "tpNetPnlMicros": "177920000",
+        "trailingActivationProfitUnitMicros": "840000",
+        "trailingPctBps": 1500,
+        "triggerMode": "TICK_SPOT",
+        "warnings": [
+          "THETA_HALF_LIFE_HAZARD"
+        ]
+      },
+      "id": "long_single_call_short_dte_theta_hazard",
+      "input": {
+        "comboSpreadMicros": "30000",
+        "comboTickMicros": "10000",
+        "daysToEarnings": 2,
+        "dteDays": 3,
+        "gammaRegime": "NEGATIVE",
+        "isEventVolThesis": true,
+        "multiplier": 100,
+        "openNetDebitMicros": "2400000",
+        "qty": 1,
+        "roundTripFeesMicros": "2080000",
+        "strategyFamily": "LONG_SINGLE",
+        "t0Pricing": {
+          "dividendYield": 0.0,
+          "legs": [
+            {
+              "contractType": "call",
+              "entryPrice": 2.4,
+              "iv": 0.25,
+              "quantity": 1,
+              "strike": 505.0,
+              "timeToExpiry": 0.00821917808219178
+            }
+          ],
+          "model": "american",
+          "rate": 0.045,
+          "spot": 500.0
+        },
+        "v22Regime": "COMPRESSED_VRP",
+        "widthPerUnitMicros": null
+      }
+    }
+  ],
+  "riskGateRoll": [
+    {
+      "expected": {
+        "buyingPowerAfterMicros": "2000000000",
+        "ok": true,
+        "payoff": {
+          "breakevens": [
+            {
+              "denominator": "1",
+              "numeratorMicros": "113650000"
+            }
+          ],
+          "maxLossMicros": "730000000",
+          "maxProfitMicros": "70000000",
+          "zeroPayoffIntervals": []
+        },
+        "resolvedLegs": [
+          {
+            "positionIntent": "buy_to_close",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "positionIntent": "sell_to_close",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00110000"
+          },
+          {
+            "positionIntent": "sell_to_open",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00114000"
+          },
+          {
+            "positionIntent": "buy_to_open",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00110000"
+          }
+        ],
+        "riskPctOfEquity": 7.3,
+        "warnings": [
+          "RISK_ABOVE_2PCT_WARN"
+        ]
+      },
+      "id": "vertical_credit_roll_out_for_credit",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "2000000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00110000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00114000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00110000"
+          }
+        ],
+        "limitPriceAbsMicros": "350000",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "NVDA261218P00114000",
+            -2
+          ],
+          [
+            "NVDA261218P00110000",
+            2
+          ]
+        ],
+        "priceType": "CREDIT",
+        "qty": 2,
+        "strategyId": "nvda-bp-1",
+        "todayEt": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "buyingPowerAfterMicros": "300000000",
+        "ok": true,
+        "payoff": {
+          "breakevens": [],
+          "maxLossMicros": "1000000000",
+          "maxProfitMicros": "0",
+          "zeroPayoffIntervals": [
+            {
+              "fromMicros": "113000000",
+              "toMicros": null
+            }
+          ]
+        },
+        "resolvedLegs": [
+          {
+            "positionIntent": "buy_to_close",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "positionIntent": "sell_to_close",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00110000"
+          },
+          {
+            "positionIntent": "sell_to_open",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00113000"
+          },
+          {
+            "positionIntent": "buy_to_open",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00108000"
+          }
+        ],
+        "riskPctOfEquity": 10.0,
+        "warnings": [
+          "LOW_BP_BUFFER_LT_10PCT",
+          "RISK_ABOVE_2PCT_WARN"
+        ]
+      },
+      "id": "vertical_roll_widen_for_even_zero_limit",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "500000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00110000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00113000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00108000"
+          }
+        ],
+        "limitPriceAbsMicros": "0",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "NVDA261218P00114000",
+            -2
+          ],
+          [
+            "NVDA261218P00110000",
+            2
+          ]
+        ],
+        "priceType": "DEBIT",
+        "qty": 2,
+        "strategyId": "nvda-bp-1",
+        "todayEt": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "buyingPowerAfterMicros": "500000000",
+        "ok": true,
+        "payoff": {
+          "breakevens": [
+            {
+              "denominator": "1",
+              "numeratorMicros": "192600000"
+            },
+            {
+              "denominator": "1",
+              "numeratorMicros": "205400000"
+            }
+          ],
+          "maxLossMicros": "920000000",
+          "maxProfitMicros": "80000000",
+          "zeroPayoffIntervals": []
+        },
+        "resolvedLegs": [
+          {
+            "positionIntent": "sell_to_close",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218P00185000"
+          },
+          {
+            "positionIntent": "buy_to_close",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218P00190000"
+          },
+          {
+            "positionIntent": "buy_to_open",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218P00188000"
+          },
+          {
+            "positionIntent": "sell_to_open",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218P00193000"
+          }
+        ],
+        "riskPctOfEquity": 9.2,
+        "warnings": [
+          "LOW_BP_BUFFER_LT_10PCT",
+          "RISK_ABOVE_2PCT_WARN"
+        ]
+      },
+      "id": "condor_roll_untested_put_wing_atomic_4leg",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "500000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218P00185000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218P00190000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218P00188000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218P00193000"
+          }
+        ],
+        "limitPriceAbsMicros": "400000",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "GLD261218P00185000",
+            2
+          ],
+          [
+            "GLD261218P00190000",
+            -2
+          ],
+          [
+            "GLD261218C00205000",
+            -2
+          ],
+          [
+            "GLD261218C00210000",
+            2
+          ]
+        ],
+        "priceType": "CREDIT",
+        "qty": 2,
+        "strategyId": "gld-ic-1",
+        "todayEt": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "buyingPowerAfterMicros": "355000000",
+        "ok": true,
+        "payoff": {
+          "breakevens": [
+            {
+              "denominator": "1",
+              "numeratorMicros": "606450000"
+            }
+          ],
+          "maxLossMicros": "145000000",
+          "maxProfitMicros": null,
+          "zeroPayoffIntervals": []
+        },
+        "resolvedLegs": [
+          {
+            "positionIntent": "sell_to_close",
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "SPY261218C00600000"
+          },
+          {
+            "positionIntent": "buy_to_open",
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "SPY270115C00605000"
+          }
+        ],
+        "riskPctOfEquity": 1.45,
+        "warnings": [
+          "LOW_BP_BUFFER_LT_10PCT"
+        ]
+      },
+      "id": "single_leg_long_call_roll_out_debit",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "500000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "SPY261218C00600000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "SPY270115C00605000"
+          }
+        ],
+        "limitPriceAbsMicros": "1450000",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "SPY261218C00600000",
+            1
+          ]
+        ],
+        "priceType": "DEBIT",
+        "qty": 1,
+        "strategyId": "spy-lc-1",
+        "todayEt": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "reason": "NAKED_SHORT_OR_UNPROTECTED_WING"
+      },
+      "id": "reject_roll_leaving_naked_short_wing",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "5000000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00110000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00112000"
+          }
+        ],
+        "limitPriceAbsMicros": "500000",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "NVDA261218P00114000",
+            -2
+          ],
+          [
+            "NVDA261218P00110000",
+            2
+          ]
+        ],
+        "priceType": "CREDIT",
+        "qty": 2,
+        "strategyId": "nvda-bp-1",
+        "todayEt": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "reason": "INVALID_ROLL_STRUCTURE"
+      },
+      "id": "reject_roll_without_closing_leg",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "5000000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00114000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00110000"
+          }
+        ],
+        "limitPriceAbsMicros": "500000",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "NVDA261218P00114000",
+            -2
+          ],
+          [
+            "NVDA261218P00110000",
+            2
+          ]
+        ],
+        "priceType": "CREDIT",
+        "qty": 1,
+        "strategyId": "nvda-bp-1",
+        "todayEt": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "reason": "CROSSING_ZERO_FORBIDDEN"
+      },
+      "id": "reject_roll_crossing_zero_qty",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "5000000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00110000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00114000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00110000"
+          }
+        ],
+        "limitPriceAbsMicros": "250000",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "NVDA261218P00114000",
+            -2
+          ],
+          [
+            "NVDA261218P00110000",
+            2
+          ]
+        ],
+        "priceType": "CREDIT",
+        "qty": 3,
+        "strategyId": "nvda-bp-1",
+        "todayEt": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "ok": false,
+        "reason": "INSUFFICIENT_BUYING_POWER"
+      },
+      "id": "reject_roll_insufficient_marginal_bp",
+      "input": {
+        "action": "ROLL",
+        "buyingPowerMicros": "250000000",
+        "equityMicros": "10000000000",
+        "legs": [
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00110000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00113000"
+          },
+          {
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00108000"
+          }
+        ],
+        "limitPriceAbsMicros": "500000",
+        "maxRiskPerTradePct": "15",
+        "openPositionsBySymbol": [
+          [
+            "NVDA261218P00114000",
+            -2
+          ],
+          [
+            "NVDA261218P00110000",
+            2
+          ]
+        ],
+        "priceType": "DEBIT",
+        "qty": 2,
+        "strategyId": "nvda-bp-1",
+        "todayEt": "2026-12-11"
+      }
+    }
+  ],
+  "rollTransitions": [
+    {
+      "expected": {
+        "buyingPowerAfterMicros": "2000000000",
+        "executionMode": "ATOMIC_SINGLE_BAG",
+        "limitPriceAbsMicros": "390000",
+        "netRollAfterFeesMicros": "72657600",
+        "netRollCashFlowMicros": "78000000",
+        "netRollDebitPerUnitMicros": "-390000",
+        "ok": true,
+        "packetCount": 1,
+        "postRollMaxLossMicros": "722000000",
+        "priceType": "CREDIT",
+        "rollFeesMicros": "5342400",
+        "transitionLegCount": 4
+      },
+      "id": "atomic_4leg_vertical_roll_out",
+      "input": {
+        "buyingPowerMicros": "2000000000",
+        "currentLegs": [
+          {
+            "ask": 1.26,
+            "askSize": 25,
+            "bid": 1.2,
+            "bidSize": 25,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA261218P00114000"
+          },
+          {
+            "ask": 0.48,
+            "askSize": 30,
+            "bid": 0.44,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA261218P00110000"
+          }
+        ],
+        "equityMicros": "10000000000",
+        "maxRiskPerTradePct": "15",
+        "multiplier": 100,
+        "openQty": 2,
+        "strategyId": "nvda-bp-1",
+        "targetOpenLegs": [
+          {
+            "ask": 2.4,
+            "askSize": 20,
+            "bid": 2.34,
+            "bidSize": 20,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "NVDA270115P00114000"
+          },
+          {
+            "ask": 1.24,
+            "askSize": 20,
+            "bid": 1.18,
+            "bidSize": 20,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "NVDA270115P00110000"
+          }
+        ],
+        "tradeDate": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "buyingPowerAfterMicros": "2000000000",
+        "executionMode": "ATOMIC_SINGLE_BAG",
+        "limitPriceAbsMicros": "340000",
+        "netRollAfterFeesMicros": "62657600",
+        "netRollCashFlowMicros": "68000000",
+        "netRollDebitPerUnitMicros": "-340000",
+        "ok": true,
+        "packetCount": 1,
+        "postRollMaxLossMicros": "932000000",
+        "priceType": "CREDIT",
+        "rollFeesMicros": "5342400",
+        "transitionLegCount": 4
+      },
+      "id": "atomic_4leg_condor_untested_wing_roll",
+      "input": {
+        "buyingPowerMicros": "2000000000",
+        "currentLegs": [
+          {
+            "ask": 0.22,
+            "askSize": 30,
+            "bid": 0.18,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218P00185000"
+          },
+          {
+            "ask": 0.48,
+            "askSize": 30,
+            "bid": 0.44,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218P00190000"
+          },
+          {
+            "ask": 1.46,
+            "askSize": 30,
+            "bid": 1.4,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218C00205000"
+          },
+          {
+            "ask": 0.56,
+            "askSize": 30,
+            "bid": 0.5,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218C00210000"
+          }
+        ],
+        "equityMicros": "10000000000",
+        "maxRiskPerTradePct": "15",
+        "multiplier": 100,
+        "openQty": 2,
+        "strategyId": "gld-ic-1",
+        "targetOpenLegs": [
+          {
+            "ask": 0.38,
+            "askSize": 30,
+            "bid": 0.34,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218P00188000"
+          },
+          {
+            "ask": 0.98,
+            "askSize": 30,
+            "bid": 0.94,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218P00193000"
+          },
+          {
+            "ask": 1.46,
+            "askSize": 30,
+            "bid": 1.4,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218C00205000"
+          },
+          {
+            "ask": 0.56,
+            "askSize": 30,
+            "bid": 0.5,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218C00210000"
+          }
+        ],
+        "tradeDate": "2026-12-11"
+      }
+    },
+    {
+      "expected": {
+        "callWingNetDebitPerUnitMicros": "-330000",
+        "executionMode": "ATOMIC_WING_PAIR",
+        "limitPriceAbsMicros": "720000",
+        "netRollAfterFeesMicros": "133315200",
+        "netRollCashFlowMicros": "144000000",
+        "netRollDebitPerUnitMicros": "-720000",
+        "ok": true,
+        "packetCount": 2,
+        "priceType": "CREDIT",
+        "putWingNetDebitPerUnitMicros": "-390000",
+        "rollFeesMicros": "10684800",
+        "transitionLegCount": 8
+      },
+      "id": "eight_leg_condor_full_roll_split_wing_pair",
+      "input": {
+        "buyingPowerMicros": "2000000000",
+        "currentLegs": [
+          {
+            "ask": 0.24,
+            "askSize": 30,
+            "bid": 0.2,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218P00185000"
+          },
+          {
+            "ask": 0.62,
+            "askSize": 30,
+            "bid": 0.58,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218P00190000"
+          },
+          {
+            "ask": 0.68,
+            "askSize": 30,
+            "bid": 0.64,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD261218C00205000"
+          },
+          {
+            "ask": 0.26,
+            "askSize": 30,
+            "bid": 0.22,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD261218C00210000"
+          }
+        ],
+        "equityMicros": "10000000000",
+        "maxRiskPerTradePct": "15",
+        "multiplier": 100,
+        "openQty": 2,
+        "strategyId": "gld-ic-1",
+        "targetOpenLegs": [
+          {
+            "ask": 0.66,
+            "askSize": 30,
+            "bid": 0.62,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD270115P00185000"
+          },
+          {
+            "ask": 1.44,
+            "askSize": 30,
+            "bid": 1.38,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD270115P00190000"
+          },
+          {
+            "ask": 1.48,
+            "askSize": 30,
+            "bid": 1.42,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "sell",
+            "symbol": "GLD270115C00205000"
+          },
+          {
+            "ask": 0.72,
+            "askSize": 30,
+            "bid": 0.68,
+            "bidSize": 30,
+            "ratioQty": 1,
+            "side": "buy",
+            "symbol": "GLD270115C00210000"
+          }
+        ],
+        "tradeDate": "2026-12-11"
+      }
+    }
+  ],
+  "schemaVersion": "exec_v3_workstation_v1",
+  "spyBetaHedge": [
+    {
+      "expected": {
+        "hedgeLots": 3,
+        "ok": true,
+        "residualBetaDelta": 6.899999999999999
+      },
+      "id": "long_beta_hedged_by_bear_put_vertical",
+      "input": {
+        "hedgeSpreadDeltaSharesPerLot": -18.5,
+        "maxHedgeLots": 20,
+        "spyBetaWeightedDelta": 62.4
+      }
+    },
+    {
+      "expected": {
+        "hedgeLots": 0,
+        "ok": true,
+        "residualBetaDelta": 45.0
+      },
+      "id": "wrong_sign_hedge_returns_zero",
+      "input": {
+        "hedgeSpreadDeltaSharesPerLot": 15.0,
+        "maxHedgeLots": 20,
+        "spyBetaWeightedDelta": 45.0
+      }
+    },
+    {
+      "expected": {
+        "hedgeLots": 0,
+        "ok": true,
+        "residualBetaDelta": 4.0
+      },
+      "id": "already_neutral_within_half_lot",
+      "input": {
+        "hedgeSpreadDeltaSharesPerLot": -20.0,
+        "maxHedgeLots": 20,
+        "spyBetaWeightedDelta": 4.0
+      }
+    }
+  ],
+  "thetaHarvest": {
+    "expected": [
+      {
+        "creditCapturedPct": 78.125,
+        "dailyThetaPer1kRemainingRiskUsd": 15.591397849462364,
+        "dteElapsedPct": 57.14285714285714,
+        "reason": "CAPTURED_70PCT_LOW_REMAINING_ASYMMETRY",
+        "remainingGainToRiskRatio": 0.07079569892473118,
+        "remainingNetGainMicros": "65840000",
+        "remainingRiskMicros": "930000000",
+        "signal": "HARVEST_NOW",
+        "strategyId": "ic_75pct_harvest"
+      },
+      {
+        "creditCapturedPct": 56.666666666666664,
+        "dailyThetaPer1kRemainingRiskUsd": 5.88235294117647,
+        "dteElapsedPct": 20.0,
+        "reason": "AHEAD_OF_DECAY_SCHEDULE",
+        "remainingGainToRiskRatio": 0.06840641711229946,
+        "remainingNetGainMicros": "127920000",
+        "remainingRiskMicros": "1870000000",
+        "signal": "HARVEST_NOW",
+        "strategyId": "bp_ahead_of_schedule"
+      },
+      {
+        "creditCapturedPct": 13.88888888888889,
+        "dailyThetaPer1kRemainingRiskUsd": 37.68115942028986,
+        "dteElapsedPct": 14.285714285714285,
+        "reason": "ACTIVE_CARRY",
+        "remainingGainToRiskRatio": 0.4432463768115942,
+        "remainingNetGainMicros": "305840000",
+        "remainingRiskMicros": "690000000",
+        "signal": "HOLD",
+        "strategyId": "fresh_carry_hold"
+      }
+    ],
+    "input": [
+      {
+        "currentCloseDebitPerUnitMicros": "350000",
+        "entryCreditPerUnitMicros": "1600000",
+        "entryDteDays": 21,
+        "estimatedExitFeesMicros": "4160000",
+        "multiplier": 100,
+        "netThetaDailyUsd": 14.5,
+        "openQty": 2,
+        "remainingDteDays": 9,
+        "strategyId": "ic_75pct_harvest",
+        "widthPerUnitMicros": "5000000"
+      },
+      {
+        "currentCloseDebitPerUnitMicros": "650000",
+        "entryCreditPerUnitMicros": "1500000",
+        "entryDteDays": 30,
+        "estimatedExitFeesMicros": "2080000",
+        "multiplier": 100,
+        "netThetaDailyUsd": 11.0,
+        "openQty": 2,
+        "remainingDteDays": 24,
+        "strategyId": "bp_ahead_of_schedule",
+        "widthPerUnitMicros": "10000000"
+      },
+      {
+        "currentCloseDebitPerUnitMicros": "1550000",
+        "entryCreditPerUnitMicros": "1800000",
+        "entryDteDays": 14,
+        "estimatedExitFeesMicros": "4160000",
+        "multiplier": 100,
+        "netThetaDailyUsd": 26.0,
+        "openQty": 2,
+        "remainingDteDays": 12,
+        "strategyId": "fresh_carry_hold",
+        "widthPerUnitMicros": "5000000"
+      }
+    ]
+  },
+  "viableCandidates": [
+    {
+      "expected": {
+        "evNetPhysicalMicros": "28966832",
+        "feeDragPct": 8.3475,
+        "maxRiskTotalMicros": "872000000",
+        "netReturnOnRiskPct": 3.3218844036697246,
+        "optimalLots": 2,
+        "pMidMicros": "-640000",
+        "rankingBasis": "PHYSICAL_NET_EV_ON_RISK",
+        "rejectReason": null,
+        "relSpreadOfMid": 0.125,
+        "roundTripFeesMicros": "10684800",
+        "structuralScore": 0.801959375,
+        "targetExecPriceMicros": "-610000",
+        "viable": true,
+        "wComboMicros": "80000"
+      },
+      "id": "rich_vrp_iron_condor_scales_to_2_lots_for_ibkr_fee_efficiency",
+      "input": {
+        "availableFundsUsd": 8500.0,
+        "h5DailyVariance": 5.714285714285714e-05,
+        "legs": [
+          {
+            "ask": 0.36,
+            "askSize": 40,
+            "bid": 0.34,
+            "bidSize": 40,
+            "contractType": "P",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "iv": 0.19,
+            "ratioQty": 1,
+            "side": "buy",
+            "strike": 580.0,
+            "symbol": "SPY261218P00580000",
+            "tradeCount60s": 12
+          },
+          {
+            "ask": 0.68,
+            "askSize": 40,
+            "bid": 0.66,
+            "bidSize": 40,
+            "contractType": "P",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "iv": 0.18,
+            "ratioQty": 1,
+            "side": "sell",
+            "strike": 585.0,
+            "symbol": "SPY261218P00585000",
+            "tradeCount60s": 15
+          },
+          {
+            "ask": 0.64,
+            "askSize": 40,
+            "bid": 0.62,
+            "bidSize": 40,
+            "contractType": "C",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "iv": 0.17,
+            "ratioQty": 1,
+            "side": "sell",
+            "strike": 615.0,
+            "symbol": "SPY261218C00615000",
+            "tradeCount60s": 14
+          },
+          {
+            "ask": 0.32,
+            "askSize": 40,
+            "bid": 0.3,
+            "bidSize": 40,
+            "contractType": "C",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "iv": 0.165,
+            "ratioQty": 1,
+            "side": "buy",
+            "strike": 620.0,
+            "symbol": "SPY261218C00620000",
+            "tradeCount60s": 11
+          }
+        ],
+        "maxRiskPctOfNlv": 0.15,
+        "netEdgeKind": "IRON_CONDOR",
+        "nlvUsd": 10000.0,
+        "spot": 600.0,
+        "tradeDate": "2026-12-11",
+        "v22Regime": "ELEVATED_VRP"
+      }
+    },
+    {
+      "expected": {
+        "evNetPhysicalMicros": null,
+        "feeDragPct": "NaN",
+        "maxRiskTotalMicros": "372000000",
+        "netReturnOnRiskPct": "NaN",
+        "optimalLots": 1,
+        "pMidMicros": "3720000",
+        "rankingBasis": "STRUCTURAL_LIQUIDITY_FALLBACK",
+        "rejectReason": null,
+        "relSpreadOfMid": 0.043010752688172046,
+        "roundTripFeesMicros": "4091200",
+        "structuralScore": 0.8134408602150538,
+        "targetExecPriceMicros": "3750000",
+        "viable": true,
+        "wComboMicros": "160000"
+      },
+      "id": "calendar_debit_honest_nan_physical_ev",
+      "input": {
+        "availableFundsUsd": 8500.0,
+        "h5DailyVariance": 6.706349206349208e-05,
+        "legs": [
+          {
+            "ask": 3.46,
+            "askSize": 50,
+            "bid": 3.4,
+            "bidSize": 50,
+            "contractType": "C",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "iv": 0.15,
+            "ratioQty": 1,
+            "side": "sell",
+            "strike": 600.0,
+            "symbol": "SPY261218C00600000",
+            "tradeCount60s": 25
+          },
+          {
+            "ask": 7.2,
+            "askSize": 50,
+            "bid": 7.1,
+            "bidSize": 50,
+            "contractType": "C",
+            "dte": 35,
+            "expiration": "2027-01-15",
+            "iv": 0.165,
+            "ratioQty": 1,
+            "side": "buy",
+            "strike": 600.0,
+            "symbol": "SPY270115C00600000",
+            "tradeCount60s": 20
+          }
+        ],
+        "maxRiskPctOfNlv": 0.15,
+        "netEdgeKind": "CALENDAR_DEBIT",
+        "nlvUsd": 10000.0,
+        "spot": 600.0,
+        "tradeDate": "2026-12-11",
+        "v22Regime": "NEUTRAL_VRP"
+      }
+    },
+    {
+      "expected": {
+        "rejectReason": "INVALID_OR_ILLIQUID_QUOTES",
+        "viable": false
+      },
+      "id": "reject_locked_quote_leg",
+      "input": {
+        "availableFundsUsd": 8500.0,
+        "h5DailyVariance": 6.706349206349208e-05,
+        "legs": [
+          {
+            "ask": 1.2,
+            "askSize": 20,
+            "bid": 1.2,
+            "bidSize": 20,
+            "contractType": "P",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "quoteQuality": "LOCKED_QUOTE",
+            "ratioQty": 1,
+            "side": "sell",
+            "strike": 590.0,
+            "symbol": "SPY261218P00590000"
+          },
+          {
+            "ask": 0.64,
+            "askSize": 20,
+            "bid": 0.6,
+            "bidSize": 20,
+            "contractType": "P",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "ratioQty": 1,
+            "side": "buy",
+            "strike": 585.0,
+            "symbol": "SPY261218P00585000"
+          }
+        ],
+        "maxRiskPctOfNlv": 0.15,
+        "netEdgeKind": "VERTICAL_CREDIT",
+        "nlvUsd": 10000.0,
+        "spot": 600.0,
+        "tradeDate": "2026-12-11",
+        "v22Regime": "ELEVATED_VRP"
+      }
+    },
+    {
+      "expected": {
+        "rejectReason": "WIDE_RELATIVE_SPREAD",
+        "viable": false
+      },
+      "id": "reject_wide_relative_spread_above_25pct",
+      "input": {
+        "availableFundsUsd": 8500.0,
+        "h5DailyVariance": 6.706349206349208e-05,
+        "legs": [
+          {
+            "ask": 1.3,
+            "askSize": 20,
+            "bid": 1.0,
+            "bidSize": 20,
+            "contractType": "P",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "ratioQty": 1,
+            "side": "sell",
+            "strike": 590.0,
+            "symbol": "SPY261218P00590000"
+          },
+          {
+            "ask": 0.6,
+            "askSize": 20,
+            "bid": 0.4,
+            "bidSize": 20,
+            "contractType": "P",
+            "dte": 7,
+            "expiration": "2026-12-18",
+            "ratioQty": 1,
+            "side": "buy",
+            "strike": 585.0,
+            "symbol": "SPY261218P00585000"
+          }
+        ],
+        "maxRiskPctOfNlv": 0.15,
+        "netEdgeKind": "VERTICAL_CREDIT",
+        "nlvUsd": 10000.0,
+        "spot": 600.0,
+        "tradeDate": "2026-12-11",
+        "v22Regime": "ELEVATED_VRP"
+      }
+    }
+  ]
+}

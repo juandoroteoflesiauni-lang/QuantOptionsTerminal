@@ -50,7 +50,7 @@ export function buildDeterministicClientOrderId(input: ClientOrderIdInput): stri
   }
   const id = ['qot', env, strategyId, action, nonce].join('_');
   // An action delimiter inside the composite key could alias another order.
-  const actionDelimiters = [...[strategyId, action, nonce].join('_').matchAll(/(?=_(?:OPEN|CLOSE|REDUCE)_)/g)];
+  const actionDelimiters = [...[strategyId, action, nonce].join('_').matchAll(/(?=_(?:OPEN|CLOSE|REDUCE|ROLL)_)/g)];
   if (id.length > 48 || actionDelimiters.length !== 1) {
     throw new RangeError('INVALID_CLIENT_ORDER_ID');
   }
@@ -90,6 +90,9 @@ export function serializeAlpacaMlegOrder(
   const divisor = gcdPositiveInts(input.legs.map(leg => leg.ratioQty));
   if (divisor === 0) throw new RangeError('INVALID_RATIO_QTY' satisfies AlpacaMlegValidationError);
   if (divisor !== 1) throw new RangeError('NON_COPRIME_RATIO_QTY' satisfies AlpacaMlegValidationError);
+  if (input.action === 'ROLL') {
+    throw new RangeError('INVALID_POSITION_INTENT' satisfies AlpacaMlegValidationError);
+  }
   const intentSuffix = input.action === 'OPEN' ? '_to_open' : '_to_close';
   if (legs.some(leg => leg.position_intent !== leg.side + intentSuffix
       || !isLegSide(leg.side))) {

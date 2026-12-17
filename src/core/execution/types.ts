@@ -4,7 +4,8 @@ export type EnvMode = 'PAPER' | 'LIVE';
 export type StrategyType = 'BULL_PUT_CREDIT' | 'BEAR_CALL_CREDIT' | 'BULL_CALL_DEBIT'
   | 'BEAR_PUT_DEBIT' | 'IRON_CONDOR' | 'CUSTOM_DEFINED';
 export type PriceType = 'DEBIT' | 'CREDIT';
-export type OrderAction = 'OPEN' | 'CLOSE' | 'REDUCE';
+export type LegacyOrderAction = 'OPEN' | 'CLOSE' | 'REDUCE';
+export type OrderAction = LegacyOrderAction | 'ROLL';
 export type LegSide = 'buy' | 'sell';
 export type PositionIntent = 'buy_to_open' | 'buy_to_close' | 'sell_to_open' | 'sell_to_close';
 export type RuleMode = 'ALERT_ONLY' | 'SEMI_AUTO' | 'AUTO_EXEC';
@@ -20,7 +21,7 @@ export function isPriceType(raw: unknown): raw is PriceType {
 }
 
 export function isOrderAction(raw: unknown): raw is OrderAction {
-  return raw === 'OPEN' || raw === 'CLOSE' || raw === 'REDUCE';
+  return raw === 'OPEN' || raw === 'CLOSE' || raw === 'REDUCE' || raw === 'ROLL';
 }
 
 export interface ExecutionContextSnapshot {
@@ -54,7 +55,7 @@ export interface LimitWalkerConfigDto {
 
 export interface OrderIntentRequestDto {
   readonly env: EnvMode;
-  readonly action: OrderAction;
+  readonly action: LegacyOrderAction;
   readonly strategyId?: string | null;
   readonly strategyType: StrategyType;
   readonly underlying: string;
@@ -106,6 +107,7 @@ export interface VenueCapabilitiesDto {
   readonly alpacaLive: boolean;
   readonly ibkrPaper: boolean;
   readonly ibkrLive: boolean;
+  readonly atomicRoll?: boolean;
 }
 
 export interface LotEfficiencyDto {
