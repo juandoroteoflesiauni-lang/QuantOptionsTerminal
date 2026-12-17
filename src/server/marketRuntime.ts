@@ -885,6 +885,7 @@ export interface SerializedVolSliceSummary {
 }
 
 export interface SerializedOptionContractRow {
+  readonly sharesPerContract?: number | null;
   readonly ticker: string;
   readonly contractType: 'call' | 'put';
   readonly strike: number;
@@ -9136,6 +9137,7 @@ export class MarketRuntime {
 
       return {
         ticker: c.ticker,
+        sharesPerContract: sanitizeFinite(c.sharesPerContract),
         contractType: c.contractType,
         strike: c.strikePrice,
         expirationDate: c.expirationDate,

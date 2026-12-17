@@ -1992,6 +1992,10 @@ export const StockDetailView: React.FC<{
   const [deckSize, setDeckSize] = useState(1);
   const topbarDropdownsRef = useRef<HTMLDivElement | null>(null);
   const rightDockShellRef = useRef<HTMLDivElement | null>(null);
+  const crosshairLegendRef = useRef<HTMLDivElement | null>(null);
+  const maLegendRef = useRef<HTMLSpanElement | null>(null);
+  const mtfLegendRef = useRef<HTMLSpanElement | null>(null);
+  const [legendsCollapsed, setLegendsCollapsed] = useState(false);
   const hudPillsRef = useRef<HTMLDivElement | null>(null);
 
   const activeDr7Snapshot = isArMarket
@@ -2250,6 +2254,9 @@ export const StockDetailView: React.FC<{
           ticker={currentStockKey}
           market={contextInfo.market}
           providerSymbol={cleanTicker}
+          crosshairLegendRef={crosshairLegendRef}
+          maLegendRef={maLegendRef}
+          mtfLegendRef={mtfLegendRef}
           bundle={chartBundle}
           maPreset={maPreset}
           timeframe={effectiveChartTimeframe}
@@ -2360,12 +2367,38 @@ export const StockDetailView: React.FC<{
           <span className="qot-updated" title={quoteSource === 'bars' ? 'Hora de las barras disponibles' : 'Hora de la cotización · Nueva York'}>
             <span>{quoteSource === 'bars' ? 'Barras' : 'Actualizado'}</span> <strong data-numeric>{snapshotTime}</strong>
           </span>
-          <button type="button" className="qot-control qot-day-trigger" aria-label="Resumen del gráfico"
+          <button type="button" className="qot-control qot-day-trigger" aria-label="Resumen de sesión"
             aria-expanded={!chartFirst.hudCollapsed} aria-controls="qot-day-stats"
             title="Mínimo, máximo, volumen y puntas"
             onClick={() => setChartFirst(prev => ({ ...prev, hudCollapsed: !prev.hudCollapsed }))}>
-            {effectiveChartTimeframe} <ChevronDown size={13} />
+            Sesión <ChevronDown size={13} />
           </button>
+        </div>
+        <div className="qot-chart-periods font-mono-num tabular-nums">
+          <button
+            type="button"
+            onClick={onBackToMonitor}
+            title="Volver al Monitor" aria-label="Volver al Monitor"
+            className="qot-control"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Monitor</span>
+          </button>
+
+          {/* Selector de Temporalidades */}
+          <div className="qot-timeframes" role="group" aria-label="Temporalidad">
+            {CHART_TIMEFRAMES.map((tf) => (
+              <button
+                key={tf.id}
+                type="button"
+                onClick={() => setTimeframe(tf.id)}
+                aria-pressed={effectiveChartTimeframe === tf.id}
+                className="qot-control font-mono-num"
+              >
+                {tf.label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="qot-chart-actions">
           <button type="button" className="qot-control" ref={toolsToggleRef}
@@ -2373,7 +2406,7 @@ export const StockDetailView: React.FC<{
               setToolsOpen(open => !open);
               setChartFirst(prev => ({ ...prev, openDropdown: null, hudCollapsed: true }));
             }} aria-expanded={toolsOpen}
-            aria-controls="qot-chart-tools" aria-label="Herramientas del gráfico" title="Temporalidades, medias y herramientas">
+            aria-controls="qot-chart-tools" aria-label="Herramientas del gráfico" title="Capas y modos del gráfico">
             <SlidersHorizontal size={15} /><span>Herramientas</span><ChevronDown size={13} />
           </button>
           <button
@@ -2396,44 +2429,36 @@ export const StockDetailView: React.FC<{
           {fullscreenError && <span role="status" className="qot-status">Pantalla completa no disponible</span>}
         </div>
       </header>
-      <div ref={hudPillsRef} className="qot-market-readings" hidden={toolsOpen}>
-        <LiveDetailIndicators symbol={cleanTicker} instrumentKey={currentStockKey} market={isArMarket ? 'AR' : 'US'} loading={snapshotLoading}
-          v22={activeV22Snapshot}
-          quoteSource={quoteSource} quoteAsOf={displayAsOf} gammaLoading={isArMarket ? chainLoading : snapshotLoading}
-          dr7={activeDr7Snapshot} dr1={activeDr1Snapshot} institutional={institutionalAvwapVm}
-          guardrail={guardrail} netGamma={netGamma} gammaAsOf={isArMarket ? arOptions?.asOfUtcSec : snapshotAsOf}
-          feed={quoteSource ? snapshotFeed : undefined} asOf={snapshotAsOf} book={isArMarket ? stockDetail?.orderBook5Levels : undefined}
-          volState={isArMarket ? undefined : runtime.optionsUnderlyingsStatus === 'LOADING' || runtime.optionsUnderlyingsStatus === 'IDLE'
-            ? 'loading' : runtime.optionsUnderlyingsStatus === 'NO_DATA' ? 'unavailable' : volState}
-          onOpenPanel={showIndicatorPanel} />
+      <div ref={hudPillsRef} className="qot-price-legends">
+        <button type="button" className="qot-control qot-hud-toggle"
+          aria-label={legendsCollapsed ? 'Mostrar lecturas del gráfico' : 'Plegar lecturas del gráfico'}
+          aria-controls="qot-hud-readings" aria-expanded={!legendsCollapsed}
+          onClick={() => setLegendsCollapsed(prev => !prev)}>
+          <ChevronDown size={14} aria-hidden />
+        </button>
+        <div id="qot-hud-readings" className="qot-hud-scroll" hidden={legendsCollapsed}>
+          <div ref={crosshairLegendRef} hidden className="qot-candle-legend empty:hidden" />
+          <span ref={maLegendRef} hidden={!overlays.emas || !chartBundle.barsAvailable} className="qot-ma-legend" aria-label="Medias móviles">
+            {averageColors.map(color => <span key={color} style={{ borderColor: color }} />)}
+          </span>
+          {maPreset.mtfEma20 && effectiveChartTimeframe === '1m' && (
+            <span ref={mtfLegendRef} className="qot-mtf-legend" title={chartBundle.ema20_5m?.status}>
+              EMA 20 · 5m provisional  {formatAveragePrice(chartBundle.ema20_5m?.provisional)}
+            </span>
+          )}
+          <LiveDetailIndicators compact hideUnsupportedMarketReadings={!isArMarket} symbol={cleanTicker} instrumentKey={currentStockKey} market={isArMarket ? 'AR' : 'US'} loading={snapshotLoading}
+            v22={activeV22Snapshot}
+            quoteSource={quoteSource} quoteAsOf={displayAsOf} gammaLoading={isArMarket ? chainLoading : snapshotLoading}
+            dr7={activeDr7Snapshot} dr1={activeDr1Snapshot} institutional={institutionalAvwapVm}
+            guardrail={guardrail} netGamma={netGamma} gammaAsOf={isArMarket ? arOptions?.asOfUtcSec : snapshotAsOf}
+            feed={quoteSource ? snapshotFeed : undefined} asOf={snapshotAsOf} book={isArMarket ? stockDetail?.orderBook5Levels : undefined}
+            volState={isArMarket ? undefined : runtime.optionsUnderlyingsStatus === 'LOADING' || runtime.optionsUnderlyingsStatus === 'IDLE'
+              ? 'loading' : runtime.optionsUnderlyingsStatus === 'NO_DATA' ? 'unavailable' : volState}
+            onOpenPanel={showIndicatorPanel} />
+        </div>
       </div>
       <div id="qot-chart-tools" ref={toolbarRef} hidden={!toolsOpen} role="group" aria-label="Controles del gráfico" className="qot-toolbar">
         <div className="qot-toolbar-group">
-          <button
-            type="button"
-            onClick={onBackToMonitor}
-            title="Volver al Monitor" aria-label="Volver al Monitor"
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-[var(--qot-line)] bg-[var(--qot-raised)] px-2 text-[11px] font-semibold text-[var(--qot-muted)] transition-colors hover:border-[#343F63] hover:text-[var(--qot-fg)] cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Monitor</span>
-          </button>
-
-          {/* Selector de Temporalidades */}
-          <div className="qot-toolbar-group qot-timeframes" role="group" aria-label="Temporalidad">
-            {CHART_TIMEFRAMES.map((tf) => (
-              <button
-                key={tf.id}
-                type="button"
-                onClick={() => setTimeframe(tf.id)}
-                aria-pressed={timeframe === tf.id}
-                className="qot-control font-mono-num"
-              >
-                {tf.label}
-              </button>
-            ))}
-          </div>
-
           {/* 4 Menús Desplegables de Overlays */}
           <div ref={topbarDropdownsRef} className="qot-toolbar-group" role="group" aria-label="Capas del gráfico">
             {/* Dropdown 1: Medias */}
@@ -3445,6 +3470,9 @@ const PanoramicPriceChart: React.FC<{
   readonly ticker: string;
   readonly market: 'AR' | 'US';
   readonly providerSymbol: string;
+  readonly crosshairLegendRef: React.RefObject<HTMLDivElement | null>;
+  readonly maLegendRef: React.RefObject<HTMLSpanElement | null>;
+  readonly mtfLegendRef: React.RefObject<HTMLSpanElement | null>;
   readonly bundle: PanoramicChartBundle;
   readonly maPreset: MaPreset;
   readonly timeframe: TerminalTimeframe;
@@ -3482,6 +3510,9 @@ const PanoramicPriceChart: React.FC<{
   ticker,
   market,
   providerSymbol,
+  crosshairLegendRef,
+  maLegendRef,
+  mtfLegendRef,
   bundle,
   maPreset,
   timeframe,
@@ -3513,7 +3544,6 @@ const PanoramicPriceChart: React.FC<{
   getLogicalRangeRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const crosshairLegendRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const bandsPrimitiveRef = useRef<PanoramicBandsPrimitive | null>(null);
@@ -3524,8 +3554,6 @@ const PanoramicPriceChart: React.FC<{
   const candleMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const emaRefs = useRef<readonly ISeriesApi<'Line'>[]>([]);
   const lastMaConfigurationRef=useRef<{bundle:PanoramicChartBundle;fastType:MaPreset['fastType'];preset:MaPreset;master:boolean}|null>(null);
-  const mtfLegendRef=useRef<HTMLSpanElement|null>(null);
-  const maLegendRef=useRef<HTMLSpanElement|null>(null);
   const vwapRef = useRef<ISeriesApi<'Line'> | null>(null);
   /** Pieza 50.5: slots fijos de AVWAP (ancla única + Auto por rol), sin re-crear series. */
   const avwapRefs = useRef<Partial<Record<AvwapSlotKey, ISeriesApi<'Line'>>>>({});
@@ -4998,18 +5026,6 @@ const PanoramicPriceChart: React.FC<{
   return (
     <div className="relative h-full min-h-0 w-full">
       <div ref={containerRef} className="h-full w-full" />
-      <div className="qot-price-legends">
-        <div ref={crosshairLegendRef} hidden className="qot-candle-legend empty:hidden" />
-        {maPreset.mtfEma20 && timeframe === '1m' && (
-          <span ref={mtfLegendRef} className="qot-mtf-legend" title={bundle.ema20_5m?.status}>
-            EMA 20 · 5m provisional  {formatAveragePrice(bundle.ema20_5m?.provisional)}
-          </span>
-        )}
-        <span ref={maLegendRef} hidden={!overlays.emas || !bundle.barsAvailable} className="qot-ma-legend" aria-label="Medias móviles">
-          {averageColors.map(color => <span key={color} style={{ borderColor: color }} />)}
-        </span>
-      </div>
-
       <span ref={proximityBadgeRef} hidden className="absolute right-3 top-7 z-20 text-[11px] text-[#E5B567]">ATR n/d</span>
       <span ref={canonicalCoverageRef} hidden className="pointer-events-none absolute right-3 top-2 z-20 text-[11px] text-[#E5B567]">AVWAP parcial</span>
       {!bundle.barsAvailable && (

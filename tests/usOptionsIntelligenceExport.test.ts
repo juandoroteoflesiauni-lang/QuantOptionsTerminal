@@ -1024,7 +1024,7 @@ describe('US Options Intelligence Export Engine (Pieza EXPORT-1)', () => {
     expect(mdOut.byteLengthUtf8).toBe(new TextEncoder().encode(mdOut.markdown).byteLength);
   });
 
-  it('4. Rechaza vencimiento incompatible sin ampliar rango DTE y bloquea secreto / cuenta privada', () => {
+  it('4. Acepta 10 DTE con perfil Intraday y bloquea secreto / cuenta privada', () => {
     const asOf = SUMMER_RTH_UTC_SEC;
     const frontExp = makeExpiryIso(asOf, 1);
     const swingExp = makeExpiryIso(asOf, 10);
@@ -1062,8 +1062,8 @@ describe('US Options Intelligence Export Engine (Pieza EXPORT-1)', () => {
     });
 
     const integrity = validateSnapshotIntegrity(built);
-    expect(integrity.valid).toBe(false);
-    expect(integrity.blockingErrors.some((e) => e.includes('incompatible con modo Intraday'))).toBe(true);
+    expect(integrity.valid).toBe(true);
+    expect(integrity.blockingErrors).toEqual([]);
 
     expect(() => { assertNoSecretsInExportText('Bearer abcdef1234567890xyz'); }).toThrow();
     expect(() => { assertNoSecretsInExportText('POLYGON_API_KEY=supersecretvalue1234'); }).toThrow();

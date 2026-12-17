@@ -1088,6 +1088,9 @@ export interface ArStrikeQualitySummaryDto {
 }
 
 export interface ArOptionContractDto {
+  readonly usQuoteSource?: string | null;
+  readonly ivSource?: UsOptionContractRowDto['ivSource'];
+  readonly sharesPerContract?: number | null;
   readonly canonicalContractId?: string | null;
   readonly strikeResolutionStatus?: BymaStrikeResolutionStatus;
   readonly strikeSource?: BymaStrikeSource;
@@ -1133,6 +1136,7 @@ export interface ArOptionContractDto {
 }
 
 export interface ArOptionExpiryDto {
+  readonly usSlice?: UsVolSliceSummaryDto | null;
   readonly maxPainStrike?: number | null;
   readonly expiryCode: string;
   readonly expiryLabel: string;
@@ -1471,6 +1475,7 @@ export interface AutoAvwapAnchorDto {
 }
 
 export interface UsOptionContractRowDto {
+  readonly sharesPerContract?: number | null;
   readonly ticker: string;
   readonly contractType: 'call' | 'put';
   readonly strike: number;

@@ -47,6 +47,29 @@
 .qot-detail-indicators strong { color: var(--tone, var(--qot-fg)); font-weight: 750; }
 .qot-reading-strip [aria-expanded=true] { background: var(--qot-raised); border-color: var(--qot-muted); color: var(--qot-fg); }
 .qot-reading-strip [aria-expanded=true] svg { transform: rotate(180deg); }
+/* The positioned HUD anchors the detail outside the horizontal scroll clip. */
+.qot-hud-scroll .qot-detail-indicators {
+  position: static;
+  max-width: none;
+  border-left: 1px solid var(--qot-edge);
+  padding-left: 5px;
+}
+.qot-hud-scroll .qot-reading-strip { overflow: visible; gap: 1px; }
+.qot-hud-scroll .qot-reading-strip button {
+  gap: 4px;
+  padding: 4px 6px;
+  border-color: transparent;
+  border-radius: 6px;
+}
+.qot-hud-scroll .qot-reading-strip strong { font-family: var(--qot-font-data); }
+.qot-hud-scroll .qot-reading-strip [aria-expanded=false] svg { transform: rotate(180deg); }
+.qot-hud-scroll .qot-reading-strip [aria-expanded=true] svg { transform: none; }
+.qot-hud-scroll .qot-reading-panel {
+  inset: auto 0 auto auto;
+  bottom: calc(100% + 6px);
+  box-sizing: border-box;
+  max-height: min(410px, calc(100cqh - var(--hud-bottom) - 60px));
+}
 .qot-reading-panel {
   position: absolute;
   inset: calc(100% + 6px) auto auto 0;

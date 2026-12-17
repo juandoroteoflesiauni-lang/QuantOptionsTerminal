@@ -168,7 +168,8 @@ import { WhatIfPayoffSimulator } from './options/WhatIfPayoffSimulator';
 import { ChainWorkspace } from './options/ChainWorkspace';
 import type { OrderTicketPreset } from './Overlays';
 import { SpreadWorkspace } from './options/SpreadWorkspace';
-import type { SpreadCellMetric } from './options/spreadComparison';
+import type { SnapshotDraft } from '../../../src/core/options/usOptionsIntelligenceExportTypes';
+import type { SpreadCellMetric, SpreadRow } from './options/spreadComparison';
 
 import { draftKey, emptyDraft, hedgeSize, proposalLegs, reviseStructure, type PlanningBook, type PlanningDraft } from './options/planningDraft';
 import './options/planning.css';
@@ -870,6 +871,9 @@ export const OptionsModule: React.FC<{
   const expiryController = useRef<AbortController | null>(null);
   // Pieza 32: origen del feed de opciones US (Tradier Live + ORATS / Massive + ORATS).
   const usOptionsFeedBadge = useLiveUsProvidersStatus(isUsMarket)?.usOptionsFeedBadge ?? null;
+  const scenarioRef = useRef<SpreadRow | null>(null);
+  const rememberScenario = useCallback((row: SpreadRow | null) => { scenarioRef.current = row; }, []);
+  const [exportDrafts, setExportDrafts] = useState<readonly SnapshotDraft[]>([]);
   const [exportModalOpen, setExportModalOpen] = useState(false);
 
   useEffect(() => {
@@ -917,6 +921,7 @@ export const OptionsModule: React.FC<{
   const [selectedExpiryId, setSelectedExpiryId] = useState<string>('');
   const [expiryDropdownOpen, setExpiryDropdownOpen] = useState(false);
   // Pieza 50.2: cierre del selector de vencimientos al hacer click fuera y con Escape.
+  useEffect(() => { setExportModalOpen(false); setExportDrafts([]); }, [canonicalUnderlyingKey]);
   const expiryDropdownRef = useRef<HTMLDivElement | null>(null);
   const [tlrShiftPp, setTlrShiftPp] = useState<number>(0);
 
@@ -1940,6 +1945,53 @@ export const OptionsModule: React.FC<{
   const syncTimeLabel = formatMarketTime(lastSyncUtcSec);
 
   const builderRows = safeActiveRows;
+  // Freeze only the active instrument's public strategy fields at the user's click.
+  const openExport = () => {
+    const drafts: SnapshotDraft[] = [];
+    const capture = (name: string, items: readonly BuilderLeg[], spread?: SpreadRow) => {
+      if (!items.length || !activeExpiry) return;
+      const metrics = canPlan ? computeBuilderAnalytics(items, deferredSpot, deferredDays, simIvShift,
+        simTlr, displaySpot, activeExpiry.daysToExpiry, builderRows, bsZeroDteFloorDays,
+        { probabilitySpot: displaySpot, atmIvDec: activeAtmIvDec, dividendYield: activeDividendYield,
+          exerciseStyle: builderExerciseStyle }) : null;
+      const underlying = usSnapshot?.marketContext?.unifiedQuotes?.find(q => q.ticker === upperUnderlying);
+      const positions = items.map(leg => {
+        const stock = leg.type === 'Subyacente';
+        const code = leg.expiryCode ?? activeExpiry.id;
+        const expiry = liveOptions?.expiries.find(e => e.expiryCode === code || e.expirationDate === code);
+        const contract = (leg.type === 'Call' ? expiry?.calls : expiry?.puts)?.find(c => c.strike === leg.strike);
+        const quote = stock ? underlying : contract;
+        return { expiry: stock ? 'Spot' : expiry?.expirationDate ?? code, type: leg.type,
+          strike: stock ? Number.NaN : leg.strike, quantity: leg.side === 'Compra' ? leg.qty : -leg.qty,
+          bid: quote?.bid ?? Number.NaN, ask: quote?.ask ?? Number.NaN,
+          multiplier: stock ? 1 : contract?.contractMultiplier ?? Number.NaN };
+      });
+      const standard = positions.every(p => p.type === 'Subyacente' || p.multiplier === 100);
+      const analytics = standard ? metrics : null;
+      drafts.push({ name, legs: positions, maxProfit: spread?.gain ?? analytics?.maxGain ?? Number.NaN,
+        maxLoss: spread?.risk ?? analytics?.maxLoss ?? Number.NaN,
+        unlimitedGain: !spread && analytics?.unlimitedGain === true, unlimitedLoss: !spread && analytics?.unlimitedLoss === true,
+        breakevens: spread?.breakevens ?? analytics?.breakevens ?? [],
+        greeks: { Delta: analytics?.delta.global ?? Number.NaN, Gamma: analytics?.gamma.global ?? Number.NaN,
+          Theta: analytics?.theta.global ?? Number.NaN, Vega: analytics?.vega.global ?? Number.NaN, Rho: analytics?.rho.global ?? Number.NaN } });
+    };
+    capture(draft.name || 'Planificación', legs);
+    if (activeSubView === 'planificacion' && compareOpen && focusedStrategyCard) {
+      capture('What-If · ' + focusedStrategyCard.title, proposalLegs(focusedStrategyCard.pricedLegs, 1));
+    }
+    const spread = scenarioRef.current;
+    if (activeSubView === 'spreads' && spread) {
+      const items: BuilderLeg[] = [];
+      for (const leg of spread.legs) {
+        const row = builderRows.find(r => r.strike === leg.strike);
+        if (row) items.push({ ...legFromRow(row, leg.contractType === 'call' ? 'Call' : 'Put',
+          leg.quantity > 0 ? 'Compra' : 'Venta', Math.abs(leg.quantity)), premium: leg.price });
+      }
+      if (items.length === spread.legs.length) capture('What-If · ' + spread.label, items, spread);
+    }
+    setExportDrafts(drafts);
+    setExportModalOpen(true);
+  };
   const atmBuilderIdx = findAtmIdx(builderRows, displaySpot);
   const addLegFromAtmOffset = (type: 'Call' | 'Put', offset: number) => {
     const idx = Math.min(Math.max(0, atmBuilderIdx + offset), Math.max(0, builderRows.length - 1));
@@ -2635,7 +2687,7 @@ export const OptionsModule: React.FC<{
           {isUsMarket && (
             <button
               type="button"
-              onClick={() => setExportModalOpen(true)}
+              onClick={openExport}
               data-qot-export-trigger="options-us"
               className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#8B7CF6]/55 bg-[#8B7CF6]/15 px-3 py-1 text-[11px] font-bold text-[#E9E4FF] hover:bg-[#8B7CF6]/25 cursor-pointer tabular-nums"
             >
@@ -2783,6 +2835,7 @@ export const OptionsModule: React.FC<{
                 tradeDate: todayEtCalendarDate(),
                 isIndex: usSnapshot?.isIndex === true,
               } : null}
+              onScenarioChange={rememberScenario}
               renderExecution={renderAlpaca}
               key={spreadModeToken + activeSpreadMode}
               mode={activeSpreadMode}
@@ -4249,6 +4302,8 @@ export const OptionsModule: React.FC<{
       {isUsMarket && exportModalOpen && (
         <Suspense fallback={null}>
           <LazyExportSnapshotModal
+            key={upperUnderlying}
+            drafts={exportDrafts}
             open={exportModalOpen}
             portfolioGreeks={planGreeks}
             onClose={() => setExportModalOpen(false)}
