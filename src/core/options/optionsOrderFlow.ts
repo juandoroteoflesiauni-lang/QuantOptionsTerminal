@@ -69,6 +69,7 @@ export interface OpraOrderFlowMarketContext {
 }
 
 export interface StrikeOrderFlowBucket {
+  readonly expiryUtcSec?: number;
   readonly strike: number;
   readonly callBuyVolume: number;
   readonly callSellVolume: number;
@@ -217,8 +218,8 @@ export function classifyOpraTradePrint(
 ): OpraPrintClassificationResult {
   if (
     !isPositiveFinite(price) ||
-    !isPositiveFinite(bid) ||
-    !Number.isFinite(ask) ||
+    !Number.isFinite(bid) || bid < 0 ||
+    !isPositiveFinite(ask) ||
     ask < bid
   ) {
     return {
@@ -288,6 +289,7 @@ export function classifyOpraTradePrint(
 }
 
 interface MutableStrikeBucket {
+  readonly expiryUtcSec: number;
   readonly strike: number;
   callBuyVolume: number;
   callSellVolume: number;
@@ -343,7 +345,7 @@ export function computeSignedOptionsOrderFlow(
   });
 
   const lastPriceByContract = new Map<string, number>();
-  const strikeMap = new Map<number, MutableStrikeBucket>();
+  const strikeMap = new Map<string, MutableStrikeBucket>();
 
   let evaluatedPrints = 0;
   let skippedPrints = 0;
@@ -435,9 +437,11 @@ export function computeSignedOptionsOrderFlow(
     const printDeltaShares = print.size * sharesPerContract * delta * aggressorSign;
     const printVegaUsd = print.size * sharesPerContract * vegaPer1Pct * aggressorSign;
 
-    let bucket = strikeMap.get(print.strike);
+    const strikeKey = String(print.expiryUtcSec) + '|' + String(print.strike);
+    let bucket = strikeMap.get(strikeKey);
     if (bucket === undefined) {
       bucket = {
+        expiryUtcSec: print.expiryUtcSec,
         strike: print.strike,
         callBuyVolume: 0,
         callSellVolume: 0,
@@ -450,7 +454,7 @@ export function computeSignedOptionsOrderFlow(
         netDeltaShares: 0,
         netVegaUsd: 0,
       };
-      strikeMap.set(print.strike, bucket);
+      strikeMap.set(strikeKey, bucket);
     }
 
     if (contractType === 'call') {
@@ -498,8 +502,9 @@ export function computeSignedOptionsOrderFlow(
   }
 
   const byStrikeFlow: StrikeOrderFlowBucket[] = Array.from(strikeMap.values())
-    .sort((a, b) => a.strike - b.strike)
+    .sort((a, b) => a.strike - b.strike || a.expiryUtcSec - b.expiryUtcSec)
     .map((bucket) => ({
+      expiryUtcSec: bucket.expiryUtcSec,
       strike: bucket.strike,
       callBuyVolume: bucket.callBuyVolume,
       callSellVolume: bucket.callSellVolume,
@@ -733,7 +738,7 @@ export function detectVolOiAnomaliesMad(
 
   const bucketStats = new Map<
     string,
-    { readonly medianLogRatio: number; readonly madLogRatio: number; readonly validCount: number }
+    { readonly medianLogRatio: number; readonly madLogRatio: number; readonly validCount: number; readonly tailScale?: number }
   >();
 
   for (const [key, group] of groups.entries()) {
@@ -750,7 +755,19 @@ export function detectVolOiAnomaliesMad(
     const medianLogRatio = computeMedian(logRatios);
     const absDevs = logRatios.map((x) => Math.abs(x - medianLogRatio));
     const madLogRatio = computeMedian(absDevs);
+    // Interpolated empirical quartiles. For thin tails use the upper decile.
+    logRatios.sort((a, b) => a - b);
+    const quantile = (p: number): number => {
+      const index = p * (logRatios.length - 1);
+      const lo = logRatios[Math.floor(index)] ?? Number.NaN;
+      const hi = logRatios[Math.ceil(index)] ?? Number.NaN;
+      return lo + (hi - lo) * (index - Math.floor(index));
+    };
+    const iqr = quantile(0.75) - quantile(0.25);
+    const tailScale = iqr > 0 ? iqr / 1.3489795003921634
+      : (quantile(0.9) - medianLogRatio) / 1.2815515655446004;
     bucketStats.set(key, {
+      tailScale,
       medianLogRatio,
       madLogRatio,
       validCount: group.length,
@@ -774,6 +791,15 @@ export function detectVolOiAnomaliesMad(
         (item.logVolOiRatio - medianLogRatio) /
         (MAD_NORMAL_CONSISTENCY_CONSTANT * madLogRatio);
       isAnomaly = madLogScore >= anomalyThresholdScore;
+    } else if (madLogRatio === 0 && item.logVolOiRatio > medianLogRatio) {
+      const scale = stats?.tailScale;
+      if (scale !== undefined && scale > 0) {
+        madLogScore = (item.logVolOiRatio - medianLogRatio) / scale;
+        isAnomaly = madLogScore >= anomalyThresholdScore;
+      } else {
+        // No estimable dispersion. Flag the excess without fabricating a z-score.
+        isAnomaly = true;
+      }
     }
 
     return {
@@ -801,7 +827,10 @@ export function detectVolOiAnomaliesMad(
   const anomalies = results
     .filter((r) => r.isAnomaly)
     .sort((a, b) => {
-      if (b.madLogScore !== a.madLogScore) {
+      const aValid = Number.isFinite(a.madLogScore);
+      const bValid = Number.isFinite(b.madLogScore);
+      if (aValid !== bValid) return aValid ? -1 : 1;
+      if (aValid && b.madLogScore !== a.madLogScore) {
         return b.madLogScore - a.madLogScore;
       }
       return a.contractTicker.localeCompare(b.contractTicker);

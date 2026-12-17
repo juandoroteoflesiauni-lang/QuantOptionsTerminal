@@ -214,65 +214,65 @@
         "id": "BULL_PUT_90_95",
         "kind": "BULL_PUT_SPREAD",
         "widthPerShare": 5.0,
-        "netCreditPerShare": 0.8200000000000001,
-        "creditPctOfWidth": 16.400000000000002,
-        "maxProfitContract": 82.0,
-        "maxLossPerShare": 4.18,
-        "maxLossContract": 418.0,
+        "netCreditPerShare": 0.8154,
+        "creditPctOfWidth": 16.308,
+        "maxProfitContract": 81.54,
+        "maxLossPerShare": 4.1846,
+        "maxLossContract": 418.46,
         "breakevens": [
-          94.18
+          94.1846
         ],
-        "pop": 0.7974206256966306,
-        "expectedValuePerShare": 0.09423617120661802,
-        "expectedValueContract": 9.423617120661802,
+        "pop": 0.7972307919602477,
+        "expectedValuePerShare": 0.09261264205878883,
+        "expectedValueContract": 9.261264205878883,
         "netThetaDaily": 0.016187902354383207,
         "netVegaPer1Pct": -0.04318020407788415,
         "absThetaToVegaRatio": 0.3748917519052268,
         "bidAskPctOfMid": 6.725352112676047,
-        "compositeScore": 0.32100690994579467
+        "compositeScore": 0.3205247699127476
       },
       {
         "id": "BEAR_CALL_105_110",
         "kind": "BEAR_CALL_SPREAD",
         "widthPerShare": 5.0,
-        "netCreditPerShare": 0.9600000000000001,
-        "creditPctOfWidth": 19.2,
-        "maxProfitContract": 96.00000000000001,
-        "maxLossPerShare": 4.04,
-        "maxLossContract": 404.0,
+        "netCreditPerShare": 0.9554400000000002,
+        "creditPctOfWidth": 19.108800000000002,
+        "maxProfitContract": 95.54400000000001,
+        "maxLossPerShare": 4.04456,
+        "maxLossContract": 404.45599999999996,
         "breakevens": [
-          105.96
+          105.95544
         ],
-        "pop": 0.7869082822462425,
-        "expectedValuePerShare": 0.13907164945354894,
-        "expectedValueContract": 13.907164945354895,
+        "pop": 0.7867350481371681,
+        "expectedValuePerShare": 0.1378784048775339,
+        "expectedValueContract": 13.787840487753389,
         "netThetaDaily": 0.021825795630816866,
         "netVegaPer1Pct": -0.04915516724107431,
         "absThetaToVegaRatio": 0.4440183373555714,
         "bidAskPctOfMid": 7.171543316121628,
-        "compositeScore": 0.3340793204434799
+        "compositeScore": 0.3336246914082682
       },
       {
         "id": "IRON_CONDOR_90_95_105_110",
         "kind": "IRON_CONDOR",
         "widthPerShare": 5.0,
-        "netCreditPerShare": 1.7800000000000002,
-        "creditPctOfWidth": 35.6,
-        "maxProfitContract": 178.00000000000003,
-        "maxLossPerShare": 3.2199999999999998,
-        "maxLossContract": 322.0,
+        "netCreditPerShare": 1.7708400000000002,
+        "creditPctOfWidth": 35.4168,
+        "maxProfitContract": 177.08400000000003,
+        "maxLossPerShare": 3.22916,
+        "maxLossContract": 322.916,
         "breakevens": [
-          93.22,
-          106.78
+          93.22916,
+          106.77084
         ],
-        "pop": 0.651387404713952,
-        "expectedValuePerShare": 0.23330782066016686,
-        "expectedValueContract": 23.33078206601669,
+        "pop": 0.6507364434053113,
+        "expectedValuePerShare": 0.23049104693632283,
+        "expectedValueContract": 23.049104693632284,
         "netThetaDaily": 0.03801369798520007,
         "netVegaPer1Pct": -0.09233537131895847,
         "absThetaToVegaRatio": 0.41169161332429743,
         "bidAskPctOfMid": 6.948447714398838,
-        "compositeScore": 0.35871476331177987
+        "compositeScore": 0.35760881867798555
       }
     ],
     "lognormalExpected": [
@@ -280,65 +280,65 @@
         "id": "BULL_PUT_90_95",
         "kind": "BULL_PUT_SPREAD",
         "widthPerShare": 5.0,
-        "netCreditPerShare": 0.8200000000000001,
-        "creditPctOfWidth": 16.400000000000002,
-        "maxProfitContract": 82.0,
-        "maxLossPerShare": 4.18,
-        "maxLossContract": 418.0,
+        "netCreditPerShare": 0.8154,
+        "creditPctOfWidth": 16.308,
+        "maxProfitContract": 81.54,
+        "maxLossPerShare": 4.1846,
+        "maxLossContract": 418.46,
         "breakevens": [
-          94.18
+          94.1846
         ],
-        "pop": 0.7998016402259349,
-        "expectedValuePerShare": 0.10675872016348165,
-        "expectedValueContract": 10.675872016348166,
+        "pop": 0.7872457009464564,
+        "expectedValuePerShare": 0.11669135153311017,
+        "expectedValueContract": 11.669135153311016,
         "netThetaDaily": 0.016187902354383207,
         "netVegaPer1Pct": -0.04318020407788415,
         "absThetaToVegaRatio": 0.3748917519052268,
         "bidAskPctOfMid": 6.725352112676047,
-        "compositeScore": 0.3224701705819103
+        "compositeScore": 0.3189677737390839
       },
       {
         "id": "BEAR_CALL_105_110",
         "kind": "BEAR_CALL_SPREAD",
         "widthPerShare": 5.0,
-        "netCreditPerShare": 0.9600000000000001,
-        "creditPctOfWidth": 19.2,
-        "maxProfitContract": 96.00000000000001,
-        "maxLossPerShare": 4.04,
-        "maxLossContract": 404.0,
+        "netCreditPerShare": 0.9554400000000002,
+        "creditPctOfWidth": 19.108800000000002,
+        "maxProfitContract": 95.54400000000001,
+        "maxLossPerShare": 4.04456,
+        "maxLossContract": 404.45599999999996,
         "breakevens": [
-          105.96
+          105.95544
         ],
-        "pop": 0.7891336698376648,
-        "expectedValuePerShare": 0.1499152583064759,
-        "expectedValueContract": 14.99152583064759,
+        "pop": 0.8012282614132277,
+        "expectedValuePerShare": 0.15586839434289157,
+        "expectedValueContract": 15.586839434289157,
         "netThetaDaily": 0.021825795630816866,
         "netVegaPer1Pct": -0.04915516724107431,
         "absThetaToVegaRatio": 0.4440183373555714,
         "bidAskPctOfMid": 7.171543316121628,
-        "compositeScore": 0.3354179521202213
+        "compositeScore": 0.33908464219962386
       },
       {
         "id": "IRON_CONDOR_90_95_105_110",
         "kind": "IRON_CONDOR",
         "widthPerShare": 5.0,
-        "netCreditPerShare": 1.7800000000000002,
-        "creditPctOfWidth": 35.6,
-        "maxProfitContract": 178.00000000000003,
-        "maxLossPerShare": 3.2199999999999998,
-        "maxLossContract": 322.0,
+        "netCreditPerShare": 1.7708400000000002,
+        "creditPctOfWidth": 35.4168,
+        "maxProfitContract": 177.08400000000003,
+        "maxLossPerShare": 3.22916,
+        "maxLossContract": 322.916,
         "breakevens": [
-          93.22,
-          106.78
+          93.22916,
+          106.77084
         ],
-        "pop": 0.6562545246424161,
-        "expectedValuePerShare": 0.25667397846995765,
-        "expectedValueContract": 25.667397846995765,
+        "pop": 0.6544600585963984,
+        "expectedValuePerShare": 0.2725597458760016,
+        "expectedValueContract": 27.255974587600164,
         "netThetaDaily": 0.03801369798520007,
         "netVegaPer1Pct": -0.09233537131895847,
         "absThetaToVegaRatio": 0.41169161332429743,
         "bidAskPctOfMid": 6.948447714398838,
-        "compositeScore": 0.3619890419774147
+        "compositeScore": 0.36198284149012705
       }
     ],
     "excludedIds": [

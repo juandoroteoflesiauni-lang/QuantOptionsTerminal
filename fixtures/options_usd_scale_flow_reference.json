@@ -24,7 +24,7 @@
       "breakeven": 664.1,
       "breakeven_dist_pct": 0.14174558176006613,
       "prob_at_breakeven_pct": 49.74688520948957,
-      "edge_pct": -32.25311479051043
+      "edge_pct": -30.556874750029568
     },
     "bear_put_spread": {
       "valid": true,
@@ -39,7 +39,7 @@
       "breakeven": 663.25,
       "breakeven_dist_pct": 0.01357138548766992,
       "prob_at_breakeven_pct": 49.28490436079797,
-      "edge_pct": 14.284904360797967
+      "edge_pct": 13.309783264566084
     }
   },
   "flow_fusion": {

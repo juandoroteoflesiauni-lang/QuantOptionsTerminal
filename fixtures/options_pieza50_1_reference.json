@@ -34130,7 +34130,7 @@
         "breakeven": 691.8,
         "breakevenDistPct": -0.2019619157530425,
         "probAtBreakevenPct": 52.432932308277636,
-        "edgePct": -27.567067691722347,
+        "edgePct": -27.30906365456136,
         "bidAskPctOfMid": 16.487859966120844,
         "liquiditySemaphore": "RED",
         "eligibleForAutoRanking": true
@@ -34214,7 +34214,7 @@
         "breakeven": 692.9,
         "breakevenDistPct": -0.043277553375659,
         "probAtBreakevenPct": 51.09931801943232,
-        "edgePct": -43.900681980567654,
+        "edgePct": -42.9140069275468,
         "bidAskPctOfMid": 18.137035378414694,
         "liquiditySemaphore": "RED",
         "eligibleForAutoRanking": true
@@ -34382,7 +34382,7 @@
         "breakeven": 694.9,
         "breakevenDistPct": 0.24523946912866873,
         "probAtBreakevenPct": 48.67787424898091,
-        "edgePct": -48.822125751019094,
+        "edgePct": -46.62332993111313,
         "bidAskPctOfMid": null,
         "liquiditySemaphore": "NO_DATA",
         "eligibleForAutoRanking": true
@@ -34466,7 +34466,7 @@
         "breakeven": 694.2,
         "breakevenDistPct": 0.14425851125216385,
         "probAtBreakevenPct": 50.475511621330014,
-        "edgePct": -29.52448837866988,
+        "edgePct": -29.263319663652364,
         "bidAskPctOfMid": 16.718266253869963,
         "liquiditySemaphore": "RED",
         "eligibleForAutoRanking": true
@@ -34550,7 +34550,7 @@
         "breakeven": 693.1,
         "breakevenDistPct": -0.014425851125219666,
         "probAtBreakevenPct": 49.14310558059336,
-        "edgePct": -45.85689441940666,
+        "edgePct": -44.867420623417885,
         "bidAskPctOfMid": 18.421052631578945,
         "liquiditySemaphore": "RED",
         "eligibleForAutoRanking": true
@@ -34634,7 +34634,7 @@
         "breakeven": 692.3,
         "breakevenDistPct": -0.1298326601269606,
         "probAtBreakevenPct": 48.173270855222,
-        "edgePct": -41.82672914477798,
+        "edgePct": -40.471988201466885,
         "bidAskPctOfMid": 20.139634801288935,
         "liquiditySemaphore": "RED",
         "eligibleForAutoRanking": true
@@ -34718,7 +34718,7 @@
         "breakeven": 691.2,
         "breakevenDistPct": -0.2885170225043277,
         "probAtBreakevenPct": 46.83980125288039,
-        "edgePct": -48.160198747119615,
+        "edgePct": -46.07674362698415,
         "bidAskPctOfMid": null,
         "liquiditySemaphore": "NO_DATA",
         "eligibleForAutoRanking": true

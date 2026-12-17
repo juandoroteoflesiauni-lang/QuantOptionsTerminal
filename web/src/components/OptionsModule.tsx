@@ -1,4 +1,5 @@
 import { classifyForward, type EventContext } from '../../../src/core/options/eventVol';
+import { createMarketSnapshot } from './options/optionsEngineState';
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
@@ -74,9 +75,8 @@ import {
 import { ModuleLoadErrorBoundary } from './common/ModuleLoadErrorBoundary';
 import { ModuleViewFallback } from './common/ModuleViewFallback';
 import {
-  COMMISSION_RATE,
+  entryFee, horizonLeg, pricingDays,
   FX_EASE,
-  HIST_MEDIAN_IV,
   goalCenter,
   goalReady,
   LOT,
@@ -155,7 +155,6 @@ import {
   SHORT_PREMIUM_RISK_MESSAGE,
   buildHardenedBlDensity,
   formatDteLabel,
-  hoursToCloseEt,
 } from '../../../src/core/options/zeroDteFixes';
 import { validateChainIntegrity } from '../../../src/core/options/chainIntegrity';
 import type { WhatIfOptionLeg } from '../../../src/core/options/whatIfPayoff';
@@ -1181,7 +1180,10 @@ export const OptionsModule: React.FC<{
         : Number.NaN;
 
   const labMarket = useMemo(() => {
-    const days = activeExpiry?.daysToExpiry ?? 0;
+    const zeroDays = pricingDays(0, liveOptions?.asOfUtcSec ?? NaN, isUsMarket ? 'US' : 'AR',
+      liveOptions?.expiries.find(e => e.days === 0)?.expiryUtcSec);
+    const days = activeExpiry?.daysToExpiry === 0 ? zeroDays : activeExpiry?.daysToExpiry ?? NaN;
+    const snapshot = liveOptions ? createMarketSnapshot(liveOptions, zeroDays, activeExpiry ?? undefined) : undefined;
     const strikes = isActiveChainCorrupt ? [] : activeExpiry?.rows.map((r) => r.strike);
     const mapped = makeMarket(
       upperUnderlying,
@@ -1192,18 +1194,26 @@ export const OptionsModule: React.FC<{
       activeExpiry?.id ?? '—',
       strikes,
       isUsMarket ? 'US' : 'AR',
-      liveOptions?.asOfUtcSec,
+      liveOptions?.asOfUtcSec, snapshot,
     );
     // Never generate a tradable strike ladder from a partial or corrupt chain.
     const observed = [...new Set(strikes?.filter(k => Number.isFinite(k) && k > 0))];
     return observed.length < 2 ? { ...mapped, strikes: observed } : mapped;
-  }, [upperUnderlying, displaySpot, activeExpiry, effectiveRateDec, isUsMarket, isActiveChainCorrupt, liveOptions?.asOfUtcSec]);
+  }, [upperUnderlying, displaySpot, activeExpiry, effectiveRateDec, isUsMarket, isActiveChainCorrupt, liveOptions]);
 
   // Scope every scenario to a canonical instrument and a specific expiration.
   const scope = draftKey(canonicalUnderlyingKey, activeExpiry?.id ?? '');
   const initialDraft = useMemo(() => emptyDraft(isUsMarket), [isUsMarket]);
   const draft = book[scope] ?? initialDraft;
-  const { legs, goal, ivShift: simIvShift } = draft;
+  const { goal, ivShift: simIvShift } = draft;
+  const legs = useMemo(() => draft.legs.map(leg => {
+    if (leg.type === 'Subyacente') return leg;
+    const code = leg.expiryCode ?? labMarket.expiryCode;
+    const contract = labMarket.snapshot?.quotes.get([code, leg.type === 'Call' ? 'C' : 'P', leg.strike].join('|'));
+    const days = code === labMarket.expiryCode ? labMarket.days : labMarket.snapshot?.expiries.get(code)?.daysToExpiry ?? leg.days ?? NaN;
+    return { ...leg, days, multiplier: contract?.contractMultiplier ?? labMarket.lotSize ?? NaN };
+  }), [draft.legs, labMarket]);
+  const medianIv = liveOptions?.histMedianIv ?? Number.NaN;
   const changeDraft = useCallback((change: (current: PlanningDraft) => PlanningDraft) => {
     setBook(previous => ({ ...previous, [scope]: change(previous[scope] ?? initialDraft) }));
   }, [scope, initialDraft]);
@@ -1244,7 +1254,7 @@ export const OptionsModule: React.FC<{
     goal: { ...current.goal, mode: 'precio', price: simSpot },
     targetDate: labMarket.days - days,
   }));
-  const canPlan = !!activeExpiry && labMarket.strikes.length > 0 && Number.isFinite(displaySpot) && displaySpot > 0;
+  const canPlan = !!activeExpiry && labMarket.days > 0 && labMarket.strikes.length > 0 && Number.isFinite(displaySpot) && displaySpot > 0;
   // Defer drag work within one instrument only. Never carry a price across books.
   const previousScenario = React.useDeferredValue(useMemo(
     () => ({ scope, targetPrice, simSpot, simDaysLeft }), [scope, targetPrice, simSpot, simDaysLeft],
@@ -1253,26 +1263,11 @@ export const OptionsModule: React.FC<{
     previousScenario.scope === scope ? previousScenario : { targetPrice, simSpot, simDaysLeft };
 
   // Header 1-sigma, VI ATM y TIR sintética sincronizados al vencimiento seleccionado
-  // Pieza 46.1: DTE calendario ET (0 = 0DTE). `activeDays` conserva un piso intradiario real
-  // (horas hasta el cierre 16:00 ET) para que T nunca sea 0 en las fórmulas de tiempo.
+  // The calendar label stays at zero while the model uses the actual time left.
   const activeDte = activeExpiry?.daysToExpiry ?? Number.NaN;
-  const activeDays =
-    activeExpiry === undefined || activeExpiry === null
-      ? 0
-      : activeExpiry.daysToExpiry > 0
-        ? activeExpiry.daysToExpiry
-        : Math.max(
-            Number.isFinite(hoursToCloseEt(Date.now())) ? hoursToCloseEt(Date.now()) / 24 : 0,
-            0.25 / 24,
-          );
+  const activeDays = labMarket.days;
   const isZeroDte = activeDte === 0;
-  // Pieza 50.3: piso intradiario de valuación BS en 0DTE (horas hasta cierre 16:00 ET,
-  // mínima 1/(252·6.5) años) para que `simDaysLeft === 0` no colapse a intrínseco.
-  const hoursToCloseNow = hoursToCloseEt(Date.now());
-  const bsZeroDteFloorDays = !isZeroDte ? 0 : Math.max(
-    Number.isFinite(hoursToCloseNow) ? hoursToCloseNow / 24 : 0,
-    365 / (252 * 6.5),
-  );
+  const bsZeroDteFloorDays = isZeroDte ? activeDays : 0;
   const activeVolSuite = useMemo(
     () =>
       resolveActiveVolAnalyticsSuite({
@@ -1316,9 +1311,9 @@ export const OptionsModule: React.FC<{
         return nearIvs.reduce((acc, v) => acc + v, 0) / nearIvs.length;
       }
     }
-    const termIv = activeDays > 0 ? atmIv(activeDays) : Number.NaN;
+    const termIv = activeDays > 0 ? atmIv(activeDays, labMarket.snapshot) : Number.NaN;
     return Number.isFinite(termIv) && termIv > 0 ? termIv : Number.NaN;
-  }, [activeExpiry, activeVolSuiteExpiry, displaySpot, activeDays]);
+  }, [activeExpiry, activeVolSuiteExpiry, displaySpot, activeDays, labMarket.snapshot]);
 
   const activeParity = activeVolSuiteExpiry?.parity ?? null;
   // Pieza 50.2: `syntheticRates` del vencimiento activo SOLO si viene de
@@ -1394,9 +1389,10 @@ export const OptionsModule: React.FC<{
         selectedFamily,
         marketBias,
         targetPrice: deferredTarget,
+        probabilityWeight, maxRiskInput,
         expiries: activeExpiries,
       }) : { cards: [], rows: [] },
-    [activeSubView, labMarket, strategyMode, selectedFamily, marketBias, deferredTarget, activeExpiries, compareOpen, canPlan]
+    [activeSubView, labMarket, strategyMode, selectedFamily, marketBias, deferredTarget, activeExpiries, compareOpen, canPlan, probabilityWeight, maxRiskInput]
   );
 
   const detailedSpreadRows: readonly DetailedSpreadRow[] = useMemo(
@@ -1526,10 +1522,7 @@ export const OptionsModule: React.FC<{
   }, [detailedSpreadRows]);
 
   // Pieza 46: Régimen activo -> preselección Crédito / Débito + ranking de Credit Spreads & Iron Condors
-  const activeDividendYield =
-    liveOptions && activeDays >= 3 && Number.isFinite(liveOptions.dividendYield)
-      ? liveOptions.dividendYield
-      : 0;
+  const activeDividendYield = liveOptions?.dividendYield ?? Number.NaN;
 
   // Pieza 50.2: exposición del vencimiento ACTIVO (`exposureSummaryByExpiry`) priorizada
   // sobre la del snapshot global para no mezclar niveles del front con otro vencimiento.
@@ -1716,7 +1709,7 @@ export const OptionsModule: React.FC<{
         : liveOptions?.asOfUtcSec && activeDays > 0
           ? liveOptions.asOfUtcSec + Math.round(activeDays * 86_400)
           : null;
-    const nowSec = liveOptions?.asOfUtcSec ?? rawCat?.asOfUtcSec ?? Math.floor(Date.now() / 1_000);
+    const nowSec = rawCat?.asOfUtcSec ?? liveOptions?.asOfUtcSec ?? Number.NaN;
     return evaluateCatalystWindow({
       asOfUtcSec: nowSec,
       activeExpiryUtcSec: activeExpUtcSec,
@@ -1744,11 +1737,11 @@ export const OptionsModule: React.FC<{
 
   const { forwardIvSegments, forwardSegmentByFarCode } = useMemo(() => {
     const localSegments = computeForwardIvTermStructure(
-      activeExpiries.filter((e) => e.daysToExpiry > 0 && Number.isFinite(e.atmIV) && e.atmIV > 0).map(
+      activeExpiries.filter((e) => e.daysToExpiry >= 0 && Number.isFinite(e.atmIV) && e.atmIV > 0).map(
         (e) => ({
           expiryCode: e.id,
           dte: e.daysToExpiry,
-          timeToExpiry: e.daysToExpiry / 365,
+          timeToExpiry: (labMarket.snapshot?.expiries.get(e.id)?.daysToExpiry ?? NaN) / 365,
           atmIv: e.atmIV / 100,
         }),
       ),
@@ -1781,7 +1774,7 @@ export const OptionsModule: React.FC<{
       forwardIvSegments: localSegments.map(s => classifyForward(s, eventContext)),
       forwardSegmentByFarCode: new Map([...map].map(([code, s]) => [code, classifyForward(s, eventContext)])),
     };
-  }, [liveOptions?.forwardIvSegments, activeExpiries, eventContext]);
+  }, [liveOptions?.forwardIvSegments, activeExpiries, eventContext, labMarket.snapshot]);
 
   const desk = useOptionsDesk(canonicalUnderlyingKey);
   const flowExposure = desk.aggregate ? liveOptions?.exposureSummary : liveOptions?.exposureSummaryByExpiry?.[activeExpiry?.id ?? ''];
@@ -1878,10 +1871,11 @@ export const OptionsModule: React.FC<{
         simIvShift,
         simTlr,
         displaySpot,
-        activeExpiry?.daysToExpiry ?? Number.NaN,
+        activeDays,
         activeExpiry?.rows ?? [],
         bsZeroDteFloorDays,
         {
+          snapshot: labMarket.snapshot,
           probabilitySpot: displaySpot,
           atmIvDec: activeAtmIvDec,
           dividendYield: activeDividendYield,
@@ -1898,7 +1892,7 @@ export const OptionsModule: React.FC<{
       simTlr,
       displaySpot,
       activeExpiry,
-      bsZeroDteFloorDays,
+      bsZeroDteFloorDays, activeDays, labMarket.snapshot,
       activeAtmIvDec,
       activeDividendYield,
       builderExerciseStyle,
@@ -2178,16 +2172,17 @@ export const OptionsModule: React.FC<{
                         ? activeExpiries.find(exp => exp.id === leg.expiryCode)?.rows ?? [] : builderRows;
                       const strikes = legRows.map(row => row.strike);
                       const isBuy = leg.side === 'Compra';
-                      const mult = leg.type === 'Subyacente' ? 1 : LOT;
+                      const mult = leg.type === 'Subyacente' ? 1 : leg.multiplier ?? labMarket.lotSize ?? NaN;
                       const gross = (isBuy ? -1 : 1) * leg.premium * leg.qty * mult;
-                      const fee = Math.abs(gross) * (leg.type === 'Subyacente' ? 0.0008 * 1.21 : COMMISSION_RATE);
+                      const fee = entryFee(isUsMarket ? 'US' : 'AR', liveOptions?.asOfUtcSec ?? NaN,
+                        leg.type === 'Subyacente', isBuy, leg.qty, leg.premium, mult);
                       const net = gross - fee;
                       const rateDec =
                         Number.isFinite(simTlr) && simTlr > -100
                           ? Math.log1p(simTlr / 100)
                           : Number.NaN;
                       const bsTheoretical = legBsValue(
-                        leg, simSpot, builderDaysLeft(leg, labMarket.days, simDaysLeft), simIvShift,
+                        horizonLeg(leg, activeDays, simDaysLeft, activeAtmIvDec, simIvShift), simSpot, builderDaysLeft(leg, labMarket.days, simDaysLeft), simIvShift,
                         rateDec, bsZeroDteFloorDays, activeDividendYield, builderExerciseStyle,
                       );
                       const diffBs =
@@ -2635,7 +2630,7 @@ export const OptionsModule: React.FC<{
                 DIV.
               </div>
               <div className="font-mono-num text-[14px] font-bold text-[#787B86]">
-                {liveOptions && activeDays >= 3 && Number.isFinite(liveOptions.dividendYield)
+                {liveOptions && Number.isFinite(liveOptions.dividendYield)
                   ? `${fmtNum(liveOptions.dividendYield * 100, 1)}%`
                   : '—'}
               </div>
@@ -3282,7 +3277,7 @@ export const OptionsModule: React.FC<{
                     key={scope}
                     mkt={labMarket}
                     canPlan={canPlan}
-                    draft={draft}
+                    draft={{ ...draft, legs }}
                     changeDraft={changeDraft}
                     horizon={horizon}
                     dividendYield={activeDividendYield}
@@ -3385,7 +3380,7 @@ export const OptionsModule: React.FC<{
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-[15px] font-bold text-[#FFFFFF]">
-                  Curva de Payoff Interactiva (Finish vs. Teórico T+{Math.max(0, (activeExpiry?.daysToExpiry ?? simDaysLeft) - simDaysLeft)}d) &amp; Interés Abierto
+                  Curva de Payoff Interactiva (Finish vs. Teórico T+{isZeroDte ? fmtNum(24 * horizon, 2) + ' h' : horizon + 'd'}) &amp; Interés Abierto
                 </h3>
                 <p className="text-[12px] text-[#9CA3AF]">
                   Mové los sliders inferiores para simular el impacto real Black-Scholes de Precio, Theta, Vega y Rho.
@@ -3396,7 +3391,7 @@ export const OptionsModule: React.FC<{
                   <span className="w-3 h-0.5 bg-[#22C55E]" /> Finish (Opex)
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[#FFFFFF]">
-                  <span className="w-3 h-0.5 border-b border-dashed border-white" /> Teórico ({simDaysLeft}d restantes)
+                  <span className="w-3 h-0.5 border-b border-dashed border-white" /> Teórico ({isZeroDte ? fmtNum(simDaysLeft * 24, 2) + ' h' : simDaysLeft + 'd'} restantes)
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[#EAB308]">
                   <span className="w-2.5 h-2.5 rounded-[2px] bg-[#EAB308]" /> OI Calls
@@ -3456,13 +3451,13 @@ export const OptionsModule: React.FC<{
                     <line x1="55" y1="165" x2="650" y2="165" stroke="#1E222D" />
 
                     <text x="48" y="38" textAnchor="end" fill="#22C55E" fontSize="10" className="font-mono-num">
-                      +{fmtMoneyCompact(maxAbs / 1_000_000)}
+                      +{isUsMarket ? 'US$ ' + fmtNum(maxAbs, 2) : fmtMoneyCompact(maxAbs / 1_000_000)}
                     </text>
                     <text x="48" y="103" textAnchor="end" fill="#9CA3AF" fontSize="10" className="font-mono-num">
                       $0
                     </text>
                     <text x="48" y="168" textAnchor="end" fill="#EF4444" fontSize="10" className="font-mono-num">
-                      -{fmtMoneyCompact(maxAbs / 1_000_000)}
+                      -{isUsMarket ? 'US$ ' + fmtNum(maxAbs, 2) : fmtMoneyCompact(maxAbs / 1_000_000)}
                     </text>
 
                     <polygon points={areaStr} fill="#0E382B" fillOpacity="0.75" clipPath="url(#builder-pos-clip)" />
@@ -3524,12 +3519,13 @@ export const OptionsModule: React.FC<{
               <div className="p-3 rounded-[10px] bg-[#0B0E14] border border-[#1E222D] space-y-2">
                 <div className="flex justify-between">
                   <span className="text-[#9CA3AF]">Días que Faltan (Theta)</span>
-                  <span className="font-mono-num font-bold text-[#FFFFFF]">{simDaysLeft} días</span>
+                  <span className="font-mono-num font-bold text-[#FFFFFF]">{isZeroDte ? fmtNum(simDaysLeft * 24, 2) + ' h' : simDaysLeft + ' días'}</span>
                 </div>
                 <input
                   type="range"
                   min={0}
-                  max={Math.max(0, labMarket.days - 1)}
+                  max={isZeroDte ? labMarket.days : Math.max(0, labMarket.days - 1)}
+                  step={isZeroDte ? 'any' : 1}
                   value={simDaysLeft}
                   onChange={(e) => setSimDaysLeft(Number(e.target.value))}
                   className="w-full accent-[#22C55E] cursor-pointer"
@@ -3742,7 +3738,7 @@ export const OptionsModule: React.FC<{
                     const optType = builderAnalytics.delta.global >= 0 ? 'Put' : 'Call';
                     const perLotDelta =
                       putRow && Number.isFinite(optType === 'Put' ? putRow.putDelta : putRow.callDelta)
-                        ? Math.abs((optType === 'Put' ? putRow.putDelta : putRow.callDelta) * LOT)
+                        ? Math.abs((optType === 'Put' ? putRow.putDelta : putRow.callDelta) * spreadMultiplier)
                         : Number.NaN;
                     const hedgeLots = hedgeSize(builderAnalytics.delta.global, perLotDelta);
                     return (
@@ -3895,16 +3891,16 @@ export const OptionsModule: React.FC<{
                     </button>
                   ))}
                   <span className="text-[13px] text-[#9CA3AF] ml-2">
-                    {Number.isFinite(activeAtmIvDec) && Number.isFinite(HIST_MEDIAN_IV) ? (
-                      activeAtmIvDec > HIST_MEDIAN_IV ? (
+                    {Number.isFinite(activeAtmIvDec) && Number.isFinite(medianIv) ? (
+                      activeAtmIvDec > medianIv ? (
                         <>
                           Primas <strong className="text-[#EAB308]">caras vs. historia</strong>: VI ATM{' '}
-                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(HIST_MEDIAN_IV * 100, 1)}%.
+                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(medianIv * 100, 1)}%.
                         </>
                       ) : (
                         <>
                           Primas <strong className="text-[#22C55E]">accesibles vs. historia</strong>: VI ATM{' '}
-                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(HIST_MEDIAN_IV * 100, 1)}%.
+                          {fmtNum(activeAtmIvDec * 100, 1)}% vs. {fmtNum(medianIv * 100, 1)}%.
                         </>
                       )
                     ) : (
@@ -4245,7 +4241,7 @@ export const OptionsModule: React.FC<{
                               onClick={() => onOpenOrderTicket({
                                 ticker: row.name,
                                 side: row.cajaNum >= 0 ? 'Venta' : 'Compra',
-                                price: Math.abs(row.cajaNum) / LOT,
+                                price: Math.abs(row.cajaNum) / (row.pricedLegs[0]?.multiplier ?? NaN),
                                 qty: 1,
                                 instrumentLabel: `${row.name} (${upperUnderlying})`,
                               })}

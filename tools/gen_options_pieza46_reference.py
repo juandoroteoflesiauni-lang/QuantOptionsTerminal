@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from gen_opt_fix2_ref import present_value
 from pathlib import Path
 from typing import Any
 
@@ -206,19 +207,20 @@ def lognormal_credit_pop_ev(
     days: float,
     r: float,
     q: float,
-    atm_iv: float,
     kind: str,
     legs: list[dict[str, Any]],
     net_credit: float,
     breakevens: list[float],
 ) -> tuple[float, float]:
     t = days / 365.0
-    sig_sqrt_t = atm_iv * math.sqrt(t)
-    drift = r - q
-    fwd = spot * math.exp(drift * t)
+    fwd = spot * math.exp((r - q) * t)
 
     def d2_at(k: float) -> float:
-        return (math.log(spot / k) + (drift - 0.5 * atm_iv * atm_iv) * t) / sig_sqrt_t
+        wing = [leg for leg in legs if leg["contractType"] == ("put" if k < spot else "call")]
+        a, b = sorted(wing, key=lambda leg: leg["strike"])
+        weight = (b["strike"] - k) / (b["strike"] - a["strike"])
+        std = (weight * a["iv"] + (1 - weight) * b["iv"]) * math.sqrt(t)
+        return (math.log(fwd / k) - std**2 / 2) / std
 
     if kind == "BULL_PUT_SPREAD":
         be = breakevens[0]
@@ -231,18 +233,13 @@ def lognormal_credit_pop_ev(
         p_above_hi = norm_cdf(d2_at(be_hi))
         pop = max(0.0, min(1.0, p_above_lo - p_above_hi))
 
-    exp_intr = 0.0
-    for lg in legs:
-        d2 = d2_at(lg["strike"])
-        d1 = d2 + sig_sqrt_t
-        e_leg = (
-            fwd * norm_cdf(d1) - lg["strike"] * norm_cdf(d2)
-            if lg["contractType"] == "call"
-            else lg["strike"] * norm_cdf(-d2) - fwd * norm_cdf(-d1)
-        )
-        sgn = 1.0 if lg["side"] == "BUY" else -1.0
-        exp_intr += sgn * lg["quantity"] * e_leg
-    return max(0.0, min(1.0, pop)), net_credit + exp_intr
+    payout = math.fsum(
+        (1 if leg["side"] == "BUY" else -1) * leg["quantity"] * present_value(
+            leg["strike"], leg["iv"], 1 if leg["contractType"] == "call" else -1,
+            tenor=t, rate=r, fwd=fwd)
+        for leg in legs
+    )
+    return pop, net_credit + payout
 
 
 def build_credit_reference() -> dict[str, Any]:
@@ -316,7 +313,7 @@ def build_credit_reference() -> dict[str, Any]:
             mid = 0.5 * (q_row["bid"] + q_row["ask"])
             ba_pct = ((q_row["ask"] - q_row["bid"]) / mid) * 100.0
             sgn = 1.0 if side == "BUY" else -1.0
-            net_credit += -sgn * exec_px
+            net_credit -= sgn * exec_px + exec_px * 0.002
             g = bsm_greeks(spot, strike, t, r, q, q_row["iv"], ctype)
             net_theta += sgn * g["thetaDaily"]
             net_vega += sgn * g["vegaPer1Pct"]
@@ -328,6 +325,7 @@ def build_credit_reference() -> dict[str, Any]:
                     "quantity": 1,
                     "bid": q_row["bid"],
                     "ask": q_row["ask"],
+                    "iv": q_row["iv"],
                     "executionPrice": exec_px,
                     "bidAskPctOfMid": ba_pct,
                 }
@@ -348,9 +346,10 @@ def build_credit_reference() -> dict[str, Any]:
         abs_tv = abs(net_theta / net_vega) if abs(net_vega) > 1e-12 else None
 
         if use_bl:
-            pop, ev = integrate_bl_pop_ev(norm_pts, legs_data, net_credit, breakevens)
+            pop, terminal_value = integrate_bl_pop_ev(norm_pts, legs_data, net_credit, breakevens)
+            ev = net_credit + math.exp(-r * t) * (terminal_value - net_credit)
         else:
-            pop, ev = lognormal_credit_pop_ev(spot, days, r, q, atm_iv, kind, legs_data, net_credit, breakevens)
+            pop, ev = lognormal_credit_pop_ev(spot, days, r, q, kind, legs_data, net_credit, breakevens)
 
         tv_term = min(abs_tv, 2.0) / 2.0 if abs_tv is not None else 0.0
         comp_score = (
@@ -770,7 +769,7 @@ def main() -> None:
 
     out_path = Path(__file__).resolve().parent.parent / "fixtures" / "options_pieza46_reference.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8")
+    out_path.write_text(json.dumps(fixture, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {out_path}")
 
 

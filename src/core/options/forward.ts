@@ -320,7 +320,7 @@ export function inferForwardFromParity(
  * forward `F(T) = S * exp((r - q) * T)`:
  * `q = r - ln(F(T) / S) / T`.
  *
- * Nota: `q` puede resultar negativa legítimamente (p. ej. acciones hard-to-borrow).
+ * Con borrow HTB positivo, q_impl = q + b > 0 para q >= 0. El ruido de paridad puede dar q_impl < 0.
  * Devuelve `Number.NaN` ante entradas no finitas o `spot, forward, timeToExpiry <= 0`.
  */
 export function impliedDividendYieldFromForward(input: ImpliedDividendYieldInput): number;

@@ -582,16 +582,6 @@
       "contractType": "call"
     },
     {
-      "name": "put_negative_div_with_pos_rate",
-      "spot": 100.0,
-      "strike": 100.0,
-      "timeToExpiry": 0.5,
-      "rate": 0.04,
-      "dividendYield": -0.02,
-      "volatility": 0.25,
-      "contractType": "put"
-    },
-    {
       "name": "zero_sigma",
       "spot": 100.0,
       "strike": 100.0,
@@ -756,6 +746,21 @@
         ]
       },
       "expectedPrice": 7.810920661462428
+    },
+    {
+      "name": "put_negative_div_with_pos_rate",
+      "input": {
+        "spot": 100.0,
+        "strike": 100.0,
+        "timeToExpiry": 0.5,
+        "rate": 0.04,
+        "dividendYield": -0.02,
+        "volatility": 0.25,
+        "contractType": "put",
+        "steps": 200,
+        "discreteDividends": []
+      },
+      "expectedPrice": 5.879925299382096
     }
   ],
   "impliedVolCases": [

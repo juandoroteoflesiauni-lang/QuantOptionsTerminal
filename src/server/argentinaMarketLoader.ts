@@ -6919,6 +6919,7 @@ export class ArgentinaMarketRuntime {
       });
 
       const parity = computeParityAndSyntheticRatesByStrike({
+        rate: evalRate,
         spotMid: spot,
         spotBid,
         spotAsk,
@@ -7091,6 +7092,10 @@ export class ArgentinaMarketRuntime {
           bymaDays: primaryExp.days,
           opraExpiryDate: matchedOpraSlice.expirationDate,
           opraDays: matchedOpraSlice.timeToExpiryDays,
+          bymaForward: spot * Math.exp((evalRate - dividendYield) * primaryExp.days / 365),
+          opraForward: adrSpotUsd * Math.exp(
+            ((matchedOpraSlice.rate ?? Number.NaN) - (matchedOpraSlice.dividendYield ?? Number.NaN))
+              * matchedOpraSlice.timeToExpiryYears),
           bymaCompositeOtmPoints: bymaSmilePts,
           opraCompositeOtmPoints: opraSmile.compositeOtmPoints,
           cclAnnualVolPct: cclStats.cclAnnualVolPct,
@@ -9819,17 +9824,19 @@ export class ArgentinaMarketRuntime {
             }
           }
 
-          const horizonDays = Math.max(1, frontExp?.days ?? 21);
+          const dteCalendar = frontExp?.days ?? Number.NaN;
+          const horizonTradingSessions = Math.max(1, Math.round(dteCalendar * 252 / 365));
           const pDistribution =
-            closedBars.length >= horizonDays + 5
+            closedBars.length >= horizonTradingSessions + 5
               ? analyzeEmpiricalDistributionP(
                   closedBars.map((b) => ({ time: b.time, open: b.open, close: b.close })),
                   {
                     asOfUtcSec: evalSec,
                     spot,
-                    horizonDays,
+                    horizonTradingSessions,
+                    dteCalendar,
                     dailyRiskFreeRate: evalRate / 252,
-                    minHistoryBars: horizonDays + 2,
+                    minHistoryBars: Math.max(5, horizonTradingSessions + 2),
                   },
                 )
               : null;

@@ -9,6 +9,8 @@
  * respaldo, IV por defecto ni días por defecto.
  */
 
+import { priceBsm } from './blackScholes.js';
+import { evaluateSurfaceIvAtStrike, type VolSurface } from './volSurface.js';
 import { normCdf } from './math.js';
 
 export const DEFAULT_MIN_SPREAD_DEBIT = 0.10;
@@ -47,6 +49,8 @@ export interface VerticalSpreadInput {
   readonly daysToExpiry: number;
   readonly rateDec: number;
   readonly atmIvDec: number;
+  readonly dividendYield?: number;
+  readonly volSurface?: VolSurface;
   readonly minDebit?: number;
   readonly maxBidAskPctOfMid?: number;
   readonly requirePositiveBids?: boolean;
@@ -595,31 +599,39 @@ export function computeVerticalSpreadMetrics(
     Number.isFinite(input.spot) &&
     input.spot > 0 &&
     breakeven > 0 &&
-    Number.isFinite(input.atmIvDec) &&
-    input.atmIvDec > 0 &&
+    Number.isFinite(input.rateDec) &&
     Number.isFinite(input.daysToExpiry) &&
     input.daysToExpiry > 0
   ) {
     const tExp = input.daysToExpiry / 365;
-    const denom = input.atmIvDec * Math.sqrt(tExp);
-    const d2 =
-      (Math.log(input.spot / breakeven) +
-        (input.rateDec - 0.5 * input.atmIvDec * input.atmIvDec) * tExp) /
-      denom;
-    const prob = input.side === 'CALL' ? normCdf(d2) : normCdf(-d2);
-    if (Number.isFinite(prob)) {
-      probAtBreakevenPct = prob * 100;
-      edgePct = (prob - debit / width) * 100;
+    const dividendYield = input.dividendYield ?? 0;
+    const ivAt = (strike: number): number => input.volSurface === undefined
+      ? input.atmIvDec : evaluateSurfaceIvAtStrike(input.volSurface, tExp, strike);
+    const iv = ivAt(breakeven);
+    if (finitePositive(iv)) {
+      const d2 = (Math.log(input.spot / breakeven)
+        + (input.rateDec - dividendYield - 0.5 * iv * iv) * tExp) / (iv * Math.sqrt(tExp));
+      probAtBreakevenPct = 100 * normCdf(input.side === 'CALL' ? d2 : -d2);
     }
+    // Exact integral of the discounted digital curve (-dC/dK, or dP/dK).
+    // Taking endpoint prices includes the strike derivative of smile IV.
+    const value = (strike: number): number => {
+      const volatility = ivAt(strike);
+      return finitePositive(volatility) ? priceBsm({
+        spot: input.spot, strike, timeToExpiry: tExp, rate: input.rateDec,
+        dividendYield, volatility, contractType: input.side === 'CALL' ? 'call' : 'put',
+      }) : Number.NaN;
+    };
+    edgePct = 100 * (value(input.longLeg.strike) - value(input.shortLeg.strike) - debit) / width;
   }
 
-  const eligibleForAutoRanking =
+  const eligibleForAutoRanking = Number.isFinite(edgePct) && (
     pricingMode === 'EOD_MID'
       ? debit >= minDebit - 1e-12
       : debit >= minDebit - 1e-12 &&
         Number.isFinite(bidAskPctOfMid) &&
         bidAskPctOfMid <= maxBidAskPctOfMid + 1e-9 &&
-        Math.max(longBidAskPctOfMid, shortBidAskPctOfMid) <= maxBidAskPctOfMid + 1e-9;
+        Math.max(longBidAskPctOfMid, shortBidAskPctOfMid) <= maxBidAskPctOfMid + 1e-9);
 
   return {
     valid: true,

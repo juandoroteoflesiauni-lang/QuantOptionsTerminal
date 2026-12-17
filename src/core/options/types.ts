@@ -8,7 +8,7 @@
  *  - `rate`, `dividendYield`: tasas continuas anualizadas decimales (`0.05` = 5 %).
  *  - `theta`: anual (`∂V/∂t`); `thetaDaily`: diaria (`theta / 365`).
  *  - `vega`: por `+1.00` (+100 pp de volatilidad); `vegaPer1Pct`: por `+0.01` (+1 %).
- *  - `vanna`: `∂Δ/∂σ`; `charm`: `-∂Δ/∂t = ∂Δ/∂T` (anual, años^-1).
+ *  - `vanna`: `∂Δ/∂σ`; `charm`: `-∂Δ/∂T = ∂Δ/∂t` (anual, años^-1).
  */
 
 export type OptionContractType = 'call' | 'put';
@@ -43,6 +43,11 @@ export interface OptionGreeksResult {
   readonly rho: number;
   readonly vanna: number;
   readonly charm: number;
+  /** dVega/dSigma, dGamma/dUnderlier, dGamma/dSigma and -dGamma/dT (annual). */
+  readonly vomma: number;
+  readonly speed: number;
+  readonly zomma: number;
+  readonly color: number;
 }
 
 export interface ImpliedVolSolverOptions {

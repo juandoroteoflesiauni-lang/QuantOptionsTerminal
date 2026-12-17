@@ -683,10 +683,9 @@ def build_fixture() -> dict[str, object]:
 
     builder_cases = []
     for cid, s, days, r_cont, q_cont, legs in builder_cases_specs:
-        opt_ivs = [float(l["iv"]) / 100.0 for l in legs if str(l["type"]) != "Subyacente"]
-        avg_sigma = sum(opt_ivs) / len(opt_ivs)
+        front_sigma = 0.2475  # Independent ATM quote for the front expiry.
         t_years = days / 365.0
-        solved = solve_exact_breakevens_and_pop(legs, s, t_years, r_cont, q_cont, avg_sigma)
+        solved = solve_exact_breakevens_and_pop(legs, s, t_years, r_cont, q_cont, front_sigma)
         _, total_comm = builder_payoff_at_expiry(legs, s)
         builder_cases.append(
             {
@@ -695,12 +694,13 @@ def build_fixture() -> dict[str, object]:
                     "spot": s,
                     "days": days,
                     "rateCont": r_cont,
+                    "atmIvDec": front_sigma,
                     "dividendYield": q_cont,
                     "legs": legs,
                 },
                 "expected": {
                     "totalCommission": total_comm,
-                    "effectiveSigma": avg_sigma,
+                    "effectiveSigma": front_sigma,
                     "breakevensCount": len(solved["breakevens"]),
                     "breakevens": solved["breakevens"],
                     "pop": solved["pop"],

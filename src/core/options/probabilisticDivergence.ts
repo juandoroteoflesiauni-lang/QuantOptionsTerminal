@@ -15,6 +15,7 @@
  */
 
 import { MAX_TIME_SECONDS } from '../sessions.js';
+import { normCdf, normPdf } from './math.js';
 import { priceBsm } from './blackScholes.js';
 import {
   DEFAULT_BL_GRID_STEP_FRACTION,
@@ -98,7 +99,12 @@ export interface DailyBarInput {
 export interface EmpiricalDistributionOptions {
   readonly asOfUtcSec: number;
   readonly spot: number;
-  readonly horizonDays: number;
+  /** Daily bars (252 sessions/year). */
+  readonly horizonTradingSessions?: number;
+  /** Calendar tenor for carry (ACT/365). */
+  readonly dteCalendar?: number;
+  /** Compatibility input. Legacy session count. */
+  readonly horizonDays?: number;
   readonly dailyRiskFreeRate?: number;
   readonly minHistoryBars?: number;
   readonly tailSigmaThreshold?: number;
@@ -685,7 +691,6 @@ export function extractRiskNeutralDistributionQ(
     readonly callPrice: number;
     readonly dCdK: number;
     readonly d2CdK2: number;
-    readonly probAboveQ: number;
     readonly rawDensityQ: number;
   }[] = [];
 
@@ -728,9 +733,8 @@ export function extractRiskNeutralDistributionQ(
       return NO_DATA_Q_RESULT;
     }
 
-    const probAboveQ = clampUnit(-growthFactor * dCdK);
     const rawDensityQ = Math.max(0, growthFactor * d2CdK2);
-    if (!Number.isFinite(probAboveQ) || !Number.isFinite(rawDensityQ)) {
+    if (!Number.isFinite(rawDensityQ)) {
       return NO_DATA_Q_RESULT;
     }
 
@@ -742,7 +746,6 @@ export function extractRiskNeutralDistributionQ(
       callPrice: curr.callPrice,
       dCdK,
       d2CdK2,
-      probAboveQ,
       rawDensityQ,
     });
   }
@@ -765,36 +768,110 @@ export function extractRiskNeutralDistributionQ(
     return NO_DATA_Q_RESULT;
   }
 
-  const normalizedDensities = effectiveRawDensities.map((d) => d / rawArea);
-  const resultNodes: RiskNeutralNode[] = intermediate.map((node, idx) => ({
-    ...node,
-    rawDensityQ: effectiveRawDensities[idx] ?? node.rawDensityQ,
-    densityQ: normalizedDensities[idx] ?? Number.NaN,
-  }));
+  const forward = spot * Math.exp((rate - dividendYield) * timeToExpiry);
+  if (!isPositiveFinite(forward)) return NO_DATA_Q_RESULT;
 
-  const kF = strikes.map((k, idx) => k * (normalizedDensities[idx] ?? 0));
-  const meanQ = integrateTrapezoid(strikes, kF);
-  if (!Number.isFinite(meanQ)) {
-    return NO_DATA_Q_RESULT;
+  // Extend in log strike at constant wing IV. Preserve rawArea as a coverage diagnostic.
+  if (rawArea < 0.995) {
+    for (const side of [-1, 1]) {
+      const edge = intermediate[side < 0 ? 0 : intermediate.length - 1];
+      if (!edge) return NO_DATA_Q_RESULT;
+      const iv = edge.iv;
+      const sigma = iv * Math.sqrt(timeToExpiry);
+      const mu = Math.log(forward) - sigma * sigma / 2;
+      const start = (Math.log(edge.strike) - mu) / sigma;
+      const end = side * Math.max(9 + sigma, side * start + 1);
+      const steps = Math.min(512, Math.ceil(Math.abs(end - start) * 16));
+      for (let i = 1; i <= steps; i++) {
+        const z = start + (end - start) * i / steps;
+        const strike = Math.exp(mu + z * sigma);
+        const rawDensityQ = normPdf(z) / (strike * sigma);
+        const dCdK = -normCdf(-z) / growthFactor;
+        const callPrice = priceBsm({ spot, strike, timeToExpiry, rate, dividendYield,
+          volatility: iv, contractType: 'call' });
+        if (!isPositiveFinite(strike) || !Number.isFinite(callPrice)) return NO_DATA_Q_RESULT;
+        const node = { strike, iv, callPrice, dCdK, d2CdK2: rawDensityQ / growthFactor, rawDensityQ };
+        if (side < 0) {
+          intermediate.unshift(node);
+          strikes.unshift(strike);
+          effectiveRawDensities.unshift(rawDensityQ);
+        } else {
+          intermediate.push(node);
+          strikes.push(strike);
+          effectiveRawDensities.push(rawDensityQ);
+        }
+      }
+    }
   }
 
-  const mom2Integrand = strikes.map(
-    (k, idx) => Math.pow(k - meanQ, 2) * (normalizedDensities[idx] ?? 0),
-  );
-  const varianceQ = integrateTrapezoid(strikes, mom2Integrand);
+  // Positive power tilt of q. Its mean increases monotonically with the exponent.
+  // Solve on the same trapezoidal grid used by all consumers.
+  const logs = strikes.map(k => Math.log(k / forward));
+  let lower = -Infinity;
+  let upper = Infinity;
+  let exponent = 0;
+  let meanQ = Number.NaN;
+  let normalizedDensities: number[] = [];
+  // Three-point Gauss-Legendre is exact through degree five (linear q times K^4).
+  const moment = (center: number, order: number): number => {
+    let sum = 0;
+    for (let i = 1; i < strikes.length; i++) {
+      const a = strikes[i - 1];
+      const b = strikes[i];
+      const u = normalizedDensities[i - 1];
+      const v = normalizedDensities[i];
+      if (a === undefined || b === undefined || u === undefined || v === undefined) return Number.NaN;
+      const dx = b - a;
+      if (order === 1) {
+        sum += dx * ((2 * a + b) * u + (a + 2 * b) * v) / 6;
+      } else {
+        const f = (w: number): number => (a - center + w * dx) ** order * (u + w * (v - u));
+        const h = Math.sqrt(0.15);
+        sum += dx * (5 * (f(0.5 - h) + f(0.5 + h)) + 8 * f(0.5)) / 18;
+      }
+    }
+    return sum;
+  };
+  for (let iteration = 0; iteration < 96; iteration++) {
+    const weights = logs.map((x, i) => Math.log(effectiveRawDensities[i] ?? Number.NaN) + exponent * x);
+    const shift = weights.reduce((max, x) => Math.max(max, x), -Infinity);
+    const tilted = weights.map(w => Math.exp(w - shift));
+    const area = integrateTrapezoid(strikes, tilted);
+    if (!isPositiveFinite(area)) return NO_DATA_Q_RESULT;
+    normalizedDensities = tilted.map(d => d / area);
+    meanQ = moment(0, 1);
+    if (Math.abs(meanQ - forward) <= 16 * Number.EPSILON * Math.max(1, forward)) break;
+    if (meanQ < forward) {
+      lower = exponent;
+    } else {
+      upper = exponent;
+    }
+    exponent = !Number.isFinite(upper) ? Math.max(1, lower * 2)
+      : !Number.isFinite(lower) ? Math.min(-1, upper * 2) : (lower + upper) / 2;
+    if (exponent === lower || exponent === upper) return NO_DATA_Q_RESULT;
+    if (iteration === 95) return NO_DATA_Q_RESULT;
+  }
+  let survival = 0;
+  const resultNodes: RiskNeutralNode[] = [];
+  for (let i = intermediate.length - 1; i >= 0; i--) {
+    const node = intermediate[i];
+    const densityQ = normalizedDensities[i];
+    if (!node || densityQ === undefined) return NO_DATA_Q_RESULT;
+    const right = resultNodes[resultNodes.length - 1];
+    if (right) survival += (right.strike - node.strike) * (right.densityQ + densityQ) / 2;
+    resultNodes.push({ ...node, rawDensityQ: effectiveRawDensities[i] ?? Number.NaN,
+      densityQ, probAboveQ: clampUnit(survival) });
+  }
+  resultNodes.reverse();
+
+  const varianceQ = moment(meanQ, 2);
   const stdDevQ = varianceQ >= 0 ? Math.sqrt(varianceQ) : Number.NaN;
 
   let skewnessQ = Number.NaN;
   let excessKurtosisQ = Number.NaN;
   if (Number.isFinite(stdDevQ) && stdDevQ > 0) {
-    const mom3Integrand = strikes.map(
-      (k, idx) => Math.pow(k - meanQ, 3) * (normalizedDensities[idx] ?? 0),
-    );
-    const mom4Integrand = strikes.map(
-      (k, idx) => Math.pow(k - meanQ, 4) * (normalizedDensities[idx] ?? 0),
-    );
-    const mu3 = integrateTrapezoid(strikes, mom3Integrand);
-    const mu4 = integrateTrapezoid(strikes, mom4Integrand);
+    const mu3 = moment(meanQ, 3);
+    const mu4 = moment(meanQ, 4);
     skewnessQ = mu3 / Math.pow(stdDevQ, 3);
     excessKurtosisQ = mu4 / Math.pow(stdDevQ, 4) - 3;
   }
@@ -802,7 +879,7 @@ export function extractRiskNeutralDistributionQ(
   return {
     status: 'OK',
     rawArea,
-    normalizedArea: 1.0,
+    normalizedArea: integrateTrapezoid(strikes, normalizedDensities),
     meanQ,
     varianceQ,
     stdDevQ,
@@ -835,7 +912,8 @@ export function analyzeEmpiricalDistributionP(
   bars: readonly DailyBarInput[],
   options: EmpiricalDistributionOptions,
 ): EmpiricalDistributionResult {
-  const { asOfUtcSec, spot, horizonDays } = options;
+  const { asOfUtcSec, spot, dteCalendar } = options;
+  const horizonDays = options.horizonTradingSessions ?? options.horizonDays ?? Number.NaN;
   const dailyRf = options.dailyRiskFreeRate ?? 0;
   const minHistoryBars = options.minHistoryBars ?? DEFAULT_MIN_HISTORY_BARS;
   const tailSigmaThreshold = options.tailSigmaThreshold ?? DEFAULT_TAIL_SIGMA_THRESHOLD;
@@ -848,6 +926,7 @@ export function analyzeEmpiricalDistributionP(
     !isPositiveFinite(spot) ||
     !Number.isInteger(horizonDays) ||
     horizonDays < 1 ||
+    (dteCalendar !== undefined && (!Number.isFinite(dteCalendar) || dteCalendar < 0)) ||
     !Number.isFinite(dailyRf) ||
     !Number.isInteger(minHistoryBars) ||
     minHistoryBars < MIN_Q_STRIKES ||
@@ -884,7 +963,7 @@ export function analyzeEmpiricalDistributionP(
 
   const horizonLogReturns: number[] = [];
   const projectedTerminalPrices: number[] = [];
-  const horizonCarry = horizonDays * dailyRf;
+  const horizonCarry = dailyRf * (dteCalendar === undefined ? horizonDays : 252 * dteCalendar / 365);
   for (let i = 0; i < n - horizonDays; i += 1) {
     const startBar = uniqueBars[i];
     const endBar = uniqueBars[i + horizonDays];
@@ -1045,7 +1124,8 @@ function interpolateProbAboveQ(
         return Number.NaN;
       }
       const w = (targetPrice - left.strike) / span;
-      return (1 - w) * left.probAboveQ + w * right.probAboveQ;
+      const density = left.densityQ + w * (right.densityQ - left.densityQ);
+      return clampUnit(right.probAboveQ + (right.strike - targetPrice) * (density + right.densityQ) / 2);
     }
   }
   return Number.NaN;

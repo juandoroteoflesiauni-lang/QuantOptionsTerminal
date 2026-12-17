@@ -4020,7 +4020,7 @@
               "vatAmount": 0.0
             }
           ],
-          "isDefinedRisk": false,
+          "isDefinedRisk": true,
           "grossDebitOrCredit": 439.9999999999998,
           "totalFees": 4.36,
           "totalVat": 0.0,
@@ -4028,7 +4028,7 @@
           "netDebitOrCredit": 444.3599999999999,
           "spreadWidth": 3000.0,
           "costPctOfWidth": 0.14811999999999997,
-          "maxLoss": "INF",
+          "maxLoss": 52444.36,
           "capitalAtRisk": 3444.3599999999997,
           "maxProfit": 2555.6400000000003,
           "breakevenPrices": [
@@ -4038,8 +4038,8 @@
           "pop": 0.7252793095557811,
           "expectedValue": 660.6311311726305,
           "positiveExpectedPayoff": 1060.7239860443087,
-          "expectedReturnOnRisk": null,
-          "convexityScore": 0.3079596749597338
+          "expectedReturnOnRisk": 0.012596800326529496,
+          "convexityScore": 0.02022570179222911
         },
         {
           "id": "LONG_PUT_550",
@@ -4328,7 +4328,7 @@
               "vatAmount": 0.0
             }
           ],
-          "isDefinedRisk": false,
+          "isDefinedRisk": true,
           "grossDebitOrCredit": -140.00000000000023,
           "totalFees": 3.7800000000000002,
           "totalVat": 0.0,
@@ -4336,7 +4336,7 @@
           "netDebitOrCredit": -136.22000000000025,
           "spreadWidth": 2000.0,
           "costPctOfWidth": null,
-          "maxLoss": "INF",
+          "maxLoss": 52863.78,
           "capitalAtRisk": 3863.7799999999997,
           "maxProfit": 2136.2200000000003,
           "breakevenPrices": [
@@ -4345,8 +4345,8 @@
           "pop": 0.6885184729212163,
           "expectedValue": 266.91619781333645,
           "positiveExpectedPayoff": 787.8757259742259,
-          "expectedReturnOnRisk": null,
-          "convexityScore": 0.20391319536159563
+          "expectedReturnOnRisk": 0.005049131897365956,
+          "convexityScore": 0.014903885533237047
         },
         {
           "id": "PUT_BUTTERFLY_540_560_580",
@@ -4507,7 +4507,7 @@
               "vatAmount": 0.0
             }
           ],
-          "isDefinedRisk": false,
+          "isDefinedRisk": true,
           "grossDebitOrCredit": -640.0000000000002,
           "totalFees": 3.2800000000000002,
           "totalVat": 0.0,
@@ -4515,7 +4515,7 @@
           "netDebitOrCredit": -636.7200000000003,
           "spreadWidth": 1000.0,
           "costPctOfWidth": null,
-          "maxLoss": "INF",
+          "maxLoss": 53363.28,
           "capitalAtRisk": 4363.28,
           "maxProfit": 1636.7200000000003,
           "breakevenPrices": [
@@ -4524,8 +4524,8 @@
           "pop": 0.6353939277709639,
           "expectedValue": -129.27492941780616,
           "positiveExpectedPayoff": 566.5687062811198,
-          "expectedReturnOnRisk": null,
-          "convexityScore": 0.1298492662128307
+          "expectedReturnOnRisk": -0.0024225446677529224,
+          "convexityScore": 0.010617201684025418
         },
         {
           "id": "PUT_BUTTERFLY_560_570_580",
@@ -4686,7 +4686,7 @@
               "vatAmount": 0.0
             }
           ],
-          "isDefinedRisk": false,
+          "isDefinedRisk": true,
           "grossDebitOrCredit": -120.0,
           "totalFees": 4.92,
           "totalVat": 0.0,
@@ -4694,7 +4694,7 @@
           "netDebitOrCredit": -115.07999999999993,
           "spreadWidth": 2000.0,
           "costPctOfWidth": null,
-          "maxLoss": "INF",
+          "maxLoss": 53884.92,
           "capitalAtRisk": 4884.92,
           "maxProfit": 2115.08,
           "breakevenPrices": [
@@ -4703,8 +4703,8 @@
           "pop": 0.5747034788014836,
           "expectedValue": -254.70853348977082,
           "positiveExpectedPayoff": 654.6891813440421,
-          "expectedReturnOnRisk": null,
-          "convexityScore": 0.1340224980847265
+          "expectedReturnOnRisk": -0.00472689823961455,
+          "convexityScore": 0.012149766230404391
         },
         {
           "id": "PUT_BUTTERFLY_550_570_590",
@@ -4865,7 +4865,7 @@
               "vatAmount": 0.0
             }
           ],
-          "isDefinedRisk": false,
+          "isDefinedRisk": true,
           "grossDebitOrCredit": -700.0,
           "totalFees": 4.34,
           "totalVat": 0.0,
@@ -4873,7 +4873,7 @@
           "netDebitOrCredit": -695.6600000000001,
           "spreadWidth": 1000.0,
           "costPctOfWidth": null,
-          "maxLoss": "INF",
+          "maxLoss": 54304.34,
           "capitalAtRisk": 5304.34,
           "maxProfit": 1695.66,
           "breakevenPrices": [
@@ -4882,8 +4882,8 @@
           "pop": 0.4999946182281419,
           "expectedValue": -648.4234668490649,
           "positiveExpectedPayoff": 462.0890095327206,
-          "expectedReturnOnRisk": null,
-          "convexityScore": 0.08711526967214028
+          "expectedReturnOnRisk": -0.011940545946218385,
+          "convexityScore": 0.008509246397851822
         },
         {
           "id": "PUT_RATIO_1X2_580_570",
@@ -4916,7 +4916,7 @@
               "vatAmount": 0.0
             }
           ],
-          "isDefinedRisk": false,
+          "isDefinedRisk": true,
           "grossDebitOrCredit": -1100.0,
           "totalFees": 5.9,
           "totalVat": 0.0,
@@ -4924,7 +4924,7 @@
           "netDebitOrCredit": -1094.1,
           "spreadWidth": 1000.0,
           "costPctOfWidth": null,
-          "maxLoss": "INF",
+          "maxLoss": 54905.9,
           "capitalAtRisk": 5905.9,
           "maxProfit": 2094.1,
           "breakevenPrices": [
@@ -4933,8 +4933,8 @@
           "pop": 0.4099175352605206,
           "expectedValue": -1069.070787952056,
           "positiveExpectedPayoff": 378.7872138649661,
-          "expectedReturnOnRisk": null,
-          "convexityScore": 0.06413708560337393
+          "expectedReturnOnRisk": -0.019470963738907037,
+          "convexityScore": 0.006898843546230297
         }
       ],
       "bestByPop": {

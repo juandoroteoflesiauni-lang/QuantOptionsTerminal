@@ -11,60 +11,16 @@ import {
   type OptionExpiryGroup,
   fmtNum,
 } from '../../data/marketData';
-import { normCdf } from '../../../../src/core/options/math';
 import {
   DEFAULT_MIN_SPREAD_DEBIT,
   type LiquiditySemaphore,
 } from '../../../../src/core/options/verticalSpreads';
 import {
-  COMMISSION_RATE,
-  type Evaluation,
-  LOT,
-  type Market,
-  type OptionExerciseStyle,
-  type PricedLeg,
-  type Strategy,
-  atmIv,
-  candidatesForGoal,
-  evaluate,
-  fk,
-  generateCandidates,
-  priceOptionCanonical,
-  projectOptionPayoff,
-  resolveDefaultExerciseStyle,
+  type Evaluation, type Market, type PricedLeg, type Strategy, type StrategyFamilyId,
+  atmIv, candidatesForGoal, fk, generateCandidates, greeksOptionCanonical, nearTarget, pricingDays,
+  rankStrategies, resolveDefaultExerciseStyle,
 } from './engine';
-
-export type StrategyFamilyId =
-  | 'sugeridas'
-  | 'bull_spread'
-  | 'bear_spread'
-  | 'mariposas'
-  | 'condores'
-  | 'conos'
-  | 'cunas'
-  | 'sinteticos'
-  | 'ratios'
-  | 'calendarios'
-  | 'compradas'
-  | 'lanzadas'
-  | 'lanz_cubierto'
-  | 'married_put'
-  | 'collar';
-
-export interface BuilderLeg {
-  expiryCode?: string;
-  expiryLabel?: string;
-  days?: number;
-  id: string;
-  side: 'Compra' | 'Venta';
-  type: 'Call' | 'Put' | 'Subyacente';
-  strike: number;
-  qty: number;
-  premium: number;
-  iv: number;
-  delta: number;
-  theta: number;
-}
+export * from '../../../../src/core/options/planningEngine';
 
 export interface VisualPayoffCardData {
   id: string;
@@ -135,54 +91,6 @@ export interface SpreadLadderRow {
   sigmaMarkerAfter?: string;
 }
 
-export interface GreekComponentRow {
-  global: number;
-  call: number;
-  put: number;
-  stock: number;
-}
-
-export type PopMeasure = 'RISK_NEUTRAL_Q';
-
-export interface WinningPayoffInterval {
-  readonly lo: number;
-  readonly hi: number | null;
-  readonly probability: number;
-}
-
-export interface BuilderAnalyticsOptions {
-  /** Starting price for the distribution. A scenario target changes the stress grid only. */
-  readonly probabilitySpot?: number;
-  /** Decimal ATM volatility for stock-only positions, captured with the active chain. */
-  readonly atmIvDec?: number;
-  readonly dividendYield?: number;
-  readonly rateCont?: number;
-  readonly exerciseStyle?: OptionExerciseStyle;
-}
-
-export interface BuilderAnalytics {
-  payoffGrid: { spot: number; pnlFinish: number; pnlTheo: number }[];
-  stressRows: { stepPct: number; projSpot: number; finishPnl: number; theoNow: number }[];
-  oiByGridSpot: { callOi: number; putOi: number }[];
-  netCash: number;
-  totalCommission: number;
-  maxGain: number;
-  maxLoss: number;
-  unlimitedGain: boolean;
-  unlimitedLoss: boolean;
-  breakevens: number[];
-  pop: number;
-  popMeasure: PopMeasure;
-  dividendYield: number;
-  expectedMoveAbs: number;
-  expectedMovePct: number;
-  delta: GreekComponentRow;
-  gamma: GreekComponentRow;
-  vega: GreekComponentRow;
-  theta: GreekComponentRow;
-  rho: GreekComponentRow;
-}
-
 function mapEngineFamilyToUi(ev: Evaluation): { family: StrategyFamilyId; bias: VisualPayoffCardData['bias'] } {
   const f = ev.strategy.family;
   if (f === 'Bull spread') return { family: 'bull_spread', bias: 'Alcista' };
@@ -222,18 +130,9 @@ export function buildCalendarStrategies(
   const farStrikeSet = new Set(farExp.rows.map((r) => r.strike));
   const sharedNearAtm = [...new Set(mkt.strikes)]
     .filter((k) => Number.isFinite(k) && k > 0 && (farStrikeSet.size === 0 || farStrikeSet.has(k)))
-    .sort((a, b) => Math.abs(a - mkt.spot) - Math.abs(b - mkt.spot))
-    .slice(0, 6)
     .sort((a, b) => a - b);
 
-  const candidateStrikes =
-    sharedNearAtm.length > 0
-      ? sharedNearAtm
-      : [...new Set(mkt.strikes)]
-          .filter((k) => Number.isFinite(k) && k > 0)
-          .sort((a, b) => Math.abs(a - mkt.spot) - Math.abs(b - mkt.spot))
-          .slice(0, 4)
-          .sort((a, b) => a - b);
+  const candidateStrikes = sharedNearAtm;
 
   const out: Strategy[] = [];
   for (const k of candidateStrikes) {
@@ -353,10 +252,12 @@ export function buildLiveStrategyCardsAndRows(
     selectedFamily: StrategyFamilyId;
     marketBias: 'Alcista' | 'Lateral' | 'Bajista' | 'Se mueve';
     targetPrice: number;
+    probabilityWeight?: number;
+    maxRiskInput?: string;
     expiries?: readonly OptionExpiryGroup[];
   }
 ): { cards: VisualPayoffCardData[]; rows: StrategyComparisonRow[] } {
-  const sig = atmIv(mkt.days);
+  const sig = atmIv(mkt.days, mkt.snapshot);
   if (!Number.isFinite(mkt.spot) || mkt.spot <= 0 || mkt.strikes.length < 3 || !Number.isFinite(sig) || sig <= 0) {
     return { cards: [], rows: [] };
   }
@@ -371,7 +272,7 @@ export function buildLiveStrategyCardsAndRows(
       : mkt.spot;
 
   const rawStrategies = buildStrategyPool(
-    mkt,
+    nearTarget(mkt, evalSpot),
     opts.strategyMode,
     opts.selectedFamily,
     opts.marketBias,
@@ -379,34 +280,8 @@ export function buildLiveStrategyCardsAndRows(
     opts.expiries ?? [],
   );
 
-  const seenIds = new Set<string>();
-  const evaluated: Evaluation[] = [];
-  for (const st of rawStrategies) {
-    if (seenIds.has(st.id)) continue;
-    seenIds.add(st.id);
-    const ev = evaluate(mkt, st, evalSpot);
-    if (!Number.isFinite(ev.cash) || !Number.isFinite(ev.pop) || !ev.eligibleForAutoRanking) continue;
-    if (opts.strategyMode === 'familia' && opts.selectedFamily !== 'sugeridas') {
-      const mapped = mapEngineFamilyToUi(ev);
-      if (!isFamilyMatch(mapped.family, opts.selectedFamily)) continue;
-      if (opts.selectedFamily === 'calendarios') {
-        const expSet = new Set(ev.legs.map((l) => l.expiryCode ?? mkt.expiryCode));
-        if (expSet.size < 2 || ev.strategy.family !== 'Calendario') continue;
-      }
-    }
-    evaluated.push(ev);
-    if (evaluated.length >= 60) break;
-  }
-
-  evaluated.sort((a, b) => {
-    const gainA = Number.isFinite(a.gainAtTarget) ? a.gainAtTarget : -Infinity;
-    const gainB = Number.isFinite(b.gainAtTarget) ? b.gainAtTarget : -Infinity;
-    const popDiff = (b.pop || 0) - (a.pop || 0);
-    if (opts.strategyMode === 'objetivo') {
-      return gainB - gainA;
-    }
-    return popDiff * 0.4 + Math.sign(gainB - gainA) * 0.2;
-  });
+  const evaluated = rankStrategies(mkt, rawStrategies, evalSpot, opts.probabilityWeight ?? 55, opts.maxRiskInput ?? 'sin tope')
+    .filter(ev => opts.strategyMode !== 'familia' || isFamilyMatch(mapEngineFamilyToUi(ev).family, opts.selectedFamily));
 
   const loPrice = mkt.spot * 0.78;
   const hiPrice = mkt.spot * 1.24;
@@ -434,9 +309,8 @@ export function buildLiveStrategyCardsAndRows(
       return { x: xPct, y: yNorm };
     });
 
-    const scaleK = Math.round(maxAbsPnl / 1000);
-    const yTop = `${currencyPrefix}${Math.max(1, scaleK)}k`;
-    const yBot = `-${currencyPrefix}${Math.max(1, scaleK)}k`;
+    const yTop = currencyPrefix + fmtNum(maxAbsPnl, mkt.market === 'US' ? 2 : 0);
+    const yBot = '-' + yTop;
 
     const breakevenLabels = ev.breakevens
       .filter((be) => Number.isFinite(be) && be > loPrice && be < hiPrice)
@@ -485,7 +359,7 @@ export function buildLiveStrategyCardsAndRows(
         label4: 'prob',
         val4: Number.isFinite(ev.pop) ? `${fmtNum(ev.pop * 100, 0)}%` : '—',
       },
-      netPrice: Math.abs(ev.cash) / LOT,
+      netPrice: Math.abs(ev.cash) / (ev.legs[0]?.multiplier ?? NaN),
       pricedLegs: ev.legs,
       bidAskPctOfMid: ev.bidAskPctOfMid,
       liquiditySemaphore: ev.liquiditySemaphore,
@@ -494,11 +368,11 @@ export function buildLiveStrategyCardsAndRows(
 
   const rows: StrategyComparisonRow[] = evaluated.slice(0, 8).map((ev) => {
     const netDelta = ev.legs.reduce(
-      (acc, l) => acc + (Number.isFinite(l.delta) ? l.side * l.ratio * LOT * l.delta : 0),
+      (acc, l) => acc + l.side * l.ratio * l.multiplier * l.delta,
       0
     );
     const netTheta = ev.legs.reduce(
-      (acc, l) => acc + (Number.isFinite(l.thetaDay) ? l.side * l.ratio * LOT * l.thetaDay : 0),
+      (acc, l) => acc + l.side * l.ratio * l.multiplier * l.thetaDay,
       0
     );
     const ratio =
@@ -634,524 +508,6 @@ export function buildSpreadLadder(
   });
 }
 
-export function legBsValue(
-  leg: BuilderLeg,
-  spot: number,
-  daysLeft: number,
-  ivShiftPts: number,
-  rateDec: number,
-  floorDays = 0,
-  dividendYield = 0,
-  exerciseStyle: OptionExerciseStyle = 'EUROPEAN',
-): number {
-  if (!Number.isFinite(spot) || spot < 0) return Number.NaN;
-  if (leg.type === 'Subyacente') return spot;
-  if (!Number.isFinite(daysLeft) || daysLeft < 0) return Number.NaN;
-  if (!Number.isFinite(leg.strike) || leg.strike <= 0) return Number.NaN;
-  const optType = leg.type === 'Call' ? 'C' : 'P';
-  // Pieza 50.3: en 0DTE (simDaysLeft === 0) la valuación teórica usa el piso intradiario real
-  // (horas hasta el cierre 16:00 ET, mínima 1/(252·6.5) años) en lugar del intrínseco.
-  const effectiveDays = daysLeft > 0 ? daysLeft : floorDays;
-  if (effectiveDays <= 0) {
-    return optType === 'C' ? Math.max(0, spot - leg.strike) : Math.max(0, leg.strike - spot);
-  }
-  if (!Number.isFinite(leg.iv) || leg.iv <= 0 || !Number.isFinite(ivShiftPts)) {
-    return Number.NaN;
-  }
-  const shiftedIvPct = leg.iv + ivShiftPts;
-  if (shiftedIvPct <= 0) {
-    return Number.NaN;
-  }
-  const sigma = shiftedIvPct / 100;
-  return priceOptionCanonical(optType, spot, leg.strike, effectiveDays, sigma, rateDec, {
-    dividendYield,
-    exerciseStyle,
-  });
-}
-
-const BREAKEVEN_ZERO_EPS = 1e-12;
-const BREAKEVEN_DEDUP_TOL = 1e-9;
-
-/**
- * Pieza P1-5: resolución analítica exacta de todas las raíces reales `S_T > 0`
- * del payoff continuo lineal por tramos al vencimiento `Π(S_T) = 0`, incluyendo
- * la semirrecta derecha `(K_m, +∞)` sin techo `1.85·S` ni piso `0.35·S`.
- */
-export function solvePiecewiseLinearBreakevens(
-  legs: readonly BuilderLeg[],
-  pnlAtSpot: (spotAtExpiry: number) => number,
-): {
-  readonly breakevens: number[];
-  readonly tailSlope: number;
-  readonly nodes: readonly number[];
-  readonly hasValidPayoff: boolean;
-} {
-  if (legs.length === 0) {
-    return { breakevens: [], tailSlope: Number.NaN, nodes: [], hasValidPayoff: false };
-  }
-  for (const leg of legs) {
-    if (
-      !Number.isFinite(leg.premium) ||
-      !Number.isFinite(leg.qty) ||
-      leg.qty <= 0 ||
-      (leg.type !== 'Subyacente' && (!Number.isFinite(leg.strike) || leg.strike <= 0))
-    ) {
-      return { breakevens: [], tailSlope: Number.NaN, nodes: [], hasValidPayoff: false };
-    }
-  }
-
-  const strikes = [
-    ...new Set(
-      legs
-        .filter((leg) => leg.type !== 'Subyacente' && Number.isFinite(leg.strike) && leg.strike > 0)
-        .map((leg) => leg.strike),
-    ),
-  ].sort((a, b) => a - b);
-
-  const nodes: number[] = [0, ...strikes];
-  let tailSlope = 0;
-  for (const leg of legs) {
-    if (leg.type !== 'Put') {
-      const shares = leg.type === 'Call' ? leg.qty * LOT : leg.qty;
-      tailSlope += leg.side === 'Compra' ? shares : -shares;
-    }
-  }
-  if (!Number.isFinite(tailSlope)) {
-    return { breakevens: [], tailSlope: Number.NaN, nodes, hasValidPayoff: false };
-  }
-
-  const vals = nodes.map((x) => pnlAtSpot(x));
-  if (vals.some((v) => !Number.isFinite(v))) {
-    return { breakevens: [], tailSlope: Number.NaN, nodes, hasValidPayoff: false };
-  }
-
-  const allZero =
-    vals.every((v) => Math.abs(v) <= BREAKEVEN_ZERO_EPS) &&
-    Math.abs(tailSlope) <= BREAKEVEN_ZERO_EPS;
-
-  const rawRoots: number[] = [];
-  if (!allZero) {
-    for (let i = 0; i < nodes.length; i += 1) {
-      const xCurr = nodes[i];
-      const yCurr = vals[i];
-      if (xCurr === undefined || yCurr === undefined) continue;
-      if (xCurr > BREAKEVEN_ZERO_EPS && Math.abs(yCurr) <= BREAKEVEN_ZERO_EPS) {
-        rawRoots.push(xCurr);
-      }
-      if (i + 1 < nodes.length) {
-        const xNext = nodes[i + 1];
-        const yNext = vals[i + 1];
-        if (xNext === undefined || yNext === undefined) continue;
-        if (
-          Math.abs(yCurr) > BREAKEVEN_ZERO_EPS &&
-          Math.abs(yNext) > BREAKEVEN_ZERO_EPS &&
-          ((yCurr < 0 && yNext > 0) || (yCurr > 0 && yNext < 0))
-        ) {
-          const root = xCurr - (yCurr * (xNext - xCurr)) / (yNext - yCurr);
-          if (Number.isFinite(root) && root > BREAKEVEN_ZERO_EPS) {
-            rawRoots.push(root);
-          }
-        }
-      }
-    }
-
-    const xLast = nodes[nodes.length - 1];
-    const yLast = vals[vals.length - 1];
-    if (
-      xLast !== undefined &&
-      yLast !== undefined &&
-      Math.abs(yLast) > BREAKEVEN_ZERO_EPS &&
-      Math.abs(tailSlope) > BREAKEVEN_ZERO_EPS &&
-      ((yLast < 0 && tailSlope > 0) || (yLast > 0 && tailSlope < 0))
-    ) {
-      const rootTail = xLast - yLast / tailSlope;
-      if (Number.isFinite(rootTail) && rootTail > xLast + BREAKEVEN_ZERO_EPS) {
-        rawRoots.push(rootTail);
-      }
-    }
-  }
-
-  rawRoots.sort((a, b) => a - b);
-  const breakevens: number[] = [];
-  for (const r of rawRoots) {
-    const prev = breakevens[breakevens.length - 1];
-    if (prev === undefined || Math.abs(r - prev) > BREAKEVEN_DEDUP_TOL) {
-      breakevens.push(r);
-    }
-  }
-
-  return { breakevens, tailSlope, nodes, hasValidPayoff: true };
-}
-
-/**
- * Pieza P1-5: integración lognormal multi-intervalo exacta sobre `0 = b_0 < b_1 < ... < b_k < +∞`
- * bajo medida neutral al riesgo `ℚ` con drift `(r - q - 0.5·σ²)·T` y `normCdf` de precisión `erfc`.
- */
-export function computeExactLognormalPop(params: {
-  readonly spot: number;
-  readonly timeToExpiryYears: number;
-  readonly rate: number;
-  readonly dividendYield: number;
-  readonly volatility: number;
-  readonly breakevens: readonly number[];
-  readonly nodes: readonly number[];
-  readonly hasValidPayoff: boolean;
-  readonly pnlAtSpot: (spotAtExpiry: number) => number;
-}): { readonly pop: number; readonly winningIntervals: readonly WinningPayoffInterval[] } {
-  const {
-    spot,
-    timeToExpiryYears,
-    rate,
-    dividendYield,
-    volatility,
-    breakevens,
-    nodes,
-    hasValidPayoff,
-    pnlAtSpot,
-  } = params;
-
-  if (
-    !hasValidPayoff ||
-    !Number.isFinite(spot) ||
-    spot <= 0 ||
-    !Number.isFinite(timeToExpiryYears) ||
-    timeToExpiryYears <= 0 ||
-    !Number.isFinite(volatility) ||
-    volatility <= 0 ||
-    !Number.isFinite(rate) ||
-    !Number.isFinite(dividendYield)
-  ) {
-    return { pop: Number.NaN, winningIntervals: [] };
-  }
-
-  const volSqrtT = volatility * Math.sqrt(timeToExpiryYears);
-  if (!Number.isFinite(volSqrtT) || volSqrtT <= 0) {
-    return { pop: Number.NaN, winningIntervals: [] };
-  }
-
-  const driftTerm = (rate - dividendYield - 0.5 * volatility * volatility) * timeToExpiryYears;
-  const zAt = (bound: number): number => (Math.log(bound / spot) - driftTerm) / volSqrtT;
-
-  const intervalProb = (lo: number, hi: number | null): number => {
-    if (hi !== null && hi <= lo) {
-      return 0;
-    }
-    if (lo <= 0) {
-      return hi === null ? 1 : Math.min(1, Math.max(0, normCdf(zAt(hi))));
-    }
-    const zLo = zAt(lo);
-    if (hi === null) {
-      return Math.min(1, Math.max(0, normCdf(-zLo)));
-    }
-    const zHi = zAt(hi);
-    // Evita cancelación catastrófica `1 - Φ` cuando ambos bordes están en la cola derecha (`z > 0`).
-    const rawDiff = zLo > 0 ? normCdf(-zLo) - normCdf(-zHi) : normCdf(zHi) - normCdf(zLo);
-    return Math.min(1, Math.max(0, rawDiff));
-  };
-
-  const boundaries: (number | null)[] = [0, ...breakevens, null];
-  const lastNode = nodes[nodes.length - 1] ?? 0;
-  const lastBe = breakevens[breakevens.length - 1] ?? 0;
-  const maxRef = Math.max(lastNode, lastBe, spot);
-
-  let popSum = 0;
-  const winningIntervals: WinningPayoffInterval[] = [];
-
-  for (let j = 0; j < boundaries.length - 1; j += 1) {
-    const loBound = boundaries[j];
-    const hiBound = boundaries[j + 1];
-    const loNum = loBound ?? 0;
-    const midSpot =
-      hiBound !== null && hiBound !== undefined
-        ? 0.5 * (loNum + hiBound)
-        : Math.max(loNum, maxRef) + Math.max(1, 0.25 * maxRef);
-    const pnlMid = pnlAtSpot(midSpot);
-    if (Number.isFinite(pnlMid) && pnlMid > BREAKEVEN_ZERO_EPS) {
-      const prob = intervalProb(loNum, hiBound ?? null);
-      popSum += prob;
-      winningIntervals.push({
-        lo: loNum,
-        hi: hiBound ?? null,
-        probability: prob,
-      });
-    }
-  }
-
-  return {
-    pop: Math.min(1, Math.max(0, popSum)),
-    winningIntervals,
-  };
-}
-
-/** A calendar is always valued at the selected (front) date. */
-export function builderDaysLeft(leg: BuilderLeg, baseDays: number, frontDaysLeft: number): number {
-  if (leg.days === undefined) return frontDaysLeft;
-  if (!Number.isFinite(leg.days) || !Number.isFinite(baseDays) || leg.days < baseDays) return Number.NaN;
-  return frontDaysLeft + (leg.days - baseDays);
-}
-
-/** Cash flows include option lots, single shares and their respective entry fees exactly once. */
-export function createBuilderPayoff(
-  legs: readonly BuilderLeg[],
-  baseDays: number,
-  ivShift: number,
-  rate: number,
-  dividendYield: number,
-  exerciseStyle: OptionExerciseStyle,
-) {
-  let netCash = 0;
-  let totalCommission = 0;
-  const positions = legs.map((leg) => {
-    const shares = leg.type === 'Subyacente' ? leg.qty : leg.qty * LOT;
-    const exposure = leg.side === 'Compra' ? shares : -shares;
-    const gross = -exposure * leg.premium;
-    netCash += gross;
-    totalCommission += Math.abs(gross) * (leg.type === 'Subyacente' ? 0.0008 * 1.21 : COMMISSION_RATE);
-    return { leg, exposure };
-  });
-  const pnlAtDaysLeft = (spot: number, frontDaysLeft: number, floorDays = 0): number => {
-    let total = -totalCommission;
-    for (const { leg, exposure } of positions) {
-      const remaining = builderDaysLeft(leg, baseDays, frontDaysLeft);
-      const price = legBsValue(leg, spot, remaining, ivShift, rate, floorDays, dividendYield, exerciseStyle);
-      total += (price - leg.premium) * exposure;
-    }
-    return total;
-  };
-  return { netCash, totalCommission, pnlAtDaysLeft };
-}
-
-/** Same IV convention for the map and editor, in decimal units. */
-export function builderVolatility(legs: readonly BuilderLeg[], ivShift: number, atmIvDec: number): number {
-  if (!Number.isFinite(ivShift) || !legs.length) return Number.NaN;
-  const options = legs.filter(leg => leg.type !== 'Subyacente');
-  if (!options.length) {
-    const shifted = atmIvDec * 100 + ivShift;
-    return Number.isFinite(shifted) && atmIvDec > 0 && shifted > 0 ? shifted / 100 : Number.NaN;
-  }
-  if (!options.every(leg => Number.isFinite(leg.iv) && leg.iv > 0 && leg.iv + ivShift > 0)) {
-    return Number.NaN;
-  }
-  return options.reduce((acc, leg) => acc + leg.iv + ivShift, 0) / options.length / 100;
-}
-
-/**
- * Intrinsic payoffs are piecewise linear only when all options have expired.
- * A calendar keeps its far leg's time value at the front expiry.
- */
-export function projectBuilderPayoff(
-  legs: readonly BuilderLeg[],
-  pnl: (spot: number) => number,
-  spot: number,
-  baseDays: number,
-  elapsed: number,
-  rate: number,
-  dividendYield: number,
-  volatility: number,
-  historicalVolatility = Number.NaN,
-): ReturnType<typeof projectOptionPayoff> {
-  if (legs.some(leg => leg.type !== 'Subyacente' && (leg.days ?? baseDays) > elapsed)) {
-    if (!Number.isFinite(pnl(spot))) {
-      return { maxGain: NaN, maxLoss: NaN, zones: [], breakevens: [], pop: NaN, popHist: NaN };
-    }
-    return projectOptionPayoff(spot, elapsed, pnl, volatility, rate - dividendYield, historicalVolatility);
-  }
-  const solved = solvePiecewiseLinearBreakevens(legs, pnl);
-  const { nodes, breakevens, tailSlope, hasValidPayoff } = solved;
-  if (!hasValidPayoff) {
-    return { maxGain: NaN, maxLoss: NaN, zones: [], breakevens: [], pop: NaN, popHist: NaN };
-  }
-  const values = nodes.map(pnl);
-  const probabilities = (sigma: number, drift: number) => computeExactLognormalPop({
-    spot, timeToExpiryYears: elapsed / 365, rate: drift, dividendYield: 0, volatility: sigma,
-    breakevens, nodes, hasValidPayoff, pnlAtSpot: pnl,
-  }).pop;
-  // Sign intervals are still valid if the volatility (and thus POP) is missing.
-  const zones: Evaluation['zones'] = [];
-  let lo = 0;
-  for (const hi of [...breakevens, Infinity]) {
-    const middle = Number.isFinite(hi) ? (lo + hi) / 2 : Math.max(lo, ...nodes) + 1;
-    if (pnl(middle) > BREAKEVEN_ZERO_EPS) zones.push({ lo, hi, openLo: lo === 0, openHi: hi === Infinity });
-    lo = hi;
-  }
-  return {
-    maxGain: tailSlope > 0 ? null : Math.max(...values),
-    maxLoss: tailSlope < 0 ? null : Math.max(0, -Math.min(...values)),
-    zones, breakevens,
-    pop: probabilities(volatility, rate - dividendYield),
-    popHist: probabilities(historicalVolatility, 0),
-  };
-}
-
-export function computeBuilderAnalytics(
-  legs: readonly BuilderLeg[],
-  simSpot: number,
-  simDaysLeft: number,
-  simIvShiftPts: number,
-  simTlrPct: number,
-  baseSpot: number,
-  baseDays: number,
-  rows: readonly OptionChainRow[],
-  /** Pieza 50.3: piso de días para la valuación teórica cuando `simDaysLeft === 0` (0DTE). */
-  bsFloorDays = 0,
-  options?: BuilderAnalyticsOptions,
-): BuilderAnalytics {
-  const safeSpot =
-    Number.isFinite(simSpot) && simSpot > 0
-      ? simSpot
-      : Number.isFinite(baseSpot) && baseSpot > 0
-        ? baseSpot
-        : Number.NaN;
-  const rateDec =
-    options?.rateCont !== undefined
-      ? Number.isFinite(options.rateCont)
-        ? options.rateCont
-        : Number.NaN
-      : Number.isFinite(simTlrPct) && simTlrPct > -100
-        ? Math.log1p(simTlrPct / 100)
-        : Number.NaN;
-  const dividendYield =
-    options?.dividendYield !== undefined
-      ? Number.isFinite(options.dividendYield)
-        ? options.dividendYield
-        : Number.NaN
-      : 0;
-  const exerciseStyle: OptionExerciseStyle = options?.exerciseStyle ?? 'EUROPEAN';
-
-  const { netCash, totalCommission, pnlAtDaysLeft } = createBuilderPayoff(
-    legs, baseDays, simIvShiftPts, rateDec, dividendYield, exerciseStyle,
-  );
-  const delta: GreekComponentRow = { global: 0, call: 0, put: 0, stock: 0 };
-  const gamma: GreekComponentRow = { global: 0, call: 0, put: 0, stock: 0 };
-  const vega: GreekComponentRow = { global: 0, call: 0, put: 0, stock: 0 };
-  const theta: GreekComponentRow = { global: 0, call: 0, put: 0, stock: 0 };
-  const rho: GreekComponentRow = { global: 0, call: 0, put: 0, stock: 0 };
-
-  for (const leg of legs) {
-    const dir = leg.side === 'Compra' ? 1 : -1;
-    const shares = leg.type === 'Subyacente' ? leg.qty : leg.qty * LOT;
-    if (leg.type === 'Subyacente') {
-      const legDelta = dir * shares;
-      delta.stock += legDelta;
-      delta.global += legDelta;
-      continue;
-    }
-
-    const bucket = leg.type === 'Call' ? 'call' : 'put';
-    const remaining = builderDaysLeft(leg, baseDays, simDaysLeft);
-    const dS = Number.isFinite(safeSpot) && safeSpot > 0 ? Math.max(0.01, safeSpot * 0.005) : Number.NaN;
-    const v0 = legBsValue(leg, safeSpot, remaining, simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
-    const vUp = legBsValue(leg, safeSpot + dS, remaining, simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
-    const vDn = legBsValue(leg, Math.max(0.01, safeSpot - dS), remaining, simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
-    const vIvUp = legBsValue(leg, safeSpot, remaining, simIvShiftPts + 1, rateDec, bsFloorDays, dividendYield, exerciseStyle);
-    const vNextDay = legBsValue(leg, safeSpot, Math.max(0, remaining - 1), simIvShiftPts, rateDec, bsFloorDays, dividendYield, exerciseStyle);
-    const vRateUp = legBsValue(leg, safeSpot, remaining, simIvShiftPts, rateDec + 0.01, bsFloorDays, dividendYield, exerciseStyle);
-
-    const dPerShare = Number.isFinite(vUp) && Number.isFinite(vDn) && Number.isFinite(dS) ? (vUp - vDn) / (2 * dS) : leg.delta;
-    const gPerShare = Number.isFinite(vUp) && Number.isFinite(vDn) && Number.isFinite(v0) && Number.isFinite(dS) ? (vUp - 2 * v0 + vDn) / (dS * dS) : Number.NaN;
-    const vegPerShare = Number.isFinite(vIvUp) && Number.isFinite(v0) ? vIvUp - v0 : Number.NaN;
-    const thPerShare = Number.isFinite(vNextDay) && Number.isFinite(v0) ? vNextDay - v0 : leg.theta;
-    const rhoPerShare = Number.isFinite(vRateUp) && Number.isFinite(v0) ? vRateUp - v0 : Number.NaN;
-
-    const lDelta = dir * shares * dPerShare;
-    const lGamma = dir * shares * gPerShare;
-    const lVega = dir * shares * vegPerShare;
-    const lTheta = dir * shares * thPerShare;
-    const lRho = dir * shares * rhoPerShare;
-
-    delta[bucket] += lDelta;
-    delta.global += lDelta;
-    gamma[bucket] += lGamma;
-    gamma.global += lGamma;
-    vega[bucket] += lVega;
-    vega.global += lVega;
-    theta[bucket] += lTheta;
-    theta.global += lTheta;
-    rho[bucket] += lRho;
-    rho.global += lRho;
-  }
-
-  const pnlFinishAt = (value: number) => pnlAtDaysLeft(value, 0);
-  const pnlTheoAt = (value: number) => pnlAtDaysLeft(value, simDaysLeft, bsFloorDays);
-
-  const loSpot = safeSpot * 0.78;
-  const hiSpot = safeSpot * 1.24;
-  const gridSteps = 24;
-  const payoffGrid: { spot: number; pnlFinish: number; pnlTheo: number }[] = [];
-  for (let i = 0; i <= gridSteps; i += 1) {
-    const sp = loSpot + ((hiSpot - loSpot) * i) / gridSteps;
-    payoffGrid.push({
-      spot: sp,
-      pnlFinish: pnlFinishAt(sp),
-      pnlTheo: pnlTheoAt(sp),
-    });
-  }
-
-  const oiByGridSpot = payoffGrid.map((pt) => {
-    const step = (hiSpot - loSpot) / gridSteps;
-    let callOi = 0;
-    let putOi = 0;
-    for (const r of rows) {
-      if (Math.abs(r.strike - pt.spot) <= step * 0.65) {
-        callOi += Number.isFinite(r.callOpenInterest) ? r.callOpenInterest : 0;
-        putOi += Number.isFinite(r.putOpenInterest) ? r.putOpenInterest : 0;
-      }
-    }
-    return { callOi, putOi };
-  });
-
-  const stressSteps = [-20, -16, -12, -8, -4, 0, 4, 8, 12, 16, 20];
-  const stressRows = stressSteps.map((stepPct) => {
-    const projSpot = Math.round(safeSpot * (1 + stepPct / 100));
-    return {
-      stepPct,
-      projSpot,
-      finishPnl: pnlFinishAt(projSpot),
-      theoNow: pnlTheoAt(projSpot),
-    };
-  });
-
-  const origin = options?.probabilitySpot === undefined ? safeSpot : options.probabilitySpot;
-  const probabilitySpot = Number.isFinite(origin) && origin > 0 ? origin : Number.NaN;
-  const underlyingIv = options?.atmIvDec === undefined ? atmIv(baseDays) : options.atmIvDec;
-  const effIv = builderVolatility(legs, simIvShiftPts, underlyingIv);
-  const { maxGain, maxLoss, breakevens, pop } = projectBuilderPayoff(
-    legs, pnlFinishAt, probabilitySpot, baseDays, baseDays, rateDec, dividendYield, effIv,
-  );
-  const timeToExpiryYears =
-    Number.isFinite(baseDays) && baseDays > 0 ? baseDays / 365 : Number.NaN;
-  const expectedMovePct =
-    Number.isFinite(effIv) && effIv > 0 && Number.isFinite(timeToExpiryYears)
-      ? effIv * Math.sqrt(timeToExpiryYears) * 100
-      : Number.NaN;
-  const expectedMoveAbs =
-    Number.isFinite(expectedMovePct) && Number.isFinite(probabilitySpot)
-      ? (probabilitySpot * expectedMovePct) / 100
-      : Number.NaN;
-
-  return {
-    payoffGrid,
-    stressRows,
-    oiByGridSpot,
-    netCash,
-    totalCommission,
-    maxGain: maxGain === null ? Number.NaN : maxGain,
-    maxLoss: maxLoss === null ? Number.NaN : maxLoss,
-    unlimitedGain: maxGain === null,
-    unlimitedLoss: maxLoss === null,
-    breakevens,
-    pop,
-    popMeasure: 'RISK_NEUTRAL_Q',
-    dividendYield,
-    expectedMoveAbs,
-    expectedMovePct,
-    delta,
-    gamma,
-    vega,
-    theta,
-    rho,
-  };
-}
 
 /* ============================================================================
    CADENA COMPLETA ("EL TEÓRICO"): HELPERS PUROS DE EXPIRACIÓN, PUNTAS, TEÓRICO Y TENENCIA
@@ -1195,6 +551,10 @@ export interface EnrichedChainRow {
   readonly callMark: number;
   readonly putMark: number;
   readonly row: OptionChainRow;
+  readonly callModelGamma: number;
+  readonly putModelGamma: number;
+  readonly callModelTheta: number;
+  readonly putModelTheta: number;
   readonly callBidSize: number;
   readonly callAskSize: number;
   readonly callChangePct: number;
@@ -1358,17 +718,12 @@ export function buildEnrichedChainForExpiry(params: {
   const effSpot = Number.isFinite(spot) && spot > 0 ? spot : Number.NaN;
   const atmIvPct = Number.isFinite(exp.atmIV) && exp.atmIV > 0 ? exp.atmIV : Number.NaN;
   const effExerciseStyle = resolveDefaultExerciseStyle(liveOptions?.underlying ?? '', liveOptions?.market);
-  const theoretical = (contract: ArContractWithExtras | undefined, contractIv: number): number => {
-    if (!contract) return Number.NaN;
-    const provided = nonNegative(contract.theoreticalPrice);
-    if (Number.isFinite(provided)) return provided;
-    const sigma = (Number.isFinite(atmIvPct) ? atmIvPct : contractIv) / 100;
-    return priceOptionCanonical(contract.contractType === 'call' ? 'C' : 'P',
-      effSpot, contract.strike, exp.daysToExpiry, sigma, rateDec, {
-        dividendYield: toFiniteOrNaN(liveOptions?.dividendYield),
-        exerciseStyle: effExerciseStyle,
+  const days = pricingDays(exp.daysToExpiry, liveOptions?.asOfUtcSec ?? NaN, liveOptions?.market ?? 'AR', sameTerm?.expiryUtcSec);
+  const model = (contract: ArContractWithExtras | undefined, contractIv: number) =>
+    greeksOptionCanonical(contract?.contractType === 'call' ? 'C' : 'P', effSpot, contract?.strike ?? NaN,
+      days, (Number.isFinite(contractIv) ? contractIv : atmIvPct) / 100, rateDec, {
+        dividendYield: toFiniteOrNaN(liveOptions?.dividendYield), exerciseStyle: effExerciseStyle,
       });
-  };
 
   let turnoverEstimated = false;
   const turnover = (contract: ArContractWithExtras | undefined, lots: number): number => {
@@ -1427,8 +782,12 @@ export function buildEnrichedChainForExpiry(params: {
       leaderIndex = -1;
     }
 
+    const cg = model(call, row.callIV);
+    const pg = model(put, row.putIV);
     return {
       row,
+      callModelGamma: cg.gamma, putModelGamma: pg.gamma,
+      callModelTheta: cg.thetaDaily, putModelTheta: pg.thetaDaily,
       callPresent: !!call,
       putPresent: !!put,
       callTradeLast: nonNegative(call?.last),
@@ -1438,12 +797,12 @@ export function buildEnrichedChainForExpiry(params: {
       callBidSize: nonNegative(call?.bidSize),
       callAskSize: nonNegative(call?.askSize),
       callChangePct: toFiniteOrNaN(call?.changePct),
-      callTheoreticalPrice: theoretical(call, row.callIV),
+      callTheoreticalPrice: cg.price,
       callHoldings: call ? holdingsBySymbol.get(call.symbol.toUpperCase()) ?? 0 : Number.NaN,
       putBidSize: nonNegative(put?.bidSize),
       putAskSize: nonNegative(put?.askSize),
       putChangePct: toFiniteOrNaN(put?.changePct),
-      putTheoreticalPrice: theoretical(put, row.putIV),
+      putTheoreticalPrice: pg.price,
       putHoldings: put ? holdingsBySymbol.get(put.symbol.toUpperCase()) ?? 0 : Number.NaN,
     };
   });
@@ -1461,8 +820,8 @@ export function buildEnrichedChainForExpiry(params: {
   const callSharePct = !volumePartial && totalLots > 0 ? callLots / totalLots * 100 : Number.NaN;
   const putSharePct = !volumePartial && totalLots > 0 ? putLots / totalLots * 100 : Number.NaN;
   const band1SigmaAbs =
-    Number.isFinite(effSpot) && Number.isFinite(atmIvPct) && exp.daysToExpiry > 0
-      ? effSpot * (atmIvPct / 100) * Math.sqrt(exp.daysToExpiry / 365)
+    Number.isFinite(effSpot) && Number.isFinite(atmIvPct) && days > 0
+      ? effSpot * (atmIvPct / 100) * Math.sqrt(days / 365)
       : Number.isFinite(exp.oneSigmaLow) && Number.isFinite(exp.oneSigmaHigh)
         ? 0.5 * (exp.oneSigmaHigh - exp.oneSigmaLow)
         : Number.NaN;
@@ -2157,31 +1516,4 @@ export function buildSvgLinePath(
     penDown = true;
   }
   return parts.join(' ');
-}
-
-export function safeAnalyticalBsmGamma(
-  spot: number,
-  strike: number,
-  ivPct: number,
-  daysToExpiry: number,
-  rateDec: number,
-): number {
-  if (
-    !Number.isFinite(spot) ||
-    spot <= 0 ||
-    !Number.isFinite(strike) ||
-    strike <= 0 ||
-    !Number.isFinite(ivPct) ||
-    ivPct <= 0
-  ) {
-    return Number.NaN;
-  }
-  const t = Math.max((Number.isFinite(daysToExpiry) && daysToExpiry > 0 ? daysToExpiry : 1) / 365, 1e-4);
-  const sigma = Math.max(ivPct / 100, 1e-4);
-  const r = Number.isFinite(rateDec) ? rateDec : 0;
-  const sqrtT = Math.sqrt(t);
-  const d1 = (Math.log(spot / strike) + (r + 0.5 * sigma * sigma) * t) / (sigma * sqrtT);
-  const nd1Prime = Math.exp(-0.5 * d1 * d1) / Math.sqrt(2 * Math.PI);
-  const g = nd1Prime / (spot * sigma * sqrtT);
-  return Number.isFinite(g) ? g : Number.NaN;
 }

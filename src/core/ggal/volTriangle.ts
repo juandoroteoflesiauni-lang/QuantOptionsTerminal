@@ -192,6 +192,10 @@ const NAN_GREEKS: OptionGreeksResult = {
   rho: Number.NaN,
   vanna: Number.NaN,
   charm: Number.NaN,
+  vomma: Number.NaN,
+  speed: Number.NaN,
+  zomma: Number.NaN,
+  color: Number.NaN,
 };
 
 /**

@@ -99,6 +99,7 @@ describe('Cadena completa · resumen por vencimiento', () => {
     const result = book(complete, { atmIV: 24 });
     compare(result.summary, 'full');
     compare(result.rows[1], 'book');
+    expect(book(complete, { atmIV: 24, dividend: NaN }).rows[1]?.['callTheoreticalPrice']).toBeNaN();
     expect(result.summary['flowLeaderLabel']).toContain('29 lotes');
     expect(result.summary['statusText']).toBe('Operando');
   });

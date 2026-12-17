@@ -198,6 +198,31 @@ def bs02_american(S: float, K: float, T: float, r: float, q: float, sigma: float
     return bs02_call(K, S, T, q, r, sigma)
 
 
+def continuation_greeks(c: dict) -> dict:
+    """Closed-form BSM sensitivities of the discounted contingent payoff."""
+    s, k, t, r, q, vol = (c[key] for key in ("spot", "strike", "t", "rate", "q", "sigma"))
+    side = 1 if c["contractType"] == "call" else -1
+    width = vol * math.sqrt(t)
+    log_forward = math.log(s / k) + (r - q) * t
+    d1, d2 = log_forward / width + width / 2, log_forward / width - width / 2
+    # For the intraday ITM continuation quote the target is the zero-variance
+    # limit of BSM, i.e. the present value of the forward payoff.
+    if c["name"] == "zero_dte_itm_call":
+        delta = math.exp(-q * t)
+        bond = k * math.exp(-r * t)
+        theta = q * s * delta - r * bond
+        return dict(delta=delta, theta=theta, thetaDaily=theta / 365, rho=t * bond, charm=q * delta)
+    delta = side * math.exp(-q * t) * norm_cdf(side * d1)
+    bond = side * k * math.exp(-r * t) * norm_cdf(side * d2)
+    density = math.exp(-q * t) * norm_pdf(d1)
+    vega = density * s * math.sqrt(t)
+    theta = q * s * delta - r * bond - vol * vega / (2 * t)
+    drift = ((r - q + vol**2 / 2) * t - math.log(s / k)) / (2 * t * width)
+    return dict(delta=delta, gamma=density / (s * width), theta=theta, thetaDaily=theta / 365,
+                vega=vega, vegaPer1Pct=vega / 100, rho=t * bond,
+                vanna=-density * d2 / vol, charm=q * delta - density * drift)
+
+
 def adaptive_ds(S: float, T: float, sigma: float) -> float:
     return min(S * 0.005, max(S * 0.0005, 0.1 * S * sigma * math.sqrt(max(T, 1e-6))))
 
@@ -630,6 +655,12 @@ def main() -> None:
                 },
             }
         )
+        # Compare immediate exercise to the European lower bound. Tiny
+        # tail sensitivities below machine precision retain the original zeros.
+        european = bsm_price(c["spot"], c["strike"], c["t"], c["rate"], c["q"], c["sigma"], c["contractType"])
+        if european > intrinsic + math.ulp(float(c["spot"])):
+            assert abs(price - european) <= 1e-9
+            deep_out[-1]["expected"].update(continuation_greeks(c))
     adaptive_case = {"spot": 600, "strike": 600, "t": 3.0 / 365.0, "rate": 0.043, "q": 0.012, "sigma": 0.22,
                      "contractType": "put", "dS": adaptive_ds(600, 3.0 / 365.0, 0.22)}
     fx["americanDeepAndAdaptiveCases"] = {
@@ -836,7 +867,7 @@ def main() -> None:
     ]
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as fh:
+    with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(fx, fh, indent=1, allow_nan=False)
     print("written", OUT)
 

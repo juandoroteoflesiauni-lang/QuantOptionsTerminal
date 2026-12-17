@@ -164,8 +164,9 @@ interface OptionsFlowPinFixture {
     readonly orderFlow: ExpectedOrderFlow;
     readonly madAnomalies: ExpectedMadResult;
     readonly flowAdjustedGexStructural: ExpectedFlowAdjustedGex;
-    readonly flowAdjustedGexFlipped: ExpectedFlowAdjustedGex;
+    readonly flowAdjustedGexShrunk: ExpectedFlowAdjustedGex;
     readonly gexCharmPin: ExpectedGexCharmPin;
+    readonly pin0dte: ExpectedGexCharmPin;
     readonly wheelTrackerCases: Record<string, ExpectedWheelResult>;
   };
 }
@@ -334,7 +335,7 @@ describe('Pieza 16: OPRA Options Order Flow, MAD Anomalies & GEX/Charm Pin Track
       );
     });
 
-    it('matches flow-adjusted Signed GEX under structural (prior=1.0) and flow-flipped (prior=0.2) regimes', () => {
+    it('matches flow-adjusted Signed GEX under structural (prior=1.0) and volume-shrunk (prior=0.2) regimes', () => {
       const flow = computeSignedOptionsOrderFlow(
         fixture.inputs.flowPrints,
         fixture.inputs.flowContext,
@@ -345,7 +346,7 @@ describe('Pieza 16: OPRA Options Order Flow, MAD Anomalies & GEX/Charm Pin Track
         readonly expected: ExpectedFlowAdjustedGex;
       }[] = [
         { priorWeight: 1.0, expected: fixture.expected.flowAdjustedGexStructural },
-        { priorWeight: 0.2, expected: fixture.expected.flowAdjustedGexFlipped },
+        { priorWeight: 0.2, expected: fixture.expected.flowAdjustedGexShrunk },
       ];
 
       for (const tc of cases) {
@@ -384,11 +385,11 @@ describe('Pieza 16: OPRA Options Order Flow, MAD Anomalies & GEX/Charm Pin Track
         }
       }
 
-      // Verify dealer sign inversion actually shifted both Call Wall and Put Wall
+      // Small flows cannot flip the two structural walls.
       expect(fixture.expected.flowAdjustedGexStructural.callWallStrike).toBe(500);
-      expect(fixture.expected.flowAdjustedGexFlipped.callWallStrike).toBe(505);
+      expect(fixture.expected.flowAdjustedGexShrunk.callWallStrike).toBe(500);
       expect(fixture.expected.flowAdjustedGexStructural.putWallStrike).toBe(490);
-      expect(fixture.expected.flowAdjustedGexFlipped.putWallStrike).toBe(500);
+      expect(fixture.expected.flowAdjustedGexShrunk.putWallStrike).toBe(490);
     });
 
     it('matches computeGexCharmPin filtering short DTE and weighting GEX + Charm magnet', () => {
@@ -637,7 +638,9 @@ describe('Pieza 16: OPRA Options Order Flow, MAD Anomalies & GEX/Charm Pin Track
       expect(pin0dte.eligibleContractsCount).toBe(1);
       expect(pin0dte.gexCharmPinStrike).toBeCloseTo(505, 11);
       expect(pin0dte.peakPinStrike).toBe(505);
-      expect(pin0dte.pinMagnetStrength).toBeCloseTo(1, 11);
+      expect(pin0dte.pinMagnetStrength).toBeCloseTo(fixture.expected.pin0dte.pinMagnetStrength ?? Number.NaN, 11);
+      expect(pin0dte.pinMagnetStrength).toBeGreaterThan(0);
+      expect(pin0dte.pinMagnetStrength).toBeLessThan(1);
 
       const invalidMarket: ExposureMarketInputs = {
         spot: Number.NaN,

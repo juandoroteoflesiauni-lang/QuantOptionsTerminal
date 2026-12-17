@@ -1,123 +1,48 @@
-import type { ArOptionContractDto, ArOptionsResponse } from '../../data/liveTypes';
+import type { ArOptionsResponse } from '../../data/liveTypes';
+import type { OptionMarketSnapshot, PlanningContract, SyncedChainExpirySnapshot } from '../../../../src/core/options/planningEngine';
 
-/**
- * Pieza P1-5 — Estado sincronizado liviano del motor de opciones web (`runtime-shared`).
- *
- * Separado de la matemática pesada (`engine.ts` -> `core-options-quant`) para preservar
- * estrictamente las fronteras de code-splitting y aciclicidad DAG de `Perf-3` cuando
- * `liveRuntimeBridge.ts` actualiza la cadena activa.
- */
+type Source = ArOptionsResponse & { readonly historicalIvSamples?: readonly number[] };
 
-export interface TermStructureNode {
-  days: number;
-  label: string;
-  atm: number;
-}
-
-export interface LiveOptionQuoteEntry {
-  readonly contract: ArOptionContractDto;
-}
-
-export interface SyncedChainExpirySnapshot {
-  readonly expiryCode: string;
-  readonly daysToExpiry: number;
-  readonly spot: number;
-  readonly continuousRate: number;
-  readonly dividendYield: number;
-  readonly calls: readonly ArOptionContractDto[];
-  readonly puts: readonly ArOptionContractDto[];
-}
-
-export let CURRENT_MARKET_IS_US = false;
-export let CURRENT_CURRENCY_PREFIX: 'US$' | '$' = '$';
-export let CURRENT_SYNCED_TICKER = '';
-export let HIST_VOL = Number.NaN;
-export let HIST_MEDIAN_IV = Number.NaN;
-export let LIVE_DIVIDEND_YIELD = Number.NaN;
-export let LIVE_CONTINUOUS_RATE = Number.NaN;
-
-export const TERM_STRUCTURE: TermStructureNode[] = [];
-export const HIST_IV_SAMPLES: number[] = [];
-export const liveOptionContractIndex = new Map<string, LiveOptionQuoteEntry>();
-export const liveExpiryCodesSet = new Set<string>();
-export const syncedExpiriesByCode = new Map<string, SyncedChainExpirySnapshot>();
-
-/**
- * Sincroniza el estado del motor de opciones a partir de la respuesta canónica `/api/ar/options`
- * (o el snapshot US adaptado), preservando únicamente observaciones finitas reales.
- */
-export function syncOptionEngineMarket(
-  res: ArOptionsResponse & { readonly historicalIvSamples?: readonly number[] },
-): void {
-  CURRENT_SYNCED_TICKER = res.underlying.trim().toUpperCase();
-  CURRENT_MARKET_IS_US = res.market === 'US';
-  CURRENT_CURRENCY_PREFIX = CURRENT_MARKET_IS_US ? 'US$' : '$';
-
-  LIVE_DIVIDEND_YIELD = Number.isFinite(res.dividendYield) ? res.dividendYield : Number.NaN;
-  LIVE_CONTINUOUS_RATE =
-    res.continuousRate !== null && Number.isFinite(res.continuousRate)
-      ? res.continuousRate
-      : Number.NaN;
-
-  TERM_STRUCTURE.splice(
-    0,
-    TERM_STRUCTURE.length,
-    ...res.termStructure
-      .filter((pt) => Number.isFinite(pt.days) && pt.days > 0 && Number.isFinite(pt.atm) && pt.atm > 0)
-      .sort((a, b) => a.days - b.days)
-      .map((pt) => ({ days: pt.days, label: pt.label, atm: pt.atm })),
-  );
-
-  HIST_VOL =
-    res.realizedVol20d !== null && Number.isFinite(res.realizedVol20d)
-      ? res.realizedVol20d
-      : res.realizedVol60d !== null && Number.isFinite(res.realizedVol60d)
-        ? res.realizedVol60d
-        : Number.NaN;
-
-  HIST_MEDIAN_IV =
-    res.histMedianIv !== null && Number.isFinite(res.histMedianIv) ? res.histMedianIv : Number.NaN;
-
-  liveOptionContractIndex.clear();
-  liveExpiryCodesSet.clear();
-  syncedExpiriesByCode.clear();
-
-  const observedIvs: number[] = [];
-  const hasExplicitHistory = res.historicalIvSamples !== undefined;
-  if (res.historicalIvSamples !== undefined) {
-    for (const v of res.historicalIvSamples) {
-      if (Number.isFinite(v) && v > 0) {
-        observedIvs.push(v);
-      }
-    }
-  }
-
-  const spotVal = res.spot !== null && Number.isFinite(res.spot) && res.spot > 0 ? res.spot : Number.NaN;
-
+export function createMarketSnapshot(res: Source, days0: number,
+  selected?: { readonly id: string; readonly atmIV: number }): OptionMarketSnapshot {
+  const expiries = new Map<string, SyncedChainExpirySnapshot>();
+  const quotes = new Map<string, PlanningContract>();
+  const termStructure = res.termStructure.map(pt => ({ ...pt, days: pt.days === 0 ? days0 : pt.days }))
+    .filter(pt => pt.days > 0 && Number.isFinite(pt.days) && Number.isFinite(pt.atm) && pt.atm > 0);
   for (const exp of res.expiries) {
-    liveExpiryCodesSet.add(exp.expiryCode);
-    syncedExpiriesByCode.set(exp.expiryCode, {
-      expiryCode: exp.expiryCode,
-      daysToExpiry: exp.days,
-      spot: spotVal,
-      continuousRate: LIVE_CONTINUOUS_RATE,
-      dividendYield: LIVE_DIVIDEND_YIELD,
-      calls: exp.calls,
-      puts: exp.puts,
-    });
-    for (const c of exp.calls) {
-      liveOptionContractIndex.set(`${exp.expiryCode}|C|${String(c.strike)}`, { contract: c });
-      if (!hasExplicitHistory && c.iv !== null && Number.isFinite(c.iv) && c.iv > 0) {
-        observedIvs.push(c.iv);
-      }
+    const days = exp.days === 0 ? days0 : exp.days;
+    if (days > 0 && selected?.id === exp.expiryCode && Number.isFinite(selected.atmIV) && selected.atmIV > 0) {
+      termStructure.unshift({ days, atm: selected.atmIV / 100, label: exp.expiryLabel, expiryCode: exp.expiryCode });
+    } else if (days > 0 && exp.ivAtm != null && Number.isFinite(exp.ivAtm) && exp.ivAtm > 0 && !termStructure.some(t => t.days === days)) {
+      termStructure.push({ days, atm: exp.ivAtm, label: exp.expiryLabel, expiryCode: exp.expiryCode });
     }
-    for (const p of exp.puts) {
-      liveOptionContractIndex.set(`${exp.expiryCode}|P|${String(p.strike)}`, { contract: p });
-      if (!hasExplicitHistory && p.iv !== null && Number.isFinite(p.iv) && p.iv > 0) {
-        observedIvs.push(p.iv);
-      }
-    }
+    const collect = (type: 'C' | 'P', list: typeof exp.calls) => Object.freeze(list.map(c => {
+      const quote = Object.freeze({ ...c });
+      quotes.set([exp.expiryCode, type, c.strike].join('|'), quote);
+      return quote;
+    }));
+    expiries.set(exp.expiryCode, Object.freeze({
+      expiryCode: exp.expiryCode, daysToExpiry: days, spot: res.spot ?? NaN,
+      continuousRate: res.continuousRate ?? NaN, dividendYield: res.dividendYield,
+      calls: collect('C', exp.calls), puts: collect('P', exp.puts),
+    }));
   }
+  return Object.freeze({
+    ticker: res.underlying.trim().toUpperCase(), market: res.market ?? 'AR',
+    asOfUtcSec: res.asOfUtcSec, lotSize: res.lotSize, dividendYield: res.dividendYield,
+    historicalVol: res.realizedVol20d ?? res.realizedVol60d ?? NaN,
+    historicalIvSamples: Object.freeze((res.historicalIvSamples ?? []).filter(v => v > 0 && Number.isFinite(v))),
+    termStructure: Object.freeze(termStructure.sort((a,b) => a.days - b.days).map(t => Object.freeze(t))),
+    expiries: Object.freeze({ size: expiries.size, get: expiries.get.bind(expiries),
+      has: expiries.has.bind(expiries), values: expiries.values.bind(expiries) }),
+    quotes: Object.freeze({ get: quotes.get.bind(quotes) }),
+  });
+}
 
-  HIST_IV_SAMPLES.splice(0, HIST_IV_SAMPLES.length, ...observedIvs);
+// Presentation metadata only. Pricing receives an explicit snapshot.
+export let CURRENT_CURRENCY_PREFIX: 'US$' | '$' = '$';
+export let CURRENT_MARKET_IS_US = false;
+export function syncOptionEngineMarket(res: Source): void {
+  CURRENT_MARKET_IS_US = res.market === 'US';
+  CURRENT_CURRENCY_PREFIX = res.market === 'US' ? 'US$' : '$';
 }

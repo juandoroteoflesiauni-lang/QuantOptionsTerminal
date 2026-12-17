@@ -37,7 +37,11 @@ rows = {
           [1, -1, -1, 1]],
 }
 columns = "id label premium risk gain ev breakevens probPct bidAskPct quantities".split()
+# Independently charge 20 bp on the sum of absolute executed premiums.
+turnover = {"C": "4.25", "D": "6.50", "E": "15.50"}
 reference = {
+    "netCredits": {rows[key][0]: float(Decimal(str(rows[key][2])) - Decimal(amount) * Decimal(".002"))
+                   for key, amount in turnover.items()},
     "rows": {key: dict(zip(columns, row), rewardRisk=float(Decimal(row[4]) / row[3]))
              for key, row in rows.items()},
     "ranking": {"liquidity": "DEBAC", "risk": "BCADE", "return": "BADEC",

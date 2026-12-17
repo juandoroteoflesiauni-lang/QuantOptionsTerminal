@@ -6,15 +6,10 @@
  */
 
 import { getMarketParts, MAX_TIME_SECONDS } from '../sessions.js';
-import {
-  greeksBsm,
-  SECONDS_PER_YEAR_365,
-  timeToExpiryYears,
-} from './blackScholes.js';
-import { solveImpliedVolBsm } from './impliedVol.js';
+import { SECONDS_PER_YEAR_365 } from './blackScholes.js';
+import { computeContractExposure } from './exposure.js';
 import type { ExposureContractInput, ExposureMarketInputs } from './exposure.js';
 import type { StrikeOrderFlowBucket } from './optionsOrderFlow.js';
-import type { OptionContractType } from './types.js';
 
 const DEFAULT_PRIOR_WEIGHT = 0.5;
 const DEFAULT_CALL_STRUCTURAL_SIGN = 1;
@@ -31,6 +26,8 @@ const SECONDS_PER_DAY = 86_400;
 const ONE_PERCENT = 0.01;
 
 export interface FlowAdjustedStrikeGex {
+  readonly expiryUtcSec: number;
+  readonly callGexStatus: 'POSITIVE' | 'INVERTED' | 'ZERO' | 'ABSENT';
   readonly strike: number;
   readonly callStructuralSign: number;
   readonly putStructuralSign: number;
@@ -45,6 +42,8 @@ export interface FlowAdjustedStrikeGex {
 }
 
 export interface FlowAdjustedGexOptions {
+  readonly maxFlowWeight?: number;
+  /** Compatibility input. Implies a cap of 1 - priorWeight. */
   readonly priorWeight?: number;
   readonly callStructuralSign?: number;
   readonly putStructuralSign?: number;
@@ -141,70 +140,6 @@ function isPositiveFinite(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
-function resolveDividendYield(
-  contract: ExposureContractInput,
-  market: ExposureMarketInputs,
-  spot: number,
-  rate: number,
-  timeToExpiry: number,
-): number {
-  if (contract.dividendYield !== undefined) {
-    return Number.isFinite(contract.dividendYield)
-      ? contract.dividendYield
-      : Number.NaN;
-  }
-  if (market.dividendYield !== undefined) {
-    return Number.isFinite(market.dividendYield) ? market.dividendYield : Number.NaN;
-  }
-  const fwd = contract.forward ?? market.forward;
-  if (fwd !== undefined && isPositiveFinite(fwd) && isPositiveFinite(spot) && isPositiveFinite(timeToExpiry)) {
-    return rate - Math.log(fwd / spot) / timeToExpiry;
-  }
-  return Number.NaN;
-}
-
-function resolveContractIvBsm(
-  contract: ExposureContractInput,
-  spot: number,
-  timeToExpiry: number,
-  rate: number,
-  dividendYield: number,
-  contractType: OptionContractType,
-): number {
-  if (contract.iv !== undefined && contract.iv !== null) {
-    return isPositiveFinite(contract.iv) ? contract.iv : Number.NaN;
-  }
-
-  let marketPrice = Number.NaN;
-  if (contract.midPrice !== undefined && isPositiveFinite(contract.midPrice)) {
-    marketPrice = contract.midPrice;
-  } else if (
-    contract.bid !== undefined &&
-    contract.ask !== undefined &&
-    isPositiveFinite(contract.bid) &&
-    Number.isFinite(contract.ask) &&
-    contract.ask >= contract.bid
-  ) {
-    marketPrice = 0.5 * (contract.bid + contract.ask);
-  }
-
-  if (!isPositiveFinite(marketPrice)) {
-    return Number.NaN;
-  }
-
-  const solved = solveImpliedVolBsm({
-    spot,
-    strike: contract.strike,
-    timeToExpiry,
-    rate,
-    dividendYield,
-    contractType,
-    price: marketPrice,
-  });
-
-  return isPositiveFinite(solved) ? solved : Number.NaN;
-}
-
 interface AggregatedStrikeFlowVol {
   callBuyVolume: number;
   callSellVolume: number;
@@ -224,15 +159,16 @@ export function computeFlowAdjustedSignedGex(
 ): FlowAdjustedGexResult {
   assertValidUtcSec(market.nowUtcSec, 'market.nowUtcSec');
 
-  const priorWeight = options?.priorWeight ?? DEFAULT_PRIOR_WEIGHT;
+  const cap = options?.maxFlowWeight ?? (1 - (options?.priorWeight ?? DEFAULT_PRIOR_WEIGHT));
+  const priorWeight = 1 - cap;
   const callStructuralSign =
     options?.callStructuralSign ?? DEFAULT_CALL_STRUCTURAL_SIGN;
   const putStructuralSign = options?.putStructuralSign ?? DEFAULT_PUT_STRUCTURAL_SIGN;
   const daysPerYear = options?.daysPerYear ?? DEFAULT_DAYS_PER_YEAR;
   const secondsPerYear = options?.secondsPerYear ?? SECONDS_PER_YEAR_365;
 
-  if (!Number.isFinite(priorWeight) || priorWeight < 0 || priorWeight > 1) {
-    throw new Error(`priorWeight must be in [0, 1] (got ${String(priorWeight)})`);
+  if (!Number.isFinite(cap) || cap < 0 || cap > 1) {
+    throw new Error(`maxFlowWeight must be in [0, 1] (got ${String(cap)})`);
   }
   if (!isPositiveFinite(daysPerYear) || !isPositiveFinite(secondsPerYear)) {
     throw new Error('daysPerYear and secondsPerYear must be positive finite numbers');
@@ -255,12 +191,26 @@ export function computeFlowAdjustedSignedGex(
     };
   }
 
-  const flowByStrike = new Map<number, AggregatedStrikeFlowVol>();
+  // Legacy strike-only buckets are unambiguous only for a single expiry at that strike.
+  const expiryByStrike = new Map<number, number>();
+  const inventory = new Map<string, number>();
+  for (const c of contracts) {
+    if (c.expiryUtcSec <= market.nowUtcSec || !isPositiveFinite(c.openInterest)) continue;
+    const previous = expiryByStrike.get(c.strike);
+    expiryByStrike.set(c.strike, previous === undefined || previous === c.expiryUtcSec
+      ? c.expiryUtcSec : Number.NaN);
+    const key = [c.expiryUtcSec, c.strike, c.contractType].join('|');
+    inventory.set(key, (inventory.get(key) ?? 0) + c.openInterest);
+  }
+  const flowByStrike = new Map<string, AggregatedStrikeFlowVol>();
   for (const bucket of byStrikeFlow) {
     if (!isPositiveFinite(bucket.strike)) {
       continue;
     }
-    let agg = flowByStrike.get(bucket.strike);
+    const expiry = bucket.expiryUtcSec ?? expiryByStrike.get(bucket.strike);
+    if (expiry === undefined || !Number.isFinite(expiry)) continue;
+    const key = [expiry, bucket.strike].join('|');
+    let agg = flowByStrike.get(key);
     if (agg === undefined) {
       agg = {
         callBuyVolume: 0,
@@ -268,7 +218,7 @@ export function computeFlowAdjustedSignedGex(
         putBuyVolume: 0,
         putSellVolume: 0,
       };
-      flowByStrike.set(bucket.strike, agg);
+      flowByStrike.set(key, agg);
     }
     if (Number.isFinite(bucket.callBuyVolume) && bucket.callBuyVolume > 0) {
       agg.callBuyVolume += bucket.callBuyVolume;
@@ -285,6 +235,8 @@ export function computeFlowAdjustedSignedGex(
   }
 
   interface MutableStrikeGexAcc {
+    readonly expiryUtcSec: number;
+    hasCall: boolean;
     readonly strike: number;
     readonly callDealerFlowSign: number;
     readonly putDealerFlowSign: number;
@@ -295,7 +247,7 @@ export function computeFlowAdjustedSignedGex(
     netCharmExposure: number;
   }
 
-  const strikeAccMap = new Map<number, MutableStrikeGexAcc>();
+  const strikeAccMap = new Map<string, MutableStrikeGexAcc>();
   let evaluatedContractsCount = 0;
   let skippedContractsCount = 0;
 
@@ -313,67 +265,15 @@ export function computeFlowAdjustedSignedGex(
       continue;
     }
 
-    const contractType: OptionContractType = rawType;
-    const contractSpot = contract.spot ?? market.spot;
-    const contractRate = contract.rate ?? market.rate;
-    if (!isPositiveFinite(contractSpot) || !Number.isFinite(contractRate)) {
+    const exposure = computeContractExposure(contract, market, { secondsPerYear });
+    if (!exposure.isUsable) {
       skippedContractsCount += 1;
       continue;
     }
-
-    const timeToExpiry = timeToExpiryYears(
-      market.nowUtcSec,
-      contract.expiryUtcSec,
-      secondsPerYear,
-    );
-    if (!isPositiveFinite(timeToExpiry)) {
-      skippedContractsCount += 1;
-      continue;
-    }
-
-    const dividendYield = resolveDividendYield(
-      contract,
-      market,
-      contractSpot,
-      contractRate,
-      timeToExpiry,
-    );
-    if (!Number.isFinite(dividendYield)) {
-      skippedContractsCount += 1;
-      continue;
-    }
-
-    const iv = resolveContractIvBsm(
-      contract,
-      contractSpot,
-      timeToExpiry,
-      contractRate,
-      dividendYield,
-      contractType,
-    );
-    if (!isPositiveFinite(iv)) {
-      skippedContractsCount += 1;
-      continue;
-    }
-
-    const greeks = greeksBsm({
-      spot: contractSpot,
-      strike: contract.strike,
-      timeToExpiry,
-      rate: contractRate,
-      dividendYield,
-      volatility: iv,
-      contractType,
-    });
-
-    if (!Number.isFinite(greeks.gamma) || !Number.isFinite(greeks.charm)) {
-      skippedContractsCount += 1;
-      continue;
-    }
-
-    let acc = strikeAccMap.get(contract.strike);
+    const key = [contract.expiryUtcSec, contract.strike].join('|');
+    let acc = strikeAccMap.get(key);
     if (acc === undefined) {
-      const flow = flowByStrike.get(contract.strike);
+      const flow = flowByStrike.get(key);
       const callTotalVol =
         flow !== undefined ? flow.callBuyVolume + flow.callSellVolume : 0;
       const putTotalVol =
@@ -388,14 +288,17 @@ export function computeFlowAdjustedSignedGex(
           ? -(flow.putBuyVolume - flow.putSellVolume) / putTotalVol
           : Number.NaN;
 
-      const callEffectiveSign = Number.isFinite(callDealerFlowSign)
-        ? priorWeight * callStructuralSign + (1 - priorWeight) * callDealerFlowSign
-        : callStructuralSign;
-      const putEffectiveSign = Number.isFinite(putDealerFlowSign)
-        ? priorWeight * putStructuralSign + (1 - priorWeight) * putDealerFlowSign
-        : putStructuralSign;
-
+      const callOi = inventory.get(key + '|call') ?? 0;
+      const putOi = inventory.get(key + '|put') ?? 0;
+      const wc = callTotalVol > 0 ? Math.min(cap, callTotalVol / (callOi + callTotalVol)) : 0;
+      const wp = putTotalVol > 0 ? Math.min(cap, putTotalVol / (putOi + putTotalVol)) : 0;
+      const callEffectiveSign = wc > 0
+        ? callStructuralSign + wc * (callDealerFlowSign - callStructuralSign) : callStructuralSign;
+      const putEffectiveSign = wp > 0
+        ? putStructuralSign + wp * (putDealerFlowSign - putStructuralSign) : putStructuralSign;
       acc = {
+        expiryUtcSec: contract.expiryUtcSec,
+        hasCall: false,
         strike: contract.strike,
         callDealerFlowSign,
         putDealerFlowSign,
@@ -405,16 +308,18 @@ export function computeFlowAdjustedSignedGex(
         putSignedDollarGex: 0,
         netCharmExposure: 0,
       };
-      strikeAccMap.set(contract.strike, acc);
+      strikeAccMap.set(key, acc);
     }
 
     evaluatedContractsCount += 1;
+    const { greeks, underlier: contractSpot } = exposure;
     const baseCount = contract.openInterest * contract.sharesPerContract;
     const unsignedGex =
       baseCount * greeks.gamma * contractSpot * contractSpot * ONE_PERCENT;
     const unsignedCharm = baseCount * (greeks.charm / daysPerYear) * contractSpot;
 
-    if (contractType === 'call') {
+    if (contract.contractType === 'call') {
+      acc.hasCall = true;
       acc.callSignedDollarGex += acc.callEffectiveSign * unsignedGex;
       acc.netCharmExposure += acc.callEffectiveSign * unsignedCharm;
     } else {
@@ -438,8 +343,11 @@ export function computeFlowAdjustedSignedGex(
   }
 
   const byStrike: FlowAdjustedStrikeGex[] = Array.from(strikeAccMap.values())
-    .sort((a, b) => a.strike - b.strike)
-    .map((acc) => ({
+    .sort((a, b) => a.strike - b.strike || a.expiryUtcSec - b.expiryUtcSec)
+    .map((acc): FlowAdjustedStrikeGex => ({
+      expiryUtcSec: acc.expiryUtcSec,
+      callGexStatus: !acc.hasCall ? 'ABSENT' : acc.callSignedDollarGex < 0
+        ? 'INVERTED' : acc.callSignedDollarGex === 0 ? 'ZERO' : 'POSITIVE',
       strike: acc.strike,
       callStructuralSign,
       putStructuralSign,
@@ -460,9 +368,16 @@ export function computeFlowAdjustedSignedGex(
   let putWallStrike = Number.NaN;
   let putWallMinGex = 0;
 
+  const walls = new Map<number, { strike: number; callSignedDollarGex: number; putSignedDollarGex: number }>();
   for (const row of byStrike) {
+    const wall = walls.get(row.strike) ?? { strike: row.strike, callSignedDollarGex: 0, putSignedDollarGex: 0 };
+    wall.callSignedDollarGex += row.callSignedDollarGex;
+    wall.putSignedDollarGex += row.putSignedDollarGex;
+    walls.set(row.strike, wall);
     totalSignedDollarGex += row.netSignedDollarGex;
     totalCharmExposure += row.netCharmExposure;
+  }
+  for (const row of walls.values()) {
 
     if (row.callSignedDollarGex > callWallMaxGex) {
       callWallMaxGex = row.callSignedDollarGex;
@@ -489,7 +404,7 @@ export function computeFlowAdjustedSignedGex(
 
 /**
  * Calcula el imán combinado GEX/Charm Pin para vencimientos cortos (`dte <= maxPinDte`).
- * Pondera la tracción absoluta normalizada de Gamma Exposure y Charm Exposure por strike.
+ * Selecciona un máximo local positivo de gamma ponderado por distancia y charm.
  */
 export function computeGexCharmPin(
   contracts: readonly ExposureContractInput[],
@@ -538,7 +453,7 @@ export function computeGexCharmPin(
 
   const strikeExposures = new Map<
     number,
-    { readonly strike: number; netGex: number; netCharm: number }
+    { readonly strike: number; netGex: number; netCharm: number; proximity: number; gross: number }
   >();
   let eligibleContractsCount = 0;
 
@@ -560,53 +475,12 @@ export function computeGexCharmPin(
       continue;
     }
 
-    const contractType: OptionContractType = rawType;
-    const contractSpot = contract.spot ?? market.spot;
-    const contractRate = contract.rate ?? market.rate;
-    if (!isPositiveFinite(contractSpot) || !Number.isFinite(contractRate)) {
-      continue;
-    }
-
-    const timeToExpiry = remainingSec / secondsPerYear;
-    const dividendYield = resolveDividendYield(
-      contract,
-      market,
-      contractSpot,
-      contractRate,
-      timeToExpiry,
-    );
-    if (!Number.isFinite(dividendYield)) {
-      continue;
-    }
-
-    const iv = resolveContractIvBsm(
-      contract,
-      contractSpot,
-      timeToExpiry,
-      contractRate,
-      dividendYield,
-      contractType,
-    );
-    if (!isPositiveFinite(iv)) {
-      continue;
-    }
-
-    const greeks = greeksBsm({
-      spot: contractSpot,
-      strike: contract.strike,
-      timeToExpiry,
-      rate: contractRate,
-      dividendYield,
-      volatility: iv,
-      contractType,
-    });
-
-    if (!Number.isFinite(greeks.gamma) || !Number.isFinite(greeks.charm)) {
-      continue;
-    }
-
+    const exposure = computeContractExposure(contract, market, { secondsPerYear });
+    if (!exposure.isUsable || !isPositiveFinite(exposure.iv)) continue;
+    const { greeks, underlier: contractSpot, iv, timeToExpiry } = exposure;
+    const z = (contract.strike - contractSpot) / (contractSpot * iv * Math.sqrt(timeToExpiry));
     eligibleContractsCount += 1;
-    const sign = contractType === 'call' ? callStructuralSign : putStructuralSign;
+    const sign = contract.contractType === 'call' ? callStructuralSign : putStructuralSign;
     const notionalCount = sign * contract.openInterest * contract.sharesPerContract;
     const dollarGex =
       notionalCount * greeks.gamma * contractSpot * contractSpot * ONE_PERCENT;
@@ -615,9 +489,11 @@ export function computeGexCharmPin(
 
     let acc = strikeExposures.get(contract.strike);
     if (acc === undefined) {
-      acc = { strike: contract.strike, netGex: 0, netCharm: 0 };
+      acc = { strike: contract.strike, netGex: 0, netCharm: 0, proximity: 0, gross: 0 };
       strikeExposures.set(contract.strike, acc);
     }
+    acc.gross += Math.abs(dollarGex);
+    acc.proximity += Math.abs(dollarGex) * Math.exp(-0.5 * z * z);
     acc.netGex += dollarGex;
     acc.netCharm += charmExposure;
   }
@@ -636,10 +512,13 @@ export function computeGexCharmPin(
     (a, b) => a.strike - b.strike,
   );
 
+  const peaks = sortedRows.filter((row, i) =>
+    row.netGex > 0 && row.netGex >= (sortedRows[i - 1]?.netGex ?? 0)
+    && row.netGex >= (sortedRows[i + 1]?.netGex ?? 0));
   let totalAbsGex = 0;
   let totalAbsCharm = 0;
-  for (const row of sortedRows) {
-    totalAbsGex += Math.abs(row.netGex);
+  for (const row of peaks) {
+    totalAbsGex += row.netGex;
     totalAbsCharm += Math.abs(row.netCharm);
   }
 
@@ -654,13 +533,12 @@ export function computeGexCharmPin(
   }
 
   const strikeWeights: StrikePinWeight[] = [];
-  let weightedStrikeSum = 0;
   let totalCombinedWeight = 0;
   let peakPinStrike = Number.NaN;
   let maxCombinedWeight = -1;
 
-  for (const row of sortedRows) {
-    const absDollarGex = Math.abs(row.netGex);
+  for (const row of peaks) {
+    const absDollarGex = row.netGex;
     const absCharmExposure = Math.abs(row.netCharm);
     const normalizedGexShare = totalAbsGex > 0 ? absDollarGex / totalAbsGex : 0;
     const normalizedCharmShare =
@@ -677,7 +555,7 @@ export function computeGexCharmPin(
       combinedWeight = normalizedCharmShare;
     }
 
-    weightedStrikeSum += combinedWeight * row.strike;
+    combinedWeight *= row.proximity / row.gross;
     totalCombinedWeight += combinedWeight;
 
     if (combinedWeight > maxCombinedWeight) {
@@ -705,7 +583,7 @@ export function computeGexCharmPin(
     };
   }
 
-  const gexCharmPinStrike = weightedStrikeSum / totalCombinedWeight;
+  const gexCharmPinStrike = peakPinStrike;
   const pinMagnetStrength = Math.min(1, Math.max(0, maxCombinedWeight));
 
   return {

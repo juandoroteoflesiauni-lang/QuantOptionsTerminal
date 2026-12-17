@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { motion } from 'motion/react';
-import { Market, MapGoal, HIST_VOL, atmIv, dateAt, fk, money, pct } from '../engine';
+import { Market, MapGoal, atmIv, dateAt, fk, money, pct } from '../engine';
 import type { PlanningEvaluation } from '../planningEvaluation';
 import { projectPlanningPointer, planningPointerValues } from './planningPointer';
 import { MapGeometry, PointerStore } from './mapShared';
@@ -29,7 +29,7 @@ export function useMapGeometry(mkt: Market, history: number[], zoom: number): Ma
     const xAxis = 994;
     const xToday = L + 0.36 * (xExp - L);
     const days = Number.isFinite(mkt.days) && mkt.days > 0 ? mkt.days : Number.NaN;
-    const rawSig = atmIv(days);
+    const rawSig = atmIv(days, mkt.snapshot);
     const sig = Number.isFinite(rawSig) && rawSig > 0 ? rawSig : Number.NaN;
     const safeSpot = Number.isFinite(mkt.spot) && mkt.spot > 0 ? mkt.spot : Number.NaN;
     const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : Number.NaN;
@@ -117,7 +117,8 @@ export const VolatilityMapChart: React.FC<{
   ({ mkt, geo, history, goal, timing, targetDate, showPayoff, layers, ev, estimated, units, store, onGoal, onTargetDate }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const { L, T, B, xToday, xExp, xStrip, xAxis, yMin, yMax, pToY, dayToX } = geo;
-    const sigma = atmIv(mkt.days);
+    const historicalVol = mkt.snapshot?.historicalVol ?? NaN;
+    const sigma = atmIv(mkt.days, mkt.snapshot);
     const marketReady =
       Number.isFinite(mkt.spot) &&
       mkt.spot > 0 &&
@@ -287,7 +288,8 @@ export const VolatilityMapChart: React.FC<{
       if (!marketReady || !Number.isFinite(sig) || sig <= 0) return '';
       const up: string[] = [];
       const dn: string[] = [];
-      for (let d = 0; d <= mkt.days; d++) {
+      for (let i = 0; i <= Math.ceil(mkt.days); i++) {
+        const d = Math.min(i, mkt.days);
         const s = sig * Math.sqrt(d / 365);
         up.push(`${dayToX(d).toFixed(1)},${pToY(mkt.spot * Math.exp(k * s)).toFixed(1)}`);
         dn.unshift(`${dayToX(d).toFixed(1)},${pToY(mkt.spot * Math.exp(-k * s)).toFixed(1)}`);
@@ -301,27 +303,28 @@ export const VolatilityMapChart: React.FC<{
     );
     const histCone = useMemo(
       () => {
-        if (!marketReady || !Number.isFinite(HIST_VOL) || HIST_VOL <= 0) {
+        if (!marketReady || !Number.isFinite(historicalVol) || historicalVol <= 0) {
           return { up: '', dn: '' };
         }
         const up: string[] = [];
         const dn: string[] = [];
-        for (let d = 0; d <= mkt.days; d++) {
-          const s = HIST_VOL * Math.sqrt(d / 365);
+        for (let i = 0; i <= Math.ceil(mkt.days); i++) {
+        const d = Math.min(i, mkt.days);
+          const s = historicalVol * Math.sqrt(d / 365);
           up.push(`${dayToX(d).toFixed(1)},${pToY(mkt.spot * Math.exp(s)).toFixed(1)}`);
           dn.push(`${dayToX(d).toFixed(1)},${pToY(mkt.spot * Math.exp(-s)).toFixed(1)}`);
         }
         return { up: up.join(' '), dn: dn.join(' ') };
       },
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [geo, mkt.spot, mkt.days, marketReady]
+      [geo, mkt.spot, mkt.days, marketReady, historicalVol]
     );
 
     // Campana de densidad log-normal al vencimiento, pegada al eje
     const bell = useMemo(() => {
       if (!marketReady) return { line: '', area: '' };
       const t = mkt.days / 365;
-      const mu = Math.log(mkt.spot) + (mkt.rate - (sigma * sigma) / 2) * t;
+      const mu = Math.log(mkt.spot) + (mkt.rate - (mkt.dividendYield ?? NaN) - (sigma * sigma) / 2) * t;
       const sd = sigma * Math.sqrt(t);
       if (!Number.isFinite(sd) || sd <= 0) return { line: '', area: '' };
       const pts: { y: number; f: number }[] = [];
@@ -337,7 +340,7 @@ export const VolatilityMapChart: React.FC<{
       if (!(fmax > 0)) return { line: '', area: '' };
       const line = pts.map((q) => `${(xExp - (q.f / fmax) * 86).toFixed(1)},${q.y.toFixed(1)}`).join(' ');
       return { line, area: `${xExp},${B} ${line} ${xExp},${T}` };
-    }, [marketReady, mkt.days, mkt.spot, mkt.rate, sigma, yMin, yMax, pToY, xExp, B, T]);
+    }, [marketReady, mkt.days, mkt.spot, mkt.rate, mkt.dividendYield, sigma, yMin, yMax, pToY, xExp, B, T]);
 
     const payoff = useMemo(() => {
       if (!ev) return null;
@@ -739,7 +742,7 @@ export const VolatilityMapChart: React.FC<{
           <g className="max-sm:scale-[1.65]">
             <rect x="-56" y="-11" width="112" height="22" rx="6" fill="#F3F4F6" />
             <text y="4" textAnchor="middle" fill="#0B0E14" fontSize="11.5" fontWeight="700">
-              {mkt.expiryLabel} · {mkt.days} d
+              {mkt.expiryLabel} · {mkt.days < 1 ? (mkt.days * 24).toFixed(2) + ' h' : mkt.days + ' d'}
             </text>
           </g>
         </g>

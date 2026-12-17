@@ -7,7 +7,7 @@ import type { AmericanIvStatus } from '../../../../src/core/options/ivContract';
 import { setVisibleMarketSymbols, useAtomicOptionQuote } from '../../api/useMarketLiveStream';
 import { fmtNum } from '../../data/marketData';
 import { ImperativePriceCell } from '../ImperativePriceCell';
-import { type EnrichedChainRow, type InlineAxisMarker, safeAnalyticalBsmGamma } from './optionsDerived';
+import { type EnrichedChainRow, type InlineAxisMarker, extrinsicValue } from './optionsDerived';
 import { chainSideMeasures, percentOfSpot, type ChainBand, type ChainMode } from './chainReading';
 
 type Type = 'Call' | 'Put';
@@ -121,14 +121,17 @@ function useSide({ item, displaySpot, daysToExpiry, effectiveRateDec }: RowProps
   const status = row[`${key}IvStatus`];
   const rawGamma = row[`${key}Gamma`];
   const estimate = present && !Number.isFinite(rawGamma) && status === undefined &&
-    daysToExpiry > 0 && Number.isFinite(daysToExpiry) && Number.isFinite(effectiveRateDec);
+    daysToExpiry >= 0 && Number.isFinite(daysToExpiry) && Number.isFinite(effectiveRateDec);
   const lots = row[`${key}VolumeLots`];
   const oi = row[`${key}OpenInterest`];
   const { intrinsic, rotation } = chainSideMeasures(type, displaySpot, row.strike, lots, oi);
+  const bid = book ? book.bid ?? NaN : row[`${key}Bid`];
+  const ask = book ? book.ask ?? NaN : row[`${key}Ask`];
+  const timeValue = extrinsicValue(bid, ask, intrinsic);
   const values: Record<Field, number> = {
     Holdings: item[`${key}Holdings`],
-    Bid: book ? book.bid ?? NaN : row[`${key}Bid`],
-    Ask: book ? book.ask ?? NaN : row[`${key}Ask`],
+    Bid: bid,
+    Ask: ask,
     BidSize: book ? book.bidSize ?? NaN : item[`${key}BidSize`],
     AskSize: book ? book.askSize ?? NaN : item[`${key}AskSize`],
     Last: live?.last ?? item[`${key}TradeLast`],
@@ -137,12 +140,12 @@ function useSide({ item, displaySpot, daysToExpiry, effectiveRateDec }: RowProps
     Theo: item[`${key}TheoreticalPrice`],
     IV: iv,
     Delta: row[`${key}Delta`],
-    Gamma: estimate ? safeAnalyticalBsmGamma(displaySpot, row.strike, iv, daysToExpiry, effectiveRateDec) : rawGamma,
-    Theta: row[`${key}Theta`],
+    Gamma: estimate ? item[`${key}ModelGamma`] : rawGamma,
+    Theta: daysToExpiry === 0 ? item[`${key}ModelTheta`] : row[`${key}Theta`],
     Vega: row[`${key}Vega`],
     Intrinsic: intrinsic,
-    TimeValue: row[`${key}TimeValue`],
-    TimeValuePct: percentOfSpot(row[`${key}TimeValue`], displaySpot),
+    TimeValue: timeValue,
+    TimeValuePct: percentOfSpot(timeValue, displaySpot),
     Rotation: rotation,
     OI: oi >= 0 ? oi : NaN,
     Volume: lots >= 0 ? lots : NaN,

@@ -292,7 +292,7 @@ def py_evaluate_confluence(inputs: dict[str, Any]) -> dict[str, Any]:
     else:
         reg = mtf["effectiveMacroRegime"]
         trig = bool(mtf.get("executionTriggerActive", False))
-        base = 1.0 if reg == "BULLISH_REGIME" else (-1.0 if reg == "BEARISH_REGIME" else 0.0)
+        base = 0.75 if reg == "BULLISH_REGIME" else (-0.75 if reg == "BEARISH_REGIME" else 0.0)
         if trig and reg == "BULLISH_REGIME":
             p1_score, p1_code = clamp(base + 0.25, -1.0, 1.0), "BULLISH_REGIME_TRIGGERED"
         elif trig and reg == "BEARISH_REGIME":

@@ -375,8 +375,13 @@ describe('Pieza 45 — Saneamiento Matemático, Liquidez y Fixes Críticos del M
       }
 
       // Verificar que filtró los strikes ilíquidos (530 con bid=0 y 620 con bid=null)
-      expect(res.nodes[0]?.strike).toBe(540);
-      expect(res.nodes[res.nodes.length - 1]?.strike).toBe(610);
+      const core = res.nodes.filter(n => n.strike >= 540 && n.strike <= 610);
+      expect(core).toHaveLength(41);
+      expect(core[0]?.strike).toBe(540);
+      expect(core.at(-1)?.strike).toBe(610);
+      expect(res.nodes[0]?.strike).toBeLessThan(540);
+      expect(res.nodes.at(-1)?.strike).toBeGreaterThan(610);
+      expect(res.nodes.some(n => n.strike === 530 || n.strike === 620)).toBe(false);
       // En la derivada cruda discreta sin suavizar, el ruido en K=575 produce un pozo densityQ=0 en pleno ATM;
       // la curva suavizada PCHIP mantiene densidad estrictamente positiva y continua en toda la grilla
       const rawUnfiltered = extractRiskNeutralDistributionQ({

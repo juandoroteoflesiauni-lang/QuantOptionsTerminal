@@ -24,12 +24,12 @@ export function planningPointerValues(
   price: number, elapsed: number, market: 'AR' | 'US' | undefined, spot: number, days: number, beforeExpiry: boolean,
 ) {
   const step = spot < 50 ? 0.5 : market === 'US' || spot < 1000 ? 1 : 10;
-  if (![price, elapsed, spot, days].every(Number.isFinite) || price <= 0 || spot <= 0 || days < 1) return null;
+  if (![price, elapsed, spot, days].every(Number.isFinite) || price <= 0 || spot <= 0 || days <= 0) return null;
   const snapped = Math.round(price / step) * step;
   if (snapped <= 0) return null;
   return {
     step,
     price: snapped,
-    elapsed: beforeExpiry ? Math.max(1, Math.min(days, Math.round(elapsed))) : days,
+    elapsed: beforeExpiry ? days < 1 ? Math.max(0, Math.min(days, elapsed)) : Math.max(1, Math.min(days, Math.round(elapsed))) : days,
   };
 }
