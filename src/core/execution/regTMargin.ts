@@ -57,14 +57,20 @@ export interface StrategyMarginRequirementResult {
 
 export interface WhatIfRegTMarginInput {
   readonly account: AccountMarginInput;
-  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE';
+  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE' | 'ROLL';
   readonly qty: number;
   readonly legs: readonly MarginLegSpec[];
   /** Net debit per share/unit (`> 0` debit paid, `< 0` credit received). */
   readonly limitNetDebitMicros: Micros;
   readonly estimatedFeeMicros: Micros;
-  /** Optional existing requirement released on `CLOSE` / `REDUCE`. */
+  /** Optional existing requirement released on `CLOSE` / `REDUCE` / `ROLL`. */
   readonly releasedMarginReqMicros?: Micros;
+  /** Required post-roll Reg-T margin on `ROLL` (evaluated from resulting open strategy). */
+  readonly rollNewMarginReqMicros?: Micros;
+  /** Strategy kind label for `ROLL` previews (defaults to `ATOMIC_ROLL`). */
+  readonly rollStrategyKind?: string;
+  /** Multiplier for `ROLL` cash flow scaling (defaults to first leg descriptor multiplier). */
+  readonly rollMultiplier?: number;
 }
 
 function validateStandardOptionDescriptor(
@@ -428,6 +434,73 @@ export function evaluateStrategyRegTMargin(
 }
 
 /**
+ * Evaluates Reg-T margin for either a standard single-strategy structure (`evaluateStrategyRegTMargin`)
+ * OR a staggered multi-expiry composite defined-risk position (e.g. an Iron Condor after rolling
+ * one wing out to a later expiration while the opposite wing remains in the front expiration).
+ * Under FINRA 4210, separate expirations do not share collateral, so their requirements sum.
+ */
+export function evaluateCompositeRegTMargin(
+  legs: readonly MarginLegSpec[],
+  qty: number,
+  netDebitPerUnitMicros?: Micros,
+): StrategyMarginRequirementResult {
+  const direct = evaluateStrategyRegTMargin(legs, qty, netDebitPerUnitMicros);
+  if (direct.ok || legs.length < 2) {
+    return direct;
+  }
+
+  const byExpiration = new Map<string, MarginLegSpec[]>();
+  let sharedUnderlying: string | null = null;
+  let sharedMultiplier: number | null = null;
+  for (const leg of legs) {
+    const exp = leg.descriptor.expiration;
+    if (exp === undefined || exp === '') {
+      return direct;
+    }
+    if (sharedUnderlying === null) {
+      sharedUnderlying = leg.descriptor.underlying;
+      sharedMultiplier = leg.descriptor.multiplier;
+    } else if (
+      leg.descriptor.underlying !== sharedUnderlying ||
+      leg.descriptor.multiplier !== sharedMultiplier
+    ) {
+      return direct;
+    }
+    const bucket = byExpiration.get(exp);
+    if (bucket === undefined) {
+      byExpiration.set(exp, [leg]);
+    } else {
+      bucket.push(leg);
+    }
+  }
+  if (byExpiration.size < 2) {
+    return direct;
+  }
+
+  let totalInit = 0n;
+  let totalMaint = 0n;
+  let totalWidth = 0n;
+  for (const groupLegs of byExpiration.values()) {
+    const groupRes = evaluateStrategyRegTMargin(groupLegs, qty);
+    if (!groupRes.ok) {
+      return direct;
+    }
+    totalInit += groupRes.initMarginReqMicros;
+    totalMaint += groupRes.maintMarginReqMicros;
+    totalWidth += groupRes.widthPerShareMicros;
+  }
+
+  return {
+    ok: true,
+    strategyKind: 'IRON_CONDOR',
+    multiplier: sharedMultiplier ?? 100,
+    initMarginReqMicros: totalInit,
+    maintMarginReqMicros: totalMaint,
+    widthPerShareMicros: totalWidth,
+  };
+}
+
+/**
  * Simulates pre-trade What-If margin impact under Reg-T & FINRA 4210.
  * Under `NetDebitMicros`:
  *   `cashDelta = -(limitNetDebitMicros * M * Q) - estimatedFeeMicros`
@@ -436,6 +509,86 @@ export function evaluateStrategyRegTMargin(
  */
 export function evaluateWhatIfRegTMargin(input: WhatIfRegTMarginInput): WhatIfMarginPreview {
   const pre = computeBrokerAccountSnapshot(input.account);
+
+  if (input.action === 'ROLL') {
+    if (
+      !Number.isSafeInteger(input.qty) ||
+      input.qty <= 0 ||
+      input.rollNewMarginReqMicros === undefined ||
+      input.releasedMarginReqMicros === undefined
+    ) {
+      return {
+        ok: false,
+        strategyKind: 'INVALID',
+        initMarginChangeMicros: 0n,
+        maintMarginChangeMicros: 0n,
+        cashBalanceAfterMicros: pre.cashBalanceMicros,
+        equityWithLoanAfterMicros: pre.equityWithLoanMicros,
+        initialMarginReqAfterMicros: pre.initialMarginReqMicros,
+        maintenanceMarginReqAfterMicros: pre.maintenanceMarginReqMicros,
+        availableFundsAfterMicros: pre.availableFundsMicros,
+        excessLiquidityAfterMicros: pre.excessLiquidityMicros,
+        intradayMarginDeficitAfterMicros: pre.intradayMarginDeficitMicros,
+        commissionEstimateMicros: input.estimatedFeeMicros,
+        rejectCode: 'INVALID_ORDER_INTENT',
+        rejectReason: 'ROLL margin preview requires releasedMarginReqMicros and rollNewMarginReqMicros',
+      };
+    }
+
+    const multiplier = input.rollMultiplier ?? input.legs[0]?.descriptor.multiplier ?? 100;
+    const cashFlowFromPrice = -(input.limitNetDebitMicros * BigInt(multiplier) * BigInt(input.qty));
+    const cashBalanceAfterMicros = pre.cashBalanceMicros + cashFlowFromPrice - input.estimatedFeeMicros;
+    const optionLoanDeltaMicros = pre.equityWithLoanMicros - pre.cashBalanceMicros;
+    const equityWithLoanAfterMicros = cashBalanceAfterMicros + optionLoanDeltaMicros;
+
+    const initMarginChangeMicros = input.rollNewMarginReqMicros - input.releasedMarginReqMicros;
+    const maintMarginChangeMicros = input.rollNewMarginReqMicros - input.releasedMarginReqMicros;
+    const initialMarginReqAfterMicros =
+      pre.initialMarginReqMicros + initMarginChangeMicros > 0n
+        ? pre.initialMarginReqMicros + initMarginChangeMicros
+        : 0n;
+    const maintenanceMarginReqAfterMicros =
+      pre.maintenanceMarginReqMicros + maintMarginChangeMicros > 0n
+        ? pre.maintenanceMarginReqMicros + maintMarginChangeMicros
+        : 0n;
+    const availableFundsAfterMicros =
+      equityWithLoanAfterMicros - initialMarginReqAfterMicros - pre.openOrderReserveMicros;
+    const excessLiquidityAfterMicros =
+      equityWithLoanAfterMicros - maintenanceMarginReqAfterMicros;
+    const intradayMarginDeficitAfterMicros =
+      excessLiquidityAfterMicros < 0n ? -excessLiquidityAfterMicros : 0n;
+
+    let ok = true;
+    let rejectCode: BrokerErrorCode | undefined;
+    let rejectReason: string | undefined;
+    if (availableFundsAfterMicros < 0n) {
+      ok = false;
+      rejectCode = 'INSUFFICIENT_BUYING_POWER';
+      rejectReason = 'Atomic roll exceeds Reg-T AvailableFunds after margin and fees';
+    } else if (excessLiquidityAfterMicros < 0n) {
+      ok = false;
+      rejectCode = 'INSUFFICIENT_EXCESS_LIQUIDITY';
+      rejectReason = 'Atomic roll creates FINRA 4210 ExcessLiquidity deficit';
+    }
+
+    return {
+      ok,
+      strategyKind: input.rollStrategyKind ?? 'ATOMIC_ROLL',
+      initMarginChangeMicros,
+      maintMarginChangeMicros,
+      cashBalanceAfterMicros,
+      equityWithLoanAfterMicros,
+      initialMarginReqAfterMicros,
+      maintenanceMarginReqAfterMicros,
+      availableFundsAfterMicros,
+      excessLiquidityAfterMicros,
+      intradayMarginDeficitAfterMicros,
+      commissionEstimateMicros: input.estimatedFeeMicros,
+      ...(rejectCode !== undefined ? { rejectCode } : {}),
+      ...(rejectReason !== undefined ? { rejectReason } : {}),
+    };
+  }
+
   const effectiveLegs =
     input.action === 'CLOSE' || input.action === 'REDUCE'
       ? input.legs.map((leg) => ({

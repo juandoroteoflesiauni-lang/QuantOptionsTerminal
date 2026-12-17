@@ -168,7 +168,7 @@ export class ShadowComparator {
       const submittedAt = realIntent.submittedAtUtcMs;
       this.submittedAtByRealOrderId.set(realIntent.orderId, submittedAt);
 
-      this.store.upsertShadowComparison({
+      const savedComparison = this.store.upsertShadowComparison({
         comparisonId,
         venue: realIntent.venue,
         realOrderId: realIntent.orderId,
@@ -190,10 +190,16 @@ export class ShadowComparator {
       // Submit into isolated in-memory shadow simulator (same legs, qty, limit, TIF, routing)
       // Always use OPEN on isolated shadow store if no matching shadow strategy exists, so
       // passive microstructure/fee simulation still runs on real CLOSE orders.
+      // For multi-expiry ROLL without a matching shadow strategy, skip shadow sim submission gracefully.
+      const shadowStrat =
+        realIntent.strategyId === undefined
+          ? undefined
+          : this.shadowStore.getStrategy(realIntent.strategyId);
+      if (realIntent.action === 'ROLL' && (shadowStrat === undefined || shadowStrat.openQty < realIntent.qty)) {
+        return savedComparison;
+      }
       const shadowAction =
-        realIntent.action !== 'OPEN' &&
-        realIntent.strategyId !== undefined &&
-        this.shadowStore.getStrategy(realIntent.strategyId) !== undefined
+        realIntent.action !== 'OPEN' && shadowStrat !== undefined
           ? realIntent.action
           : 'OPEN';
 

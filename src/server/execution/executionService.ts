@@ -1,14 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  computeCloseComboQty, computeComboCloseValuation, computeShadowCalibrationReport, evaluateDefinedRisk,
-  formatMicrosToDecimal, groupOptionPositions, parseDecimalToMicros, parseOccSymbol, roundToTickMicros,
-  serializeAlpacaMlegOrder,
+  computeCloseComboQty, computeComboCloseValuation, computeReduceComboQty, computeShadowCalibrationReport,
+  computeSpyBetaDeltaHedge, evaluateCompositeRegTMargin, evaluateDefinedRisk, evaluatePortfolioStressMatrix,
+  evaluateThetaHarvestScanner, formatMicrosToDecimal, groupOptionPositions, parseDecimalToMicros, parseOccSymbol,
+  roundToTickMicros, serializeAlpacaMlegOrder,
 } from '../../core/execution/index.js';
 import type {
   AlpacaMlegOrder, BrokerPositionInput, BrokerVenue, CobTelemetryDto, ComboPositionViewDto, DryRunPreviewResponseDto,
   EnvMode, ExecWsEventDto, FeeBreakdownMicros, LedgerComboInput, LegIntentInput, LimitWalkerConfigDto, LotEfficiencyDto, Micros,
-  NormalizedOrderIntent, NormalizedOrderLeg, OrderIntentRequestDto, ShadowVenue, StrategyType, VenueCapabilitiesDto,
+  NormalizedOrderIntent, NormalizedOrderLeg, OrderIntentRequestDto, ShadowVenue, StagedExitRuleDto, StrategyType,
+  StressPositionInput, ThetaHarvestComboInput, VenueCapabilitiesDto,
 } from '../../core/execution/index.js';
 import {
   validateTrailingTpConfig,
@@ -20,7 +22,7 @@ import {
   PORTFOLIO_GREEKS_UNITS,
   type PortfolioPositionGreeksInput,
 } from '../../core/execution/portfolioGreeks.js';
-import { evaluateStrategyRegTMargin, type MarginLegSpec } from '../../core/execution/regTMargin.js';
+import type { MarginLegSpec } from '../../core/execution/regTMargin.js';
 import type { DiscreteCashDividend } from '../../core/options/american.js';
 import type { LiveOptionQuoteSnapshot } from '../../core/opraOptionIntegrity.js';
 import type { OptionPinMutationResult, PinnedOptionContractsSnapshot } from '../../core/optionSubscriptionPlanner.js';
@@ -38,13 +40,19 @@ import {
   type RuleRecordV2,
   type RuleTriggerModeV2,
   type TriggeredRuleBranchV2,
+  type UpsertRuleV2Input,
 } from './execStoreV2.js';
 import { JournalStore } from './journalStore.js';
 import type { RuleBranch, SyntheticRuleInput, WatchedRule } from './journalStore.js';
 import { LivePricingService, type LivePricingLegSpec, type LivePricingRuntimePort } from './livePricingService.js';
 import { SessionLifecycleDaemon } from './sessionLifecycleDaemon.js';
 import { ExpirationRiskDaemon } from './sim/expirationDaemon.js';
-import { getEtDateTimeParts, LocalSimBroker, type LocalSimConfig } from './sim/localSimBroker.js';
+import {
+  computePostRollStrategyLegs,
+  getEtDateTimeParts,
+  LocalSimBroker,
+  type LocalSimConfig,
+} from './sim/localSimBroker.js';
 import {
   IbkrAdapterError,
   IbkrBrokerAdapter,
@@ -98,6 +106,7 @@ type PreviewV2 = Preview & {
   readonly feeBreakdown?: ReturnType<typeof serializeFeeBreakdown>;
   readonly roundTripFeeBreakdown?: ReturnType<typeof serializeFeeBreakdown>;
   readonly lotEfficiency?: LotEfficiencyDto;
+  readonly stagedExitRulesCount?: number;
 };
 type SubmitResult = {
   readonly orderId: string; readonly alpacaOrderId: string; readonly clientOrderId: string;
@@ -118,13 +127,16 @@ type PreviewEntry = {
   readonly normalizedIntent?: NormalizedOrderIntent;
   readonly midNetDebitMicros?: Micros;
   readonly naturalNetDebitMicros?: Micros;
+  readonly stagedExitRules?: readonly UpsertRuleV2Input[];
   sent: boolean; rejected?: boolean; pending?: Promise<SubmitResult>; result?: SubmitResult; idempotencyKey?: string;
   readonly earlyUpdates: BrokerUpdate[];
   readonly walker?: WalkerPlan;
   autoGuard?: () => boolean;
 };
 type CloseRequest = {
-  readonly closePct: 50 | 100; readonly priceMode: 'MID' | 'NATURAL';
+  readonly closePct?: 50 | 100;
+  readonly closeQty?: number;
+  readonly priceMode: 'MID' | 'NATURAL';
   readonly limitPriceOverrideAbs?: string; readonly walkerConfig?: LimitWalkerConfigDto | null;
   readonly ocaGroupId?: string | null;
   readonly timeInForce?: 'DAY' | 'GTC' | 'IOC' | 'GTD';
@@ -141,8 +153,11 @@ export interface V2RuleUpsertRequest {
   readonly autoExecConfirmedAtUtcMs: number | null;
   readonly ruleKind: RuleKindV2;
   readonly triggerMode: RuleTriggerModeV2;
+  readonly ruleQty?: number | null;
   readonly tpCloseDebitAbs?: string | null;
   readonly slCloseDebitAbs?: string | null;
+  readonly tpCloseNetDebit?: string | null;
+  readonly slCloseNetDebit?: string | null;
   readonly activationProfitUsd?: string | null;
   readonly trailingOffsetUsd?: string | null;
   readonly trailingPctBps?: number | null;
@@ -315,6 +330,8 @@ function cloneIntent(intent: OrderIntentRequestDto): OrderIntentRequestDto {
     ...intent, legs: intent.legs.map(leg => ({ ...leg })),
     ...(intent.contextSnapshot == null ? {} : { contextSnapshot: { ...intent.contextSnapshot } }),
     ...(intent.walkerConfig == null ? {} : { walkerConfig: { ...intent.walkerConfig } }),
+    ...(intent.stagedExitRule == null ? {} : { stagedExitRule: { ...intent.stagedExitRule } }),
+    ...(intent.stagedExitRules == null ? {} : { stagedExitRules: intent.stagedExitRules.map(r => ({ ...r })) }),
   };
 }
 
@@ -448,6 +465,14 @@ export class ExecutionService {
     };
   }
 
+  private isAtomicRollSupportedOnActiveVenue(): boolean {
+    return (
+      this.activeVenue === 'LOCAL_SIM' ||
+      this.activeVenue === 'IBKR_PAPER' ||
+      this.activeVenue === 'IBKR_LIVE'
+    );
+  }
+
   public health(): Health {
     return {
       type: 'system_health',
@@ -458,6 +483,7 @@ export class ExecutionService {
       isKillSwitchActive: this.kill,
       venue: this.activeVenue,
       venueCapabilities: this.getVenueCapabilities(),
+      atomicRollSupported: this.isAtomicRollSupportedOnActiveVenue(),
     };
   }
 
@@ -581,6 +607,55 @@ export class ExecutionService {
         status: 'OPEN',
         updatedAtUtcMs,
       });
+      if (
+        nextFilledQty >= order.qty &&
+        order.stagedExitRules !== null &&
+        order.stagedExitRules.length > 0 &&
+        order.stagedRulesArmedAtUtcMs === null
+      ) {
+        const armed = simStore.armStagedExitRulesForOrder(
+          order.orderId,
+          order.stagedExitRules.map((stagedRule) => ({
+            ...stagedRule,
+            venue: order.venue,
+            strategyId: strat.strategyId,
+            legs: strat.legs,
+            underlying: order.underlying,
+            nowUtcMs: updatedAtUtcMs,
+          })),
+          updatedAtUtcMs,
+        );
+        for (const r of armed) {
+          if (r.enabled && r.status === 'ARMED') {
+            this.opts.pinning?.pinOptionContracts(
+              `RULE:${r.ruleId}`,
+              r.legs.map((l) => l.symbol),
+            );
+          }
+        }
+      }
+    } else if (order.action === 'ROLL') {
+      if (fillDelta > 0) {
+        const postRollLegs = computePostRollStrategyLegs(strat.legs, order.legs);
+        if (postRollLegs !== null) {
+          if (nextFilledQty >= strat.openQty) {
+            simStore.upsertStrategy({
+              ...strat,
+              legs: postRollLegs,
+              status: 'OPEN',
+              updatedAtUtcMs,
+            });
+          } else {
+            const nextOpenQty = Math.max(0, strat.openQty - fillDelta);
+            simStore.upsertStrategy({
+              ...strat,
+              openQty: nextOpenQty,
+              status: nextOpenQty === 0 ? 'CLOSED' : 'PARTIALLY_CLOSED',
+              updatedAtUtcMs,
+            });
+          }
+        }
+      }
     } else if (fillDelta > 0) {
       const nextOpenQty = Math.max(0, strat.openQty - fillDelta);
       simStore.upsertStrategy({
@@ -1554,6 +1629,484 @@ export class ExecutionService {
     };
   }
 
+  /**
+   * Computes live portfolio risk budget, SPY-beta x IV stress matrix, beta-delta hedge recommendation,
+   * and Theta-to-Remaining-Risk harvest scanner strictly from in-memory caches and SQLite state
+   * (zero external REST/HTTP calls on the hot path).
+   */
+  public async getPortfolioAnalytics(opts?: {
+    readonly mutedPositionIds?: readonly string[];
+    readonly nowUtcMs?: number;
+  }) {
+    if (
+      this.opts.localSim === undefined ||
+      this.opts.simStore === undefined ||
+      this.opts.livePricing === undefined ||
+      (!this.isLocalSimActive() && !this.isIbkrActive())
+    ) {
+      throw new ExecutionError(409, 'PORTFOLIO_ANALYTICS_UNAVAILABLE_ON_VENUE');
+    }
+    const nowUtcMs = opts?.nowUtcMs ?? this.now();
+    const localSim = this.opts.localSim;
+    const simStore = this.opts.simStore;
+    const livePricing = this.opts.livePricing;
+    const orats = this.opts.oratsClient ?? null;
+    const venue = this.activeVenue;
+    const mutedSet = new Set(opts?.mutedPositionIds ?? []);
+
+    const acctSnapshot = this.isLocalSimActive()
+      ? await localSim.getAccount()
+      : (() => {
+          const stored = simStore.getAccount(venue);
+          const cash = stored?.cashBalanceMicros ?? 0n;
+          const initM = stored?.initialMarginReqMicros ?? 0n;
+          const maintM = stored?.maintenanceMarginReqMicros ?? 0n;
+          const res = stored?.openOrderReserveMicros ?? 0n;
+          const el = cash - maintM;
+          return {
+            venue,
+            accountId: stored?.accountId ?? venue,
+            asOfUtcMs: nowUtcMs,
+            cashBalanceMicros: cash,
+            netLiquidationMicros: cash,
+            equityWithLoanMicros: cash,
+            initialMarginReqMicros: initM,
+            maintenanceMarginReqMicros: maintM,
+            openOrderReserveMicros: res,
+            availableFundsMicros: cash - initM - res,
+            excessLiquidityMicros: el,
+            intradayMarginDeficitMicros: el < 0n ? -el : 0n,
+            marginCallActive: el < 0n,
+          };
+        })();
+
+    const spySpotRaw =
+      livePricing.getLiveUnderlyingQuote('SPY')?.price ??
+      orats?.getCachedLiveSummarySnapshot('SPY')?.row?.stockPrice ??
+      orats?.getCachedBatchCoreRow('SPY')?.stockPrice ??
+      orats?.getCachedHybridSurface('SPY')?.stockPrice ??
+      null;
+    const spySpot = spySpotRaw !== null && Number.isFinite(spySpotRaw) && spySpotRaw > 0 ? spySpotRaw : null;
+
+    const openLots = simStore.listPositionLots({ venue, status: 'OPEN' });
+    const openStrategies = simStore
+      .listStrategies(venue, ['OPEN', 'PARTIALLY_CLOSED'])
+      .filter((s) => s.openQty > 0);
+
+    const stressInputs: StressPositionInput[] = [];
+    const lotStrategyById = new Map<string, string | null>();
+    for (const lot of openLots) {
+      if (lot.signedQty === 0n) continue;
+      lotStrategyById.set(lot.lotId, lot.strategyId);
+      const underlying = lot.underlying.trim().toUpperCase();
+      const batchCore = orats?.getCachedBatchCoreRow(underlying);
+      const liveSummary = orats?.getCachedLiveSummarySnapshot(underlying)?.row ?? null;
+      const liveStrikes = orats?.getCachedLiveStrikesSnapshot(underlying)?.rows;
+      const liveOptQuote = orats?.getCachedLiveOptionQuote(lot.symbol);
+      const hybridSurface = orats?.getCachedHybridSurface(underlying);
+      const liveSnap = livePricing.getLiveOptionQuoteSnapshot(lot.symbol);
+
+      const spotCandidate =
+        livePricing.getLiveUnderlyingQuote(underlying)?.price ??
+        liveSummary?.stockPrice ??
+        batchCore?.stockPrice ??
+        liveOptQuote?.stockPrice ??
+        hybridSurface?.stockPrice ??
+        Number.NaN;
+
+      const betaCandidate = firstFiniteNumber(batchCore?.betaToSpy, liveSummary?.betaToSpy);
+
+      if (lot.assetClass === 'US_EQUITY') {
+        stressInputs.push({
+          id: lot.lotId,
+          assetClass: 'US_EQUITY',
+          symbol: lot.symbol,
+          underlying,
+          signedQty: Number(lot.signedQty),
+          multiplier: lot.multiplier,
+          spot: spotCandidate,
+          betaToSpy: betaCandidate,
+          isStandard: lot.isStandard,
+        });
+        continue;
+      }
+
+      const desc = localSim.describeContract(lot.symbol);
+      const strike = lot.strikeMicros !== undefined ? Number(lot.strikeMicros) / 1_000_000 : Number.NaN;
+      const expirationStr = lot.expiration ?? null;
+      const settlementMs =
+        expirationStr !== null
+          ? etWallTimeToUtcMs(
+              expirationStr,
+              desc.settlementTime === 'AM' ? 9 : 16,
+              desc.settlementTime === 'AM' ? 30 : 0,
+            )
+          : null;
+      const timeToExpiryYears =
+        settlementMs !== null && settlementMs > nowUtcMs
+          ? (settlementMs - nowUtcMs) / (365 * 86_400_000)
+          : Number.NaN;
+      const optionType = lot.optionType === 'C' ? 'call' : lot.optionType === 'P' ? 'put' : undefined;
+      const matchingLiveStrike =
+        expirationStr !== null && Number.isFinite(strike) && liveStrikes !== undefined
+          ? liveStrikes.find(
+              (r) => r.expirDate === expirationStr && Math.abs(r.strike - strike) <= 1e-6,
+            )
+          : undefined;
+      const matchingHybridStrike =
+        expirationStr !== null && Number.isFinite(strike) && hybridSurface !== undefined
+          ? hybridSurface.strikes.find(
+              (r) => r.expirDate === expirationStr && Math.abs(r.strike - strike) <= 1e-6,
+            )
+          : undefined;
+
+      const ivCandidate = firstPositiveNumber(
+        liveOptQuote?.smvVol,
+        liveOptQuote?.iv,
+        liveSnap?.iv,
+        optionType === 'call' ? matchingLiveStrike?.callMidIv : matchingLiveStrike?.putMidIv,
+        matchingLiveStrike?.smvVol,
+        optionType === 'call' ? matchingHybridStrike?.callMidIv : matchingHybridStrike?.putMidIv,
+        matchingHybridStrike?.smvVol,
+      );
+      const rateCandidate = firstFiniteNumber(
+        liveOptQuote?.riskFree30,
+        matchingLiveStrike?.riskFree30,
+        liveSummary?.riskFree30,
+        batchCore?.riskFree30,
+      );
+      const discreteDividends: DiscreteCashDividend[] = [];
+      if (
+        batchCore !== undefined &&
+        Number.isFinite(batchCore.divAmt) &&
+        batchCore.divAmt > 0 &&
+        batchCore.divDate !== null &&
+        Number.isFinite(timeToExpiryYears) &&
+        timeToExpiryYears > 0
+      ) {
+        const exDivMs = etWallTimeToUtcMs(batchCore.divDate, 9, 30);
+        if (exDivMs !== null && exDivMs > nowUtcMs) {
+          const divTimeYears = (exDivMs - nowUtcMs) / (365 * 86_400_000);
+          if (divTimeYears > 0 && divTimeYears <= timeToExpiryYears) {
+            discreteDividends.push({ time: divTimeYears, amount: batchCore.divAmt });
+          }
+        }
+      }
+      const rawYield = firstNonNegativeNumber(
+        liveOptQuote?.yieldRate,
+        matchingLiveStrike?.yieldRate,
+        liveSummary?.yieldRate,
+        batchCore?.yieldRate,
+        hybridSurface?.yieldRate,
+      );
+      const dividendYield = discreteDividends.length > 0 ? 0 : (rawYield ?? 0);
+      const exerciseStyle: 'AMERICAN' | 'EUROPEAN' | undefined =
+        lot.exerciseStyle === 'EUROPEAN'
+          ? 'EUROPEAN'
+          : lot.exerciseStyle === 'AMERICAN'
+            ? 'AMERICAN'
+            : desc.exerciseStyle === 'EUROPEAN'
+              ? 'EUROPEAN'
+              : desc.exerciseStyle === 'AMERICAN'
+                ? 'AMERICAN'
+                : undefined;
+
+      stressInputs.push({
+        id: lot.lotId,
+        assetClass: 'US_OPTION',
+        symbol: lot.symbol,
+        underlying,
+        signedQty: Number(lot.signedQty),
+        multiplier: lot.multiplier,
+        spot: spotCandidate,
+        betaToSpy: betaCandidate,
+        isStandard: lot.isStandard,
+        ...(Number.isFinite(strike) ? { strike } : {}),
+        ...(Number.isFinite(timeToExpiryYears) ? { timeToExpiryYears } : {}),
+        ...(rateCandidate !== null ? { rate: rateCandidate } : {}),
+        dividendYield,
+        ...(ivCandidate !== null ? { iv: ivCandidate } : {}),
+        ...(optionType !== undefined ? { optionType } : {}),
+        ...(exerciseStyle !== undefined ? { exerciseStyle } : {}),
+        ...(discreteDividends.length > 0 ? { discreteDividends } : {}),
+      });
+    }
+
+    const stress = evaluatePortfolioStressMatrix({
+      positions: stressInputs,
+      account: {
+        cashBalanceMicros: acctSnapshot.cashBalanceMicros,
+        maintenanceMarginReqMicros: acctSnapshot.maintenanceMarginReqMicros,
+        allowLeaps: localSim.getConfig().allowLeaps,
+      },
+      mutedPositionIds: mutedSet,
+    });
+
+    const activeGreeksInputs = stressInputs.filter((p) => !mutedSet.has(p.id));
+    const activeGreeks = computePortfolioGreeks({ spySpot, positions: activeGreeksInputs });
+
+    // Risk budget decomposition by underlying and DTE bucket (purely in-memory)
+    const nlvMicros = acctSnapshot.netLiquidationMicros;
+    const nlvUsd = Number(nlvMicros) / 1_000_000;
+    const byUnderlyingMap = new Map<string, { riskMicros: Micros; count: number }>();
+    const dteBuckets = {
+      '0_2_DTE': { riskMicros: 0n, count: 0 },
+      '3_7_DTE': { riskMicros: 0n, count: 0 },
+      '8_21_DTE': { riskMicros: 0n, count: 0 },
+      '22_PLUS_DTE': { riskMicros: 0n, count: 0 },
+    };
+    const classifyDte = (dteDays: number): keyof typeof dteBuckets =>
+      dteDays <= 2 ? '0_2_DTE' : dteDays <= 7 ? '3_7_DTE' : dteDays <= 21 ? '8_21_DTE' : '22_PLUS_DTE';
+
+    const coveredStrategyIds = new Set<string>();
+    const harvestInputs: ThetaHarvestComboInput[] = [];
+    const simConfig = localSim.getConfig();
+    const tradeDateEt = getEtDateTimeParts(nowUtcMs).tradeDateEt;
+    let totalDefinedRiskMicros: Micros | null = 0n;
+
+    for (const strat of openStrategies) {
+      const stratLots = openLots.filter((l) => l.strategyId === strat.strategyId);
+      const isStratMuted = stratLots.length > 0 && stratLots.every((l) => mutedSet.has(l.lotId));
+      if (isStratMuted) continue;
+
+      const marginLegs: MarginLegSpec[] = strat.legs.map((leg) => ({
+        side: leg.side,
+        ratioQty: leg.ratioQty,
+        descriptor: localSim.describeContract(leg.symbol),
+      }));
+      const margin = evaluateCompositeRegTMargin(marginLegs, strat.openQty, strat.openNetDebitMicros);
+      if (margin.ok) {
+        coveredStrategyIds.add(strat.strategyId);
+        const scale = BigInt(margin.multiplier) * BigInt(strat.openQty);
+        const rawRisk = margin.initMarginReqMicros + strat.openNetDebitMicros * scale;
+        const posRisk = rawRisk > 0n ? rawRisk : 0n;
+        if (totalDefinedRiskMicros !== null) {
+          totalDefinedRiskMicros += posRisk;
+        }
+        const prevU = byUnderlyingMap.get(strat.underlying) ?? { riskMicros: 0n, count: 0 };
+        byUnderlyingMap.set(strat.underlying, {
+          riskMicros: prevU.riskMicros + posRisk,
+          count: prevU.count + 1,
+        });
+
+        let minRemainingDte = Number.POSITIVE_INFINITY;
+        let minSettlementMs: number | null = null;
+        for (const ml of marginLegs) {
+          const exp = ml.descriptor.expiration;
+          if (exp === undefined) continue;
+          const setMs = etWallTimeToUtcMs(
+            exp,
+            ml.descriptor.settlementTime === 'AM' ? 9 : 16,
+            ml.descriptor.settlementTime === 'AM' ? 30 : 0,
+          );
+          if (setMs !== null) {
+            const remDte = Math.max(0, (setMs - nowUtcMs) / 86_400_000);
+            if (remDte < minRemainingDte) {
+              minRemainingDte = remDte;
+              minSettlementMs = setMs;
+            }
+          }
+        }
+        const bucketKey = classifyDte(Number.isFinite(minRemainingDte) ? minRemainingDte : 30);
+        dteBuckets[bucketKey].riskMicros += posRisk;
+        dteBuckets[bucketKey].count += 1;
+
+        // Theta harvest candidate for defined-risk credit strategies (in-memory mid close quote)
+        if (strat.openNetDebitMicros < 0n && margin.widthPerShareMicros > 0n) {
+          let closeMidPerUnitUsd = 0;
+          let quotesComplete = true;
+          const exitFeeLegs = [];
+          for (const leg of strat.legs) {
+            const snap = livePricing.getLiveOptionQuoteSnapshot(leg.symbol);
+            const bid = snap?.bid;
+            const ask = snap?.ask;
+            if (bid === undefined || bid === null || ask === undefined || ask === null || !Number.isFinite(bid) || !Number.isFinite(ask)) {
+              quotesComplete = false;
+              break;
+            }
+            const mid = (bid + ask) / 2;
+            const closeSide = leg.side === 'buy' ? ('sell' as const) : ('buy' as const);
+            closeMidPerUnitUsd += (closeSide === 'buy' ? 1 : -1) * mid * leg.ratioQty;
+            const desc = localSim.describeContract(leg.symbol);
+            exitFeeLegs.push({
+              symbol: leg.symbol,
+              assetClass: 'US_OPTION' as const,
+              side: closeSide,
+              ratioQty: leg.ratioQty,
+              multiplier: desc.multiplier,
+              fillPriceMicros: parseDecimalToMicros(Math.max(0.01, mid).toFixed(6)) ?? 100_000n,
+              isIndex: desc.settlementType === 'CASH',
+            });
+          }
+          if (quotesComplete && exitFeeLegs.length >= 1 && exitFeeLegs.length <= 4) {
+            const closeDebitMicros = parseDecimalToMicros(closeMidPerUnitUsd.toFixed(6)) ?? 0n;
+            const exitFees = computeIbkrComboExecutionFees({
+              filledOrderQty: strat.openQty,
+              legs: exitFeeLegs,
+              tradeDate: tradeDateEt,
+              exchangeProfile: simConfig.exchangeProfile,
+            }).orderFees.totalFeeMicros;
+            const stratTheta = activeGreeks.positions
+              .filter((gp) => lotStrategyById.get(gp.id) === strat.strategyId)
+              .reduce((sum, gp) => sum + (Number.isFinite(gp.thetaDollarsPerDay) ? gp.thetaDollarsPerDay : 0), 0);
+            const remDte = Number.isFinite(minRemainingDte) ? minRemainingDte : 0;
+            const entryDte =
+              minSettlementMs !== null
+                ? Math.max(remDte, (minSettlementMs - strat.openedAtUtcMs) / 86_400_000)
+                : remDte;
+            harvestInputs.push({
+              strategyId: strat.strategyId,
+              entryCreditPerUnitMicros: -strat.openNetDebitMicros,
+              currentCloseDebitPerUnitMicros: closeDebitMicros,
+              widthPerUnitMicros: margin.widthPerShareMicros,
+              openQty: strat.openQty,
+              multiplier: margin.multiplier,
+              entryDteDays: entryDte,
+              remainingDteDays: remDte,
+              netThetaDailyUsd: stratTheta,
+              estimatedExitFeesMicros: exitFees,
+            });
+          }
+        }
+      } else {
+        totalDefinedRiskMicros = null;
+      }
+    }
+
+    if (totalDefinedRiskMicros !== null) {
+      for (const lot of openLots) {
+        if (lot.signedQty === 0n || mutedSet.has(lot.lotId)) continue;
+        if (lot.strategyId !== null && coveredStrategyIds.has(lot.strategyId) && lot.assetClass === 'US_OPTION') {
+          continue;
+        }
+        if (lot.signedQty < 0n) {
+          totalDefinedRiskMicros = null;
+          break;
+        }
+        if (lot.totalCostMicros > 0n) {
+          totalDefinedRiskMicros += lot.totalCostMicros;
+          const prevU = byUnderlyingMap.get(lot.underlying) ?? { riskMicros: 0n, count: 0 };
+          byUnderlyingMap.set(lot.underlying, {
+            riskMicros: prevU.riskMicros + lot.totalCostMicros,
+            count: prevU.count + 1,
+          });
+        }
+      }
+    }
+
+    const openDefinedRiskPctOfNlv =
+      totalDefinedRiskMicros !== null && nlvMicros > 0n
+        ? Number(roundQuotient(totalDefinedRiskMicros * 100_000_000n, nlvMicros)) / 1e6
+        : null;
+    const budgetStatus: 'OK' | 'AMBER' | 'RED' | 'UNKNOWN' =
+      openDefinedRiskPctOfNlv === null
+        ? 'UNKNOWN'
+        : openDefinedRiskPctOfNlv > 20
+          ? 'RED'
+          : openDefinedRiskPctOfNlv > 15
+            ? 'AMBER'
+            : 'OK';
+
+    const betaDelta = activeGreeks.spyBetaWeightedDelta;
+    const betaDeltaNotionalUsd =
+      spySpot !== null && Number.isFinite(betaDelta) ? betaDelta * spySpot : null;
+    const betaDeltaNotionalPctOfNlv =
+      betaDeltaNotionalUsd !== null && nlvUsd > 0 ? (betaDeltaNotionalUsd / nlvUsd) * 100 : null;
+    const refSpreadDelta = Number.isFinite(betaDelta) && betaDelta < 0 ? 25 : -25;
+    const spyHedge = computeSpyBetaDeltaHedge({
+      spyBetaWeightedDelta: betaDelta,
+      hedgeSpreadDeltaSharesPerLot: refSpreadDelta,
+    });
+    const harvestEvals = evaluateThetaHarvestScanner(harvestInputs);
+
+    const pctFromMicros = (m: Micros): number | null =>
+      nlvMicros > 0n ? Number(roundQuotient(m * 100_000_000n, nlvMicros)) / 1e6 : null;
+
+    return {
+      env: this.env,
+      venue,
+      computedAtUtcMs: nowUtcMs,
+      mutedPositionIds: [...mutedSet],
+      spySpot,
+      riskBudget: {
+        netLiquidationUsd: formatMicrosToDecimal(nlvMicros),
+        availableFundsUsd: formatMicrosToDecimal(acctSnapshot.availableFundsMicros),
+        excessLiquidityUsd: formatMicrosToDecimal(acctSnapshot.excessLiquidityMicros),
+        openDefinedRiskUsd:
+          totalDefinedRiskMicros === null ? null : formatMicrosToDecimal(totalDefinedRiskMicros),
+        openDefinedRiskPctOfNlv,
+        status: budgetStatus,
+        spyBetaWeightedDelta: finiteOrNull(betaDelta),
+        betaDeltaNotionalUsd,
+        betaDeltaNotionalPctOfNlv,
+        byUnderlying: [...byUnderlyingMap.entries()].map(([underlying, entry]) => ({
+          underlying,
+          definedRiskUsd: formatMicrosToDecimal(entry.riskMicros),
+          pctOfNlv: pctFromMicros(entry.riskMicros),
+          count: entry.count,
+        })),
+        byDteBucket: {
+          '0_2_DTE': {
+            definedRiskUsd: formatMicrosToDecimal(dteBuckets['0_2_DTE'].riskMicros),
+            pctOfNlv: pctFromMicros(dteBuckets['0_2_DTE'].riskMicros),
+            count: dteBuckets['0_2_DTE'].count,
+          },
+          '3_7_DTE': {
+            definedRiskUsd: formatMicrosToDecimal(dteBuckets['3_7_DTE'].riskMicros),
+            pctOfNlv: pctFromMicros(dteBuckets['3_7_DTE'].riskMicros),
+            count: dteBuckets['3_7_DTE'].count,
+          },
+          '8_21_DTE': {
+            definedRiskUsd: formatMicrosToDecimal(dteBuckets['8_21_DTE'].riskMicros),
+            pctOfNlv: pctFromMicros(dteBuckets['8_21_DTE'].riskMicros),
+            count: dteBuckets['8_21_DTE'].count,
+          },
+          '22_PLUS_DTE': {
+            definedRiskUsd: formatMicrosToDecimal(dteBuckets['22_PLUS_DTE'].riskMicros),
+            pctOfNlv: pctFromMicros(dteBuckets['22_PLUS_DTE'].riskMicros),
+            count: dteBuckets['22_PLUS_DTE'].count,
+          },
+        },
+      },
+      stressMatrix: {
+        coverageStatus: stress.coverageStatus,
+        activePositionsCount: stress.activePositionsCount,
+        coveredPositionsCount: stress.coveredPositionsCount,
+        missingBetaSymbols: stress.missingBetaSymbols,
+        missingIvSymbols: stress.missingIvSymbols,
+        worstTotalPnlUsd: finiteOrNull(stress.worstTotalPnlUsd),
+        cells: stress.cells.map((c) => ({
+          spyShockPct: c.spyShockPct,
+          ivShockPts: c.ivShockPts,
+          totalPnlUsd: finiteOrNull(c.totalPnlUsd),
+          coveredPnlUsd: finiteOrNull(c.coveredPnlUsd),
+          excessLiquidityPostShockUsd: formatMicrosToDecimal(c.excessLiquidityPostShockMicros),
+          excessLiquidityPostShockMicros: c.excessLiquidityPostShockMicros.toString(),
+          intradayMarginDeficitUsd: formatMicrosToDecimal(c.intradayMarginDeficitMicros),
+          finra4210DeficitActive: c.finra4210DeficitActive,
+        })),
+      },
+      spyHedge: {
+        ok: spyHedge.ok,
+        direction: refSpreadDelta < 0 ? ('BEARISH_SPY_SPREAD' as const) : ('BULLISH_SPY_SPREAD' as const),
+        referenceSpreadDeltaPerLot: refSpreadDelta,
+        hedgeLots: spyHedge.hedgeLots,
+        residualBetaDelta: finiteOrNull(spyHedge.residualBetaDelta),
+      },
+      thetaHarvest: harvestEvals.map((e) => ({
+        strategyId: e.strategyId,
+        creditCapturedPct: finiteOrNull(e.creditCapturedPct),
+        dteElapsedPct: finiteOrNull(e.dteElapsedPct),
+        remainingNetGainUsd: formatMicrosToDecimal(e.remainingNetGainMicros),
+        remainingRiskUsd: formatMicrosToDecimal(e.remainingRiskMicros),
+        remainingGainToRiskRatio: finiteOrNull(e.remainingGainToRiskRatio),
+        dailyThetaPer1kRemainingRiskUsd: finiteOrNull(e.dailyThetaPer1kRemainingRiskUsd),
+        signal: e.signal,
+        reason: e.reason,
+      })),
+    };
+  }
+
   private session(): Session { return { env: this.env, epoch: this.epoch }; }
   private sameSession(session: Session): boolean { return session.env === this.env && session.epoch === this.epoch; }
   private checkSession(session: Session): void {
@@ -1849,7 +2402,7 @@ export class ExecutionService {
           ratioQty: leg.ratioQty,
           descriptor: localSim.describeContract(leg.symbol),
         }));
-        const margin = evaluateStrategyRegTMargin(marginLegs, strat.openQty, strat.openNetDebitMicros);
+        const margin = evaluateCompositeRegTMargin(marginLegs, strat.openQty, strat.openNetDebitMicros);
         if (!margin.ok) {
           total = null;
           break;
@@ -1898,6 +2451,7 @@ export class ExecutionService {
         simConfig: serializeSimConfig(localSim.getConfig()),
         riskAlerts: this.opts.expirationDaemon?.getAlerts() ?? [],
         venueCapabilities: this.getVenueCapabilities(),
+        atomicRollSupported: this.isAtomicRollSupportedOnActiveVenue(),
       };
     }
 
@@ -1932,6 +2486,7 @@ export class ExecutionService {
         simConfig: null,
         riskAlerts: [],
         venueCapabilities: this.getVenueCapabilities(),
+        atomicRollSupported: this.isAtomicRollSupportedOnActiveVenue(),
       };
     }
 
@@ -1955,6 +2510,7 @@ export class ExecutionService {
       total += risk.payoff.maxLossMicros;
     }
     return { env: session.env, venue: this.activeVenue, venueCapabilities: this.getVenueCapabilities(),
+      atomicRollSupported: this.isAtomicRollSupportedOnActiveVenue(),
       equity: formatMicrosToDecimal(equity), buyingPower: formatMicrosToDecimal(bp),
       openDefinedRiskUsd: total === null ? null : formatMicrosToDecimal(total),
       openDefinedRiskPct: total === null || equity <= 0n ? null : Number(roundQuotient(total * 100_000_000n, equity)) / 1e6,
@@ -2082,6 +2638,13 @@ export class ExecutionService {
     const ibkrAdapter = this.getActiveIbkrAdapter();
     if (ibkrAdapter !== undefined) {
       return await this.buildLocalSimPreview(session, intent, ibkrAdapter);
+    }
+    if (intent.action === 'ROLL') {
+      throw new ExecutionError(
+        409,
+        'ATOMIC_ROLL_UNSUPPORTED_ON_VENUE',
+        'Alpaca venue does not support native atomic roll combos',
+      );
     }
     const [account, positions, quote] = await Promise.all([this.opts.broker.getAccount(session.env),
       this.opts.broker.listPositions(session.env), this.opts.pricing.priceCombo(intent.legs)]);
@@ -2232,7 +2795,7 @@ export class ExecutionService {
     const limitAbsMicros = toMoney(intent.limitPriceAbs, 400);
     const limitNetDebitMicros = intent.priceType === 'CREDIT' ? -limitAbsMicros : limitAbsMicros;
 
-    const normalizedLegs: NormalizedOrderLeg[] = intent.legs.map(leg => {
+    let normalizedLegs: NormalizedOrderLeg[] = intent.legs.map(leg => {
       const parsed = parseOccSymbol(leg.symbol);
       const compactSym = parsed?.compactSymbol ?? leg.symbol.trim().toUpperCase();
       return {
@@ -2245,6 +2808,102 @@ export class ExecutionService {
           : (leg.side === 'buy' ? 'buy_to_close' : 'sell_to_close'),
       };
     });
+
+    let rollRiskPayoff: {
+      readonly maxLossMicros: Micros;
+      readonly maxProfitMicros: Micros | null;
+      readonly profitIndeterminate?: boolean;
+      readonly breakevens: readonly { readonly numeratorMicros: Micros; readonly denominator: bigint }[];
+    } | null = null;
+
+    if (intent.action === 'ROLL') {
+      const openPositionsBySymbol = new Map<string, number>();
+      if (ibkrAdapter !== undefined) {
+        let ibkrPositions;
+        try {
+          ibkrPositions = await ibkrAdapter.listPositions();
+        } catch (err) {
+          this.rethrowIbkrError(err);
+        }
+        this.checkSession(session);
+        for (const pos of ibkrPositions) {
+          if (pos.assetClass !== 'US_OPTION') continue;
+          const compact = parseOccSymbol(pos.symbol)?.compactSymbol ?? pos.symbol.trim().toUpperCase();
+          openPositionsBySymbol.set(compact, (openPositionsBySymbol.get(compact) ?? 0) + Number(pos.signedQty));
+        }
+      } else if (this.opts.simStore !== undefined) {
+        for (const lot of this.opts.simStore.listPositionLots({
+          venue: 'LOCAL_SIM',
+          assetClass: 'US_OPTION',
+          status: 'OPEN',
+        })) {
+          const compact = parseOccSymbol(lot.symbol)?.compactSymbol ?? lot.symbol.trim().toUpperCase();
+          openPositionsBySymbol.set(compact, (openPositionsBySymbol.get(compact) ?? 0) + Number(lot.signedQty));
+        }
+      }
+
+      const ceiling = 10n ** 40n;
+      const rollRisk = evaluateDefinedRisk({
+        action: 'ROLL',
+        timeSpread: null,
+        strategyId: intent.strategyId ?? null,
+        qty: intent.qty,
+        legs: intent.legs,
+        priceType: intent.priceType,
+        limitPriceAbsMicros: limitAbsMicros,
+        todayEt: et.format(now),
+        openPositionsBySymbol,
+        buyingPowerMicros: ceiling,
+        equityMicros: ceiling,
+        maxRiskPerTradePct: '100',
+      });
+      if (!rollRisk.ok) {
+        errors.push(rollRisk.reason);
+      } else {
+        normalizedLegs = rollRisk.resolvedLegs.map((rl) => ({
+          symbol: rl.symbol,
+          side: rl.side,
+          ratioQty: rl.ratioQty,
+          assetClass: 'US_OPTION',
+          positionIntent: rl.positionIntent,
+        }));
+        rollRiskPayoff = rollRisk.payoff;
+      }
+    }
+
+    const preparedStagedRules: UpsertRuleV2Input[] = [];
+    const rawStagedList: StagedExitRuleDto[] = [
+      ...(intent.stagedExitRule != null ? [intent.stagedExitRule] : []),
+      ...(intent.stagedExitRules ?? []),
+    ];
+    if (rawStagedList.length > 0) {
+      if (intent.action !== 'OPEN') {
+        errors.push('STAGED_RULES_OPEN_ONLY');
+      } else if (rawStagedList.length > 4) {
+        errors.push('TOO_MANY_STAGED_RULES');
+      } else {
+        const seenRuleIds = new Set<string>();
+        for (const [idx, rawRule] of rawStagedList.entries()) {
+          const prepared = this.prepareStagedExitRuleInput(
+            rawRule,
+            idx,
+            targetVenue,
+            strategyId,
+            intent,
+            normalizedLegs,
+            now,
+          );
+          if (!prepared.ok) {
+            errors.push(prepared.errorCode);
+          } else if (seenRuleIds.has(prepared.rule.ruleId)) {
+            errors.push('DUPLICATE_STAGED_RULE_ID');
+          } else {
+            seenRuleIds.add(prepared.rule.ruleId);
+            preparedStagedRules.push(prepared.rule);
+          }
+        }
+      }
+    }
 
     const timeInForce = intent.timeInForce ?? 'DAY';
     const expireAtUtcMs = intent.expireAtUtcMs ?? null;
@@ -2287,7 +2946,29 @@ export class ExecutionService {
         : (whatIf.rejectCode ?? 'MARGIN_REJECTED'));
     }
 
-    if (intent.action !== 'OPEN') {
+    if (intent.action === 'ROLL') {
+      const combos =
+        ibkrAdapter !== undefined
+          ? (await this.getGroupedPositions()).combos
+          : (await this.getCombos(session, [], false)).combos;
+      const matchingCombo = combos.find(c => c.strategyId === intent.strategyId);
+      const comboNormalizedLegs: NormalizedOrderLeg[] =
+        matchingCombo === undefined
+          ? []
+          : matchingCombo.legs.map((l) => ({
+              symbol: parseOccSymbol(l.symbol)?.compactSymbol ?? l.symbol.trim().toUpperCase(),
+              side: l.side,
+              ratioQty: l.ratioQty,
+              assetClass: 'US_OPTION',
+              positionIntent: l.side === 'buy' ? 'buy_to_open' : 'sell_to_open',
+            }));
+      const okRoll =
+        matchingCombo !== undefined &&
+        intent.qty >= 1 &&
+        intent.qty <= matchingCombo.openQty &&
+        computePostRollStrategyLegs(comboNormalizedLegs, normalizedLegs) !== null;
+      if (!okRoll) errors.push('COMBO_CHANGED');
+    } else if (intent.action !== 'OPEN') {
       const combos =
         ibkrAdapter !== undefined
           ? (await this.getGroupedPositions()).combos
@@ -2306,7 +2987,17 @@ export class ExecutionService {
     let unlimitedProfit = false;
     let breakevens: string[] = [];
 
-    if (intent.legs.length === 1) {
+    if (intent.action === 'ROLL') {
+      if (rollRiskPayoff !== null) {
+        maxLossMicros = rollRiskPayoff.maxLossMicros;
+        maxProfitMicros = rollRiskPayoff.maxProfitMicros;
+        unlimitedProfit =
+          rollRiskPayoff.maxProfitMicros === null && !rollRiskPayoff.profitIndeterminate;
+        breakevens = rollRiskPayoff.breakevens.map(x =>
+          formatMicrosToDecimal(roundQuotient(x.numeratorMicros, x.denominator)),
+        );
+      }
+    } else if (intent.legs.length === 1) {
       const single = intent.legs[0];
       if (ibkrAdapter !== undefined && intent.action === 'OPEN' && single?.side === 'sell') {
         errors.push('NAKED_SHORT_OPTION');
@@ -2415,6 +3106,7 @@ export class ExecutionService {
         natural: formatMicrosToDecimal(priced.nbbo.pNatMicros),
         sent: false,
         earlyUpdates: [],
+        ...(preparedStagedRules.length > 0 ? { stagedExitRules: preparedStagedRules } : {}),
         ...(walker === undefined ? {} : { walker }),
       });
     }
@@ -2531,6 +3223,148 @@ export class ExecutionService {
       feeBreakdown: serializeFeeBreakdown(estFees),
       roundTripFeeBreakdown: serializeFeeBreakdown(roundTripFees),
       lotEfficiency,
+      stagedExitRulesCount: preparedStagedRules.length,
+    };
+  }
+
+  private prepareStagedExitRuleInput(
+    raw: StagedExitRuleDto,
+    idx: number,
+    venue: BrokerVenue,
+    strategyId: string,
+    intent: OrderIntentRequestDto,
+    normalizedLegs: readonly NormalizedOrderLeg[],
+    nowUtcMs: number,
+  ): { readonly ok: true; readonly rule: UpsertRuleV2Input } | { readonly ok: false; readonly errorCode: string } {
+    if (raw.mode === 'AUTO_EXEC') {
+      if (raw.autoExecConfirmedAtUtcMs == null || raw.autoExecConfirmedAtUtcMs > nowUtcMs) {
+        return { ok: false, errorCode: 'AUTO_EXEC_REQUIRES_CONFIRMATION' };
+      }
+      if (raw.walkerConfig?.enabled !== true) {
+        return { ok: false, errorCode: 'AUTO_EXEC_REQUIRES_WALKER' };
+      }
+    }
+    const ruleQty = raw.ruleQty ?? null;
+    if (ruleQty !== null && (!Number.isSafeInteger(ruleQty) || ruleQty < 1 || ruleQty > intent.qty)) {
+      return { ok: false, errorCode: 'INVALID_RULE_QTY' };
+    }
+
+    const parseOptionalMicros = (signedStr: string | null | undefined, absStr: string | null | undefined): Micros | null | 'INVALID' => {
+      if (signedStr !== undefined && signedStr !== null) {
+        const parsed = parseDecimalToMicros(signedStr);
+        return parsed === null ? 'INVALID' : parsed;
+      }
+      if (absStr !== undefined && absStr !== null) {
+        const parsed = parseDecimalToMicros(absStr);
+        return parsed === null || parsed <= 0n ? 'INVALID' : parsed;
+      }
+      return null;
+    };
+
+    const tpMicros = parseOptionalMicros(raw.tpCloseNetDebit, raw.tpCloseDebitAbs);
+    const slMicros = parseOptionalMicros(raw.slCloseNetDebit, raw.slCloseDebitAbs);
+    if (tpMicros === 'INVALID' || slMicros === 'INVALID') {
+      return { ok: false, errorCode: 'INVALID_DECIMAL' };
+    }
+
+    let activationProfitMicros: Micros = 1n;
+    let trailingOffsetMicros: Micros | null = null;
+    let trailingPctBps: number | null = null;
+    if (raw.ruleKind === 'TRAILING_TP') {
+      if (raw.activationProfitUsd !== undefined && raw.activationProfitUsd !== null) {
+        const parsedAct = parseDecimalToMicros(raw.activationProfitUsd);
+        if (parsedAct === null || parsedAct < 0n) {
+          return { ok: false, errorCode: 'INVALID_TRAILING_CONFIG' };
+        }
+        activationProfitMicros = parsedAct;
+      }
+      if (raw.trailingOffsetUsd !== undefined && raw.trailingOffsetUsd !== null) {
+        const parsedOff = parseDecimalToMicros(raw.trailingOffsetUsd);
+        if (parsedOff === null || parsedOff <= 0n) {
+          return { ok: false, errorCode: 'INVALID_TRAILING_CONFIG' };
+        }
+        trailingOffsetMicros = parsedOff;
+      }
+      trailingPctBps = raw.trailingPctBps ?? null;
+      const validTrail = validateTrailingTpConfig({
+        trailingOffsetMicros,
+        trailingPctBps,
+        activationProfitMicros,
+      });
+      if (!validTrail.ok) {
+        return { ok: false, errorCode: 'INVALID_TRAILING_CONFIG' };
+      }
+    }
+
+    let structuralAnchor: string | null = null;
+    let structuralDirection: SpotTriggerDirection | null = null;
+    let structuralTimeframe: V2ClosedBarTimeframe | null = null;
+    let structuralLevelMicros: Micros | null = null;
+    if (raw.structural != null) {
+      structuralAnchor = raw.structural.anchor;
+      structuralDirection = raw.structural.direction;
+      structuralTimeframe = raw.structural.timeframe ?? null;
+      if (raw.triggerMode === 'BAR_CLOSE' && structuralTimeframe === null) {
+        return { ok: false, errorCode: 'INVALID_RULE_TIMEFRAME' };
+      }
+      let levelStr: string | null = raw.structural.level ?? null;
+      if (levelStr === null && raw.structural.anchor === 'SHORT_STRIKE') {
+        const shortStrikes = normalizedLegs
+          .filter((l) => l.side === 'sell')
+          .map((l) => parseOccSymbol(l.symbol)?.strikeMicros)
+          .filter((s): s is Micros => s !== undefined);
+        if (shortStrikes.length === 1 && shortStrikes[0] !== undefined) {
+          levelStr = formatMicrosToDecimal(shortStrikes[0]);
+        }
+      }
+      if (levelStr === null && raw.structural.anchor !== 'SHORT_STRIKE') {
+        const ctxKey = structuralAnchorKeys[raw.structural.anchor];
+        const ctxRecord = intent.contextSnapshot as Readonly<Record<string, unknown>> | null | undefined;
+        const val = ctxRecord?.[ctxKey];
+        if (typeof val === 'string') levelStr = val;
+      }
+      if (levelStr === null) {
+        return { ok: false, errorCode: 'STRUCTURAL_LEVEL_UNAVAILABLE' };
+      }
+      const parsedLevel = parseDecimalToMicros(levelStr);
+      if (parsedLevel === null || parsedLevel <= 0n) {
+        return { ok: false, errorCode: 'STRUCTURAL_LEVEL_UNAVAILABLE' };
+      }
+      structuralLevelMicros = parsedLevel;
+    } else if (raw.ruleKind === 'SPOT_TRIGGER') {
+      return { ok: false, errorCode: 'STRUCTURAL_LEVEL_UNAVAILABLE' };
+    }
+
+    const ruleId = raw.ruleId ?? `staged-${strategyId}-${String(idx + 1)}`;
+    return {
+      ok: true,
+      rule: {
+        ruleId,
+        venue,
+        strategyId,
+        ocaGroupId: raw.ocaGroupId ?? null,
+        enabled: raw.enabled ?? true,
+        mode: raw.mode,
+        autoExecConfirmedAtUtcMs: raw.autoExecConfirmedAtUtcMs ?? null,
+        ruleKind: raw.ruleKind,
+        triggerMode: raw.triggerMode,
+        ruleQty,
+        tpCloseDebitMicros: tpMicros,
+        slCloseDebitMicros: slMicros,
+        activationProfitMicros,
+        trailingOffsetMicros,
+        trailingPctBps,
+        structuralAnchor,
+        structuralDirection,
+        structuralTimeframe,
+        structuralLevelMicros,
+        debounceMs: raw.debounceMs ?? (raw.ruleKind === 'SPOT_TRIGGER' ? 1_500 : 0),
+        hysteresisBps: raw.hysteresisBps ?? 0,
+        walkerConfig: raw.walkerConfig ?? null,
+        legs: normalizedLegs,
+        underlying: intent.underlying,
+        nowUtcMs,
+      },
     };
   }
 
@@ -2538,7 +3372,10 @@ export class ExecutionService {
     const session = this.session();
     if ((this.isLocalSimActive() || this.isIbkrActive()) && this.opts.localSim !== undefined && this.opts.livePricing !== undefined) {
       const combo = await this.getCombo(session, strategyId);
-      const qty = computeCloseComboQty(combo.openQty, req.closePct);
+      const qty =
+        req.closeQty !== undefined
+          ? computeReduceComboQty(combo.openQty, req.closeQty)
+          : computeCloseComboQty(combo.openQty, req.closePct ?? 100);
       if (!qty.ok) throw new ExecutionError(400, qty.reason);
       const legs = combo.legs.map<LegIntentInput>(leg => ({ ...leg, side: leg.side === 'buy' ? 'sell' : 'buy' }));
       const specs: LivePricingLegSpec[] = legs.map(leg => ({
@@ -2572,7 +3409,10 @@ export class ExecutionService {
     const { combos } = await this.getCombos(session, positions, false);
     const combo = combos.find(item => item.strategyId === strategyId);
     if (combo === undefined) throw new ExecutionError(404, 'COMBO_NOT_FOUND');
-    const qty = computeCloseComboQty(combo.openQty, req.closePct);
+    const qty =
+      req.closeQty !== undefined
+        ? computeReduceComboQty(combo.openQty, req.closeQty)
+        : computeCloseComboQty(combo.openQty, req.closePct ?? 100);
     if (!qty.ok) throw new ExecutionError(400, qty.reason);
     const legs = combo.legs.map<LegIntentInput>(leg => ({ ...leg, side: leg.side === 'buy' ? 'sell' : 'buy' }));
     const quote = await this.opts.pricing.priceCombo(legs);
@@ -2646,17 +3486,22 @@ export class ExecutionService {
           ...p.normalizedIntent,
           submittedAtUtcMs: this.now(),
         },
-        p.midNetDebitMicros !== undefined && p.naturalNetDebitMicros !== undefined
-          ? {
-              metadataPayload: {
-                midAtClickNetDebitMicros: p.midNetDebitMicros.toString(),
-                naturalAtClickNetDebitMicros: p.naturalNetDebitMicros.toString(),
-                ...(p.intent.contextSnapshot === undefined
-                  ? {}
-                  : { contextSnapshot: p.intent.contextSnapshot }),
-              },
-            }
-          : undefined,
+        {
+          ...(p.midNetDebitMicros !== undefined && p.naturalNetDebitMicros !== undefined
+            ? {
+                metadataPayload: {
+                  midAtClickNetDebitMicros: p.midNetDebitMicros.toString(),
+                  naturalAtClickNetDebitMicros: p.naturalNetDebitMicros.toString(),
+                  ...(p.intent.contextSnapshot === undefined
+                    ? {}
+                    : { contextSnapshot: p.intent.contextSnapshot }),
+                },
+              }
+            : {}),
+          ...(p.stagedExitRules !== undefined && p.stagedExitRules.length > 0
+            ? { stagedExitRules: p.stagedExitRules }
+            : {}),
+        },
       );
       if (submitted.state === 'REJECTED') {
         p.rejected = true;
@@ -2746,6 +3591,9 @@ export class ExecutionService {
             ...(submittedIntent.nativeConditions === undefined ? {} : { nativeConditions: submittedIntent.nativeConditions }),
             routingPolicy: submittedIntent.routingPolicy,
             legs: submittedIntent.legs,
+            ...(p.stagedExitRules !== undefined && p.stagedExitRules.length > 0
+              ? { stagedExitRules: p.stagedExitRules }
+              : {}),
             initialState: submitted.state,
             submittedAtUtcMs,
             ...(p.midNetDebitMicros !== undefined && p.naturalNetDebitMicros !== undefined
@@ -3692,12 +4540,29 @@ export class ExecutionService {
 
     let preview: PreviewV2;
     try {
-      preview = await this.createCloseComboPreview(strategyId, {
-        closePct: 100,
-        priceMode: 'MID',
-        walkerConfig,
-        ...(rule.ocaGroupId !== null ? { ocaGroupId: rule.ocaGroupId } : {}),
-      });
+      let trancheCloseReq: CloseRequest;
+      if (rule.ruleQty !== null) {
+        const stratOpenQty = this.opts.simStore?.getStrategy(strategyId)?.openQty;
+        const resolvedOpenQty =
+          stratOpenQty !== undefined && stratOpenQty > 0
+            ? stratOpenQty
+            : (await this.getCombo(this.session(), strategyId)).openQty;
+        const clampedQty = Math.min(rule.ruleQty, Math.max(1, resolvedOpenQty));
+        trancheCloseReq = {
+          closeQty: clampedQty,
+          priceMode: 'MID',
+          walkerConfig,
+          ...(rule.ocaGroupId !== null ? { ocaGroupId: rule.ocaGroupId } : {}),
+        };
+      } else {
+        trancheCloseReq = {
+          closePct: 100,
+          priceMode: 'MID',
+          walkerConfig,
+          ...(rule.ocaGroupId !== null ? { ocaGroupId: rule.ocaGroupId } : {}),
+        };
+      }
+      preview = await this.createCloseComboPreview(strategyId, trancheCloseReq);
     } catch (error) {
       if (canAct()) emit(null);
       throw error;
@@ -3843,14 +4708,31 @@ export class ExecutionService {
       throw new ExecutionError(409, 'RULE_ALREADY_TRIGGERED');
     }
 
+    const ruleQty = rule.ruleQty ?? null;
+    if (ruleQty !== null && (!Number.isSafeInteger(ruleQty) || ruleQty < 1)) {
+      throw new ExecutionError(400, 'INVALID_RULE_QTY');
+    }
+
     const tpCloseDebitMicros =
-      rule.tpCloseDebitAbs === undefined || rule.tpCloseDebitAbs === null
-        ? null
-        : toMoney(rule.tpCloseDebitAbs, 400);
+      rule.tpCloseNetDebit !== undefined && rule.tpCloseNetDebit !== null
+        ? (() => {
+            const parsed = parseDecimalToMicros(rule.tpCloseNetDebit);
+            if (parsed === null) throw new ExecutionError(400, 'INVALID_DECIMAL');
+            return parsed;
+          })()
+        : rule.tpCloseDebitAbs === undefined || rule.tpCloseDebitAbs === null
+          ? null
+          : toMoney(rule.tpCloseDebitAbs, 400);
     const slCloseDebitMicros =
-      rule.slCloseDebitAbs === undefined || rule.slCloseDebitAbs === null
-        ? null
-        : toMoney(rule.slCloseDebitAbs, 400);
+      rule.slCloseNetDebit !== undefined && rule.slCloseNetDebit !== null
+        ? (() => {
+            const parsed = parseDecimalToMicros(rule.slCloseNetDebit);
+            if (parsed === null) throw new ExecutionError(400, 'INVALID_DECIMAL');
+            return parsed;
+          })()
+        : rule.slCloseDebitAbs === undefined || rule.slCloseDebitAbs === null
+          ? null
+          : toMoney(rule.slCloseDebitAbs, 400);
 
     let activationProfitMicros: Micros = 1n;
     let trailingOffsetMicros: Micros | null = null;
@@ -3931,6 +4813,7 @@ export class ExecutionService {
       autoExecConfirmedAtUtcMs: rule.autoExecConfirmedAtUtcMs,
       ruleKind: rule.ruleKind,
       triggerMode: rule.triggerMode,
+      ruleQty,
       tpCloseDebitMicros,
       slCloseDebitMicros,
       activationProfitMicros,
@@ -4330,7 +5213,12 @@ function serializeRuleV2(rule: RuleRecordV2, env: EnvMode) {
     mode: rule.mode,
     ruleKind: rule.ruleKind,
     triggerMode: rule.triggerMode,
+    ruleQty: rule.ruleQty,
     status: rule.status,
+    tpCloseNetDebit:
+      rule.tpCloseDebitMicros === null ? null : formatMicrosToDecimal(rule.tpCloseDebitMicros),
+    slCloseNetDebit:
+      rule.slCloseDebitMicros === null ? null : formatMicrosToDecimal(rule.slCloseDebitMicros),
     highWaterMarkUsd:
       rule.highWaterMarkMicros === null ? null : formatMicrosToDecimal(rule.highWaterMarkMicros),
     highWaterMarkMicros:
@@ -4349,6 +5237,7 @@ function serializeRuleV2(rule: RuleRecordV2, env: EnvMode) {
     rule_id: rule.ruleId,
     strategy_id: rule.strategyId,
     oca_group_id: rule.ocaGroupId,
+    rule_qty: rule.ruleQty,
     auto_exec_confirmed_at_utc_ms: rule.autoExecConfirmedAtUtcMs,
     tp_close_debit_abs:
       rule.tpCloseDebitMicros === null ? null : formatMicrosToDecimal(rule.tpCloseDebitMicros),

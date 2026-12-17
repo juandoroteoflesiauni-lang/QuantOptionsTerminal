@@ -18,7 +18,7 @@ import type {
 } from '../../core/execution/brokerContract.js';
 import type { ShadowVenue } from '../../core/execution/shadowMetrics.js';
 import { validateTrailingTpConfig } from '../../core/execution/advancedRules.js';
-import type { LimitWalkerConfigDto } from '../../core/execution/types.js';
+import type { LimitWalkerConfigDto, OrderAction } from '../../core/execution/types.js';
 
 export type ExecStrategyStatusV2 = 'PENDING_OPEN' | 'OPEN' | 'PARTIALLY_CLOSED' | 'CLOSED' | 'CANCELED';
 export type PositionLotStatusV2 = 'OPEN' | 'CLOSED' | 'ASSIGNED' | 'EXERCISED' | 'EXPIRED';
@@ -38,6 +38,7 @@ export interface UpsertRuleV2Input {
   readonly autoExecConfirmedAtUtcMs?: number | null;
   readonly ruleKind: RuleKindV2;
   readonly triggerMode: RuleTriggerModeV2;
+  readonly ruleQty?: number | null;
   readonly tpCloseDebitMicros?: Micros | null;
   readonly slCloseDebitMicros?: Micros | null;
   readonly highWaterMarkMicros?: Micros | null;
@@ -68,6 +69,7 @@ export interface RuleRecordV2 {
   readonly autoExecConfirmedAtUtcMs: number | null;
   readonly ruleKind: RuleKindV2;
   readonly triggerMode: RuleTriggerModeV2;
+  readonly ruleQty: number | null;
   readonly tpCloseDebitMicros: Micros | null;
   readonly slCloseDebitMicros: Micros | null;
   readonly highWaterMarkMicros: Micros | null;
@@ -137,7 +139,7 @@ export interface CreateOrderV2Input {
   readonly venue: BrokerVenue;
   readonly strategyId?: string | null;
   readonly venueOrderId?: string | null;
-  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE';
+  readonly action: OrderAction;
   readonly underlying: string;
   readonly qty: number;
   readonly limitNetDebitMicros: Micros;
@@ -147,6 +149,7 @@ export interface CreateOrderV2Input {
   readonly nativeConditions?: readonly NativeOrderCondition[] | null;
   readonly routingPolicy: RoutingPolicy;
   readonly legs: readonly NormalizedOrderLeg[];
+  readonly stagedExitRules?: readonly UpsertRuleV2Input[] | null;
   readonly initialState?: CanonicalOrderState;
   readonly submittedAtUtcMs: number;
   readonly metadataPayload?: Readonly<Record<string, unknown>> | null;
@@ -158,7 +161,7 @@ export interface OrderRecordV2 {
   readonly venue: BrokerVenue;
   readonly strategyId: string | null;
   readonly venueOrderId: string | null;
-  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE';
+  readonly action: OrderAction;
   readonly underlying: string;
   readonly qty: number;
   readonly filledQty: number;
@@ -169,6 +172,8 @@ export interface OrderRecordV2 {
   readonly nativeConditions: readonly NativeOrderCondition[] | null;
   readonly routingPolicy: RoutingPolicy;
   readonly legs: readonly NormalizedOrderLeg[];
+  readonly stagedExitRules: readonly UpsertRuleV2Input[] | null;
+  readonly stagedRulesArmedAtUtcMs: number | null;
   readonly state: CanonicalOrderState;
   readonly revision: number;
   readonly cumulativeFillNotionalPerUnitMicros: Micros;
@@ -250,6 +255,8 @@ export interface RecordFillWithLotUpdatesInput {
   readonly upsertLots?: readonly UpsertPositionLotV2Input[];
   readonly accountUpdate?: AccountRecordV2;
   readonly strategyUpdate?: StrategyRecordV2;
+  readonly extraStrategyUpserts?: readonly StrategyRecordV2[];
+  readonly armStagedRules?: readonly UpsertRuleV2Input[];
 }
 
 export interface AssignOptionLotToEquityInput {
@@ -340,7 +347,7 @@ const SCHEMA_V2_SQL = [
   '  venue TEXT NOT NULL,',
   '  strategy_id TEXT REFERENCES strategies_v2(strategy_id),',
   '  venue_order_id TEXT,',
-  "  action TEXT NOT NULL CHECK(action IN ('OPEN', 'CLOSE', 'REDUCE')),",
+  "  action TEXT NOT NULL CHECK(action IN ('OPEN', 'CLOSE', 'REDUCE', 'ROLL')),",
   '  underlying TEXT NOT NULL,',
   '  qty INTEGER NOT NULL CHECK(qty > 0),',
   '  filled_qty INTEGER NOT NULL DEFAULT 0 CHECK(filled_qty BETWEEN 0 AND qty),',
@@ -351,6 +358,8 @@ const SCHEMA_V2_SQL = [
   '  native_conditions_json TEXT,',
   '  routing_policy_json TEXT NOT NULL,',
   '  legs_json TEXT NOT NULL,',
+  '  staged_exit_rules_json TEXT,',
+  '  staged_rules_armed_at_utc_ms INTEGER,',
   '  state TEXT NOT NULL,',
   '  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1),',
   '  cumulative_fill_notional_per_unit_micros INTEGER NOT NULL DEFAULT 0,',
@@ -427,6 +436,7 @@ const SCHEMA_V2_SQL = [
   '  auto_exec_confirmed_at_utc_ms INTEGER,',
   "  rule_kind TEXT NOT NULL CHECK(rule_kind IN ('BRACKET', 'TRAILING_TP', 'SPOT_TRIGGER')),",
   "  trigger_mode TEXT NOT NULL CHECK(trigger_mode IN ('TICK_SPOT', 'BAR_CLOSE', 'COMBO_MARK')),",
+  '  rule_qty INTEGER CHECK(rule_qty IS NULL OR rule_qty > 0),',
   '  tp_close_debit_micros INTEGER,',
   '  sl_close_debit_micros INTEGER,',
   '  high_water_mark_micros INTEGER,',
@@ -615,6 +625,7 @@ function mapStrategyRow(row: Record<string, SQLOutputValue>): StrategyRecordV2 {
 
 function mapOrderRow(row: Record<string, SQLOutputValue>): OrderRecordV2 {
   const conditionsRaw = asNullableString(row, 'native_conditions_json');
+  const stagedRulesRaw = asNullableString(row, 'staged_exit_rules_json');
   const errorRaw = asNullableString(row, 'error_json');
   return {
     orderId: asString(row, 'order_id'),
@@ -622,7 +633,7 @@ function mapOrderRow(row: Record<string, SQLOutputValue>): OrderRecordV2 {
     venue: asString(row, 'venue') as BrokerVenue,
     strategyId: asNullableString(row, 'strategy_id'),
     venueOrderId: asNullableString(row, 'venue_order_id'),
-    action: asString(row, 'action') as 'OPEN' | 'CLOSE' | 'REDUCE',
+    action: asString(row, 'action') as OrderAction,
     underlying: asString(row, 'underlying'),
     qty: asSafeInt(row, 'qty'),
     filledQty: asSafeInt(row, 'filled_qty'),
@@ -636,6 +647,11 @@ function mapOrderRow(row: Record<string, SQLOutputValue>): OrderRecordV2 {
         : (JSON.parse(conditionsRaw) as readonly NativeOrderCondition[]),
     routingPolicy: parseBigIntJson(asString(row, 'routing_policy_json')) as RoutingPolicy,
     legs: JSON.parse(asString(row, 'legs_json')) as readonly NormalizedOrderLeg[],
+    stagedExitRules:
+      stagedRulesRaw === null
+        ? null
+        : (parseBigIntJson(stagedRulesRaw) as readonly UpsertRuleV2Input[]),
+    stagedRulesArmedAtUtcMs: asNullableSafeInt(row, 'staged_rules_armed_at_utc_ms'),
     state: asString(row, 'state') as CanonicalOrderState,
     revision: asSafeInt(row, 'revision'),
     cumulativeFillNotionalPerUnitMicros: asBigInt(
@@ -741,6 +757,7 @@ function mapRuleV2Row(row: Record<string, SQLOutputValue>): RuleRecordV2 {
     autoExecConfirmedAtUtcMs: asNullableSafeInt(row, 'auto_exec_confirmed_at_utc_ms'),
     ruleKind: asString(row, 'rule_kind') as RuleKindV2,
     triggerMode: asString(row, 'trigger_mode') as RuleTriggerModeV2,
+    ruleQty: asNullableSafeInt(row, 'rule_qty'),
     tpCloseDebitMicros: asNullableBigInt(row, 'tp_close_debit_micros'),
     slCloseDebitMicros: asNullableBigInt(row, 'sl_close_debit_micros'),
     highWaterMarkMicros: asNullableBigInt(row, 'high_water_mark_micros'),
@@ -822,10 +839,29 @@ export class ExecStoreV2 {
       }
       this.transaction(() => {
         this.db.exec(SCHEMA_V2_SQL);
+        this.migrateSchemaV2Internal();
       });
     } catch (error) {
       this.db.close();
       throw error;
+    }
+  }
+
+  private migrateSchemaV2Internal(): void {
+    const orderCols = new Set(
+      this.db.prepare('PRAGMA table_info(orders_v2)').all().map((r) => asString(r, 'name')),
+    );
+    if (!orderCols.has('staged_exit_rules_json')) {
+      this.db.exec('ALTER TABLE orders_v2 ADD COLUMN staged_exit_rules_json TEXT;');
+    }
+    if (!orderCols.has('staged_rules_armed_at_utc_ms')) {
+      this.db.exec('ALTER TABLE orders_v2 ADD COLUMN staged_rules_armed_at_utc_ms INTEGER;');
+    }
+    const ruleCols = new Set(
+      this.db.prepare('PRAGMA table_info(rules_v2)').all().map((r) => asString(r, 'name')),
+    );
+    if (!ruleCols.has('rule_qty')) {
+      this.db.exec('ALTER TABLE rules_v2 ADD COLUMN rule_qty INTEGER CHECK(rule_qty IS NULL OR rule_qty > 0);');
     }
   }
 
@@ -983,10 +1019,11 @@ export class ExecStoreV2 {
           [
             'INSERT INTO orders_v2(order_id, client_order_id, venue, strategy_id, venue_order_id, action,',
             'underlying, qty, filled_qty, limit_net_debit_micros, time_in_force, expire_at_utc_ms,',
-            'oca_group_id, native_conditions_json, routing_policy_json, legs_json, state, revision,',
+            'oca_group_id, native_conditions_json, routing_policy_json, legs_json,',
+            'staged_exit_rules_json, staged_rules_armed_at_utc_ms, state, revision,',
             'cumulative_fill_notional_per_unit_micros, avg_fill_net_debit_micros, total_fee_micros,',
             'cob_attempts, cob_best_alpha, error_json, submitted_at_utc_ms, updated_at_utc_ms)',
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, NULL, 0, 0, NULL, NULL, ?, ?)',
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 1, 0, NULL, 0, 0, NULL, NULL, ?, ?)',
           ].join(' '),
         )
         .run(
@@ -1005,6 +1042,9 @@ export class ExecStoreV2 {
           input.nativeConditions == null ? null : JSON.stringify(input.nativeConditions),
           serializeBigIntJson(input.routingPolicy),
           JSON.stringify(input.legs),
+          input.stagedExitRules == null || input.stagedExitRules.length === 0
+            ? null
+            : serializeBigIntJson(input.stagedExitRules),
           state,
           input.submittedAtUtcMs,
           input.submittedAtUtcMs,
@@ -1340,6 +1380,20 @@ export class ExecStoreV2 {
 
       if (input.strategyUpdate !== undefined) {
         this.upsertStrategyInternal(input.strategyUpdate);
+      }
+      for (const extraStrat of input.extraStrategyUpserts ?? []) {
+        this.upsertStrategyInternal(extraStrat);
+      }
+      if (
+        nextState === 'FILLED' &&
+        input.armStagedRules !== undefined &&
+        input.armStagedRules.length > 0
+      ) {
+        this.armStagedExitRulesForOrderInternal(
+          input.orderId,
+          input.armStagedRules,
+          input.occurredAtUtcMs,
+        );
       }
       if (order.ocaGroupId !== null) {
         const canceledSiblings = this.cancelOpenOcaSiblingsInternal(
@@ -1726,7 +1780,61 @@ export class ExecStoreV2 {
     return out;
   }
 
+  public armStagedExitRulesForOrder(
+    orderId: string,
+    rulesToArm: readonly UpsertRuleV2Input[],
+    occurredAtUtcMs: number,
+  ): readonly RuleRecordV2[] {
+    if (rulesToArm.length === 0) return [];
+    return this.transaction(() =>
+      this.armStagedExitRulesForOrderInternal(orderId, rulesToArm, occurredAtUtcMs),
+    );
+  }
+
+  private armStagedExitRulesForOrderInternal(
+    orderId: string,
+    rulesToArm: readonly UpsertRuleV2Input[],
+    occurredAtUtcMs: number,
+  ): readonly RuleRecordV2[] {
+    if (rulesToArm.length === 0) return [];
+    const cas = this.db
+      .prepare(
+        'UPDATE orders_v2 SET staged_rules_armed_at_utc_ms = ?, updated_at_utc_ms = ? WHERE order_id = ? AND staged_rules_armed_at_utc_ms IS NULL',
+      )
+      .run(occurredAtUtcMs, occurredAtUtcMs, orderId);
+    if (Number(cas.changes) !== 1) {
+      return [];
+    }
+    const armed: RuleRecordV2[] = [];
+    for (const ruleInput of rulesToArm) {
+      armed.push(
+        this.upsertRuleV2Internal({
+          ...ruleInput,
+          nowUtcMs: occurredAtUtcMs,
+        }),
+      );
+    }
+    const order = this.getOrder(orderId);
+    this.insertOrderEvent(
+      orderId,
+      'STAGED_RULES_ARMED',
+      order?.state ?? 'FILLED',
+      JSON.stringify({ ruleIds: armed.map((r) => r.ruleId) }),
+      occurredAtUtcMs,
+    );
+    return armed;
+  }
+
   public upsertRuleV2(input: UpsertRuleV2Input): RuleRecordV2 {
+    return this.transaction(() => this.upsertRuleV2Internal(input));
+  }
+
+  private upsertRuleV2Internal(input: UpsertRuleV2Input): RuleRecordV2 {
+    if (input.ruleQty !== undefined && input.ruleQty !== null) {
+      if (!Number.isSafeInteger(input.ruleQty) || input.ruleQty <= 0) {
+        throw new RangeError('INVALID_RULE_QTY');
+      }
+    }
     if (input.ruleKind === 'TRAILING_TP') {
       const validTrail = validateTrailingTpConfig({
         trailingOffsetMicros: input.trailingOffsetMicros,
@@ -1744,86 +1852,85 @@ export class ExecStoreV2 {
       throw new RangeError('AUTO_EXEC_REQUIRES_CONFIRMATION');
     }
 
-    return this.transaction(() => {
-      const existing = this.getRuleV2(input.ruleId);
-      if (existing !== undefined && existing.status === 'TRIGGERED') {
-        throw new Error('RULE_ALREADY_TRIGGERED');
-      }
-      const nextStatus: RuleStatusV2 = input.status ?? (input.enabled ? 'ARMED' : 'DISABLED');
-      const nextRev = existing === undefined ? 1 : existing.revision + 1;
-      const activation = input.activationProfitMicros ?? 1n;
-      const debounceMs = input.debounceMs ?? 1500;
-      const hysteresisBps = input.hysteresisBps ?? 0;
+    const existing = this.getRuleV2(input.ruleId);
+    if (existing !== undefined && existing.status === 'TRIGGERED') {
+      throw new Error('RULE_ALREADY_TRIGGERED');
+    }
+    const nextStatus: RuleStatusV2 = input.status ?? (input.enabled ? 'ARMED' : 'DISABLED');
+    const nextRev = existing === undefined ? 1 : existing.revision + 1;
+    const activation = input.activationProfitMicros ?? 1n;
+    const debounceMs = input.debounceMs ?? 1500;
+    const hysteresisBps = input.hysteresisBps ?? 0;
 
-      this.db
-        .prepare(
-          [
-            'INSERT INTO rules_v2 (',
-            '  rule_id, venue, strategy_id, oca_group_id, enabled, mode, auto_exec_confirmed_at_utc_ms,',
-            '  rule_kind, trigger_mode, tp_close_debit_micros, sl_close_debit_micros,',
-            '  high_water_mark_micros, activation_profit_micros, trailing_armed,',
-            '  trailing_offset_micros, trailing_pct_bps, structural_anchor, structural_direction,',
-            '  structural_timeframe, structural_level_micros, debounce_ms, hysteresis_bps,',
-            '  last_evaluated_bar_open_sec, walker_config_json, legs_json, underlying,',
-            '  status, triggered_branch, triggered_at_utc_ms, last_notice_code, last_notice_at_utc_ms,',
-            '  revision, created_at_utc_ms, updated_at_utc_ms',
-            ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            'ON CONFLICT(rule_id) DO UPDATE SET',
-            '  venue = excluded.venue, strategy_id = excluded.strategy_id, oca_group_id = excluded.oca_group_id,',
-            '  enabled = excluded.enabled, mode = excluded.mode, auto_exec_confirmed_at_utc_ms = excluded.auto_exec_confirmed_at_utc_ms,',
-            '  rule_kind = excluded.rule_kind, trigger_mode = excluded.trigger_mode,',
-            '  tp_close_debit_micros = excluded.tp_close_debit_micros, sl_close_debit_micros = excluded.sl_close_debit_micros,',
-            '  high_water_mark_micros = excluded.high_water_mark_micros, activation_profit_micros = excluded.activation_profit_micros,',
-            '  trailing_armed = excluded.trailing_armed, trailing_offset_micros = excluded.trailing_offset_micros,',
-            '  trailing_pct_bps = excluded.trailing_pct_bps, structural_anchor = excluded.structural_anchor,',
-            '  structural_direction = excluded.structural_direction, structural_timeframe = excluded.structural_timeframe,',
-            '  structural_level_micros = excluded.structural_level_micros, debounce_ms = excluded.debounce_ms,',
-            '  hysteresis_bps = excluded.hysteresis_bps, walker_config_json = excluded.walker_config_json,',
-            '  legs_json = excluded.legs_json, underlying = excluded.underlying, status = excluded.status,',
-            '  revision = excluded.revision, updated_at_utc_ms = excluded.updated_at_utc_ms',
-          ].join(' '),
-        )
-        .run(
-          input.ruleId,
-          input.venue,
-          input.strategyId,
-          input.ocaGroupId ?? null,
-          input.enabled ? 1 : 0,
-          input.mode,
-          input.autoExecConfirmedAtUtcMs ?? null,
-          input.ruleKind,
-          input.triggerMode,
-          input.tpCloseDebitMicros ?? null,
-          input.slCloseDebitMicros ?? null,
-          input.highWaterMarkMicros ?? existing?.highWaterMarkMicros ?? null,
-          activation,
-          input.trailingArmed !== undefined ? (input.trailingArmed ? 1 : 0) : existing?.trailingArmed ? 1 : 0,
-          input.trailingOffsetMicros ?? null,
-          input.trailingPctBps ?? null,
-          input.structuralAnchor ?? null,
-          input.structuralDirection ?? null,
-          input.structuralTimeframe ?? null,
-          input.structuralLevelMicros ?? null,
-          debounceMs,
-          hysteresisBps,
-          existing?.lastEvaluatedBarOpenSec ?? null,
-          input.walkerConfig == null ? null : JSON.stringify(input.walkerConfig),
-          JSON.stringify(input.legs),
-          input.underlying.trim().toUpperCase(),
-          nextStatus,
-          null,
-          null,
-          null,
-          null,
-          nextRev,
-          existing?.createdAtUtcMs ?? input.nowUtcMs,
-          input.nowUtcMs,
-        );
+    this.db
+      .prepare(
+        [
+          'INSERT INTO rules_v2 (',
+          '  rule_id, venue, strategy_id, oca_group_id, enabled, mode, auto_exec_confirmed_at_utc_ms,',
+          '  rule_kind, trigger_mode, rule_qty, tp_close_debit_micros, sl_close_debit_micros,',
+          '  high_water_mark_micros, activation_profit_micros, trailing_armed,',
+          '  trailing_offset_micros, trailing_pct_bps, structural_anchor, structural_direction,',
+          '  structural_timeframe, structural_level_micros, debounce_ms, hysteresis_bps,',
+          '  last_evaluated_bar_open_sec, walker_config_json, legs_json, underlying,',
+          '  status, triggered_branch, triggered_at_utc_ms, last_notice_code, last_notice_at_utc_ms,',
+          '  revision, created_at_utc_ms, updated_at_utc_ms',
+          ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'ON CONFLICT(rule_id) DO UPDATE SET',
+          '  venue = excluded.venue, strategy_id = excluded.strategy_id, oca_group_id = excluded.oca_group_id,',
+          '  enabled = excluded.enabled, mode = excluded.mode, auto_exec_confirmed_at_utc_ms = excluded.auto_exec_confirmed_at_utc_ms,',
+          '  rule_kind = excluded.rule_kind, trigger_mode = excluded.trigger_mode, rule_qty = excluded.rule_qty,',
+          '  tp_close_debit_micros = excluded.tp_close_debit_micros, sl_close_debit_micros = excluded.sl_close_debit_micros,',
+          '  high_water_mark_micros = excluded.high_water_mark_micros, activation_profit_micros = excluded.activation_profit_micros,',
+          '  trailing_armed = excluded.trailing_armed, trailing_offset_micros = excluded.trailing_offset_micros,',
+          '  trailing_pct_bps = excluded.trailing_pct_bps, structural_anchor = excluded.structural_anchor,',
+          '  structural_direction = excluded.structural_direction, structural_timeframe = excluded.structural_timeframe,',
+          '  structural_level_micros = excluded.structural_level_micros, debounce_ms = excluded.debounce_ms,',
+          '  hysteresis_bps = excluded.hysteresis_bps, walker_config_json = excluded.walker_config_json,',
+          '  legs_json = excluded.legs_json, underlying = excluded.underlying, status = excluded.status,',
+          '  revision = excluded.revision, updated_at_utc_ms = excluded.updated_at_utc_ms',
+        ].join(' '),
+      )
+      .run(
+        input.ruleId,
+        input.venue,
+        input.strategyId,
+        input.ocaGroupId ?? null,
+        input.enabled ? 1 : 0,
+        input.mode,
+        input.autoExecConfirmedAtUtcMs ?? null,
+        input.ruleKind,
+        input.triggerMode,
+        input.ruleQty ?? null,
+        input.tpCloseDebitMicros ?? null,
+        input.slCloseDebitMicros ?? null,
+        input.highWaterMarkMicros ?? existing?.highWaterMarkMicros ?? null,
+        activation,
+        input.trailingArmed !== undefined ? (input.trailingArmed ? 1 : 0) : existing?.trailingArmed ? 1 : 0,
+        input.trailingOffsetMicros ?? null,
+        input.trailingPctBps ?? null,
+        input.structuralAnchor ?? null,
+        input.structuralDirection ?? null,
+        input.structuralTimeframe ?? null,
+        input.structuralLevelMicros ?? null,
+        debounceMs,
+        hysteresisBps,
+        existing?.lastEvaluatedBarOpenSec ?? null,
+        input.walkerConfig == null ? null : JSON.stringify(input.walkerConfig),
+        JSON.stringify(input.legs),
+        input.underlying.trim().toUpperCase(),
+        nextStatus,
+        null,
+        null,
+        null,
+        null,
+        nextRev,
+        existing?.createdAtUtcMs ?? input.nowUtcMs,
+        input.nowUtcMs,
+      );
 
-      const saved = this.getRuleV2(input.ruleId);
-      if (saved === undefined) throw new Error('RULE_V2_PERSISTENCE_ERROR');
-      return saved;
-    });
+    const saved = this.getRuleV2(input.ruleId);
+    if (saved === undefined) throw new Error('RULE_V2_PERSISTENCE_ERROR');
+    return saved;
   }
 
   public getRuleV2(ruleId: string): RuleRecordV2 | undefined {

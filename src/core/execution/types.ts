@@ -53,9 +53,36 @@ export interface LimitWalkerConfigDto {
   readonly splitFallbackQty?: number | null;
 }
 
+export interface StagedExitRuleDto {
+  readonly ruleId?: string;
+  readonly ocaGroupId?: string | null;
+  readonly enabled?: boolean;
+  readonly mode: RuleMode;
+  readonly autoExecConfirmedAtUtcMs?: number | null;
+  readonly ruleKind: 'BRACKET' | 'TRAILING_TP' | 'SPOT_TRIGGER';
+  readonly triggerMode: 'TICK_SPOT' | 'BAR_CLOSE' | 'COMBO_MARK';
+  readonly ruleQty?: number | null;
+  readonly tpCloseDebitAbs?: DecimalString | null;
+  readonly slCloseDebitAbs?: DecimalString | null;
+  readonly tpCloseNetDebit?: DecimalString | null;
+  readonly slCloseNetDebit?: DecimalString | null;
+  readonly activationProfitUsd?: DecimalString | null;
+  readonly trailingOffsetUsd?: DecimalString | null;
+  readonly trailingPctBps?: number | null;
+  readonly debounceMs?: number;
+  readonly hysteresisBps?: number;
+  readonly structural?: {
+    readonly timeframe?: '1m' | '5m' | '15m' | '1h' | null;
+    readonly anchor: 'ZERO_GAMMA' | 'PUT_WALL' | 'CALL_WALL' | 'SMA_200' | 'SHORT_STRIKE';
+    readonly direction: 'ABOVE' | 'BELOW';
+    readonly level?: DecimalString | null;
+  } | null;
+  readonly walkerConfig?: LimitWalkerConfigDto | null;
+}
+
 export interface OrderIntentRequestDto {
   readonly env: EnvMode;
-  readonly action: LegacyOrderAction;
+  readonly action: OrderAction;
   readonly strategyId?: string | null;
   readonly strategyType: StrategyType;
   readonly underlying: string;
@@ -68,6 +95,8 @@ export interface OrderIntentRequestDto {
   readonly ocaGroupId?: string | null;
   readonly walkerConfig?: LimitWalkerConfigDto | null;
   readonly contextSnapshot?: ExecutionContextSnapshot | null;
+  readonly stagedExitRule?: StagedExitRuleDto | null;
+  readonly stagedExitRules?: readonly StagedExitRuleDto[] | null;
 }
 
 export interface ResolvedLegDto extends LegIntentInput {
@@ -107,7 +136,6 @@ export interface VenueCapabilitiesDto {
   readonly alpacaLive: boolean;
   readonly ibkrPaper: boolean;
   readonly ibkrLive: boolean;
-  readonly atomicRoll?: boolean;
 }
 
 export interface LotEfficiencyDto {
@@ -139,6 +167,7 @@ export interface DryRunPreviewResponseDto {
   readonly isValid: boolean;
   readonly previewToken: string | null;
   readonly expiresAtUtcMs: number | null;
+  readonly stagedExitRulesCount?: number;
 }
 
 export interface ComboPositionViewDto {
@@ -214,5 +243,6 @@ export type ExecWsEventDto = ExecEventBase & (
       readonly branch: 'TP' | 'SL' | 'STRUCTURAL'; readonly preview: DryRunPreviewResponseDto | null }
   | { readonly type: 'system_health'; readonly isSynchronized: boolean; readonly isLiveArmed: boolean;
       readonly isKillSwitchActive: boolean; readonly venue?: BrokerVenue;
-      readonly venueCapabilities?: VenueCapabilitiesDto }
+      readonly venueCapabilities?: VenueCapabilitiesDto;
+      readonly atomicRollSupported?: boolean }
 );

@@ -115,7 +115,7 @@ export interface NormalizedOrderIntent {
   readonly clientOrderId: string;
   readonly venue: BrokerVenue;
   readonly strategyId?: string;
-  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE';
+  readonly action: 'OPEN' | 'CLOSE' | 'REDUCE' | 'ROLL';
   readonly underlying: string;
   readonly qty: number;
   readonly legs: readonly NormalizedOrderLeg[];

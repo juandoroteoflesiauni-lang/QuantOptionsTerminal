@@ -31,13 +31,14 @@ import {
   type ProjectedLegFill,
   type Xoshiro128State,
 } from '../../../core/execution/cobMatching.js';
-import type { CobTelemetryDto } from '../../../core/execution/types.js';
+import type { CobTelemetryDto, OrderAction } from '../../../core/execution/types.js';
 import { computeComboAlpha } from '../../../core/execution/syntheticNbbo.js';
 import { parseDecimalToMicros, roundToTickMicros } from '../../../core/execution/decimalMicros.js';
 import { computeIbkrComboExecutionFees, computeIbkrLegExecutionFees } from '../../../core/execution/ibkrFees.js';
 import { parseOccSymbol } from '../../../core/execution/occ.js';
 import {
   computeBrokerAccountSnapshot,
+  evaluateCompositeRegTMargin,
   evaluateStrategyRegTMargin,
   evaluateWhatIfRegTMargin,
   type AccountMarginInput,
@@ -53,6 +54,7 @@ import type {
   OrderRecordV2,
   PositionLotRecordV2,
   StrategyRecordV2,
+  UpsertRuleV2Input,
 } from '../execStoreV2.js';
 import type { LiveComboPricingResult, LivePricingLegSpec, LivePricingService } from '../livePricingService.js';
 
@@ -402,6 +404,45 @@ function computeHalfMicros(bid: number, ask: number): Micros | null {
     return null;
   }
   return roundToTickMicros(bMicros + aMicros, 2n, 'NEAREST_HALF_EVEN') / 2n;
+}
+
+function isClosingLegForAction(leg: NormalizedOrderLeg, action: OrderAction): boolean {
+  if (action === 'OPEN') return false;
+  if (action === 'ROLL') {
+    return leg.positionIntent === 'buy_to_close' || leg.positionIntent === 'sell_to_close';
+  }
+  return true;
+}
+
+export function computePostRollStrategyLegs(
+  stratLegs: readonly NormalizedOrderLeg[],
+  rollLegs: readonly NormalizedOrderLeg[],
+): readonly NormalizedOrderLeg[] | null {
+  const remaining: NormalizedOrderLeg[] = [...stratLegs];
+  let closedCount = 0;
+  let openedCount = 0;
+  for (const leg of rollLegs) {
+    if (leg.positionIntent === 'buy_to_close' || leg.positionIntent === 'sell_to_close') {
+      const idx = remaining.findIndex(
+        (cand) =>
+          cand.symbol === leg.symbol &&
+          cand.side !== leg.side &&
+          cand.ratioQty === leg.ratioQty,
+      );
+      if (idx === -1) {
+        return null;
+      }
+      remaining.splice(idx, 1);
+      closedCount += 1;
+    } else {
+      remaining.push({ ...leg });
+      openedCount += 1;
+    }
+  }
+  if (closedCount === 0 || openedCount === 0 || remaining.length === 0) {
+    return null;
+  }
+  return remaining;
 }
 
 function inferStrategyTypeFromLegs(
@@ -1080,6 +1121,87 @@ export class LocalSimBroker implements ExecutionBroker {
 
     const accountMarginInput = this.buildAccountMarginInputSync(evalNowMs);
 
+    if (intent.action === 'ROLL') {
+      if (intent.strategyId === undefined) {
+        return this.failWhatIf(
+          'INVALID_ORDER_INTENT',
+          'ROLL requires strategyId',
+          pre,
+          estFees.totalFeeMicros,
+        );
+      }
+      const strat = this.store.getStrategy(intent.strategyId);
+      if (strat === undefined || strat.openQty < intent.qty) {
+        return this.failWhatIf(
+          'INVALID_ORDER_INTENT',
+          'Insufficient open strategy quantity for ROLL',
+          pre,
+          estFees.totalFeeMicros,
+        );
+      }
+      const postRollLegs = computePostRollStrategyLegs(strat.legs, intent.legs);
+      if (postRollLegs === null) {
+        return this.failWhatIf(
+          'INVALID_ORDER_INTENT',
+          'ROLL legs do not match strategy open legs',
+          pre,
+          estFees.totalFeeMicros,
+        );
+      }
+      const toMarginLegs = (ls: readonly NormalizedOrderLeg[]): MarginLegSpec[] =>
+        ls.map((l) => ({
+          descriptor: this.describeContract(l.symbol),
+          side: l.side,
+          ratioQty: l.ratioQty,
+        }));
+      const beforeMargin = evaluateCompositeRegTMargin(toMarginLegs(strat.legs), strat.openQty);
+      if (!beforeMargin.ok) {
+        return this.failWhatIf(
+          beforeMargin.rejectCode ?? 'INVALID_ORDER_INTENT',
+          beforeMargin.rejectReason ?? 'Unable to compute pre-roll strategy margin',
+          pre,
+          estFees.totalFeeMicros,
+        );
+      }
+      const rolledMargin = evaluateCompositeRegTMargin(toMarginLegs(postRollLegs), intent.qty);
+      if (!rolledMargin.ok) {
+        return this.failWhatIf(
+          rolledMargin.rejectCode ?? 'INVALID_ORDER_INTENT',
+          rolledMargin.rejectReason ?? 'Invalid post-roll defined-risk structure',
+          pre,
+          estFees.totalFeeMicros,
+        );
+      }
+      let afterTotalMargin = rolledMargin.initMarginReqMicros;
+      const remainingOldQty = strat.openQty - intent.qty;
+      if (remainingOldQty > 0) {
+        const remMargin = evaluateCompositeRegTMargin(toMarginLegs(strat.legs), remainingOldQty);
+        if (!remMargin.ok) {
+          return this.failWhatIf(
+            remMargin.rejectCode ?? 'INVALID_ORDER_INTENT',
+            remMargin.rejectReason ?? 'Unable to compute remaining pre-roll margin',
+            pre,
+            estFees.totalFeeMicros,
+          );
+        }
+        afterTotalMargin += remMargin.initMarginReqMicros;
+      }
+      return Promise.resolve(
+        evaluateWhatIfRegTMargin({
+          account: accountMarginInput,
+          action: 'ROLL',
+          qty: intent.qty,
+          legs: validated.marginLegs,
+          limitNetDebitMicros: intent.limitNetDebitMicros,
+          estimatedFeeMicros: estFees.totalFeeMicros,
+          releasedMarginReqMicros: beforeMargin.initMarginReqMicros,
+          rollNewMarginReqMicros: afterTotalMargin,
+          rollStrategyKind: 'ATOMIC_ROLL',
+          rollMultiplier: validated.descriptors[0]?.multiplier ?? 100,
+        }),
+      );
+    }
+
     const releasedMarginReqMicros = this.resolveClosingReleasedMarginMicros(
       intent,
       validated.marginLegs,
@@ -1127,6 +1249,7 @@ export class LocalSimBroker implements ExecutionBroker {
       if (rem <= 0n) continue;
       if (working.ocaGroupId === null) {
         for (const leg of working.legs) {
+          if (!isClosingLegForAction(leg, working.action)) continue;
           const amt = rem * BigInt(leg.ratioQty);
           if (leg.side === 'sell') {
             nonOcaSell.set(leg.symbol, (nonOcaSell.get(leg.symbol) ?? 0n) + amt);
@@ -1141,6 +1264,7 @@ export class LocalSimBroker implements ExecutionBroker {
           ocaCommitByGroupAndSide.set(working.ocaGroupId, symMap);
         }
         for (const leg of working.legs) {
+          if (!isClosingLegForAction(leg, working.action)) continue;
           const amt = rem * BigInt(leg.ratioQty);
           const prev = symMap.get(leg.symbol) ?? { sell: 0n, buy: 0n };
           symMap.set(leg.symbol, {
@@ -1163,6 +1287,7 @@ export class LocalSimBroker implements ExecutionBroker {
     }
 
     for (const leg of intent.legs) {
+      if (!isClosingLegForAction(leg, intent.action)) continue;
       const openQty = availableBySymbol.get(leg.symbol) ?? 0n;
       const needed = BigInt(intent.qty * leg.ratioQty);
       if (leg.side === 'sell') {
@@ -1214,7 +1339,10 @@ export class LocalSimBroker implements ExecutionBroker {
 
   public async submitOrder(
     intent: NormalizedOrderIntent,
-    submitOptions?: { readonly metadataPayload?: Readonly<Record<string, unknown>> },
+    submitOptions?: {
+      readonly metadataPayload?: Readonly<Record<string, unknown>>;
+      readonly stagedExitRules?: readonly UpsertRuleV2Input[];
+    },
   ): Promise<BrokerOrderStatusResult> {
     const existing = this.store.getOrderByClientOrderId(intent.clientOrderId);
     if (existing !== undefined) {
@@ -1263,9 +1391,10 @@ export class LocalSimBroker implements ExecutionBroker {
       );
     }
 
-    // Reserve exact positive AvailableFunds impact for active OPEN orders
+    // Reserve exact positive AvailableFunds impact for active OPEN / ROLL orders
     const reserveMicros: Micros =
-      intent.action === 'OPEN' && preAccount.availableFundsMicros > whatIf.availableFundsAfterMicros
+      (intent.action === 'OPEN' || intent.action === 'ROLL') &&
+      preAccount.availableFundsMicros > whatIf.availableFundsAfterMicros
         ? preAccount.availableFundsMicros - whatIf.availableFundsAfterMicros
         : 0n;
 
@@ -1344,6 +1473,7 @@ export class LocalSimBroker implements ExecutionBroker {
           nativeConditions: intent.nativeConditions ?? null,
           routingPolicy: intent.routingPolicy,
           legs: intent.legs,
+          stagedExitRules: submitOptions?.stagedExitRules ?? null,
           initialState: 'WORKING',
           submittedAtUtcMs: evalNowMs,
           metadataPayload: {
@@ -1437,7 +1567,7 @@ export class LocalSimBroker implements ExecutionBroker {
     }
 
     let nextReserve = 0n;
-    if (existing.action === 'OPEN') {
+    if (existing.action === 'OPEN' || existing.action === 'ROLL') {
       const estFees = this.estimateOrderFeesMicros(
         existing.legs,
         validated.descriptors,
@@ -1451,14 +1581,51 @@ export class LocalSimBroker implements ExecutionBroker {
           : 0n;
       const marginInputWithoutThisOrder = this.buildAccountMarginInputSync(now, baseReserve);
       const preWithoutThisOrder = computeBrokerAccountSnapshot(marginInputWithoutThisOrder);
-      const whatIf = evaluateWhatIfRegTMargin({
-        account: marginInputWithoutThisOrder,
-        action: 'OPEN',
-        qty: nextRemainingQty,
-        legs: validated.marginLegs,
-        limitNetDebitMicros: nextLimit,
-        estimatedFeeMicros: estFees.totalFeeMicros,
-      });
+      let whatIf: WhatIfMarginPreview;
+      if (existing.action === 'ROLL') {
+        const strat = existing.strategyId !== null ? this.store.getStrategy(existing.strategyId) : undefined;
+        const postRollLegs = strat !== undefined ? computePostRollStrategyLegs(strat.legs, existing.legs) : null;
+        if (strat === undefined || postRollLegs === null || strat.openQty < nextRemainingQty) {
+          throw new Error('INVALID_ORDER_INTENT');
+        }
+        const toMarginLegs = (ls: readonly NormalizedOrderLeg[]): MarginLegSpec[] =>
+          ls.map((l) => ({
+            descriptor: this.describeContract(l.symbol),
+            side: l.side,
+            ratioQty: l.ratioQty,
+          }));
+        const beforeMargin = evaluateCompositeRegTMargin(toMarginLegs(strat.legs), strat.openQty);
+        const rolledMargin = evaluateCompositeRegTMargin(toMarginLegs(postRollLegs), nextRemainingQty);
+        const remOldQty = strat.openQty - nextRemainingQty;
+        const remMargin =
+          remOldQty > 0
+            ? evaluateCompositeRegTMargin(toMarginLegs(strat.legs), remOldQty)
+            : { ok: true, initMarginReqMicros: 0n };
+        if (!beforeMargin.ok || !rolledMargin.ok || !remMargin.ok) {
+          throw new Error('INVALID_ORDER_INTENT');
+        }
+        whatIf = evaluateWhatIfRegTMargin({
+          account: marginInputWithoutThisOrder,
+          action: 'ROLL',
+          qty: nextRemainingQty,
+          legs: validated.marginLegs,
+          limitNetDebitMicros: nextLimit,
+          estimatedFeeMicros: estFees.totalFeeMicros,
+          releasedMarginReqMicros: beforeMargin.initMarginReqMicros,
+          rollNewMarginReqMicros: rolledMargin.initMarginReqMicros + remMargin.initMarginReqMicros,
+          rollStrategyKind: 'ATOMIC_ROLL',
+          rollMultiplier: validated.descriptors[0]?.multiplier ?? 100,
+        });
+      } else {
+        whatIf = evaluateWhatIfRegTMargin({
+          account: marginInputWithoutThisOrder,
+          action: 'OPEN',
+          qty: nextRemainingQty,
+          legs: validated.marginLegs,
+          limitNetDebitMicros: nextLimit,
+          estimatedFeeMicros: estFees.totalFeeMicros,
+        });
+      }
       if (!whatIf.ok) {
         throw new Error(whatIf.rejectCode ?? 'INSUFFICIENT_BUYING_POWER');
       }
@@ -1799,7 +1966,7 @@ export class LocalSimBroker implements ExecutionBroker {
         side: leg.side,
         ratioQty: leg.ratioQty,
       }));
-      const stratMargin = evaluateStrategyRegTMargin(marginLegs, strat.openQty);
+      const stratMargin = evaluateCompositeRegTMargin(marginLegs, strat.openQty);
       if (stratMargin.ok) {
         totalInit += stratMargin.initMarginReqMicros;
         totalMaint += stratMargin.maintMarginReqMicros;
@@ -1902,8 +2069,184 @@ export class LocalSimBroker implements ExecutionBroker {
 
       let realizedGrossDeltaMicros = 0n;
       const openLotUpserts: Array<Parameters<ExecStoreV2['upsertPositionLot']>[0]> = [];
+      let nextStrategy: StrategyRecordV2 | undefined;
+      const extraStrategyUpserts: StrategyRecordV2[] = [];
 
-      if (order.action === 'OPEN' && !isClosingOverride) {
+      if (order.action === 'ROLL' && !isClosingOverride) {
+        const strat = order.strategyId !== null ? this.store.getStrategy(order.strategyId) : undefined;
+        const postRollLegs =
+          strat !== undefined ? computePostRollStrategyLegs(strat.legs, order.legs) : null;
+        if (strat === undefined || postRollLegs === null) {
+          throw new Error('INVALID_ROLL_STRATEGY_STATE');
+        }
+        const isFullRoll = filledQty === strat.openQty;
+        const targetOpenStrategyId = isFullRoll
+          ? strat.strategyId
+          : `${strat.strategyId}-r-${order.orderId.slice(0, 6)}`;
+
+        const allOpenLots = this.store.listPositionLots({
+          venue: this.venue,
+          assetClass: 'US_OPTION',
+          status: 'OPEN',
+        });
+        let totalReleasedCostMicros = 0n;
+        let closingLegCashMicros = 0n;
+        let openingLegCashMicros = 0n;
+        let newOpeningTotalCostMicros = 0n;
+        const closedLotIds = new Set<string>();
+
+        for (const [legIdx, pf] of projectedLegFills.entries()) {
+          const orderLeg = order.legs[legIdx];
+          if (orderLeg === undefined) {
+            throw new Error('ROLL_LEG_INDEX_MISMATCH');
+          }
+          const desc = this.describeContract(pf.symbol);
+          if (
+            orderLeg.positionIntent === 'buy_to_close' ||
+            orderLeg.positionIntent === 'sell_to_close'
+          ) {
+            const wantPositiveLots = pf.side === 'sell';
+            let remainingUnits = BigInt(filledQty * pf.ratioQty);
+            closingLegCashMicros +=
+              (pf.side === 'buy' ? -1n : 1n) *
+              remainingUnits *
+              BigInt(desc.multiplier) *
+              pf.fillPriceMicros;
+
+            const matching = allOpenLots
+              .filter(
+                (l) =>
+                  l.symbol === desc.symbol &&
+                  (wantPositiveLots ? l.signedQty > 0n : l.signedQty < 0n),
+              )
+              .sort((a, b) => {
+                const sameStratA = a.strategyId === order.strategyId ? 0 : 1;
+                const sameStratB = b.strategyId === order.strategyId ? 0 : 1;
+                if (sameStratA !== sameStratB) return sameStratA - sameStratB;
+                if (a.openedAtUtcMs !== b.openedAtUtcMs) return a.openedAtUtcMs - b.openedAtUtcMs;
+                return a.lotId < b.lotId ? -1 : a.lotId > b.lotId ? 1 : 0;
+              });
+
+            for (const lot of matching) {
+              if (remainingUnits <= 0n) break;
+              const absLotQty = lot.signedQty < 0n ? -lot.signedQty : lot.signedQty;
+              const take = remainingUnits < absLotQty ? remainingUnits : absLotQty;
+              const releasedCost =
+                take === absLotQty
+                  ? lot.totalCostMicros
+                  : (lot.totalCostMicros * take) / absLotQty;
+              totalReleasedCostMicros += releasedCost;
+              remainingUnits -= take;
+
+              if (take === absLotQty) {
+                closedLotIds.add(lot.lotId);
+                openLotUpserts.push({
+                  ...lot,
+                  signedQty: 0n,
+                  totalCostMicros: 0n,
+                  status: 'CLOSED',
+                  closedAtUtcMs: occurredAtUtcMs,
+                  updatedAtUtcMs: occurredAtUtcMs,
+                });
+                pinsToRemove.push(`POS:${lot.lotId}`);
+              } else {
+                const nextSigned =
+                  lot.signedQty > 0n ? lot.signedQty - take : lot.signedQty + take;
+                const nextCost = lot.totalCostMicros - releasedCost;
+                openLotUpserts.push({
+                  ...lot,
+                  signedQty: nextSigned,
+                  totalCostMicros: nextCost,
+                  status: 'OPEN',
+                  updatedAtUtcMs: occurredAtUtcMs,
+                });
+              }
+            }
+            if (remainingUnits !== 0n) {
+              throw new Error(`INSUFFICIENT_OPEN_LOTS_TO_CLOSE:${desc.symbol}`);
+            }
+          } else {
+            const signedQty = BigInt((pf.side === 'buy' ? 1 : -1) * filledQty * pf.ratioQty);
+            const avgNetDebitPerUnit = pf.side === 'buy' ? pf.fillPriceMicros : -pf.fillPriceMicros;
+            const totalCostMicros = signedQty * BigInt(desc.multiplier) * pf.fillPriceMicros;
+            openingLegCashMicros -= totalCostMicros;
+            newOpeningTotalCostMicros += totalCostMicros;
+            const lotId = `lot-${executionId}-${String(legIdx)}`;
+            openLotUpserts.push({
+              lotId,
+              venue: this.venue,
+              assetClass: 'US_OPTION',
+              symbol: desc.symbol,
+              underlying: order.underlying,
+              signedQty,
+              multiplier: desc.multiplier,
+              avgNetDebitPerUnitMicros: avgNetDebitPerUnit,
+              totalCostMicros,
+              feesPaidMicros: 0n,
+              ...(desc.expiration !== undefined ? { expiration: desc.expiration } : {}),
+              ...(desc.optionType !== undefined ? { optionType: desc.optionType } : {}),
+              ...(desc.strikeMicros !== undefined ? { strikeMicros: desc.strikeMicros } : {}),
+              exerciseStyle: desc.exerciseStyle,
+              isStandard: desc.isStandard,
+              strategyId: targetOpenStrategyId,
+              sourceExecutionId: executionId,
+              status: 'OPEN',
+              openedAtUtcMs: occurredAtUtcMs,
+              updatedAtUtcMs: occurredAtUtcMs,
+            });
+            pinsToAdd.push({ ownerKey: `POS:${lotId}`, symbols: [desc.symbol] });
+          }
+        }
+
+        if (closingLegCashMicros + openingLegCashMicros !== cashFlowGrossMicros) {
+          throw new Error('LEG_FILL_CASH_INVARIANT_MISMATCH');
+        }
+        realizedGrossDeltaMicros = closingLegCashMicros - totalReleasedCostMicros;
+
+        if (isFullRoll) {
+          const keptCostMicros = allOpenLots
+            .filter((l) => l.strategyId === strat.strategyId && !closedLotIds.has(l.lotId))
+            .reduce((sum, l) => sum + l.totalCostMicros, 0n);
+          const denom = BigInt(strat.multiplier) * BigInt(strat.openQty);
+          const nextOpenNetDebit =
+            denom > 0n ? (keptCostMicros + newOpeningTotalCostMicros) / denom : 0n;
+          nextStrategy = {
+            ...strat,
+            legs: postRollLegs,
+            openQty: strat.openQty,
+            openNetDebitMicros: nextOpenNetDebit,
+            realizedPnlMicros: strat.realizedPnlMicros + realizedGrossDeltaMicros,
+            status: 'OPEN',
+            updatedAtUtcMs: occurredAtUtcMs,
+          };
+        } else {
+          const nextOldQty = Math.max(0, strat.openQty - filledQty);
+          nextStrategy = {
+            ...strat,
+            openQty: nextOldQty,
+            realizedPnlMicros: strat.realizedPnlMicros + realizedGrossDeltaMicros,
+            status: nextOldQty === 0 ? 'CLOSED' : 'PARTIALLY_CLOSED',
+            updatedAtUtcMs: occurredAtUtcMs,
+          };
+          const childDenom = BigInt(strat.multiplier) * BigInt(filledQty);
+          const childOpenNetDebit =
+            childDenom > 0n ? newOpeningTotalCostMicros / childDenom : 0n;
+          extraStrategyUpserts.push({
+            strategyId: targetOpenStrategyId,
+            venue: strat.venue,
+            strategyType: strat.strategyType,
+            underlying: strat.underlying,
+            multiplier: strat.multiplier,
+            openQty: filledQty,
+            openNetDebitMicros: childOpenNetDebit,
+            realizedPnlMicros: 0n,
+            status: 'OPEN',
+            legs: postRollLegs,
+            openedAtUtcMs: occurredAtUtcMs,
+            updatedAtUtcMs: occurredAtUtcMs,
+          });
+        }
+      } else if (order.action === 'OPEN' && !isClosingOverride) {
         for (const [legIdx, pf] of projectedLegFills.entries()) {
           const desc = this.describeContract(pf.symbol);
           const signedQty = BigInt((pf.side === 'buy' ? 1 : -1) * filledQty * pf.ratioQty);
@@ -2010,8 +2353,7 @@ export class LocalSimBroker implements ExecutionBroker {
         realizedGrossDeltaMicros = cashFlowGrossMicros - totalReleasedCostMicros;
       }
 
-      let nextStrategy: StrategyRecordV2 | undefined;
-      if (order.strategyId !== null) {
+      if (nextStrategy === undefined && order.strategyId !== null) {
         const strat = this.store.getStrategy(order.strategyId);
         if (strat !== undefined) {
           if (order.action === 'OPEN' && !isClosingOverride) {
@@ -2041,6 +2383,31 @@ export class LocalSimBroker implements ExecutionBroker {
         }
       }
 
+      const armStagedRules: UpsertRuleV2Input[] =
+        order.action === 'OPEN' &&
+        !isClosingOverride &&
+        newRemainingQty === 0 &&
+        order.stagedExitRules !== null &&
+        order.stagedExitRules.length > 0 &&
+        order.stagedRulesArmedAtUtcMs === null
+          ? order.stagedExitRules.map((stagedRule) => ({
+              ...stagedRule,
+              venue: this.venue,
+              strategyId: order.strategyId ?? stagedRule.strategyId,
+              legs: nextStrategy?.legs ?? order.legs,
+              underlying: order.underlying,
+              nowUtcMs: occurredAtUtcMs,
+            }))
+          : [];
+      for (const stagedRule of armStagedRules) {
+        if (stagedRule.enabled) {
+          pinsToAdd.push({
+            ownerKey: `RULE:${stagedRule.ruleId}`,
+            symbols: stagedRule.legs.map((l) => l.symbol),
+          });
+        }
+      }
+
       const fillRecord = this.store.recordFillAndApplyLots({
         executionId,
         orderId: order.orderId,
@@ -2051,6 +2418,8 @@ export class LocalSimBroker implements ExecutionBroker {
         occurredAtUtcMs,
         upsertLots: openLotUpserts,
         ...(nextStrategy !== undefined ? { strategyUpdate: nextStrategy } : {}),
+        ...(extraStrategyUpserts.length > 0 ? { extraStrategyUpserts } : {}),
+        ...(armStagedRules.length > 0 ? { armStagedRules } : {}),
       });
 
       const canceledOcaRecords =

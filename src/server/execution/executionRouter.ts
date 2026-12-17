@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BrokerVenue, EnvMode, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
-  ShadowVenue, StrategyType } from '../../core/execution/index.js';
+  ShadowVenue, StagedExitRuleDto, StrategyType } from '../../core/execution/index.js';
 import { parseDecimalToMicros } from '../../core/execution/index.js';
 import { validateTrailingTpConfig } from '../../core/execution/advancedRules.js';
 import type { RuleKindV2, RuleTriggerModeV2 } from './execStoreV2.js';
@@ -68,8 +68,58 @@ function context(input: unknown): ExecutionContextSnapshot {
     v22Sigma2dPct: opt(row['v22Sigma2dPct'], x => price(x, false)),
   };
 }
+function parseStagedExitRule(input: unknown): StagedExitRuleDto {
+  const row = obj(input);
+  const mode = choice(row['mode'], ['ALERT_ONLY', 'SEMI_AUTO', 'AUTO_EXEC']);
+  const ruleKind = choice<'BRACKET' | 'TRAILING_TP' | 'SPOT_TRIGGER'>(
+    row['ruleKind'] ?? 'BRACKET',
+    ['BRACKET', 'TRAILING_TP', 'SPOT_TRIGGER'],
+  );
+  const triggerMode = choice<'TICK_SPOT' | 'BAR_CLOSE' | 'COMBO_MARK'>(
+    row['triggerMode'] ?? (ruleKind === 'SPOT_TRIGGER' ? 'BAR_CLOSE' : 'COMBO_MARK'),
+    ['TICK_SPOT', 'BAR_CLOSE', 'COMBO_MARK'],
+  );
+  const ruleId = row['ruleId'] === undefined ? undefined : key(row['ruleId']);
+  const ocaGroupId = opt(row['ocaGroupId'], key);
+  const enabled = row['enabled'] === undefined ? true : bool(row['enabled']);
+  const autoExecConfirmedAtUtcMs = opt(row['autoExecConfirmedAtUtcMs'], int);
+  const ruleQty = opt(row['ruleQty'], x => int(x, 1));
+  const tpCloseDebitAbs = opt(row['tpCloseDebitAbs'], price);
+  const slCloseDebitAbs = opt(row['slCloseDebitAbs'], price);
+  const tpCloseNetDebit = opt(row['tpCloseNetDebit'], x => price(x, false));
+  const slCloseNetDebit = opt(row['slCloseNetDebit'], x => price(x, false));
+  const activationProfitUsd = opt(row['activationProfitUsd'], parseTrailingDecimalStr);
+  const trailingOffsetUsd = opt(row['trailingOffsetUsd'], parseTrailingDecimalStr);
+  const trailingPctBps = opt(row['trailingPctBps'], x => int(x, 1, 9_999));
+  const debounceMs = row['debounceMs'] === undefined ? undefined : int(row['debounceMs'], 0);
+  const hysteresisBps = row['hysteresisBps'] === undefined ? undefined : int(row['hysteresisBps'], 0, 9_999);
+  const parsedStruct = opt(row['structural'], x => v2Structural(x, true));
+  const walkerConfig = opt(row['walkerConfig'], walker);
+  return {
+    ...(ruleId === undefined ? {} : { ruleId }),
+    ocaGroupId,
+    enabled,
+    mode,
+    autoExecConfirmedAtUtcMs,
+    ruleKind,
+    triggerMode,
+    ruleQty,
+    tpCloseDebitAbs,
+    slCloseDebitAbs,
+    tpCloseNetDebit,
+    slCloseNetDebit,
+    activationProfitUsd,
+    trailingOffsetUsd,
+    trailingPctBps,
+    ...(debounceMs === undefined ? {} : { debounceMs }),
+    ...(hysteresisBps === undefined ? {} : { hysteresisBps }),
+    structural: parsedStruct,
+    walkerConfig,
+  };
+}
+
 function intent(body: Obj, allowSingleLegAndZeroDebit: boolean): OrderIntentRequestDto {
-  const action = choice(body['action'], ['OPEN','CLOSE','REDUCE']);
+  const action = choice(body['action'], ['OPEN','CLOSE','REDUCE','ROLL']);
   const strategyId = opt(body['strategyId'], key);
   if (action !== 'OPEN' && strategyId === null) invalid('CLOSE_REQUIRES_STRATEGY_ID');
   const timeInForce = allowSingleLegAndZeroDebit && body['timeInForce'] !== undefined
@@ -81,15 +131,32 @@ function intent(body: Obj, allowSingleLegAndZeroDebit: boolean): OrderIntentRequ
   const ocaGroupId = allowSingleLegAndZeroDebit && body['ocaGroupId'] !== undefined
     ? opt(body['ocaGroupId'], key)
     : undefined;
+  const stagedExitRule =
+    body['stagedExitRule'] === undefined || body['stagedExitRule'] === null
+      ? undefined
+      : parseStagedExitRule(body['stagedExitRule']);
+  let stagedExitRules: readonly StagedExitRuleDto[] | undefined;
+  if (body['stagedExitRules'] !== undefined && body['stagedExitRules'] !== null) {
+    if (!Array.isArray(body['stagedExitRules']) || body['stagedExitRules'].length > 4) {
+      invalid('INVALID_STAGED_RULES');
+    }
+    stagedExitRules = body['stagedExitRules'].map(parseStagedExitRule);
+  }
+  if (action !== 'OPEN' && (stagedExitRule !== undefined || (stagedExitRules !== undefined && stagedExitRules.length > 0))) {
+    invalid('STAGED_RULES_OPEN_ONLY');
+  }
+  const allowZeroDebit = allowSingleLegAndZeroDebit || action === 'ROLL';
   return {
     action, strategyId, env: choice(body['env'], ['PAPER','LIVE']),
     strategyType: choice<StrategyType>(body['strategyType'], STRATEGIES), underlying: text(body['underlying'], 6),
-    qty: int(body['qty']), legs: legs(body['legs'], allowSingleLegAndZeroDebit ? 1 : 2),
+    qty: int(body['qty']), legs: legs(body['legs'], allowSingleLegAndZeroDebit && action !== 'ROLL' ? 1 : 2),
     priceType: choice(body['priceType'], ['DEBIT','CREDIT']),
-    limitPriceAbs: price(body['limitPriceAbs'], !allowSingleLegAndZeroDebit),
+    limitPriceAbs: price(body['limitPriceAbs'], !allowZeroDebit),
     ...(timeInForce === undefined ? {} : { timeInForce }),
     ...(expireAtUtcMs === undefined ? {} : { expireAtUtcMs }),
     ...(ocaGroupId === undefined ? {} : { ocaGroupId }),
+    ...(stagedExitRule === undefined ? {} : { stagedExitRule }),
+    ...(stagedExitRules === undefined ? {} : { stagedExitRules }),
     walkerConfig: opt(body['walkerConfig'], walker),
     contextSnapshot: opt(body['contextSnapshot'], context),
   };
@@ -187,6 +254,18 @@ function v2Rule(body: Obj, env: EnvMode, ruleId: string, prior?: Obj): V2RuleUps
 
   const tpCloseDebitAbs = opt(field('tpCloseDebitAbs', 'tp_close_debit_abs'), price);
   const slCloseDebitAbs = opt(field('slCloseDebitAbs', 'sl_close_debit_abs'), price);
+  const tpCloseNetDebit = opt(
+    'tpCloseNetDebit' in body ? body['tpCloseNetDebit'] : prior?.['tpCloseNetDebit'],
+    x => price(x, false),
+  );
+  const slCloseNetDebit = opt(
+    'slCloseNetDebit' in body ? body['slCloseNetDebit'] : prior?.['slCloseNetDebit'],
+    x => price(x, false),
+  );
+  const ruleQty = opt(
+    'ruleQty' in body ? body['ruleQty'] : (prior?.['ruleQty'] ?? prior?.['rule_qty']),
+    x => int(x, 1),
+  );
   const oldStructural = prior?.['structural_anchor'] == null ? null : {
     anchor: prior['structural_anchor'],
     timeframe: prior['structural_timeframe'],
@@ -289,8 +368,11 @@ function v2Rule(body: Obj, env: EnvMode, ruleId: string, prior?: Obj): V2RuleUps
     autoExecConfirmedAtUtcMs: confirmed,
     ruleKind,
     triggerMode,
+    ruleQty,
     tpCloseDebitAbs,
     slCloseDebitAbs,
+    tpCloseNetDebit,
+    slCloseNetDebit,
     activationProfitUsd,
     trailingOffsetUsd,
     trailingPctBps,
@@ -371,6 +453,17 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       if (path === 'greeks') {
         send(res, 200, service.getPortfolioGreeks()); return;
       }
+      if (path === 'portfolio/analytics') {
+        const rawMuted = url.searchParams.get('mutedIds');
+        const mutedPositionIds =
+          rawMuted === null || rawMuted.trim().length === 0
+            ? []
+            : rawMuted
+                .split(',')
+                .map((s) => s.trim())
+                .filter((s) => s.length > 0);
+        send(res, 200, await service.getPortfolioAnalytics({ mutedPositionIds })); return;
+      }
       if (path === 'shadow/report') {
         const rawVenue = url.searchParams.get('venue');
         const venueFilter: ShadowVenue | 'ALL' = rawVenue === null
@@ -427,15 +520,26 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       }
       if (resource === 'combos' && id !== undefined && operation === 'close-preview' && rest.length === 0) {
         const body = await readBody(req);
-        const percent = body['closePct'];
-        if (percent !== 50 && percent !== 100) invalid('INVALID_CLOSE_PERCENT');
+        const hasCloseQty = 'closeQty' in body && body['closeQty'] !== undefined && body['closeQty'] !== null;
+        let closeQty: number | undefined;
+        let percent: 50 | 100 | undefined;
+        if (hasCloseQty) {
+          if (typeof body['closeQty'] !== 'number') invalid('INVALID_REDUCE_QTY');
+          closeQty = body['closeQty'];
+        } else {
+          const rawPct = body['closePct'];
+          if (rawPct !== 50 && rawPct !== 100) invalid('INVALID_CLOSE_PERCENT');
+          percent = rawPct;
+        }
         const tif = service.allowsSingleLegAndZeroDebit && body['timeInForce'] !== undefined
           ? choice(body['timeInForce'], ['DAY', 'GTC', 'IOC', 'GTD'])
           : undefined;
         const oca = service.allowsSingleLegAndZeroDebit && body['ocaGroupId'] !== undefined
           ? opt(body['ocaGroupId'], key)
           : undefined;
-        send(res, 200, await service.createCloseComboPreview(key(id), { closePct: percent,
+        send(res, 200, await service.createCloseComboPreview(key(id), {
+          ...(closeQty === undefined ? {} : { closeQty }),
+          ...(percent === undefined ? {} : { closePct: percent }),
           priceMode: choice(body['priceMode'], ['MID','NATURAL']),
           ...(body['limitPriceOverrideAbs'] === undefined ? {} : { limitPriceOverrideAbs: price(body['limitPriceOverrideAbs']) }),
           ...(tif === undefined ? {} : { timeInForce: tif }),
@@ -481,7 +585,7 @@ export async function routeExecution(req: IncomingMessage, res: ServerResponse, 
       }
     }
     const expected = path === 'rules' ? 'GET, POST'
-      : ['account','positions/grouped','quotes/combo','orders/active','journal','risk-alerts','greeks','shadow/report'].includes(path) ? 'GET'
+      : ['account','positions/grouped','quotes/combo','orders/active','journal','risk-alerts','greeks','portfolio/analytics','shadow/report'].includes(path) ? 'GET'
         : ['session/mode','session/venue','sim/reset','sim/config','preview','submit','kill-switch'].includes(path) ? 'POST'
           : resource === 'combos' && rest.length === 0 && operation === 'metadata' ? 'PATCH'
             : resource === 'combos' && rest.length === 0 && operation === 'close-preview' ? 'POST'
