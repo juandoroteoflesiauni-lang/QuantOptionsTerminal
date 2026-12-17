@@ -5,7 +5,7 @@ import { parseOccSymbol } from '../../../src/core/execution/occ';
 import type {
   BrokerVenue, CobTelemetryDto, CollateralPositionViewDto, ComboPositionViewDto, EnvMode, ExecWsEventDto,
   ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto, OrderTimeInForce, PriceType,
-  StrategyType, UngroupedOptionPositionDto, VenueCapabilitiesDto,
+  StagedExitRuleDto, StrategyType, UngroupedOptionPositionDto, VenueCapabilitiesDto,
 } from '../../../src/core/execution/index';
 import { AlpacaExecRequestError, alpacaExecClient, alpacaExecSocketUrl } from '../api/alpacaExecClient';
 import type {
@@ -58,6 +58,9 @@ export interface ExecDraft {
     readonly slTriggerAbs: string;
     readonly label: string;
   } | null;
+  readonly stagedExitRules?: readonly StagedExitRuleDto[] | null;
+  readonly autoArmOco?: boolean;
+  readonly trancheSplitEnabled?: boolean;
   readonly walkerConfig: LimitWalkerConfigDto | null;
   readonly contextSnapshot: ExecutionContextSnapshot | null;
 }
@@ -85,6 +88,7 @@ export interface ExecState {
   readonly env: EnvMode | null;
   readonly venue: BrokerVenue;
   readonly venueCapabilities: VenueCapabilitiesDto | null;
+  readonly atomicRollSupported?: boolean;
   readonly simConfig: ExecSimConfig | null;
   readonly account: ExecAccount | null;
   readonly positions: ExecPositions | null;
@@ -114,7 +118,7 @@ export interface ExecState {
 function freshDraft(underlying = '', contextSnapshot: ExecutionContextSnapshot | null = null): ExecDraft {
   return { underlying, expiration: '', strategyType: 'CUSTOM_DEFINED', ticketPreset: null, legs: [], qty: 1,
     priceType: 'CREDIT', limitPriceAbs: '', timeInForce: 'DAY', expireAtUtcMs: null, ocaGroupId: null,
-    ocoPreset: null, walkerConfig: null, contextSnapshot };
+    ocoPreset: null, stagedExitRules: null, autoArmOco: true, trancheSplitEnabled: false, walkerConfig: null, contextSnapshot };
 }
 const INITIAL: ExecState = {
   env: null, venue: 'LOCAL_SIM', venueCapabilities: null, simConfig: null, account: null, positions: null,
@@ -163,6 +167,14 @@ const ERRORS: Readonly<Record<string, string>> = {
   STALE_QUOTE: 'Cotización OPRA vencida.',
   LOCKED_QUOTE: 'Libro OPRA bloqueado (bid === ask); sin matching automático.',
   CROSSED_QUOTE: 'Libro OPRA cruzado (bid > ask); sin matching automático.',
+  ATOMIC_ROLL_UNSUPPORTED_ON_VENUE: 'El venue activo (Alpaca) no soporta Roll atómico nativo.',
+  REDUCE_EXCEEDS_OPEN_QTY: 'La cantidad a reducir supera los lotes abiertos del combo.',
+  INVALID_REDUCE_QTY: 'Ingresá una cantidad entera válida de lotes para reducir.',
+  INVALID_ROLL_STRUCTURE: 'La estructura del Roll no es válida o dejaría patas sin cobertura.',
+  INVALID_RULE_QTY: 'La cantidad por tramo de la regla debe estar entre 1 y los lotes de la orden.',
+  STAGED_RULES_OPEN_ONLY: 'Las reglas Auto-Arm OCO solo se adjuntan en órdenes OPEN.',
+  TOO_MANY_STAGED_RULES: 'Se admiten como máximo 4 reglas escalonadas por orden.',
+  DUPLICATE_STAGED_RULE_ID: 'Los identificadores de las reglas escalonadas deben ser únicos.',
 };
 export function execErrorMessage(error: unknown): string {
   const code = typeof error === 'string' ? error : error instanceof AlpacaExecRequestError ? error.code : null;
@@ -266,6 +278,7 @@ export async function refreshAlpacaExec(): Promise<void> {
           account: account.value,
           ...(account.value.simConfig !== undefined ? { simConfig: account.value.simConfig } : {}),
           ...(account.value.venueCapabilities !== undefined ? { venueCapabilities: account.value.venueCapabilities } : {}),
+          ...(account.value.atomicRollSupported !== undefined ? { atomicRollSupported: account.value.atomicRollSupported } : {}),
         }
       : { account: null }),
     ...(positions.status === 'fulfilled' && positions.value.env === env ? { positions: positions.value } : { positions: null }),
@@ -316,6 +329,7 @@ function receive(raw: unknown): void {
     update({
       health: event,
       ...(event.venueCapabilities !== undefined ? { venueCapabilities: event.venueCapabilities } : {}),
+      ...(event.atomicRollSupported !== undefined ? { atomicRollSupported: event.atomicRollSupported } : {}),
       ...(event.isKillSwitchActive
         ? { preview: null, busy: null, walkers: {}, cobByOrderId: {}, ruleTriggers: invalidatedRuleTriggers('Interruptor de emergencia activo.') }
         : {}),
@@ -507,11 +521,18 @@ export function previewExecDraft(): Promise<void> {
     expiration: _selectedExpiration,
     ticketPreset: _preset,
     ocoPreset: _ocoPreset,
+    stagedExitRules,
+    autoArmOco,
+    trancheSplitEnabled: _trancheSplit,
     ocaGroupId,
     expireAtUtcMs,
     timeInForce,
     ...fields
   } = draftTicket;
+  const activeStagedRules =
+    autoArmOco !== false && stagedExitRules != null && stagedExitRules.length > 0
+      ? stagedExitRules
+      : undefined;
   const intent: OrderIntentRequestDto = {
     ...fields,
     env,
@@ -521,6 +542,7 @@ export function previewExecDraft(): Promise<void> {
     ...(ocaGroupId !== undefined && ocaGroupId !== null && ocaGroupId.trim() !== ''
       ? { ocaGroupId: ocaGroupId.trim() }
       : {}),
+    ...(activeStagedRules !== undefined ? { stagedExitRules: activeStagedRules } : {}),
   };
   update({ preview: null });
   return perform('preview', () => alpacaExecClient.preview(intent), preview => { update({ preview }); });

@@ -102,10 +102,77 @@ export interface ExecWhatIfMargin {
   readonly rejectReason?: string;
 }
 
+export interface ExecPortfolioAnalytics {
+  readonly env: EnvMode;
+  readonly venue: BrokerVenue;
+  readonly computedAtUtcMs: number;
+  readonly mutedPositionIds: readonly string[];
+  readonly spySpot: number | null;
+  readonly riskBudget: {
+    readonly netLiquidationUsd: string;
+    readonly availableFundsUsd: string;
+    readonly excessLiquidityUsd: string;
+    readonly openDefinedRiskUsd: string | null;
+    readonly openDefinedRiskPctOfNlv: number | null;
+    readonly status: 'OK' | 'AMBER' | 'RED' | 'UNKNOWN';
+    readonly spyBetaWeightedDelta: number | null;
+    readonly betaDeltaNotionalUsd: number | null;
+    readonly betaDeltaNotionalPctOfNlv: number | null;
+    readonly byUnderlying: readonly {
+      readonly underlying: string;
+      readonly definedRiskUsd: string;
+      readonly pctOfNlv: number | null;
+      readonly count: number;
+    }[];
+    readonly byDteBucket: Readonly<Record<'0_2_DTE' | '3_7_DTE' | '8_21_DTE' | '22_PLUS_DTE', {
+      readonly definedRiskUsd: string;
+      readonly pctOfNlv: number | null;
+      readonly count: number;
+    }>>;
+  };
+  readonly stressMatrix: {
+    readonly coverageStatus: 'COMPLETE' | 'PARTIAL' | 'EMPTY';
+    readonly activePositionsCount: number;
+    readonly coveredPositionsCount: number;
+    readonly missingBetaSymbols: readonly string[];
+    readonly missingIvSymbols: readonly string[];
+    readonly worstTotalPnlUsd: number | null;
+    readonly cells: readonly {
+      readonly spyShockPct: number;
+      readonly ivShockPts: number;
+      readonly totalPnlUsd: number | null;
+      readonly coveredPnlUsd: number | null;
+      readonly excessLiquidityPostShockUsd: string;
+      readonly excessLiquidityPostShockMicros: string;
+      readonly intradayMarginDeficitUsd: string;
+      readonly finra4210DeficitActive: boolean;
+    }[];
+  };
+  readonly spyHedge: {
+    readonly ok: boolean;
+    readonly direction: 'BEARISH_SPY_SPREAD' | 'BULLISH_SPY_SPREAD';
+    readonly referenceSpreadDeltaPerLot: number;
+    readonly hedgeLots: number;
+    readonly residualBetaDelta: number | null;
+  };
+  readonly thetaHarvest: readonly {
+    readonly strategyId: string;
+    readonly creditCapturedPct: number | null;
+    readonly dteElapsedPct: number | null;
+    readonly remainingNetGainUsd: string;
+    readonly remainingRiskUsd: string;
+    readonly remainingGainToRiskRatio: number | null;
+    readonly dailyThetaPer1kRemainingRiskUsd: number | null;
+    readonly signal: 'HARVEST_NOW' | 'WATCH_HARVEST' | 'HOLD';
+    readonly reason: string;
+  }[];
+}
+
 export interface ExecAccount {
   readonly env: EnvMode;
   readonly venue?: BrokerVenue;
   readonly venueCapabilities?: VenueCapabilitiesDto;
+  readonly atomicRollSupported?: boolean;
   readonly equity: string | null;
   readonly cash?: string | null;
   readonly buyingPower: string | null;
@@ -205,8 +272,12 @@ export interface ExecRule {
   readonly mode: RuleMode;
   readonly ruleKind?: RuleKind;
   readonly triggerMode?: RuleTriggerMode;
+  readonly ruleQty?: number | null;
+  readonly rule_qty?: number | null;
   readonly tp_close_debit_abs: string | null;
   readonly sl_close_debit_abs: string | null;
+  readonly tpCloseNetDebit?: string | null;
+  readonly slCloseNetDebit?: string | null;
   readonly highWaterMarkUsd?: string | null;
   readonly activationProfitUsd?: string | null;
   readonly trailingArmed?: boolean;
@@ -230,6 +301,9 @@ export interface ExecRule {
 export type ExecRuleFields = Omit<SyntheticRuleDto, 'env' | 'ruleId' | 'structural'> & {
   readonly ruleKind?: RuleKind;
   readonly triggerMode?: RuleTriggerMode;
+  readonly ruleQty?: number | null;
+  readonly tpCloseNetDebit?: string | null;
+  readonly slCloseNetDebit?: string | null;
   readonly ocaGroupId?: string | null;
   readonly activationProfitUsd?: string | null;
   readonly trailingOffsetUsd?: string | null;
@@ -246,17 +320,67 @@ export interface ExecChainRow {
   readonly strike: number;
   readonly expirationDate: string;
   readonly contractType: 'call' | 'put';
+  readonly bid?: number | null;
+  readonly ask?: number | null;
+  readonly mid?: number | null;
+  readonly last?: number | null;
+  readonly bidSize?: number | null;
+  readonly askSize?: number | null;
+  readonly impliedVolatility?: number | null;
+  readonly iv?: number | null;
+  readonly delta?: number | null;
+  readonly gamma?: number | null;
+  readonly theta?: number | null;
+  readonly vega?: number | null;
+  readonly openInterest?: number | null;
+  readonly volume?: number | null;
+  readonly quoteQuality?: string | null;
 }
 
 export interface ExecUnderlying {
-  readonly optionsChain?: { readonly availableExpirations: readonly { readonly expirationDate: string }[] } | null;
-  readonly volSurfaceSummary?: { readonly contracts: readonly ExecChainRow[] } | null;
-  readonly marketContext?: { readonly spot?: number | null };
+  readonly optionsChain?: {
+    readonly availableExpirations: readonly {
+      readonly expirationDate: string;
+      readonly daysToExpiry?: number;
+      readonly nearAtmLiquidity?: number;
+      readonly loaded?: boolean;
+    }[];
+  } | null;
+  readonly volSurfaceSummary?: {
+    readonly atmIv?: number | null;
+    readonly contracts: readonly ExecChainRow[];
+  } | null;
+  readonly marketContext?: {
+    readonly spot?: number | null;
+    readonly riskFreeRate?: number | null;
+    readonly dividendYield?: number | null;
+    readonly marketPhase?: string | null;
+  };
   readonly exposureSummary?: {
+    readonly gammaRegime?: string | null;
     readonly gammaFlipStatus?: string | null;
     readonly gammaFlipSpot?: number | null;
     readonly callWallStrike?: number | null;
     readonly putWallStrike?: number | null;
+  } | null;
+  readonly dr1Volatility?: {
+    readonly status?: string | null;
+    readonly vrpSpreadPts?: number | null;
+    readonly iv30dPct?: number | null;
+  } | null;
+  readonly v22Promoted?: {
+    readonly status?: string | null;
+    readonly vrpRegime?: string | null;
+    readonly h2?: {
+      readonly value?: number | null;
+      readonly staleness_flag?: boolean;
+      readonly cone?: { readonly p05?: number | null; readonly p95?: number | null } | null;
+    } | null;
+    readonly h5?: {
+      readonly value?: number | null;
+      readonly staleness_flag?: boolean;
+      readonly cone?: { readonly p05?: number | null; readonly p95?: number | null } | null;
+    } | null;
   } | null;
   readonly envelope?: { readonly snapshot?: { readonly metrics?: { readonly spot?: number | null } } };
 }
@@ -311,6 +435,12 @@ export const alpacaExecClient = {
   updateSimConfig: (patch: Partial<ExecSimConfig>) =>
     write<{ readonly venue: 'LOCAL_SIM'; readonly simConfig: ExecSimConfig }>('sim/config', 'POST', patch),
   greeks: (signal?: AbortSignal) => request<ExecPortfolioGreeks>(PREFIX + 'greeks', signal === undefined ? {} : { signal }),
+  portfolioAnalytics: (mutedIds?: readonly string[], signal?: AbortSignal) => {
+    const qs = mutedIds !== undefined && mutedIds.length > 0
+      ? '?' + new URLSearchParams({ mutedIds: mutedIds.join(',') }).toString()
+      : '';
+    return request<ExecPortfolioAnalytics>(PREFIX + 'portfolio/analytics' + qs, signal === undefined ? {} : { signal });
+  },
   riskAlerts: (signal?: AbortSignal) =>
     request<{ readonly env: EnvMode; readonly venue: BrokerVenue; readonly alerts: readonly ExecRiskAlert[]; readonly oratsQuota?: ExecOratsQuota | null }>(
       PREFIX + 'risk-alerts',
@@ -321,6 +451,15 @@ export const alpacaExecClient = {
     walkerConfig?: LimitWalkerConfigDto | null, extra?: { readonly timeInForce?: OrderTimeInForce; readonly ocaGroupId?: string | null }) =>
     write<ExecPreview>('combos/' + encodeURIComponent(strategyId) + '/close-preview', 'POST', {
       closePct,
+      priceMode,
+      walkerConfig,
+      ...(extra?.timeInForce === undefined ? {} : { timeInForce: extra.timeInForce }),
+      ...(extra?.ocaGroupId === undefined ? {} : { ocaGroupId: extra.ocaGroupId }),
+    }),
+  closePreviewByQty: (strategyId: string, closeQty: number, priceMode: 'MID' | 'NATURAL' = 'NATURAL',
+    walkerConfig?: LimitWalkerConfigDto | null, extra?: { readonly timeInForce?: OrderTimeInForce; readonly ocaGroupId?: string | null }) =>
+    write<ExecPreview>('combos/' + encodeURIComponent(strategyId) + '/close-preview', 'POST', {
+      closeQty,
       priceMode,
       walkerConfig,
       ...(extra?.timeInForce === undefined ? {} : { timeInForce: extra.timeInForce }),

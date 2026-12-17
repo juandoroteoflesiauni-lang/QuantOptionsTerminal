@@ -15,6 +15,11 @@ type Entry =
   | { kind: 'marker'; key: string; marker: InlineAxisMarker }
   | { kind: 'row'; key: string; item: EnrichedChainRow };
 
+export interface ExecSelectedLegBadge {
+  readonly side: 'buy' | 'sell';
+  readonly ratioQty: number;
+}
+
 export interface VirtualizedOptionChainTableProps {
   readonly filteredRows: readonly EnrichedChainRow[];
   readonly beforeFirst: readonly InlineAxisMarker[];
@@ -33,13 +38,16 @@ export interface VirtualizedOptionChainTableProps {
   readonly instrument: string;
   readonly currency: string;
   readonly ticket: boolean;
+  readonly execSelectedLegs?: Readonly<Record<string, ExecSelectedLegBadge>>;
+  readonly onExecAdjustRatio?: (symbol: string, delta: -1 | 1) => void;
+  readonly onExecNudgeStrike?: (symbol: string, direction: -1 | 1) => void;
   readonly onQuoteClick: (
     e: MouseEvent, item: EnrichedChainRow, type: Type, side: 'Compra' | 'Venta', price: number, ticker: string,
   ) => void;
 }
 
 type RowProps = Pick<VirtualizedOptionChainTableProps,
-  'displaySpot' | 'daysToExpiry' | 'effectiveRateDec' | 'colMode' | 'ticket'> & {
+  'displaySpot' | 'daysToExpiry' | 'effectiveRateDec' | 'colMode' | 'ticket' | 'execSelectedLegs'> & {
     item: EnrichedChainRow;
     isAtm: boolean;
   };
@@ -191,7 +199,24 @@ function Quote({ side, field, ticket }: { side: Reading; field: 'Bid' | 'Ask'; t
 
 function Half({ type, data }: { type: Type; data: RowProps }) {
   const side = useSide(data, type);
-  return <div className={'oc-half oc-' + side.key}>
+  const compactSym = side.symbol.startsWith('O:') ? side.symbol.slice(2) : side.symbol;
+  const activeLeg = data.execSelectedLegs?.[compactSym] ?? data.execSelectedLegs?.[side.symbol];
+  return <div className={'oc-half oc-' + side.key + (activeLeg !== undefined ? (activeLeg.side === 'buy' ? ' bg-emerald-950/35 ring-1 ring-emerald-500/45' : ' bg-rose-950/35 ring-1 ring-rose-500/45') : '')}>
+    {activeLeg !== undefined && (
+      <span className="inline-flex items-center gap-0.5 rounded px-1 font-mono-num text-[10px] font-bold tabular-nums">
+        <span className={activeLeg.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>
+          {activeLeg.side === 'buy' ? '+' : '-'}{activeLeg.ratioQty}{type === 'Call' ? 'C' : 'P'}
+        </span>
+        <button type="button" data-exec-act="ratio-dec" data-exec-sym={compactSym}
+          aria-label={'Reducir ratio ' + compactSym} className="rounded border border-white/15 px-1 text-[9px] hover:border-sky-400">-</button>
+        <button type="button" data-exec-act="ratio-inc" data-exec-sym={compactSym}
+          aria-label={'Aumentar ratio ' + compactSym} className="rounded border border-white/15 px-1 text-[9px] hover:border-sky-400">+</button>
+        <button type="button" data-exec-act="nudge-down" data-exec-sym={compactSym}
+          aria-label={'Correr strike abajo ' + compactSym} className="rounded border border-white/15 px-1 text-[9px] hover:border-sky-400">◀</button>
+        <button type="button" data-exec-act="nudge-up" data-exec-sym={compactSym}
+          aria-label={'Correr strike arriba ' + compactSym} className="rounded border border-white/15 px-1 text-[9px] hover:border-sky-400">▶</button>
+      </span>
+    )}
     {columns[data.colMode][type].map(field => {
       if (!side.present) return <span key={field} data-col={field} title="Sin contrato">—</span>;
       if (field === 'Bid' || field === 'Ask') return <Quote key={field} side={side} field={field} ticket={data.ticket} />;
@@ -273,6 +298,7 @@ const markerHeight = 23;
 export const VirtualizedOptionChainTable = memo(function VirtualizedOptionChainTable({
   filteredRows, beforeFirst, afterIndex, colMode, density, displaySpot, daysToExpiry, effectiveRateDec,
   onQuoteClick, band, canFilter, atm, leader, total, expiry, instrument, currency, ticket,
+  execSelectedLegs, onExecAdjustRatio, onExecNudgeStrike,
 }: VirtualizedOptionChainTableProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
@@ -343,6 +369,15 @@ export const VirtualizedOptionChainTable = memo(function VirtualizedOptionChainT
   const activate = (e: MouseEvent<HTMLDivElement>) => {
     const cell = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
     if (!cell || cell.disabled) return;
+    const execAct = cell.dataset['execAct'];
+    const execSym = cell.dataset['execSym'];
+    if (execAct !== undefined && execSym !== undefined) {
+      if (execAct === 'ratio-dec') onExecAdjustRatio?.(execSym, -1);
+      else if (execAct === 'ratio-inc') onExecAdjustRatio?.(execSym, 1);
+      else if (execAct === 'nudge-down') onExecNudgeStrike?.(execSym, -1);
+      else if (execAct === 'nudge-up') onExecNudgeStrike?.(execSym, 1);
+      return;
+    }
     const base = cell.dataset['openStrike'];
     if (base !== undefined) { setSelected(Number(base)); return; }
     if (!cell.dataset['quoteId']) return;
@@ -355,7 +390,7 @@ export const VirtualizedOptionChainTable = memo(function VirtualizedOptionChainT
     onQuoteClick(e, item, optType, side, price, ticker);
   };
   const detail = selected === null ? undefined : byStrike.get(selected);
-  const shared = { colMode, displaySpot, daysToExpiry, effectiveRateDec, ticket };
+  const shared = { colMode, displaySpot, daysToExpiry, effectiveRateDec, ticket, execSelectedLegs };
   return <div className="oc-table" data-mode={colMode}>
     <div className="oc-context oc-between">
       <span>{leader}</span>

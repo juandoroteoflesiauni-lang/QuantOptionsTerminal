@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { LegIntentInput, OrderTimeInForce, StrategyType } from '../../../../src/core/execution/index';
 import { parseOccSymbol } from '../../../../src/core/execution/occ';
 import { parseDecimalToMicros, parsePositiveDecimalToMicros } from '../../../../src/core/execution/decimalMicros';
@@ -8,9 +8,19 @@ import {
   clearExecPreview, execErrorMessage, previewExecDraft, setExecDraft, submitAlpacaPreview, useAlpacaExec,
 } from '../../data/alpacaExecStore';
 import {
-  canonicalOptionSymbol, formatExecValue, formatLocalDateTimeInput, legQuoteQualityBadge, previewSeconds, projectFeeBreakdown,
+  canonicalOptionSymbol, comboDte, formatExecValue, formatLocalDateTimeInput, legQuoteQualityBadge, previewSeconds, projectFeeBreakdown,
   projectLotEfficiency, supportsMultiVenueSingleLeg, templateSlots,
 } from './alpacaExecViewModel';
+import { ExecPayoffDiagramSvg } from './ExecPayoffDiagramSvg';
+import { RegimeTpSlDesigner } from './RegimeTpSlDesigner';
+import {
+  buildExecPayoffCurves,
+  buildWhatIfLegsFromDraft,
+  evaluateDraftRegimeTpSl,
+  extractStructuralContextFromSnapshot,
+  nudgeDraftLegStrike,
+  type StructuralContextReading,
+} from './execWorkstationViewModel';
 
 export const control = 'min-w-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1.5 text-[12px] text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 disabled:opacity-45';
 export const action = control + ' font-semibold hover:border-sky-400 disabled:hover:border-[var(--border-subtle)]';
@@ -84,7 +94,14 @@ export function ExecPreviewPanel() {
   return (
     <section className="grid gap-2 border-t border-[var(--border-subtle)] pt-3" aria-label="Vista previa de ejecución">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">Dry-Run Preview · {preview.venue ?? preview.env}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-semibold">Dry-Run Preview · {preview.venue ?? preview.env}</h3>
+          {preview.stagedExitRulesCount != null && preview.stagedExitRulesCount > 0 && (
+            <span className="rounded border border-emerald-500/50 bg-emerald-950/40 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-emerald-300">
+              Auto-Arm OCO · {preview.stagedExitRulesCount} {preview.stagedExitRulesCount === 1 ? 'regla' : 'reglas'}
+            </span>
+          )}
+        </div>
         <span className="font-mono-num tabular-nums text-[12px]">
           {remaining === null ? '—' : remaining === 0 ? 'Vencida' : String(remaining) + ' s'}
         </span>
@@ -177,6 +194,7 @@ function useOptionRows(underlying: string, expiration: string) {
   }, [underlying, expiration, query]);
   const current = snapshot?.key === underlying ? snapshot.value : null;
   return {
+    snapshot: current,
     expirations: (current?.optionsChain?.availableExpirations ?? []).map(item => item.expirationDate),
     rows: chain?.key === query ? chain.rows : current?.volSurfaceSummary?.contracts ?? [],
     error: (failed === underlying && current === null) || (failed === query && chain?.key !== query),
@@ -189,7 +207,19 @@ import { useLiveOptionsSlice } from '../../data/liveRuntimeBridge';
 import { portfolioGreeks, portfolioLots, greekSummary } from './alpacaExecViewModel';
 import { definedTimeSpread } from '../../../../src/core/execution/riskGate';
 
-export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showPreview?: boolean }) {
+export function AlpacaMlegTicketBuilder({
+  showPreview = true,
+  chainRowsOverride,
+  structuralContextOverride,
+  daysToEarnings = null,
+  showPayoffAndTpSl = true,
+}: {
+  readonly showPreview?: boolean;
+  readonly chainRowsOverride?: readonly ExecChainRow[];
+  readonly structuralContextOverride?: StructuralContextReading | null;
+  readonly daysToEarnings?: number | null;
+  readonly showPayoffAndTpSl?: boolean;
+}) {
   const draft = useAlpacaExec(s => s.draftTicket);
   const env = useAlpacaExec(s => s.env);
   const venue = useAlpacaExec(s => s.venue);
@@ -202,9 +232,104 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
   const allowSingleLeg = supportsMultiVenueSingleLeg(venue);
   const minLegs = allowSingleLeg ? 1 : 2;
   const { expiration } = draft;
-  const { expirations, rows, error } = useOptionRows(draft.underlying, expiration);
+  const loaded = useOptionRows(draft.underlying, expiration);
+  const expirations = loaded.expirations;
+  const rows = chainRowsOverride !== undefined && chainRowsOverride.length > 0 ? chainRowsOverride : loaded.rows;
+  const error = loaded.error;
   const quote = useAlpacaComboQuote(draft.legs, env !== null, minLegs);
   const price = quote?.pricing;
+  const nowMs = Date.now();
+  const activeDteDays = useMemo(() => {
+    const exp = expiration !== '' ? expiration : parseOccSymbol(draft.legs[0]?.symbol ?? '')?.expiration ?? '';
+    return exp === '' ? null : comboDte(exp, nowMs);
+  }, [expiration, draft.legs, nowMs]);
+
+  const structuralContext = useMemo(
+    () =>
+      structuralContextOverride ??
+      extractStructuralContextFromSnapshot(loaded.snapshot, null, activeDteDays),
+    [structuralContextOverride, loaded.snapshot, activeDteDays],
+  );
+
+  const effectiveSpot = useMemo(() => {
+    if (structuralContext.spot !== null) return structuralContext.spot;
+    const ctxSpot = draft.contextSnapshot?.spot != null ? Number(draft.contextSnapshot.spot) : Number.NaN;
+    return Number.isFinite(ctxSpot) && ctxSpot > 0 ? ctxSpot : null;
+  }, [structuralContext.spot, draft.contextSnapshot?.spot]);
+
+  const t0Legs = useMemo(
+    () =>
+      buildWhatIfLegsFromDraft({
+        legs: draft.legs,
+        chainRows: rows,
+        nowMs,
+        fallbackIv: loaded.snapshot?.volSurfaceSummary?.atmIv ?? null,
+      }),
+    [draft.legs, rows, nowMs, loaded.snapshot?.volSurfaceSummary?.atmIv],
+  );
+
+  const estRoundTripFeesMicros = BigInt(Math.max(1, draft.legs.length)) * 2_100_000n;
+  const estSpreadMicros =
+    price?.ok === true ? (parseDecimalToMicros(price.comboSpreadAbs) ?? 40_000n) : 40_000n;
+
+  const regimeTpSl = useMemo(
+    () =>
+      evaluateDraftRegimeTpSl({
+        legs: draft.legs,
+        priceType: draft.priceType,
+        limitPriceAbs: draft.limitPriceAbs,
+        qty: Math.max(1, draft.qty),
+        dteDays: activeDteDays,
+        roundTripFeesMicros: estRoundTripFeesMicros,
+        comboSpreadMicros: estSpreadMicros,
+        gammaRegime: structuralContext.gammaRegime,
+        v22Regime: structuralContext.v22VrpRegime,
+        daysToEarnings,
+        t0Legs,
+        spot: effectiveSpot,
+      }),
+    [
+      draft.legs,
+      draft.priceType,
+      draft.limitPriceAbs,
+      draft.qty,
+      activeDteDays,
+      estRoundTripFeesMicros,
+      estSpreadMicros,
+      structuralContext.gammaRegime,
+      structuralContext.v22VrpRegime,
+      daysToEarnings,
+      t0Legs,
+      effectiveSpot,
+    ],
+  );
+
+  const payoffCurves = useMemo(() => {
+    if (effectiveSpot === null || t0Legs === null || draft.qty < 1) return null;
+    const openAbs = parseDecimalToMicros(draft.limitPriceAbs);
+    const openNet = openAbs !== null && openAbs > 0n ? (draft.priceType === 'CREDIT' ? -openAbs : openAbs) : null;
+    const firstStaged = draft.stagedExitRules?.[0] ?? null;
+    const tpCloseRaw = firstStaged?.tpCloseNetDebit ?? firstStaged?.tpCloseDebitAbs ?? null;
+    const slCloseRaw = firstStaged?.slCloseNetDebit ?? firstStaged?.slCloseDebitAbs ?? null;
+    const tpCloseMicros = tpCloseRaw !== null ? parseDecimalToMicros(tpCloseRaw) : regimeTpSl?.ok === true ? regimeTpSl.tpCloseNetDebitMicros : null;
+    const slCloseMicros = slCloseRaw !== null ? parseDecimalToMicros(slCloseRaw) : regimeTpSl?.ok === true ? regimeTpSl.slCloseNetDebitMicros : null;
+    const scale = BigInt(draft.qty) * 100n;
+    const tpGrossUsd =
+      openNet !== null && tpCloseMicros !== null
+        ? Number(-(openNet + tpCloseMicros) * scale) / 1_000_000
+        : null;
+    const slGrossUsd =
+      openNet !== null && slCloseMicros !== null
+        ? Number(-(openNet + slCloseMicros) * scale) / 1_000_000
+        : null;
+    return buildExecPayoffCurves({
+      spot: effectiveSpot,
+      legs: t0Legs,
+      qty: draft.qty,
+      tpGrossPnlUsd: tpGrossUsd,
+      slGrossPnlUsd: slGrossUsd,
+    });
+  }, [effectiveSpot, t0Legs, draft.qty, draft.limitPriceAbs, draft.priceType, draft.stagedExitRules, regimeTpSl]);
   const timed = draft.strategyType === 'CUSTOM_DEFINED' && draft.legs.length >= 2 ? definedTimeSpread(draft.legs) : null;
   const limitMicros = parseDecimalToMicros(draft.limitPriceAbs);
   const limitValid = allowZeroAndSingleValid(allowSingleLeg, limitMicros);
@@ -334,7 +459,7 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
             i === index ? { ...entry, ...patch } : entry) }); };
           return (
             <div key={index} className="grid gap-1">
-              <div className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)_3.5rem_auto] items-center gap-2">
+              <div className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)_auto_3.5rem_auto] items-center gap-1.5">
                 <select className={control} aria-label={'Lado de pata ' + String(index + 1)} value={leg.side}
                   disabled={slot !== undefined} onChange={event => { change({ side: event.target.value === 'sell' ? 'sell' : 'buy' }); }}>
                   <option value="buy">Compra</option><option value="sell">Venta</option>
@@ -348,6 +473,22 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
                     {item.contractType === 'call' ? 'C' : 'P'} {formatExecValue(item.strike)} · {item.symbol}
                   </option>)}
                 </select>
+                <div className="flex items-center gap-0.5">
+                  <button type="button" className={action + ' px-1.5 py-1 text-[10px]'}
+                    aria-label={'Bajar strike pata ' + String(index + 1)}
+                    disabled={nudgeDraftLegStrike(draft.legs, index, -1, rows) === null}
+                    onClick={() => {
+                      const nudged = nudgeDraftLegStrike(draft.legs, index, -1, rows);
+                      if (nudged !== null) setExecDraft({ legs: nudged });
+                    }}>◀</button>
+                  <button type="button" className={action + ' px-1.5 py-1 text-[10px]'}
+                    aria-label={'Subir strike pata ' + String(index + 1)}
+                    disabled={nudgeDraftLegStrike(draft.legs, index, 1, rows) === null}
+                    onClick={() => {
+                      const nudged = nudgeDraftLegStrike(draft.legs, index, 1, rows);
+                      if (nudged !== null) setExecDraft({ legs: nudged });
+                    }}>▶</button>
+                </div>
                 <input type="number" min="1" className={control} aria-label={'Ratio de pata ' + String(index + 1)}
                   value={leg.ratioQty === 0 ? '' : leg.ratioQty}
                   onChange={event => { change({ ratioQty: Number(event.target.value) }); }} />
@@ -403,6 +544,27 @@ export function AlpacaMlegTicketBuilder({ showPreview = true }: { readonly showP
             >
               Asignar Grupo OCO
             </button>
+          </div>
+        )}
+        {showPayoffAndTpSl && draft.legs.some(l => l.symbol !== '') && (
+          <div className="grid gap-2">
+            <ExecPayoffDiagramSvg curves={payoffCurves} structuralContext={structuralContext} />
+            <RegimeTpSlDesigner
+              underlying={draft.underlying}
+              venueSupportsAutoArm={allowSingleLeg}
+              priceType={draft.priceType}
+              openLimitAbs={draft.limitPriceAbs}
+              qty={Math.max(1, draft.qty)}
+              roundTripFeesMicros={estRoundTripFeesMicros}
+              regimeResult={regimeTpSl}
+              autoArmOco={draft.autoArmOco !== false}
+              trancheSplitEnabled={draft.trancheSplitEnabled === true}
+              ocaGroupId={draft.ocaGroupId ?? ''}
+              stagedExitRules={draft.stagedExitRules ?? null}
+              onChangeAutoArm={(enabled) => { setExecDraft({ autoArmOco: enabled }); }}
+              onChangeTrancheSplit={(enabled) => { setExecDraft({ trancheSplitEnabled: enabled }); }}
+              onChangeStagedRules={(rules) => { setExecDraft({ stagedExitRules: rules }); }}
+            />
           </div>
         )}
         <div className="flex flex-wrap items-end gap-2">

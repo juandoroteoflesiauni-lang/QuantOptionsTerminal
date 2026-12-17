@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { parseOccSymbol } from '../../../../src/core/execution/occ';
 import { parseDecimalToMicros, parsePositiveDecimalToMicros } from '../../../../src/core/execution/decimalMicros';
 import type { BrokerVenue, ComboPositionViewDto, ExchangeFeeProfile, MatchingPolicy } from '../../../../src/core/execution/index';
-import { alpacaExecClient } from '../../api/alpacaExecClient';
+import type { StrategyThesisFilter } from '../../../../src/core/options/strategyViabilityRanker';
+import { alpacaExecClient, type ExecChainRow, type ExecUnderlying } from '../../api/alpacaExecClient';
 import {
   changeAlpacaMode, changeExecutionVenue, execErrorMessage, killAlpacaOrders, preloadRiskAlertClose,
-  refreshAlpacaExec, resetSimAccount, updateSimConfig, useAlpacaExec, verifyAlpacaEnvironment,
+  refreshAlpacaExec, resetSimAccount, setExecDraft, updateSimConfig, useAlpacaExec, verifyAlpacaEnvironment,
 } from '../../data/alpacaExecStore';
+import { useLiveOptionsSlice } from '../../data/liveRuntimeBridge';
 import {
   AlpacaMlegTicketBuilder, action, control, critical, panel, useAlpacaComboQuote,
 } from './AlpacaMlegTicketBuilder';
@@ -15,10 +17,22 @@ import { AlpacaActiveOrders, AlpacaEnvironmentBadge, ComboCloseControls, ExecFee
 import { ActiveWalkersPanel } from './ActiveWalkersPanel';
 import { ExecutionJournalPanel } from './ExecutionJournalPanel';
 import { SyntheticRulesPanel } from './SyntheticRulesPanel';
+import { ExecTickerSelector } from './ExecTickerSelector';
+import { ViablePresetsStrip } from './ViablePresetsStrip';
+import { InteractiveExecChain, type ExecExpiryChipMeta } from './InteractiveExecChain';
 import {
-  comboDte, formatExecValue, projectPortfolioGreeksSummary, projectRegTMetrics, projectRiskAlertItems,
+  canonicalOptionSymbol, comboDte, formatExecValue, projectPortfolioGreeksSummary, projectRegTMetrics, projectRiskAlertItems,
   shortStrikeDistance, supportsMultiVenueSingleLeg,
 } from './alpacaExecViewModel';
+import {
+  adjustDraftLegRatio,
+  applyViablePresetToDraft,
+  buildViablePresetsForChain,
+  extractStructuralContextFromSnapshot,
+  inferStrategyTypeAndFlow,
+  nudgeDraftLegStrike,
+  toggleChainLegInDraft,
+} from './execWorkstationViewModel';
 
 function LiveConfirmation({ targetVenue, onClose }: {
   readonly targetVenue: 'ALPACA_LIVE' | 'IBKR_LIVE';
@@ -226,11 +240,165 @@ export function AlpacaExecutionModule() {
   const health = useAlpacaExec(s => s.health);
   const busy = useAlpacaExec(s => s.busy);
   const floating = useAlpacaExec(s => s.windowMode);
+  const draft = useAlpacaExec(s => s.draftTicket);
   const [confirmLive, setConfirmLive] = useState<'ALPACA_LIVE' | 'IBKR_LIVE' | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [openCombo, setOpenCombo] = useState<string | null>(null);
+  const [thesisFilter, setThesisFilter] = useState<StrategyThesisFilter>('OPTIMAL_TODAY');
+  const [deskSnapshot, setDeskSnapshot] = useState<{ readonly symbol: string; readonly data: ExecUnderlying } | null>(null);
+  const [chainByExpiry, setChainByExpiry] = useState<Readonly<Record<string, readonly ExecChainRow[]>>>({});
+  const [loadingExpiry, setLoadingExpiry] = useState(false);
   const spots = useComboSpots([...new Set(positions?.combos.map(combo => combo.underlying) ?? [])].sort().join(','));
   const now = Date.now();
+
+  const activeUnderlying = draft.underlying.trim().toUpperCase();
+  const activeExpiration = draft.expiration;
+  const { options: liveOptionsForDesk } = useLiveOptionsSlice(activeUnderlying !== '' ? `US:${activeUnderlying}` : null);
+
+  // Hydrate selected underlying snapshot cleanly on ticker change
+  useEffect(() => {
+    if (typeof window === 'undefined' || !/^[A-Z]{1,6}$/.test(activeUnderlying)) return;
+    const ctrl = new AbortController();
+    void alpacaExecClient
+      .underlying(activeUnderlying, ctrl.signal)
+      .then((data) => {
+        if (ctrl.signal.aborted) return;
+        setDeskSnapshot({ symbol: activeUnderlying, data });
+        const initialRows = data.volSurfaceSummary?.contracts ?? [];
+        const grouped: Record<string, ExecChainRow[]> = {};
+        for (const r of initialRows) {
+          const list = grouped[r.expirationDate];
+          if (list === undefined) grouped[r.expirationDate] = [r];
+          else list.push(r);
+        }
+        setChainByExpiry(grouped);
+        if (activeExpiration === '') {
+          const firstExp = data.optionsChain?.availableExpirations[0]?.expirationDate ?? Object.keys(grouped).sort()[0] ?? '';
+          if (firstExp !== '') {
+            setExecDraft({ expiration: firstExp });
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      ctrl.abort();
+    };
+  }, [activeUnderlying, activeExpiration]);
+
+  // On-demand /api/options/expiry load when switching expiry chips
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      !/^[A-Z]{1,6}$/.test(activeUnderlying) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(activeExpiration) ||
+      chainByExpiry[activeExpiration] !== undefined
+    ) {
+      return;
+    }
+    const ctrl = new AbortController();
+    setLoadingExpiry(true);
+    void alpacaExecClient
+      .chain(activeUnderlying, activeExpiration, ctrl.signal)
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        setChainByExpiry((prev) => ({ ...prev, [activeExpiration]: res.contracts }));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoadingExpiry(false);
+      });
+    return () => {
+      ctrl.abort();
+    };
+  }, [activeUnderlying, activeExpiration, chainByExpiry]);
+
+  const currentSnap = deskSnapshot?.symbol === activeUnderlying ? deskSnapshot.data : null;
+  const activeDteDays = activeExpiration !== '' ? comboDte(activeExpiration, now) : null;
+  const structuralContext = useMemo(
+    () => extractStructuralContextFromSnapshot(currentSnap, null, activeDteDays),
+    [currentSnap, activeDteDays],
+  );
+
+  const expiryChips: readonly ExecExpiryChipMeta[] = useMemo(() => {
+    const rawList = currentSnap?.optionsChain?.availableExpirations ?? [];
+    const seen = new Set<string>();
+    const out: ExecExpiryChipMeta[] = [];
+    for (const item of rawList) {
+      if (seen.has(item.expirationDate)) continue;
+      seen.add(item.expirationDate);
+      const dte = item.daysToExpiry ?? comboDte(item.expirationDate, now);
+      out.push({
+        expirationDate: item.expirationDate,
+        daysToExpiry: dte,
+        atmIvPct: currentSnap?.volSurfaceSummary?.atmIv ?? null,
+      });
+    }
+    for (const exp of Object.keys(chainByExpiry).sort()) {
+      if (seen.has(exp)) continue;
+      seen.add(exp);
+      out.push({
+        expirationDate: exp,
+        daysToExpiry: comboDte(exp, now),
+        atmIvPct: currentSnap?.volSurfaceSummary?.atmIv ?? null,
+      });
+    }
+    return out;
+  }, [currentSnap, chainByExpiry, now]);
+
+  const activeChainRows = useMemo(
+    () =>
+      activeExpiration !== '' && chainByExpiry[activeExpiration] !== undefined
+        ? chainByExpiry[activeExpiration]
+        : Object.values(chainByExpiry).flat(),
+    [activeExpiration, chainByExpiry],
+  );
+
+  const nlvUsdNum = useMemo(() => {
+    const raw = account?.netLiquidationUsd ?? account?.equity ?? '10000';
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : 10_000;
+  }, [account?.netLiquidationUsd, account?.equity]);
+
+  const availUsdNum = useMemo(() => {
+    const raw = account?.availableFundsUsd ?? account?.buyingPower;
+    const num = raw != null ? Number(raw) : Number.NaN;
+    return Number.isFinite(num) && num > 0 ? num : nlvUsdNum;
+  }, [account?.availableFundsUsd, account?.buyingPower, nlvUsdNum]);
+
+  const todayEtIso = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+
+  const viablePresets = useMemo(
+    () =>
+      buildViablePresetsForChain({
+        underlying: activeUnderlying,
+        spot: structuralContext.spot,
+        tradeDate: todayEtIso,
+        rowsByExpiry: chainByExpiry,
+        nowMs: now,
+        snapshot: currentSnap,
+        nlvUsd: nlvUsdNum,
+        availableFundsUsd: availUsdNum,
+        exchangeProfile: simConfig?.exchangeProfile ?? 'PRO_RATA_NEUTRAL',
+        thesisFilter,
+      }),
+    [
+      activeUnderlying,
+      structuralContext.spot,
+      todayEtIso,
+      chainByExpiry,
+      now,
+      currentSnap,
+      nlvUsdNum,
+      availUsdNum,
+      simConfig?.exchangeProfile,
+      thesisFilter,
+    ],
+  );
 
   const regT = projectRegTMetrics(account);
   const greeksView = projectPortfolioGreeksSummary(greeks);
@@ -392,6 +560,106 @@ export function AlpacaExecutionModule() {
         {health?.isKillSwitchActive === true && <p role="status" className="text-[12px] text-red-400">Interruptor de emergencia activo.</p>}
         <ExecFeedback />
       </section>
+
+      {/* Zona Superior: Selector Profesional de Ticker + Cinta de Contexto Estructural */}
+      <ExecTickerSelector
+        selectedUnderlying={activeUnderlying}
+        structuralContext={activeUnderlying !== '' ? structuralContext : null}
+        onSelectUnderlying={(symbol) => {
+          setChainByExpiry({});
+          setExecDraft({
+            underlying: symbol,
+            expiration: '',
+            legs: [],
+            strategyType: 'CUSTOM_DEFINED',
+            ticketPreset: null,
+            limitPriceAbs: '',
+            stagedExitRules: null,
+            walkerConfig: null,
+            contextSnapshot: null,
+          });
+        }}
+      />
+
+      {/* Zona Central Split-View: Izquierda (Presets Viables + Cadena Acoplada) | Derecha (Ticket + Payoff + Auto-Arm OCO) */}
+      <div className="grid gap-3 xl:grid-cols-[1.25fr_1fr]">
+        <div className="grid min-w-0 content-start gap-3">
+          <ViablePresetsStrip
+            underlying={activeUnderlying}
+            ranked={viablePresets.ranked}
+            totalEvaluated={viablePresets.totalEvaluated}
+            thesisFilter={thesisFilter}
+            onChangeThesisFilter={setThesisFilter}
+            onSelectPreset={(preset) => {
+              const patch = applyViablePresetToDraft(
+                preset,
+                activeUnderlying,
+                structuralContext.snapshotDto,
+              );
+              setExecDraft(patch);
+            }}
+          />
+          <InteractiveExecChain
+            underlying={activeUnderlying}
+            activeExpiration={activeExpiration}
+            expirations={expiryChips}
+            rows={activeChainRows}
+            liveOptions={liveOptionsForDesk}
+            draftLegs={draft.legs}
+            spot={structuralContext.spot}
+            structuralContext={activeUnderlying !== '' ? structuralContext : null}
+            loadingExpiry={loadingExpiry}
+            onSelectExpiration={(exp) => {
+              setExecDraft({ expiration: exp });
+            }}
+            onToggleLeg={(symbol, side) => {
+              const res = toggleChainLegInDraft(draft.legs, symbol, side);
+              if (res.changed) {
+                setExecDraft({
+                  legs: res.legs,
+                  strategyType: res.strategyType,
+                  ticketPreset: res.ticketPreset,
+                  priceType: res.priceType,
+                  contextSnapshot: structuralContext.snapshotDto,
+                });
+              }
+            }}
+            onAdjustRatio={(symbol, delta) => {
+              const nextLegs = adjustDraftLegRatio(draft.legs, symbol, delta);
+              const inferred = inferStrategyTypeAndFlow(nextLegs);
+              setExecDraft({ legs: nextLegs, ...inferred });
+            }}
+            onNudgeStrike={(symbol, direction) => {
+              const compact = canonicalOptionSymbol(symbol);
+              const idx = draft.legs.findIndex((l) => canonicalOptionSymbol(l.symbol) === compact);
+              if (idx < 0) return;
+              const nudged = nudgeDraftLegStrike(draft.legs, idx, direction, activeChainRows);
+              if (nudged !== null) {
+                const inferred = inferStrategyTypeAndFlow(nudged);
+                setExecDraft({ legs: nudged, ...inferred });
+              }
+            }}
+            onAddProtectiveWing={(wing) => {
+              const nextLegs = [...draft.legs, wing];
+              const inferred = inferStrategyTypeAndFlow(nextLegs);
+              setExecDraft({ legs: nextLegs, ...inferred });
+            }}
+          />
+        </div>
+
+        <div className="grid min-w-0 content-start gap-3">
+          <section className={panel + ' min-w-0 space-y-3 p-3'} aria-label="Constructor de órdenes">
+            <h2 className="font-semibold">Constructor Multi-Leg ({supportsMultiVenueSingleLeg(venue) ? '1..4 patas' : '2..4 patas'})</h2>
+            <AlpacaMlegTicketBuilder
+              showPreview={floating !== 'EXPANDED'}
+              chainRowsOverride={activeChainRows}
+              structuralContextOverride={activeUnderlying !== '' ? structuralContext : null}
+            />
+          </section>
+          <div className={panel + ' min-w-0 p-3'}><ActiveWalkersPanel /><AlpacaActiveOrders /></div>
+        </div>
+      </div>
+
       <section className={panel + ' grid gap-2 p-3'} aria-label="Posiciones agrupadas">
         <h2 className="font-semibold">Combos abiertos</h2>
         {positions === null ? <p>—</p> : positions.combos.length === 0 ? <p>Sin combos abiertos.</p> :
@@ -413,13 +681,6 @@ export function AlpacaExecutionModule() {
         if (requested === 'LIVE') setConfirmLive('ALPACA_LIVE');
         else void changeAlpacaMode('PAPER');
       }} />
-      <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
-        <section className={panel + ' min-w-0 space-y-3 p-3'} aria-label="Constructor de órdenes">
-          <h2 className="font-semibold">Constructor Multi-Leg ({supportsMultiVenueSingleLeg(venue) ? '1..4 patas' : '2..4 patas'})</h2>
-          <AlpacaMlegTicketBuilder showPreview={floating !== 'EXPANDED'} />
-        </section>
-        <div className={panel + ' min-w-0 p-3'}><ActiveWalkersPanel /><AlpacaActiveOrders /></div>
-      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <section className={panel + ' grid gap-2 p-3 text-[12px]'}>
           <h2 className="font-semibold">Colateral &amp; Acciones Asignadas</h2>
