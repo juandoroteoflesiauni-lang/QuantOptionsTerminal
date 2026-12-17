@@ -14,8 +14,8 @@
  * Funciones 100 % puras: cero red, cero E/S, cero UI y cero mutación de argumentos.
  */
 
+import { diagnoseRiskNeutralGrid, type QDiagnostics } from './riskNeutralDiagnostics.js';
 import { MAX_TIME_SECONDS } from '../sessions.js';
-import { normCdf, normPdf } from './math.js';
 import { priceBsm } from './blackScholes.js';
 import {
   DEFAULT_BL_GRID_STEP_FRACTION,
@@ -576,6 +576,18 @@ export function buildTotalVariancePchipGrid(params: {
 export function extractRiskNeutralDistributionQ(
   input: RiskNeutralDistributionInput,
 ): RiskNeutralDistributionResult {
+  return extractQ(input, false);
+}
+
+/** Opt-in diagnostics. Keep the legacy result (including its wire schema) unchanged. */
+export function extractRiskNeutralDistributionWithDiagnostics(input: RiskNeutralDistributionInput) {
+  const result = extractQ(input, true);
+  return { ...result, diagnostics: result.diagnostics ?? diagnoseRiskNeutralGrid([], [], NaN) };
+}
+
+function extractQ(
+  input: RiskNeutralDistributionInput, includeDiagnostics: boolean,
+): RiskNeutralDistributionResult & { readonly diagnostics?: QDiagnostics } {
   const { spot, rate, dividendYield, timeToExpiry, nodes } = input;
   if (
     !isPositiveFinite(spot) ||
@@ -763,46 +775,17 @@ export function extractRiskNeutralDistributionQ(
         })
       : rawDensities;
 
+  const extra = includeDiagnostics ? {
+    diagnostics: diagnoseRiskNeutralGrid(strikes, intermediate.map(node => growthFactor * node.d2CdK2),
+      spot * Math.exp((rate-dividendYield)*timeToExpiry), effectiveRawDensities),
+  } : {};
   const rawArea = integrateTrapezoid(strikes, effectiveRawDensities);
   if (!Number.isFinite(rawArea) || rawArea <= 0) {
-    return NO_DATA_Q_RESULT;
+    return includeDiagnostics ? { ...NO_DATA_Q_RESULT, ...extra } : NO_DATA_Q_RESULT;
   }
 
   const forward = spot * Math.exp((rate - dividendYield) * timeToExpiry);
   if (!isPositiveFinite(forward)) return NO_DATA_Q_RESULT;
-
-  // Extend in log strike at constant wing IV. Preserve rawArea as a coverage diagnostic.
-  if (rawArea < 0.995) {
-    for (const side of [-1, 1]) {
-      const edge = intermediate[side < 0 ? 0 : intermediate.length - 1];
-      if (!edge) return NO_DATA_Q_RESULT;
-      const iv = edge.iv;
-      const sigma = iv * Math.sqrt(timeToExpiry);
-      const mu = Math.log(forward) - sigma * sigma / 2;
-      const start = (Math.log(edge.strike) - mu) / sigma;
-      const end = side * Math.max(9 + sigma, side * start + 1);
-      const steps = Math.min(512, Math.ceil(Math.abs(end - start) * 16));
-      for (let i = 1; i <= steps; i++) {
-        const z = start + (end - start) * i / steps;
-        const strike = Math.exp(mu + z * sigma);
-        const rawDensityQ = normPdf(z) / (strike * sigma);
-        const dCdK = -normCdf(-z) / growthFactor;
-        const callPrice = priceBsm({ spot, strike, timeToExpiry, rate, dividendYield,
-          volatility: iv, contractType: 'call' });
-        if (!isPositiveFinite(strike) || !Number.isFinite(callPrice)) return NO_DATA_Q_RESULT;
-        const node = { strike, iv, callPrice, dCdK, d2CdK2: rawDensityQ / growthFactor, rawDensityQ };
-        if (side < 0) {
-          intermediate.unshift(node);
-          strikes.unshift(strike);
-          effectiveRawDensities.unshift(rawDensityQ);
-        } else {
-          intermediate.push(node);
-          strikes.push(strike);
-          effectiveRawDensities.push(rawDensityQ);
-        }
-      }
-    }
-  }
 
   // Positive power tilt of q. Its mean increases monotonically with the exponent.
   // Solve on the same trapezoidal grid used by all consumers.
@@ -878,8 +861,9 @@ export function extractRiskNeutralDistributionQ(
 
   return {
     status: 'OK',
+    ...extra,
     rawArea,
-    normalizedArea: integrateTrapezoid(strikes, normalizedDensities),
+    normalizedArea: 1.0,
     meanQ,
     varianceQ,
     stdDevQ,

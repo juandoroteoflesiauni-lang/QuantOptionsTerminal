@@ -425,6 +425,13 @@ export interface RawExpiryInputBundle {
 }
 
 export interface RawUsOptionsSnapshotInput {
+  /** Passive cache provenance. Never substitute capture time for either timestamp. */
+  readonly dailyCache?: {
+    readonly asOfUtcSec: number;
+    readonly cachedAtUtcSec: number;
+    readonly bars: readonly import('../types.js').Bar[];
+  };
+  /** Direct, finalized session series supplied synchronously at the closing cut. */
   readonly dailyBars?: readonly import('../types.js').Bar[];
   readonly request: ExportUsOptionsSnapshotRequest;
   readonly capturedAtUtcSec: number;

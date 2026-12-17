@@ -24,15 +24,18 @@ export interface PhysicalDensityInput {
     'asOfUtcSec' | 'horizonBars' | 'forecastDailyVariance' | 'status' | 'estimatorMode'>[];
 }
 
-function horizonSigma(input: PhysicalDensityInput, origin: number): number {
+function horizonSigma(input: PhysicalDensityInput, origin: PhysicalDensityInput["sessions"][number]): number {
   const { horizonSessions: h, clean, har, asOfUtcSec } = input;
   if (h === 2 || h === 5) {
     const f = input.promoted;
-    if (f && !clean && f.horizon === h && f.asOfUtcSec >= origin && f.asOfUtcSec <= asOfUtcSec
+    if (f && clean) return NaN;
+    if (f && f.horizon === h && Number.isSafeInteger(f.asOfUtcSec)
+        && f.asOfUtcSec >= origin.closeUtcSec && f.asOfUtcSec <= asOfUtcSec
         && f.dailyVariance > 0 && Number.isFinite(f.dailyVariance)) return Math.sqrt(h*f.dailyVariance);
     if (!clean || clean.snapshot.modelVersion !== 'v2-2/Pool_C_C_ORATS_FULL_CLEAN' ||
         clean.snapshot.horizon !== h ||
-        !(clean.asOfUtcSec >= origin && clean.asOfUtcSec <= asOfUtcSec) ||
+        !Number.isSafeInteger(clean.asOfUtcSec) ||
+        !(clean.asOfUtcSec >= origin.closeUtcSec && clean.asOfUtcSec <= asOfUtcSec) ||
         !(clean.snapshot.calibratedThroughUtcSec <= clean.asOfUtcSec)) return NaN;
     return predictV22VolForecast(clean.features13, clean.symbolLogVarLevel, clean.snapshot).horizonSigma;
   }
@@ -42,7 +45,8 @@ function horizonSigma(input: PhysicalDensityInput, origin: number): number {
   const hi = tenors.find(t => t >= h);
   if (lo === undefined || hi === undefined) return NaN;
   const variance = (t: number) => {
-    const matches = har.filter(x => x.horizonBars === t && x.asOfUtcSec === origin);
+    // HAR keys are bar opening stamps, not forecast publication times.
+    const matches = har.filter(x => x.horizonBars === t && x.asOfUtcSec === origin.time);
     const f = matches[0];
     return matches.length === 1 && f?.status === 'VALID' && f.estimatorMode === 'LOG_HAR_OLS_RIDGE'
       && f.forecastDailyVariance > 0 ? t*f.forecastDailyVariance : NaN;
@@ -66,7 +70,7 @@ export function conditionalPhysicalDensity(input: PhysicalDensityInput) {
       !seconds(s.closeUtcSec) || (i < started.length-1 && s.closeUtcSec > asOfUtcSec))) return invalid;
   const past = started.filter(s => s.closeUtcSec <= asOfUtcSec);
   if (past.length < 23+h || past.some((s,i) => !seconds(s.time) || !seconds(s.closeUtcSec) ||
-      s.closeUtcSec < s.time || (i > 0 && s.time <= (past[i-1]?.closeUtcSec ?? NaN)))) return invalid;
+      s.closeUtcSec <= s.time || (i > 0 && s.time <= (past[i-1]?.closeUtcSec ?? NaN)))) return invalid;
   const closes = new Map<number,number>();
   const times = new Set(past.map(s => s.time));
   for (const bar of bars) {
@@ -75,7 +79,9 @@ export function conditionalPhysicalDensity(input: PhysicalDensityInput) {
     closes.set(bar.time, bar.close);
   }
   if (closes.size !== past.length) return invalid;
-  const sigma = horizonSigma(input, past.at(-1)?.time ?? NaN);
+  const origin = past.at(-1);
+  if (!origin) return invalid;
+  const sigma = horizonSigma(input, origin);
   if (!(sigma > 0) || !Number.isFinite(sigma)) return invalid;
   const prices = past.map(s => closes.get(s.time) ?? NaN);
   const terminalPrices: number[] = [];

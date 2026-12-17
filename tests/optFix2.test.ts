@@ -86,7 +86,7 @@ it('integrates the returned Q density on an irregular truncated chain', () => {
   const nodes = [96, 98, 100, 101, 103].map(strike => ({ strike, iv: .2 }));
   const q = extractRiskNeutralDistributionQ({ ...market, timeToExpiry: 30 / 365, nodes });
   expect(q.rawArea).toBeLessThan(.995);
-  expect(q.nodes.length).toBeGreaterThan(nodes.length);
+  expect(q.nodes.length).toBe(nodes.length);
   let mass = 0;
   let mean = 0;
   for (const [i, a] of q.nodes.entries()) {

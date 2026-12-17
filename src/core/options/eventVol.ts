@@ -1,6 +1,22 @@
 import { usHistoricalSession } from '../usHistorical.js';
 import type { ForwardIvSegmentResult } from './volSurface.js';
 
+/** Use the latest release known when the chain was priced. Prefer the embedded
+ * snapshot on equal timestamps. Observation time differs from event time. */
+export function eventSnapshotAtChain<T extends {
+  readonly asOfUtcSec: number; readonly symbol?: string; readonly available?: boolean;
+}>(symbol: string, chain: number, capture: number, sources: readonly (T | null | undefined)[]) {
+  const seconds = (t: number) => Number.isSafeInteger(t) && t > 0 && t < 1e11;
+  const asOfUtcSec = seconds(chain) && seconds(capture) && chain <= capture ? chain : NaN;
+  let catalysts: T | null = null;
+  for (const source of sources) {
+    if (!source || !seconds(source.asOfUtcSec) || !(source.asOfUtcSec <= asOfUtcSec)
+        || (source.symbol !== undefined && source.symbol !== symbol)) continue;
+    if (!catalysts || source.asOfUtcSec > catalysts.asOfUtcSec) catalysts = source;
+  }
+  return { asOfUtcSec, catalysts: catalysts?.available === false ? null : catalysts };
+}
+
 export interface EventCatalyst {
   readonly kind: 'Earnings' | 'FOMC' | 'CPI';
   readonly utcSec: number;
@@ -31,14 +47,20 @@ export function eventVol(s: EventSegment) {
   const timed = [asOfUtcSec,start,end].every(seconds) && asOfUtcSec < start && start < end;
   const events = s.catalysts.filter(e => timed && seconds(e.utcSec) && e.utcSec > start && e.utcSec <= end);
   const frontEvents = s.catalysts.filter(e => timed && seconds(e.utcSec) && e.utcSec > asOfUtcSec && e.utcSec <= start);
-  const canMeasure = events.length > 0 && Number.isSafeInteger(sessions) && sessions > 0 &&
+  const canMeasure = timed && Number.isSafeInteger(sessions) && sessions > 0 &&
     Number.isFinite(sigmaDiff) && sigmaDiff >= 0 && Number.isFinite(dw);
-  const eventVariance = canMeasure ? Math.max(0, dw-sigmaDiff**2*sessions/252) : NaN;
+  // Signed diagnostic also available on placebo segments. One joint premium per interval.
+  const diffusion = canMeasure ? sigmaDiff**2*sessions/252 : NaN;
+  const excess = dw-diffusion;
+  const signedVarianceResidual = Number.isFinite(excess) ? excess : NaN;
+  const eventVariance = events.length > 0 && dw >= 0 && Number.isFinite(signedVarianceResidual)
+    ? signedVarianceResidual > 4*Number.EPSILON*Math.max(w1,w2,diffusion) ? signedVarianceResidual : 0
+    : NaN;
   // Front events affect both expiries. Never allocate their premium to the forward segment.
   const status = !Number.isFinite(dw) ? 'INVALID' : dw < 0 ? 'CALENDAR_ARB'
     : nearIv <= farIv ? 'NORMAL'
     : frontEvents.length > 0 || eventVariance > 0 ? 'EVENT_INVERSION' : 'IV_INVERSION';
-  return { status, events, frontEvents, sessions, sigmaDiff, deltaVariance: dw, eventVariance,
+  return { status, events, frontEvents, sessions, sigmaDiff, deltaVariance: dw, signedVarianceResidual, eventVariance,
     impliedEventMovePct: 100*Math.sqrt(eventVariance) } as const;
 }
 

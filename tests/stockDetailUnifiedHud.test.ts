@@ -17,8 +17,10 @@ describe('Cabecera y lecturas chart-first', () => {
   });
 
   it.each([
-    ['US', false, 6], ['US', true, 5], ['AR', true, 6],
-  ] as const)('renderiza %s con filtro %s y %i lecturas', async (market, filter, count) => {
+    ['US', false, 6, undefined],
+    ['US', true, 5, { status: 'NOT_SUPPORTED', h2: { status: 'NOT_SUPPORTED', staleness_flag: false, gauss_quantiles: [] }, h5: { status: 'NOT_SUPPORTED', staleness_flag: false, gauss_quantiles: [] } }],
+    ['AR', true, 6, undefined],
+  ] as const)('renderiza %s con filtro %s y %i lecturas', async (market, filter, count, v22) => {
     const path = '../web/src/components/stock-detail/StockDetailIndicators.tsx';
     const mod = await import(/* @vite-ignore */ path) as { StockDetailIndicators: unknown };
     const web = createRequire(new URL('../web/package.json', import.meta.url));
@@ -26,10 +28,14 @@ describe('Cabecera y lecturas chart-first', () => {
     const renderer = web('react-dom/server') as { renderToStaticMarkup(node: unknown): string };
     const fixture = JSON.parse(readFileSync('fixtures/stock_detail_indicators.json', 'utf8')) as { base: object };
     const html = renderer.renderToStaticMarkup(react.createElement(mod.StockDetailIndicators, {
-      ...fixture.base, market, instrumentKey: market, compact: true, hideUnsupportedMarketReadings: filter,
+      ...fixture.base, ...(v22 ? { v22 } : {}), market, instrumentKey: market, compact: true, hideUnsupportedMarketReadings: filter,
     }));
     expect(html.match(/data-indicator="/g)).toHaveLength(count);
-    expect(html.includes('Control de riesgo operativo')).toBe(count === 6);
+    if (market === 'AR') {
+      expect(html.includes('Control de riesgo operativo')).toBe(true);
+    } else {
+      expect(html.includes('Volatilidad v2-2')).toBe(count === 6);
+    }
     expect(html).toContain('Cotización');
     expect(html).toContain('aria-label="VRP · Prima de volatilidad');
     if (market === 'AR') {

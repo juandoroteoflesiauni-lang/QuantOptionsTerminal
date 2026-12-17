@@ -9,6 +9,7 @@
  * - Cero lectura de `.env`, tokens, cuentas o `localStorage` (`quant_core_positions_v1`).
  */
 
+import { eventSnapshotAtChain } from '../../../../../src/core/options/eventVol.js';
 import {
   buildUsOptionsIntelligenceSnapshot,
   filterSnapshotByMode,
@@ -272,7 +273,6 @@ export async function collectSnapshotData(
     }
   }
 
-  if (!request.expirations.length) throw new Error('Seleccioná al menos un vencimiento.');
   // Hydrate missing catalysts ONLY if never attempted
   const catStatus = mktState.optionsCatalystsStatusBySymbol[ticker] ?? 'IDLE';
   if (usSnapshot.catalysts == null && mktState.optionsCatalystsBySymbol[ticker] === undefined && catStatus === 'IDLE') {
@@ -329,14 +329,13 @@ export async function collectSnapshotData(
   const capturedAtUtcSec = Math.floor(deps.nowMs() / 1_000);
   const frozenMkt = deps.getMarketSnapshot();
   const base = frozenMkt.usSnapshotsBySymbol[ticker] ?? usSnapshot;
-  const catalysts = [base.catalysts, frozenMkt.optionsCatalystsBySymbol?.[ticker]]
-    .filter((x): x is NonNullable<typeof x> => !!x && Number.isSafeInteger(x.asOfUtcSec) &&
-      x.asOfUtcSec > 0 && x.asOfUtcSec <= capturedAtUtcSec)
-    .sort((a,b) => b.asOfUtcSec-a.asOfUtcSec)[0];
+  const { catalysts } = eventSnapshotAtChain(ticker, base.asOfUtcSec, capturedAtUtcSec,
+    [base.catalysts, frozenMkt.optionsCatalystsBySymbol?.[ticker]]);
   const frozenSnap = { ...base, catalysts: catalysts ?? null };
   const frozenOpts = deps.getOptionsSlice(`US:${ticker}`).options;
   const frozenVolSurface = frozenMkt.usVolSurfaceBySymbol[ticker] ?? null;
-  const daily = deps.getBarsEntry(ticker, '1D')?.response;
+  const dailyEntry = deps.getBarsEntry(ticker, '1D');
+  const daily = dailyEntry?.response;
   // Point hydration merges the slice into options, not the base snapshot's surface.
   const surface = new Map((frozenSnap.volSurfaceSummary?.slices ?? []).map(sl => [sl.expirationDate, sl]));
   for (const e of frozenOpts?.expiries ?? []) {
@@ -416,11 +415,18 @@ export async function collectSnapshotData(
   return {
     request,
     capturedAtUtcSec,
-    dailyBars: daily?.symbol === ticker && daily.timeframe === '1D' && daily.asOfUtcSec <= capturedAtUtcSec
-      ? daily.bars.map(({ time, open, high, low, close, volume }) => ({ time, open, high, low, close, volume })) : [],
     usSnapshot: { ...frozenSnap,
-      volSurfaceSummary: { ...frozenSnap.volSurfaceSummary, slices: [...surface.values()] },
-      catalysts: frozenMkt.optionsCatalystsBySymbol[ticker] ?? frozenSnap.catalysts ?? null },
+      volSurfaceSummary: { ...frozenSnap.volSurfaceSummary, slices: [...surface.values()] } },
+    ...(dailyEntry && daily?.symbol === ticker && daily.timeframe === '1D' && daily.status === 'OK'
+      && (daily.effectiveTimeframe === undefined || daily.effectiveTimeframe === '1D')
+      && daily.asOfUtcSec <= capturedAtUtcSec && dailyEntry.cachedAtUtcSec <= capturedAtUtcSec
+      ? { dailyCache: {
+          asOfUtcSec: daily.asOfUtcSec,
+          cachedAtUtcSec: dailyEntry.cachedAtUtcSec,
+          bars: daily.bars.map(({ time, open, high, low, close, volume }) => ({ time, open, high, low, close, volume })),
+        } }
+      : { dailyBars: daily?.symbol === ticker && daily.timeframe === '1D' && daily.asOfUtcSec <= capturedAtUtcSec
+          ? daily.bars.map(({ time, open, high, low, close, volume }) => ({ time, open, high, low, close, volume })) : [] }),
     expiries,
     barsResponse,
     barsTimeframe,

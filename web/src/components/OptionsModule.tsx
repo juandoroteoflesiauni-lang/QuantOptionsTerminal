@@ -1,4 +1,4 @@
-import { classifyForward, type EventContext } from '../../../src/core/options/eventVol';
+import { classifyForward, eventSnapshotAtChain, type EventContext } from '../../../src/core/options/eventVol';
 import { createMarketSnapshot } from './options/optionsEngineState';
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
@@ -139,7 +139,6 @@ import {
 } from './options/optionsDerived';
 import {
   type CreditOptionQuoteInput,
-  type CreditStructureCandidate,
   type SpreadExecutionMode,
   rankCreditStructures,
   resolveDefaultSpreadModeFromRegime,
@@ -154,10 +153,11 @@ import { extractRiskNeutralDistributionQ } from '../../../src/core/options/proba
 import {
   SHORT_PREMIUM_RISK_MESSAGE,
   buildHardenedBlDensity,
+  calendarDteEt,
   formatDteLabel,
 } from '../../../src/core/options/zeroDteFixes';
 import { validateChainIntegrity } from '../../../src/core/options/chainIntegrity';
-import type { WhatIfOptionLeg } from '../../../src/core/options/whatIfPayoff';
+import { resolveWhatIfPricing, type WhatIfOrder } from '../../../src/core/options/whatIfPricingContext';
 import type { PriceType } from '../../../src/core/execution/types';
 import { openAlpacaTicket, useAlpacaExec, useOptionsDesk, updateOptionsDesk } from '../data/alpacaExecStore';
 import { independentZone, protectionScore, protectionSummary, type ProtectionContext, portfolioLots, chainHoldings, portfolioGreeks, greekSummary, contextDecimal, createBridgeLegs, readGammaRegime } from './execution/alpacaExecViewModel';
@@ -476,120 +476,6 @@ function findAtmIdx(rows: readonly OptionChainRow[], spot: number): number {
     }
   });
   return bestIdx;
-}
-
-/* ============================================================================
-   CONVERSORES PUROS PARA SIMULADOR PAYOFF WHAT-IF (PIEZA 46)
-   ============================================================================ */
-function buildWhatIfLegsFromPricedLegs(
-  pricedLegs: readonly PricedLeg[],
-  defaultDays: number,
-  fallbackIvDec: number,
-): { readonly legs: readonly WhatIfOptionLeg[]; readonly horizonDte: number } {
-  const validDaysList: number[] = [];
-  const legs: WhatIfOptionLeg[] = [];
-  for (let i = 0; i < pricedLegs.length; i += 1) {
-    const leg = pricedLegs[i];
-    if (!leg) continue;
-    const d = leg.days !== undefined && Number.isFinite(leg.days) && leg.days > 0 ? leg.days : defaultDays;
-    if (Number.isFinite(d) && d > 0) validDaysList.push(d);
-    const iv =
-      Number.isFinite(leg.iv) && leg.iv > 0
-        ? leg.iv
-        : Number.isFinite(fallbackIvDec) && fallbackIvDec > 0
-          ? fallbackIvDec
-          : Number.NaN;
-    if (!Number.isFinite(leg.K) || leg.K <= 0 || !Number.isFinite(d) || d <= 0 || !Number.isFinite(iv) || !Number.isFinite(leg.premium)) {
-      return { legs: [], horizonDte: Math.max(1, Math.round(defaultDays || 1)) };
-    }
-    legs.push({
-      id: `strat-leg-${i}-${leg.type}-${leg.K}`,
-      contractType: leg.type === 'C' ? 'call' : 'put',
-      strike: leg.K,
-      quantity: leg.side * leg.ratio,
-      iv,
-      timeToExpiry: d / 365,
-      entryPrice: leg.premium,
-    });
-  }
-  const horizonDte =
-    validDaysList.length > 0
-      ? Math.min(...validDaysList)
-      : Number.isFinite(defaultDays) && defaultDays > 0
-        ? defaultDays
-        : 1;
-  return { legs, horizonDte };
-}
-
-function buildWhatIfLegsFromCreditCandidate(
-  candidate: CreditStructureCandidate,
-  daysToExpiry: number,
-  fallbackIvDec: number,
-): readonly WhatIfOptionLeg[] {
-  if (!Number.isFinite(daysToExpiry) || daysToExpiry <= 0) return [];
-  const legs: WhatIfOptionLeg[] = [];
-  for (let i = 0; i < candidate.legs.length; i += 1) {
-    const leg = candidate.legs[i];
-    if (!leg) continue;
-    const iv =
-      Number.isFinite(leg.iv) && leg.iv > 0
-        ? leg.iv
-        : Number.isFinite(fallbackIvDec) && fallbackIvDec > 0
-          ? fallbackIvDec
-          : Number.NaN;
-    if (!Number.isFinite(iv) || iv <= 0 || !Number.isFinite(leg.executionPrice)) return [];
-    legs.push({
-      id: `cred-leg-${i}-${leg.contractType}-${leg.strike}`,
-      contractType: leg.contractType,
-      strike: leg.strike,
-      quantity: (leg.side === 'BUY' ? 1 : -1) * leg.quantity,
-      iv,
-      timeToExpiry: daysToExpiry / 365,
-      entryPrice: leg.executionPrice,
-    });
-  }
-  return legs;
-}
-
-function buildWhatIfLegsFromDebitCell(
-  cell: SpreadCellMetric,
-  rows: readonly OptionChainRow[],
-  daysToExpiry: number,
-  fallbackIvDec: number,
-): readonly WhatIfOptionLeg[] {
-  if (!Number.isFinite(daysToExpiry) || daysToExpiry <= 0) return [];
-  const longRow = rows.find((r) => Math.abs(r.strike - cell.longStrike) < 1e-6);
-  const shortRow = rows.find((r) => Math.abs(r.strike - cell.shortStrike) < 1e-6);
-  const isCall = cell.side === 'CALL';
-  const longIvRaw = isCall ? longRow?.callIV : longRow?.putIV;
-  const shortIvRaw = isCall ? shortRow?.callIV : shortRow?.putIV;
-  const longIv = longIvRaw && Number.isFinite(longIvRaw) && longIvRaw > 0 ? longIvRaw / 100 : fallbackIvDec;
-  const shortIv = shortIvRaw && Number.isFinite(shortIvRaw) && shortIvRaw > 0 ? shortIvRaw / 100 : fallbackIvDec;
-  if (!Number.isFinite(longIv) || longIv <= 0 || !Number.isFinite(shortIv) || shortIv <= 0) return [];
-
-  const { longPrice: longEntry, shortPrice: shortEntry } = cell;
-  if (!Number.isFinite(longEntry) || !Number.isFinite(shortEntry)) return [];
-
-  return [
-    {
-      id: `deb-long-${cell.side}-${cell.longStrike}`,
-      contractType: isCall ? 'call' : 'put',
-      strike: cell.longStrike,
-      quantity: 1,
-      iv: longIv,
-      timeToExpiry: daysToExpiry / 365,
-      entryPrice: longEntry,
-    },
-    {
-      id: `deb-short-${cell.side}-${cell.shortStrike}`,
-      contractType: isCall ? 'call' : 'put',
-      strike: cell.shortStrike,
-      quantity: -1,
-      iv: shortIv,
-      timeToExpiry: daysToExpiry / 365,
-      entryPrice: shortEntry,
-    },
-  ];
 }
 
 /* ============================================================================
@@ -1188,6 +1074,32 @@ export const OptionsModule: React.FC<{
         ? Math.log(1 + effectiveTlrPct / 100)
         : Number.NaN;
 
+  const priceWhatIf = (orders: readonly WhatIfOrder[]) => {
+    if (!liveOptions || isActiveChainCorrupt) return null;
+    if (isUsMarket) {
+      if (!usSnapshot || usSnapshot.asOfUtcSec > liveOptions.asOfUtcSec) return null;
+      const front = usSnapshot.volSurfaceSummary?.frontSlice ?? usSnapshot.volSurfaceSummary?.slices?.[0];
+      const q = front && front.timeToExpiryDays >= 3 && front.dividendYield != null &&
+        front.dividendYield >= 0 && front.dividendYield <= 0.25
+        ? front.dividendYield : usSnapshot.marketContext?.treasury?.dividendYieldFront;
+      if (q == null || q < 0 || q > 0.25 || q !== liveOptions.dividendYield) return null;
+    }
+    return resolveWhatIfPricing({
+      market: isUsMarket ? 'US' : 'AR',
+      asOfUtcSec: liveOptions.asOfUtcSec,
+      expiries: liveOptions.expiries,
+      spot: chainValuationSpot,
+      rate: effectiveRateDec,
+      dividendYield: isUsMarket ? liveOptions.dividendYield : 0,
+      ...(!isUsMarket ? { bymaRateShift: tlrShiftPp === 0 ? 0
+        : effectiveRateDec - (liveOptions.continuousRate ?? Number.NaN) } : {}),
+      contractMultiplier,
+      ...(isUsMarket ? { usAsOfUtcSec: usSnapshot?.asOfUtcSec ?? Number.NaN } : {}),
+      usRows: usSnapshot?.volSurfaceSummary?.contracts ?? [],
+    }, orders);
+  };
+  const unavailableWhatIf = <p className="spread-note">What-If — Revisá contrato, estilo, IV, plazo y tasas de la cadena.</p>;
+
   const labMarket = useMemo(() => {
     const zeroDays = pricingDays(0, liveOptions?.asOfUtcSec ?? NaN, isUsMarket ? 'US' : 'AR',
       liveOptions?.expiries.find(e => e.days === 0)?.expiryUtcSec);
@@ -1708,17 +1620,23 @@ export const OptionsModule: React.FC<{
   ]);
 
 
+  const chainEvents = useMemo(() => {
+    // A single-expiry refresh advances liveOptions without repricing the base chain.
+    const base = isUsMarket && usSnapshot?.symbol === upperUnderlying ? usSnapshot : null;
+    return eventSnapshotAtChain(upperUnderlying, base?.asOfUtcSec ?? NaN,
+      Math.floor(Date.now() / 1_000), [base?.catalysts, catalysts]);
+  }, [isUsMarket, upperUnderlying, usSnapshot, catalysts]);
+
   const catalystWindow = useMemo(() => {
-    const rawCat = isUsMarket && catalysts && liveOptions && catalysts.asOfUtcSec > 0 &&
-      catalysts.asOfUtcSec <= liveOptions.asOfUtcSec ? catalysts : null;
+    const rawCat = chainEvents.catalysts;
     const activeExpDto = liveOptions?.expiries.find((e) => e.expiryCode === activeExpiry?.id);
     const activeExpUtcSec =
       activeExpDto && Number.isFinite(activeExpDto.expiryUtcSec) && activeExpDto.expiryUtcSec > 0
         ? activeExpDto.expiryUtcSec
-        : liveOptions?.asOfUtcSec && activeDays > 0
+        : !isUsMarket && liveOptions?.asOfUtcSec && activeDays > 0
           ? liveOptions.asOfUtcSec + Math.round(activeDays * 86_400)
           : null;
-    const nowSec = rawCat?.asOfUtcSec ?? liveOptions?.asOfUtcSec ?? Number.NaN;
+    const nowSec = isUsMarket ? chainEvents.asOfUtcSec : liveOptions?.asOfUtcSec ?? Number.NaN;
     return evaluateCatalystWindow({
       asOfUtcSec: nowSec,
       activeExpiryUtcSec: activeExpUtcSec,
@@ -1728,7 +1646,7 @@ export const OptionsModule: React.FC<{
     });
   }, [
     isUsMarket,
-    catalysts,
+    chainEvents,
     upperUnderlying,
     liveOptions,
     activeExpiry?.id,
@@ -1736,24 +1654,27 @@ export const OptionsModule: React.FC<{
   ]);
 
   const eventContext = useMemo<EventContext | undefined>(() => isUsMarket && liveOptions ? {
-    asOfUtcSec: liveOptions.asOfUtcSec,
+    asOfUtcSec: chainEvents.asOfUtcSec,
     sigmaDiff: (activeVolSuite?.rvWindows?.rv20?.currentPct ??
       activeVolSuite?.historicalConditional?.latestRv20Pct ?? NaN) / 100,
     expirySeconds: new Map(liveOptions.expiries.map(e => [e.expiryCode, e.expiryUtcSec])),
-    ...(catalysts && catalysts.asOfUtcSec > 0 && catalysts.asOfUtcSec <= liveOptions.asOfUtcSec
-      ? { nextEarnings: catalysts.nextEarnings, macroEvents: catalysts.macroEvents } : {}),
-  } : undefined, [isUsMarket, liveOptions, activeVolSuite, catalysts]);
+    nextEarnings: chainEvents.catalysts?.nextEarnings,
+    macroEvents: chainEvents.catalysts?.macroEvents,
+  } : undefined, [isUsMarket, liveOptions, activeVolSuite, chainEvents]);
 
   const { forwardIvSegments, forwardSegmentByFarCode } = useMemo(() => {
     const localSegments = computeForwardIvTermStructure(
-      activeExpiries.filter((e) => e.daysToExpiry >= 0 && Number.isFinite(e.atmIV) && e.atmIV > 0).map(
-        (e) => ({
+      activeExpiries.flatMap(e => {
+        const dte = eventContext ? calendarDteEt(e.id, eventContext.asOfUtcSec * 1_000) : e.daysToExpiry;
+        if (!(dte >= 0 && Number.isFinite(e.atmIV) && e.atmIV > 0)) return [];
+        const labDte = labMarket.snapshot?.expiries.get(e.id)?.daysToExpiry;
+        return [{
           expiryCode: e.id,
-          dte: e.daysToExpiry,
-          timeToExpiry: (labMarket.snapshot?.expiries.get(e.id)?.daysToExpiry ?? NaN) / 365,
+          dte,
+          timeToExpiry: (labDte !== undefined && Number.isFinite(labDte) ? labDte : dte) / 365,
           atmIv: e.atmIV / 100,
-        }),
-      ),
+        }];
+      }),
     );
     const map = new Map<string, ForwardIvSegmentResult>();
     for (const seg of localSegments) {
@@ -2876,24 +2797,24 @@ export const OptionsModule: React.FC<{
                 const credit = structure.mode === 'CREDIT'
                   ? creditRankingResult.allCandidates.find(item => item.id === structure.id) : null;
                 const debit = spreadMetricByKey.get(structure.id);
-                const legs = credit
-                  ? buildWhatIfLegsFromCreditCandidate(credit, activeDays, activeAtmIvDec)
-                  : debit ? buildWhatIfLegsFromDebitCell(debit, safeActiveRows, activeDays, activeAtmIvDec) : [];
-                if (!Number.isFinite(effectiveRateDec) || !Number.isFinite(activeDividendYield) || !legs.length) {
-                  return <p className="spread-note">No se puede simular sin plazo, tasas e IV disponible.</p>;
-                }
+                const expiryCode = activeExpiry?.id ?? '';
+                const contractType = debit?.side === 'CALL' ? 'call' : 'put';
+                const pricing = priceWhatIf(credit
+                  ? credit.legs.map(leg => ({
+                      expiryCode, contractType: leg.contractType, strike: leg.strike,
+                      quantity: (leg.side === 'BUY' ? 1 : -1) * leg.quantity, entryPrice: leg.executionPrice,
+                    }))
+                  : debit && structure.mode === 'DEBIT' ? [
+                      { expiryCode, contractType, strike: debit.longStrike, quantity: 1, entryPrice: debit.longPrice },
+                      { expiryCode, contractType, strike: debit.shortStrike, quantity: -1, entryPrice: debit.shortPrice },
+                    ] : []);
+                if (!pricing || structure.multiplier !== contractMultiplier) return unavailableWhatIf;
                 return (
                   <WhatIfPayoffSimulator
                     key={structure.id}
                     structureLabel={structure.label}
-                    spot={displaySpot}
-                    rate={effectiveRateDec}
-                    dividendYield={activeDividendYield}
-                    horizonDte={Math.max(1, Math.round(activeDays))}
-                    zeroDte={isZeroDte}
-                    legs={legs}
+                    {...pricing}
                     currencyPrefix={isUsMarket ? 'US$' : '$'}
-                    contractMultiplier={structure.multiplier}
                     callWallStrike={Number.isFinite(dealerGammaReport.callWallStrike) ? dealerGammaReport.callWallStrike : null}
                     putWallStrike={Number.isFinite(dealerGammaReport.putWallStrike) ? dealerGammaReport.putWallStrike : null}
                     zeroGammaSpot={Number.isFinite(dealerGammaReport.zeroGammaSpot) ? dealerGammaReport.zeroGammaSpot : null}
@@ -4037,12 +3958,13 @@ export const OptionsModule: React.FC<{
               </div>
 
               {focusedStrategyCard && (() => {
-                const { legs: whatIfLegs, horizonDte } = buildWhatIfLegsFromPricedLegs(
-                  focusedStrategyCard.pricedLegs,
-                  activeDays,
-                  activeAtmIvDec,
-                );
-                if (whatIfLegs.length === 0) return null;
+                const pricing = priceWhatIf(focusedStrategyCard.pricedLegs.map(leg => ({
+                  expiryCode: leg.expiryCode ?? (leg.days === undefined || leg.days === activeDays || leg.days === activeDte
+                    ? activeExpiry?.id ?? '' : ''),
+                  symbol: leg.code,
+                  contractType: leg.type === 'C' ? 'call' : 'put',
+                  strike: leg.K, quantity: leg.side * leg.ratio, entryPrice: leg.premium,
+                })));
                 return (
                   <div className="rounded-[12px] bg-[#101218] border border-[#38BDF8]/35 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4065,21 +3987,15 @@ export const OptionsModule: React.FC<{
                         Usar en el editor →
                       </button>
                     </div>
-                    <WhatIfPayoffSimulator
-                      key={`strat-whatif-${upperUnderlying}-${focusedStrategyCard.id}-${String(horizonDte)}-${isZeroDte ? '0dte' : 'dte'}`}
+                    {pricing ? <WhatIfPayoffSimulator
+                      key={`strat-whatif-${upperUnderlying}-${focusedStrategyCard.id}`}
                       structureLabel={focusedStrategyCard.title}
-                      spot={displaySpot}
-                      rate={Number.isFinite(effectiveRateDec) ? effectiveRateDec : 0}
-                      dividendYield={activeDividendYield}
-                      horizonDte={horizonDte}
-                      zeroDte={isZeroDte}
-                      legs={whatIfLegs}
+                      {...pricing}
                       currencyPrefix={isUsMarket ? 'US$' : '$'}
-                      contractMultiplier={Number.isFinite(contractMultiplier) && contractMultiplier > 0 ? contractMultiplier : LOT}
                       callWallStrike={Number.isFinite(dealerGammaReport.callWallStrike) ? dealerGammaReport.callWallStrike : null}
                       putWallStrike={Number.isFinite(dealerGammaReport.putWallStrike) ? dealerGammaReport.putWallStrike : null}
                       zeroGammaSpot={Number.isFinite(dealerGammaReport.zeroGammaSpot) ? dealerGammaReport.zeroGammaSpot : null}
-                    />
+                    /> : unavailableWhatIf}
                   </div>
                 );
               })()}

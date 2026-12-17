@@ -30,10 +30,11 @@ interface PricingMode {
   readonly model?: 'american' | 'european';
   readonly stickyMode?: 'STICKY_STRIKE' | 'STICKY_DELTA';
   /** Pure reference smile indexed by signed BSM spot delta, before the parallel shift. */
-  readonly smileIv?: (delta: number, leg: WhatIfOptionLeg) => number;
+  readonly smileIv?: ((delta: number, leg: WhatIfOptionLeg) => number) | undefined;
 }
 
 export interface WhatIfOptionLeg {
+  readonly rate?: number;
   readonly discreteDividends?: readonly DiscreteCashDividend[];
   readonly steps?: number;
   readonly id?: string;
@@ -186,7 +187,7 @@ function buildNanGreeksSummary(): WhatIfGreeksSummary {
 }
 
 // The CRR clock advances with the valuation date, including the ex-dividend schedule.
-function americanKernel(b: BsmInput, leg: WhatIfOptionLeg) {
+function americanKernel(b: BsmInput, leg: WhatIfOptionLeg, priceOnly: boolean) {
   const schedule = leg.discreteDividends;
   const lattice = !!schedule?.length || leg.steps !== undefined;
   const noEarlyExercise = b.contractType === 'call'
@@ -196,12 +197,15 @@ function americanKernel(b: BsmInput, leg: WhatIfOptionLeg) {
     const params = { ...b, spot, volatility, timeToExpiry };
     if (!lattice) return priceAmericanBjerksund2002(params);
     const elapsed = leg.timeToExpiry - timeToExpiry;
-    const discreteDividends = (schedule ?? []).filter(d => d.time > elapsed)
+    const discreteDividends = (schedule ?? []).filter(d => d.time - elapsed > 1e-14)
       .map(d => ({ time: d.time-elapsed, amount: d.amount }));
     return priceAmericanCrrDiscrete({ ...params, discreteDividends,
       ...(leg.steps !== undefined ? { steps: leg.steps } : {}) });
   };
   const { spot: s, timeToExpiry: t, volatility: v } = b;
+  // Curve and matrix nodes need only the price, never the finite difference stencil.
+  if (priceOnly) return { price: price(s,v,t), delta: NaN, gamma: NaN, thetaDaily: NaN,
+    vegaPer1Pct: NaN, vomma: NaN, vanna: NaN, charm: NaN };
   const ds = s*1e-3, dv = v*1e-3, dt = Math.min(t/2, 1/3650);
   const mid = price(s,v,t), up = price(s,v+dv,t), down = price(s,v-dv,t);
   const vomma = (up+down-2*mid)/(dv*dv);
@@ -225,6 +229,7 @@ function evaluateSingleLeg(
   ivShiftDecimal: number,
   minVolatility: number,
   mode: PricingMode,
+  priceOnly = false,
 ): LegEvalOutput | null {
   if (
     !isPositiveFinite(spot)
@@ -284,7 +289,7 @@ function evaluateSingleLeg(
   const ivClamped = shifted < minVolatility;
   const effectiveIv = ivClamped ? minVolatility : shifted;
   const bsm = { ...params, volatility: effectiveIv };
-  const res = mode.model === 'american' ? americanKernel(bsm,leg) : greeksBsm(bsm);
+  const res = mode.model === 'american' ? americanKernel(bsm,leg,priceOnly) : greeksBsm(bsm);
   const sd = effectiveIv*Math.sqrt(remainingTimeYears);
   const d1 = (Math.log(spot/leg.strike)+(rate-dividendYield)*remainingTimeYears)/sd+sd/2;
   const vomma = 'vomma' in res && typeof res.vomma === 'number'
@@ -292,10 +297,10 @@ function evaluateSingleLeg(
 
   if (
     !Number.isFinite(res.price)
-    || !Number.isFinite(res.delta)
+    || (!priceOnly && (!Number.isFinite(res.delta)
     || !Number.isFinite(res.gamma)
     || !Number.isFinite(res.thetaDaily)
-    || !Number.isFinite(res.vegaPer1Pct)
+    || !Number.isFinite(res.vegaPer1Pct)))
   ) {
     return null;
   }
@@ -321,6 +326,7 @@ function evaluatePortfolioAtState(
   positionScale: number,
   minVolatility: number,
   mode: PricingMode,
+  priceOnly = false,
 ): PortfolioSnapshot | null {
   if (legs.length === 0 || !Number.isFinite(netEntryDebitPerUnit)) {
     return null;
@@ -339,12 +345,13 @@ function evaluatePortfolioAtState(
     const out = evaluateSingleLeg(
       spot,
       leg,
-      rate,
+      leg.rate ?? rate,
       dividendYield,
       remainingTime,
       ivShiftDecimal,
       minVolatility,
       mode,
+      priceOnly,
     );
     if (out === null) {
       return null;
@@ -428,6 +435,10 @@ function computeNetEntryDebitPerUnit(legs: readonly WhatIfOptionLeg[]): number {
  * exacta de ganancia/pérdida por shock de volatilidad (`ivShockPnlAttribution`).
  */
 export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointResult {
+  return evaluatePoint(input, false);
+}
+
+function evaluatePoint(input: WhatIfEvaluationInput, priceOnly: boolean): WhatIfPointResult {
   const contracts = input.contracts ?? 1;
   const contractMultiplier = input.contractMultiplier ?? DEFAULT_US_OPTION_MULTIPLIER;
   const minVolatility = input.minVolatility ?? DEFAULT_WHAT_IF_MIN_IV;
@@ -480,9 +491,9 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
-    input,
+    input, priceOnly,
   );
-  const snapTnZero = evaluatePortfolioAtState(
+  const snapTnZero = elapsedYearsTn === 0 ? snapT0Zero : evaluatePortfolioAtState(
     input.spot,
     input.legs,
     input.rate,
@@ -492,9 +503,9 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
-    input,
+    input, priceOnly || ivShiftDecimal !== 0,
   );
-  const snapTnShifted = evaluatePortfolioAtState(
+  const snapTnShifted = ivShiftDecimal === 0 ? snapTnZero : evaluatePortfolioAtState(
     input.spot,
     input.legs,
     input.rate,
@@ -504,7 +515,7 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
-    input,
+    input, priceOnly,
   );
   const snapExpiry = evaluatePortfolioAtState(
     input.spot,
@@ -516,43 +527,26 @@ export function evaluateWhatIfPoint(input: WhatIfEvaluationInput): WhatIfPointRe
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
-    input,
+    input, true,
   );
 
-  if (snapT0Zero === null || snapTnZero === null || snapTnShifted === null || snapExpiry === null) {
-    return {
-      spot: input.spot,
-      pnlT0: Number.NaN,
-      pnlTn: Number.NaN,
-      pnlExpiry: Number.NaN,
-      pnlTnZeroIvShift: Number.NaN,
-      ivShockPnlAttribution: Number.NaN,
-      timeDecayPnlAttribution: Number.NaN,
-      valuePerUnitT0: Number.NaN,
-      valuePerUnitTn: Number.NaN,
-      valuePerUnitExpiry: Number.NaN,
-      netEntryDebitPerUnit,
-      greeksTn: buildNanGreeksSummary(),
-      greeksT0: buildNanGreeksSummary(),
-      ivClampedLegs: 0,
-    };
-  }
-
+  // A missing delta outside the observed smile invalidates that state alone.
+  const pnlT0 = snapT0Zero?.pnlUsd ?? Number.NaN;
+  const pnlTn = snapTnShifted?.pnlUsd ?? Number.NaN;
+  const pnlTnZeroIvShift = snapTnZero?.pnlUsd ?? Number.NaN;
   return {
     spot: input.spot,
-    pnlT0: snapT0Zero.pnlUsd,
-    pnlTn: snapTnShifted.pnlUsd,
-    pnlExpiry: snapExpiry.pnlUsd,
-    pnlTnZeroIvShift: snapTnZero.pnlUsd,
-    ivShockPnlAttribution: snapTnShifted.pnlUsd - snapTnZero.pnlUsd,
-    timeDecayPnlAttribution: snapTnZero.pnlUsd - snapT0Zero.pnlUsd,
-    valuePerUnitT0: snapT0Zero.valuePerUnit,
-    valuePerUnitTn: snapTnShifted.valuePerUnit,
-    valuePerUnitExpiry: snapExpiry.valuePerUnit,
+    pnlT0, pnlTn, pnlTnZeroIvShift,
+    pnlExpiry: snapExpiry?.pnlUsd ?? Number.NaN,
+    ivShockPnlAttribution: pnlTn - pnlTnZeroIvShift,
+    timeDecayPnlAttribution: pnlTnZeroIvShift - pnlT0,
+    valuePerUnitT0: snapT0Zero?.valuePerUnit ?? Number.NaN,
+    valuePerUnitTn: snapTnShifted?.valuePerUnit ?? Number.NaN,
+    valuePerUnitExpiry: snapExpiry?.valuePerUnit ?? Number.NaN,
     netEntryDebitPerUnit,
-    greeksTn: toGreeksSummary(snapTnShifted, positionScale),
-    greeksT0: toGreeksSummary(snapT0Zero, positionScale),
-    ivClampedLegs: snapTnShifted.ivClampedLegs,
+    greeksTn: snapTnShifted ? toGreeksSummary(snapTnShifted, positionScale) : buildNanGreeksSummary(),
+    greeksT0: snapT0Zero ? toGreeksSummary(snapT0Zero, positionScale) : buildNanGreeksSummary(),
+    ivClampedLegs: snapTnShifted?.ivClampedLegs ?? Number.NaN,
   };
 }
 
@@ -651,23 +645,7 @@ export function simulateWhatIfPayoffSurface(input: WhatIfSurfaceInput): WhatIfSu
   let maxLossTn = Infinity;
 
   for (const spot of sortedSpots) {
-    const pt = evaluateWhatIfPoint({
-      ...input,
-      spot,
-      legs: input.legs,
-      rate: input.rate,
-      dividendYield: input.dividendYield,
-      ivShiftPts: input.ivShiftPts,
-      elapsedDays: input.elapsedDays,
-      horizonDte: input.horizonDte,
-      contracts,
-      contractMultiplier,
-      minVolatility,
-      secondsPerYear,
-    });
-    if (!Number.isFinite(pt.pnlT0) || !Number.isFinite(pt.pnlTn) || !Number.isFinite(pt.pnlExpiry)) {
-      continue;
-    }
+    const pt = evaluatePoint({ ...input, spot }, true);
     curve.push({
       spot,
       pnlT0: pt.pnlT0,
@@ -721,6 +699,7 @@ export interface WhatIfHeatmapInput extends PricingMode {
 }
 
 export interface WhatIfHeatmapCell {
+  readonly attribution: WhatIfGreekPnlAttribution;
   readonly rowIndex: number;
   readonly colIndex: number;
   readonly ivShiftPts: number;
@@ -736,7 +715,11 @@ export interface WhatIfGreekPnlAttribution {
   readonly deltaSpot: number;
   readonly deltaIvPts: number;
   readonly elapsedDays: number;
-  /** Cambio exacto BSM respecto a T+0 en referenceSpot: pnlTarget - pnlBaseT0. */
+  /** Signed P&L since entry at the initial spot, clock and IV. */
+  readonly basePositionPnl: number;
+  /** Seven Taylor contributions, excluding the residual. */
+  readonly explainedPnl: number;
+  /** Legacy name. Exact change since T+0 under the selected exercise model. */
   readonly totalBsmPnl: number;
   /** P&L total de la posición en el punto objetivo respecto al costo de entrada. */
   readonly totalPositionPnl: number;
@@ -772,6 +755,8 @@ function buildNanHeatmapAttribution(): WhatIfGreekPnlAttribution {
     deltaSpot: Number.NaN,
     deltaIvPts: Number.NaN,
     elapsedDays: Number.NaN,
+    basePositionPnl: Number.NaN,
+    explainedPnl: Number.NaN,
     totalBsmPnl: Number.NaN,
     totalPositionPnl: Number.NaN,
     deltaPnl: Number.NaN,
@@ -785,10 +770,8 @@ function buildNanHeatmapAttribution(): WhatIfGreekPnlAttribution {
 
 /**
  * Construye la matriz 2D 7×7 de P&L (rows = ΔIV en puntos, cols = Spot × σ) y la
- * atribución de griegas de Taylor de 2.º orden en el punto objetivo, reutilizando
- * exactamente el motor BSM multipata (`evaluatePortfolioAtState`). Degradación
- * honesta: ante inputs inválidos devuelve `isValid: false`, `cells: []` y todos
- * los numéricos en `NaN` sin fabricar valores de respaldo.
+ * atribución por celda usando una única base T+0. Una sonrisa sin soporte en
+ * el objetivo conserva las demás celdas y deja sus contribuciones en NaN.
  */
 export function buildWhatIfHeatmapAndAttribution(
   input: WhatIfHeatmapInput,
@@ -831,7 +814,7 @@ export function buildWhatIfHeatmapAndAttribution(
     !Number.isFinite(input.rate) ||
     !Number.isFinite(input.dividendYield) ||
     !Number.isFinite(input.elapsedDays) ||
-    !Number.isFinite(input.horizonDte) ||
+    !Number.isFinite(input.horizonDte) || input.horizonDte < 0 ||
     input.legs.length === 0 ||
     !Number.isFinite(netEntryDebitPerUnit) ||
     invalidSelectedCell
@@ -899,12 +882,44 @@ export function buildWhatIfHeatmapAndAttribution(
     netEntryDebitPerUnit,
     positionScale,
     minVolatility,
-    input,
+    input, true,
   );
 
-  if (baseT0 === null || targetSnap === null) {
+  if (baseT0 === null || (targetSnap === null && input.stickyMode !== 'STICKY_DELTA')) {
     return invalidResult();
   }
+
+  // Fixed-IV Greeks at the reference state. Smile motion, IV floors and
+  // all omitted terms stay in the residual against the actual repricing.
+  const explain = (target: PortfolioSnapshot | null, spot: number, shift: number): WhatIfGreekPnlAttribution => {
+    const deltaSpot = spot - input.referenceSpot;
+    const coordinates = {
+      referenceSpot: input.referenceSpot, targetSpot: spot, deltaSpot, deltaIvPts: shift,
+      elapsedDays: clampedElapsedDays, basePositionPnl: baseT0.pnlUsd,
+    };
+    if (!target || !Number.isFinite(target.pnlUsd)) {
+      return { ...buildNanHeatmapAttribution(), ...coordinates };
+    }
+    const dVol = shift / 100;
+    const deltaPnl = baseT0.deltaPerUnit * positionScale * deltaSpot;
+    const gammaPnl = 0.5 * baseT0.gammaPerUnit * positionScale * deltaSpot * deltaSpot;
+    // All kernels quote theta per 1/365 year, even with a custom scenario clock.
+    const thetaPnl = baseT0.thetaDailyPerUnit * positionScale * (365 * elapsedYearsTn);
+    const vegaPnl = baseT0.vegaPer1PctPerUnit * positionScale * shift;
+    const vommaPnl = 0.5 * baseT0.vomma * positionScale * dVol ** 2;
+    const vannaPnl = baseT0.vanna * positionScale * deltaSpot * dVol;
+    const charmPnl = baseT0.charm * positionScale * deltaSpot * elapsedYearsTn;
+    const basic = deltaPnl + gammaPnl + thetaPnl + vegaPnl;
+    const explainedPnl = basic + vannaPnl + vommaPnl + charmPnl;
+    // Subtract marks before scaling to avoid cancellation from a common entry debit.
+    const totalBsmPnl = (target.valuePerUnit - baseT0.valuePerUnit) * positionScale;
+    return {
+      ...coordinates, totalBsmPnl, totalPositionPnl: target.pnlUsd,
+      deltaPnl, gammaPnl, thetaPnl, vegaPnl, vannaPnl, vommaPnl, charmPnl,
+      residualPnl: totalBsmPnl - basic, explainedPnl,
+      extendedResidualPnl: totalBsmPnl - explainedPnl,
+    };
+  };
 
   const cells: WhatIfHeatmapCell[][] = [];
   let minPnlUsd = Number.POSITIVE_INFINITY;
@@ -925,7 +940,7 @@ export function buildWhatIfHeatmapAndAttribution(
         netEntryDebitPerUnit,
         positionScale,
         minVolatility,
-        input,
+        input, true,
       );
       const pnlUsd = snapshot !== null ? snapshot.pnlUsd : Number.NaN;
       const ivClampedLegs = snapshot !== null ? snapshot.ivClampedLegs : Number.NaN;
@@ -938,6 +953,7 @@ export function buildWhatIfHeatmapAndAttribution(
         }
       }
       rowCells.push({
+        attribution: explain(snapshot, cellSpot, rowIvShiftPts),
         rowIndex,
         colIndex,
         ivShiftPts: rowIvShiftPts,
@@ -950,19 +966,6 @@ export function buildWhatIfHeatmapAndAttribution(
     cells.push(rowCells);
   }
 
-  const deltaSpot = targetSpot - input.referenceSpot;
-  const deltaIvPts = targetIvShiftPts;
-  const deltaPnl = baseT0.deltaPerUnit * positionScale * deltaSpot;
-  const gammaPnl = 0.5 * baseT0.gammaPerUnit * positionScale * deltaSpot * deltaSpot;
-  const thetaPnl = baseT0.thetaDailyPerUnit * positionScale * clampedElapsedDays;
-  const vegaPnl = baseT0.vegaPer1PctPerUnit * positionScale * deltaIvPts;
-  const totalBsmPnl = targetSnap.pnlUsd - baseT0.pnlUsd;
-  const totalPositionPnl = targetSnap.pnlUsd;
-  const vommaPnl = 0.5*baseT0.vomma*positionScale*(deltaIvPts/100)**2;
-  const vannaPnl = baseT0.vanna*positionScale*deltaSpot*deltaIvPts/100;
-  const charmPnl = baseT0.charm*positionScale*deltaSpot*elapsedYearsTn;
-  const residualPnl = totalBsmPnl - (deltaPnl + gammaPnl + thetaPnl + vegaPnl);
-
   return {
     isValid: true,
     oneSigmaMoveAbs,
@@ -972,20 +975,6 @@ export function buildWhatIfHeatmapAndAttribution(
     cells,
     minPnlUsd: Number.isFinite(minPnlUsd) ? minPnlUsd : Number.NaN,
     maxPnlUsd: Number.isFinite(maxPnlUsd) ? maxPnlUsd : Number.NaN,
-    attribution: {
-      referenceSpot: input.referenceSpot,
-      targetSpot,
-      deltaSpot,
-      deltaIvPts,
-      elapsedDays: clampedElapsedDays,
-      totalBsmPnl,
-      totalPositionPnl,
-      deltaPnl,
-      gammaPnl,
-      thetaPnl,
-      vegaPnl,
-      residualPnl, vommaPnl, vannaPnl, charmPnl,
-      extendedResidualPnl: residualPnl-vommaPnl-vannaPnl-charmPnl,
-    },
+    attribution: explain(targetSnap, targetSpot, targetIvShiftPts),
   };
 }
