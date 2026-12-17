@@ -568,8 +568,8 @@ export interface VolumeProfileNodeZoneDto {
 export interface HorizonVolumeProfileDto {
   readonly horizon: VolumeProfileHorizon;
   readonly coverageStatus: VolumeProfileCoverageStatus;
-  readonly methodology: 'OHLCV_UNIFORM_BIN';
-  readonly nodesMethodology: 'OHLCV_UNIFORM_SMOOTHED_PROMINENCE';
+  readonly methodology: 'OHLCV_UNIFORM_BIN' | 'OHLCV_TRIANGULAR_VW_HYBRID';
+  readonly nodesMethodology: 'OHLCV_UNIFORM_SMOOTHED_PROMINENCE' | 'OHLCV_HYBRID_SMOOTHED_PROMINENCE';
   readonly sourceTimeframe: '1m' | '5m' | '1D';
   readonly sessionsTarget: number;
   readonly sessionsCovered: number;
@@ -589,10 +589,11 @@ export interface HorizonVolumeProfileDto {
 }
 
 export interface VolumeProfilesByHorizonPayloadDto {
+  readonly sessionScope?: 'RTH_ONLY' | 'RTH_PLUS_ETH';
   readonly asOfUtcSec: number;
   readonly rthOnly: boolean;
   readonly tickSize: number | null;
-  readonly methodology: 'OHLCV_UNIFORM_BIN';
+  readonly methodology: 'OHLCV_UNIFORM_BIN' | 'OHLCV_TRIANGULAR_VW_HYBRID';
   readonly horizons: Readonly<Record<VolumeProfileHorizon, HorizonVolumeProfileDto>>;
   readonly acquisitionAttempted?: boolean;
 }
@@ -606,6 +607,7 @@ export type FvgLifecycleStateDto =
   | 'EXPIRED';
 
 export type SweepTargetLevelIdDto =
+  | 'VAH' | 'VAL' | 'NPOC' | `NPOC_${number}`
   | 'PDH'
   | 'PDL'
   | 'PMH'
@@ -631,6 +633,8 @@ export interface IntradayTriggerZoneDto {
   readonly gapWidth: number;
   readonly midpoint: number;
   readonly mitigationRatio: number;
+  readonly priorMitigationRatio?: number;
+  readonly flipType?: 'DIRECT_FLIP_IFVG' | 'MITIGATED_FLIP_IFVG';
   readonly ifvgMitigationRatio: number;
   readonly mitigatedAtTime: number | null;
   readonly invertedAtTime: number | null;
@@ -663,6 +667,7 @@ export interface NakedPocRecordDto {
 }
 
 export interface TrackNakedPocsDto {
+  readonly touchTolerance?: number | null;
   readonly status: 'OK' | 'NO_DATA';
   readonly activeNakedPocs: readonly NakedPocRecordDto[];
 }
@@ -1015,6 +1020,7 @@ export interface SerializedTerminalEnginesDto {
   readonly agresionTicks?: OptionAggressionDto | null;
   readonly atr14d: number | null;
   readonly cvdSlopeSign: number | null;
+  readonly bvc?: { readonly alignment: number | null; readonly absorptionScore: number | null };
   readonly volumeProfile: VolumeProfileAmtDto | null;
   readonly volumeProfilesByHorizon?: VolumeProfilesByHorizonPayloadDto | null;
   readonly nakedPocs: TrackNakedPocsDto | null;

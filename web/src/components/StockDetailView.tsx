@@ -1,8 +1,11 @@
 import { formatMarketTime, formatMarketDateTime, MARKET_TIME_ZONE } from '../presentation/marketTime';
+import { sessionKey } from '../../../src/core/sessions';
+import { visibleAxisLabels } from './stock-detail/axisLabels';
 import { chartTimeOptions } from './stock-detail/chartTime';
 import { Maximize, Minimize, Menu, SlidersHorizontal, SunMoon } from 'lucide-react';
 import { useDetailVolatility } from '../data/useDetailVolatility';
 import { selectDetailQuote } from '../presentation/detailQuote';
+import { bvcReading } from '../presentation/stockDetailIndicators';
 import { StockDetailIndicators } from './stock-detail/StockDetailIndicators';
 import { averageColors, formatAveragePrice } from '../presentation/averagePrice';
 import './stock-detail/immersiveChart.css';
@@ -401,20 +404,33 @@ function toWeeklyResampleBars(bars: readonly MinimalOhlcvBar[]): {
   }));
 }
 
-/** Pieza 50.4: etiqueta de la ventana efectiva del Volume Profile (`1Y · 252R` por defecto). */
-function resolveVpWindowTag(windowBars: number | null): string {
-  return windowBars !== null && windowBars > 0
-    ? windowBars >= 252
-      ? `1Y · ${String(windowBars)}R`
-      : `${String(windowBars)}R`
-    : '1Y · 252R';
+type VpDisplayLevels = Pick<ChartKeyLevels, 'volumeProfileWindowBars' | 'vpCoverageStatus' | 'vpMethodology'>;
+
+export function resolveVpWindowTag(
+  keyLevels: VpDisplayLevels,
+  horizon: VolumeProfileHorizon,
+  coverage = keyLevels.vpCoverageStatus,
+): string {
+  const bars = keyLevels.volumeProfileWindowBars;
+  if (coverage === 'UNAVAILABLE' || !coverage) {
+    return `${horizon} · n/d`;
+  }
+  const windowLabel = horizon === '252R' && bars != null && bars > 0
+    ? `${bars >= 252 ? '1Y · ' : ''}${String(bars)}R`
+    : horizon;
+  return coverage === 'PARTIAL' ? `${windowLabel} · parcial` : windowLabel;
 }
 
-/** Pieza 50.4: tooltip determinista de la ventana del Volume Profile (252 ruedas). */
-function resolveVpWindowTooltip(windowBars: number | null): string {
-  return windowBars !== null && windowBars > 0
-    ? `Volume Profile (POC / VAH / VAL) sobre las últimas ${String(windowBars)} ruedas diarias cerradas (${resolveVpWindowTag(windowBars)})`
-    : 'Volume Profile (POC / VAH / VAL) sobre el último año operativo (1Y · 252R)';
+export function resolveVpWindowTooltip(keyLevels: VpDisplayLevels, horizon: VolumeProfileHorizon, rthOnly: boolean) {
+  const methodology = keyLevels.vpMethodology === 'OHLCV_TRIANGULAR_VW_HYBRID'
+    ? 'VP (OHLCV híbrido)'
+    : keyLevels.vpMethodology === 'OHLCV_UNIFORM_BIN' ? 'VP (OHLCV uniforme)' : 'VP (n/d)';
+  const tag = resolveVpWindowTag(keyLevels, horizon);
+  const session = horizon === '252R' ? 'barras diarias 1D cerradas' : rthOnly ? 'RTH' : 'RTH+ETH';
+  const bars = keyLevels.volumeProfileWindowBars;
+  const count = horizon !== '252R' && bars != null && bars > 0 && keyLevels.vpCoverageStatus !== 'UNAVAILABLE'
+    ? ` · ${String(bars)} ${bars === 1 ? 'rueda' : 'ruedas'}` : '';
+  return { methodology, tag, tooltip: `${methodology} · ${tag} · ${session}${count}` };
 }
 
 const AVWAP_DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
@@ -620,8 +636,9 @@ export const StockDetailView: React.FC<{
   });
   const [lowerMode, setLowerMode] = useState<LowerPaneMode>('CVD');
   const [highlightedLevel, setHighlightedLevel] = useState<HighlightLevelId>(null);
+  const [vpRthOnly, setVpRthOnly] = useState(true);
   const [vpHorizon, setVpHorizon] = useState<VolumeProfileHorizon>('252R');
-  const [showVpNodes, setShowVpNodes] = useState<boolean>(true);
+  const [showVpNodes, setShowVpNodes] = useState<boolean>(false);
   const [v22HorizonMode, setV22HorizonMode] = useState<V22OverlayMode>('2D');
   const [intradayTriggersEnabled, setIntradayTriggersEnabled] = useState<boolean>(false);
   const [instAvwapFocusedAnchorId, setInstAvwapFocusedAnchorId] = useState<string | null>(null);
@@ -648,7 +665,6 @@ export const StockDetailView: React.FC<{
     avwap: true,
     volumeProfile: true,
     nakedPocs: false,
-    fvgFob: true,
     optionWalls: true,
     executionPositions: true,
   });
@@ -1048,29 +1064,31 @@ export const StockDetailView: React.FC<{
   };
   // Opt-in acquisition is isolated from the ordinary REST effect and never runs in a tick.
   useEffect(()=>{
-    if(isArMarket||timeframe!=='1m'||!maPreset.mtfEma20||usBarsResp===undefined||usBarsResp.ema20_5m?.acquisitionAttempted===true||
+    if(isArMarket||vpHorizon!=='252R'||timeframe!=='1m'||!maPreset.mtfEma20||usBarsResp===undefined||usBarsResp.ema20_5m?.acquisitionAttempted===true||
       usBarsResp.ema20_5m?.status==='CONFIRMED')return;
     const controller=new AbortController();
     void requestTerminalBars(cleanTicker,'1m',{adaptiveWindow:true,includeOverlays:false,includeMtfEma:true,signal:controller.signal}).then(response=>{
       if(response!==null&&!controller.signal.aborted)setUsBarsByKey(previous=>({...previous,[`${currentStockKey}:1m`]:response}));
     }).catch(()=>{/* The ordinary response remains explicit UNAVAILABLE. */});
     return()=>controller.abort();
-  },[cleanTicker,currentStockKey,timeframe,isArMarket,maPreset.mtfEma20,usBarsResp]);
+  },[cleanTicker,currentStockKey,timeframe,isArMarket,maPreset.mtfEma20,usBarsResp,vpHorizon]);
 
   // Adquisición opt-in de horizontes VP 1D/5D/20D cuando no están cubiertos aún; jamás en ticks.
   useEffect(() => {
     if (isArMarket || (vpHorizon !== '1D' && vpHorizon !== '5D' && vpHorizon !== '20D')) return;
     if (usBarsResp === undefined) return;
     const payload = usBarsResp.volumeProfilesByHorizon;
-    if (payload?.acquisitionAttempted === true) return;
-    const status = payload?.horizons[vpHorizon]?.coverageStatus ?? 'UNAVAILABLE';
-    if (status !== 'UNAVAILABLE') return;
+    const needEma = timeframe === '1m' && maPreset.mtfEma20;
+    const emaReady = !needEma || usBarsResp.ema20_5m?.acquisitionAttempted || usBarsResp.ema20_5m?.status === 'CONFIRMED';
+    if (emaReady && payload?.acquisitionAttempted && payload.rthOnly === vpRthOnly &&
+        payload.methodology === 'OHLCV_TRIANGULAR_VW_HYBRID') return;
     const apiTf: TerminalTimeframe = timeframe === '1W' ? '1D' : timeframe;
     const controller = new AbortController();
     void requestTerminalBars(cleanTicker, apiTf, {
       adaptiveWindow: true,
       includeOverlays: false,
-      includeVpHorizons: true,
+      includeVpHorizons: true, vpRthOnly,
+      includeMtfEma: needEma,
       signal: controller.signal,
     })
       .then((response) => {
@@ -1082,7 +1100,7 @@ export const StockDetailView: React.FC<{
         /* Degradación honesta UNAVAILABLE cuando no hay cobertura intradiaria. */
       });
     return () => controller.abort();
-  }, [cleanTicker, currentStockKey, isArMarket, timeframe, usBarsResp, vpHorizon]);
+  }, [cleanTicker, currentStockKey, isArMarket, timeframe, usBarsResp, vpHorizon, vpRthOnly, maPreset.mtfEma20]);
 
   useEffect(() => {
     if (isArMarket || effectiveChartTimeframe === '1h') return;
@@ -1377,8 +1395,10 @@ export const StockDetailView: React.FC<{
     snapVp: VolumeProfilesByHorizonPayloadDto | undefined | null,
     horizon: VolumeProfileHorizon,
   ): HorizonVolumeProfileDto | null => {
-    const a = barsVp?.horizons[horizon] ?? null;
-    const b = snapVp?.horizons[horizon] ?? null;
+    const eligible = (p: typeof barsVp) => isArMarket || horizon === '252R' ||
+      (p?.rthOnly === vpRthOnly && p.methodology === 'OHLCV_TRIANGULAR_VW_HYBRID');
+    const a = eligible(barsVp) ? barsVp?.horizons[horizon] ?? null : null;
+    const b = eligible(snapVp) ? snapVp?.horizons[horizon] ?? null : null;
     const rank = (p: HorizonVolumeProfileDto | null): number =>
       p === null ? 0 : p.coverageStatus === 'COMPLETE' ? 3 : p.coverageStatus === 'PARTIAL' ? 2 : 1;
     return rank(a) >= rank(b) ? a : b;
@@ -1429,7 +1449,7 @@ export const StockDetailView: React.FC<{
               : 'UNAVAILABLE')
           : (activeVp?.coverageStatus ?? 'UNAVAILABLE'),
         vpTickSize: vpOk ? normalizeFiniteOrNull(activeVp.tickSize) : null,
-        vpMethodology: 'OHLCV_UNIFORM_BIN',
+        vpMethodology: activeVp?.methodology ?? 'OHLCV_UNIFORM_BIN',
         hvnZones: vpOk ? activeVp.hvnZones : [],
         lvnZones: vpOk ? activeVp.lvnZones : [],
         callWall: normalizeFiniteOrNull(exposure?.callWallStrike),
@@ -1490,7 +1510,7 @@ export const StockDetailView: React.FC<{
             : 'UNAVAILABLE')
         : (activeVp?.coverageStatus ?? 'UNAVAILABLE'),
       vpTickSize: vpOk ? normalizeFiniteOrNull(activeVp.tickSize) : null,
-      vpMethodology: 'OHLCV_UNIFORM_BIN',
+      vpMethodology: activeVp?.methodology ?? 'OHLCV_UNIFORM_BIN',
       hvnZones: vpOk ? activeVp.hvnZones : [],
       lvnZones: vpOk ? activeVp.lvnZones : [],
       callWall: normalizeFiniteOrNull(exposure?.callWallStrike),
@@ -1501,6 +1521,7 @@ export const StockDetailView: React.FC<{
           ? normalizeFiniteOrNull(exposure?.gammaFlipSpot)
           : null,
       maxPain: null, // US contract does not currently expose a selected-expiry Max Pain value.
+      npocTolerance: engines?.nakedPocs?.touchTolerance,
       atr14: normalizeFiniteOrNull(engines?.atr14d) ?? fallbackAtr,
       nakedPocs: (engines?.nakedPocs?.activeNakedPocs ?? [])
         .filter((poc): poc is { readonly sessionDate: string; readonly sessionPoc: number } => poc.sessionPoc !== null)
@@ -1508,7 +1529,7 @@ export const StockDetailView: React.FC<{
       fvgs: engines?.fvgs?.activeFvgs ?? [],
       orderBlocks: engines?.orderBlocks?.freshOrderBlocks ?? [],
     };
-  }, [scopedAr, scopedUs, arOptions, arBarsResp, cleanTicker, chartBundle.bars, isArMarket, stockDetail, usBarsResp, usSnap, vpHorizon]);
+  }, [scopedAr, scopedUs, arOptions, arBarsResp, cleanTicker, chartBundle.bars, isArMarket, stockDetail, usBarsResp, usSnap, vpHorizon, vpRthOnly]);
 
   // Pieza 50.9: trazabilidad del insumo de exposición. Hora de evaluación ≠ hora de
   // cotización ≠ precio live; un tick del subyacente no mueve niveles ni spot.
@@ -1614,17 +1635,8 @@ export const StockDetailView: React.FC<{
 
   // Pieza 50.4: etiqueta determinista de la ventana del Volume Profile (ancho reservado,
   // sin CLS). Si el backend no informa la ventana, explicita el contrato 1Y · 252R.
-  const vpWindowBars = keyLevels.volumeProfileWindowBars ?? null;
-  const vpWindowTag =
-    vpHorizon === '252R'
-      ? resolveVpWindowTag(vpWindowBars)
-      : keyLevels.vpCoverageStatus === 'UNAVAILABLE'
-        ? `${vpHorizon} · n/d`
-        : vpHorizon;
-  const vpTooltip =
-    vpHorizon === '252R'
-      ? `${resolveVpWindowTooltip(vpWindowBars)} · VP (OHLCV uniforme)`
-      : `VP (OHLCV uniforme) · horizonte ${vpHorizon} (${keyLevels.vpCoverageStatus === 'UNAVAILABLE' ? 'sin cobertura intradiaria suficiente' : `${String(vpWindowBars ?? 0)} ruedas`})`;
+  const { methodology: vpMethodLabel, tag: vpWindowTag, tooltip: vpTooltip } =
+    resolveVpWindowTooltip(keyLevels, vpHorizon, vpRthOnly);
 
   // Pieza 50.4: fecha visible del ancla AVWAP (`DD/MM/YY` en 1D/1W; `DD/MM HH:mm` intradiario).
   const avwapAnchorIncludeTime =
@@ -1985,6 +1997,7 @@ export const StockDetailView: React.FC<{
   const activeDr7Snapshot = isArMarket
     ? (stockDetail?.dr7Confluence ?? null)
     : (usSnap?.dr7Confluence ?? null);
+  const bvc = bvcReading(usSnap?.terminalEngines?.bvc);
   const activeV22Snapshot = isArMarket
     ? (stockDetail?.v22PromotedVolatility ?? null)
     : (usSnap?.v22PromotedVolatility ?? null);
@@ -2255,7 +2268,8 @@ export const StockDetailView: React.FC<{
           v22Overlay={v22Overlay}
           executionOverlay={executionChartOverlay}
           intradayTriggersEnabled={intradayTriggersEnabled}
-          vpLiveSeed={!isArMarket ? (usBarsResp?.vpLiveSeed ?? null) : null}
+          vpLiveSeed={!isArMarket && usBarsResp?.vpLiveSeed?.rthOnly === vpRthOnly &&
+            usBarsResp.vpLiveSeed.allocationMode === 'TRIANGULAR_VW_HYBRID' ? usBarsResp.vpLiveSeed : null}
           highlightedLevel={highlightedLevel}
           isQuantAvwapMode={isQuantAvwapMode}
           quantAvwapCurves={quantAvwapCurves}
@@ -2384,6 +2398,7 @@ export const StockDetailView: React.FC<{
       </header>
       <div ref={hudPillsRef} className="qot-market-readings" hidden={toolsOpen}>
         <LiveDetailIndicators symbol={cleanTicker} instrumentKey={currentStockKey} market={isArMarket ? 'AR' : 'US'} loading={snapshotLoading}
+          v22={activeV22Snapshot}
           quoteSource={quoteSource} quoteAsOf={displayAsOf} gammaLoading={isArMarket ? chainLoading : snapshotLoading}
           dr7={activeDr7Snapshot} dr1={activeDr1Snapshot} institutional={institutionalAvwapVm}
           guardrail={guardrail} netGamma={netGamma} gammaAsOf={isArMarket ? arOptions?.asOfUtcSec : snapshotAsOf}
@@ -2509,7 +2524,7 @@ export const StockDetailView: React.FC<{
                       Volumen, AVWAP y Sesión
                     </span>
                     <span className="font-mono-num tabular-nums text-[10px] text-[#7C8398]">
-                      VP (OHLCV uniforme)
+                      {vpMethodLabel}
                     </span>
                   </div>
 
@@ -2686,7 +2701,7 @@ export const StockDetailView: React.FC<{
                       aria-label="Horizonte VP"
                       value={vpHorizon}
                       onChange={(event) => setVpHorizon(event.target.value as VolumeProfileHorizon)}
-                      title="Horizonte de Volume Profile · VP (OHLCV uniforme)"
+                      title={vpTooltip}
                       className="h-6 rounded border border-[#252536] bg-[#11111A] px-1.5 font-mono-num tabular-nums text-[11px] text-[#CBD0E4] outline-none"
                     >
                       <option value="1D">1D</option>
@@ -2695,9 +2710,24 @@ export const StockDetailView: React.FC<{
                       <option value="252R">1Y · 252R</option>
                     </select>
                     <ToolbarChip
+                      active={overlays.nakedPocs}
+                      label="nPOC"
+                      title="Referencia descriptiva: hasta 3 POC de sesión 5m RTH sin mitigar (sin señal operativa)"
+                      onClick={() => handleToggleOverlay('nakedPocs')}
+                    />
+                    {!isArMarket && (
+                      <select aria-label="Sesión de Volume Profile" disabled={vpHorizon === '252R'}
+                        title={vpHorizon === '252R' ? '252R se calcula sobre barras diarias 1D. La selección de sesión está deshabilitada.' : 'Sesión intradiaria del Volume Profile'}
+                        value={vpRthOnly ? 'RTH' : 'ETH'} onChange={e => setVpRthOnly(e.target.value === 'RTH')}
+                        className="h-6 rounded border border-[var(--qot-line)] bg-[#11111A] px-1.5 text-[11px] text-[#CBD0E4] disabled:opacity-50">
+                        <option value="RTH">RTH</option>
+                        <option value="ETH">RTH+ETH</option>
+                      </select>
+                    )}
+                    <ToolbarChip
                       active={overlays.volumeProfile && showVpNodes}
                       label="HVN/LVN"
-                      title="Bandas HVN/LVN · VP (OHLCV uniforme suavizado por prominencia)"
+                      title="Bandas HVN/LVN por prominencia"
                       className="h-6 font-mono-num tabular-nums"
                       onClick={() => setShowVpNodes((v) => !v)}
                     />
@@ -2780,7 +2810,7 @@ export const StockDetailView: React.FC<{
                       <ToolbarChip
                         active={intradayTriggersEnabled}
                         label="Sweeps/FVG"
-                        title="Gatillos causales OHLCV sobre velas cerradas (Liquidity Sweeps + FVG/IFVG)"
+                        title="Marcadores estructurales causales OHLCV sobre velas cerradas (Sweeps + FVG/IFVG · referencia descriptiva)"
                         className="h-6 font-mono-num tabular-nums"
                         onClick={() => setIntradayTriggersEnabled((v) => !v)}
                       />
@@ -3178,6 +3208,15 @@ export const StockDetailView: React.FC<{
                 {chartFirst.dockTab === 'instit' && (
                   <>
                     {!isArMarket && (
+                      <div data-tone={bvc.tone} className="px-3 py-2 text-[11px] text-[var(--qot-muted)]">
+                        <div className="flex justify-between gap-2">
+                          <span>{bvc.label} · OHLCV 5m</span>
+                          <span className="font-mono-num tabular-nums">{bvc.value}</span>
+                        </div>
+                        <p>{bvc.detail}</p>
+                      </div>
+                    )}
+                    {!isArMarket && (
                       <InstitutionalAvwapContextPanel
                         context={usSnap?.institutionalAvwapContext ?? null}
                         activeTimeframe={mapUiTimeframeToAvwapTimeframe(effectiveChartTimeframe)}
@@ -3519,6 +3558,8 @@ const PanoramicPriceChart: React.FC<{
       >
     >
   >({});
+  const projectedLinesRef = useRef<readonly IPriceLine[]>([]);
+  const refreshAxisRef = useRef<(() => void) | null>(null);
   const instAvwapPriceLinesRef = useRef<readonly IPriceLine[]>([]);
   const lastInstAvwapSigRef = useRef<string>('');
   const proximityMemoryRef = useRef<readonly ProximityMemory[]>([]);
@@ -4158,11 +4199,56 @@ const PanoramicPriceChart: React.FC<{
     quantCurveEnabled,
   ]);
 
+  useEffect(() => {
+    const nakedPocs = overlays.nakedPocs && market === 'US' ? keyLevels.nakedPocs.slice(-3).flatMap(p => {
+      const anchor = bundle.bars.find(b => sessionKey(b.time, 'EQUITY') >= p.sessionDate);
+      return anchor ? [{ time: anchor.time, price: p.price }] : [];
+    }) : [];
+    bandsPrimitiveRef.current?.patchState({ nakedPocs });
+  }, [overlays.nakedPocs, market, bundle.bars, keyLevels.nakedPocs]);
+
   // IPriceLine persistentes actualizadas in-place con applyOptions.
   useEffect(() => {
     const slots = priceLineSlotsRef.current;
     if (!slots) return;
     type SlotKey = keyof typeof slots;
+    const container = containerRef.current;
+    const scale = chartRef.current?.timeScale();
+    let frame: number | null = null;
+    const refreshLabels = () => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        const candles = candleRef.current;
+        if (!candles) return;
+        const order: SlotKey[] = ['callWall', 'putWall', 'zeroGamma', 'poc', 'vah', 'val',
+          'pdh', 'pdl', 'orh', 'orl', 'pmh', 'pml', 'maxPain', 'autoSupProj', 'autoResProj', 'autoEvtProj'];
+        const current = formingBarRef.current?.close ?? bundle.bars.at(-1)?.close;
+        const spot = current !== undefined && Number.isFinite(current) ? candles.priceToCoordinate(current) : null;
+        const projected = projectedLinesRef.current;
+        const visible = visibleAxisLabels([spot, ...order.map(key => {
+          const opt = lastPriceLineOptsRef.current[key];
+          return opt?.enabled ? candles.priceToCoordinate(opt.price) : null;
+        }), ...projected.map(line => candles.priceToCoordinate(line.options().price))]);
+        projected.forEach((line, i) => {
+          const shown = visible[1 + order.length + i] === true;
+          if (line.options().axisLabelVisible !== shown) line.applyOptions({ axisLabelVisible: shown });
+        });
+        order.forEach((key, i) => {
+          const shown = visible[i + 1] === true;
+          if (slots[key].options().axisLabelVisible !== shown) slots[key].applyOptions({ axisLabelVisible: shown });
+        });
+      });
+    };
+    refreshAxisRef.current = refreshLabels;
+    const resize = new ResizeObserver(refreshLabels);
+    if (container) resize.observe(container);
+    container?.addEventListener('wheel', refreshLabels);
+    container?.addEventListener('pointermove', refreshLabels);
+    const candleSeries = candleRef.current;
+    candleSeries?.subscribeDataChanged(refreshLabels);
+    scale?.subscribeVisibleLogicalRangeChange(refreshLabels);
+    refreshLabels();
     const updateSlot = (
       slotKey: SlotKey,
       pl: IPriceLine,
@@ -4200,11 +4286,14 @@ const PanoramicPriceChart: React.FC<{
         price: nextPrice, ...(lineStyle===undefined?{}:{lineStyle}),
         lineWidth: nextHighlighted ? 3 : 2,
         lineVisible: true,
-        axisLabelVisible: true,
+        axisLabelVisible: false,
         title: nextTitle,
       });
     };
-    updatePriceLineSlotRef.current = (key,enabled,price,title,provisional=false) => updateSlot(key,slots[key],enabled,price,title,false,provisional?LineStyle.Dotted:LineStyle.Dashed);
+    updatePriceLineSlotRef.current = (key, enabled, price, title, provisional = false) => {
+      updateSlot(key, slots[key], enabled, price, title, false, provisional ? LineStyle.Dotted : LineStyle.Dashed);
+      refreshLabels();
+    };
     const prefix = currencySymbol === 'USD' ? 'US$' : '$';
     const hasBars = bundle.barsAvailable;
     const applyVpOverlay = (override: HorizonVolumeProfileDto | null): void => {
@@ -4219,10 +4308,7 @@ const PanoramicPriceChart: React.FC<{
       const activeHvn = useOverride ? override.hvnZones : (keyLevels.hvnZones ?? []);
       const activeLvn = useOverride ? override.lvnZones : (keyLevels.lvnZones ?? []);
       const activeTick = useOverride ? override.tickSize : (keyLevels.vpTickSize ?? null);
-      const vpTag =
-        vpHorizon === '252R'
-          ? resolveVpWindowTag(keyLevels.volumeProfileWindowBars ?? null)
-          : (useOverride ? vpHorizon : (keyLevels.vpCoverageStatus === 'UNAVAILABLE' ? `${vpHorizon} · n/d` : vpHorizon));
+      const vpTag = resolveVpWindowTag(keyLevels, vpHorizon, useOverride ? override.coverageStatus : keyLevels.vpCoverageStatus);
       updateSlot('poc', slots.poc, hasBars && overlays.volumeProfile, activePoc, `POC ${prefix}${fmtNum(activePoc, 2)} (${vpTag})`, highlightedLevel === 'POC');
       updateSlot('vah', slots.vah, hasBars && overlays.volumeProfile, activeVah, 'VAH', highlightedLevel === 'VAH');
       updateSlot('val', slots.val, hasBars && overlays.volumeProfile, activeVal, 'VAL', highlightedLevel === 'VAL');
@@ -4233,12 +4319,26 @@ const PanoramicPriceChart: React.FC<{
         lvnZones: activeLvn,
       });
     };
-    vpApplyInPlaceRef.current = applyVpOverlay;
+    vpApplyInPlaceRef.current = override => {
+      applyVpOverlay(override);
+      refreshLabels();
+    };
     applyVpOverlay(vpLiveOverrideRef.current);
     updateSlot('callWall', slots.callWall, hasBars && overlays.optionWalls, keyLevels.callWall, `CALL WALL ${prefix}${fmtNum(keyLevels.callWall, 2)}`, highlightedLevel === 'CALL_WALL');
     updateSlot('putWall', slots.putWall, hasBars && overlays.optionWalls, keyLevels.putWall, `PUT WALL ${prefix}${fmtNum(keyLevels.putWall, 2)}`, highlightedLevel === 'PUT_WALL');
     updateSlot('maxPain', slots.maxPain, hasBars && overlays.optionWalls, keyLevels.maxPain ?? null, `MAX PAIN ${prefix}${fmtNum(keyLevels.maxPain, 2)}`, false);
     updateSlot('zeroGamma', slots.zeroGamma, hasBars && overlays.optionWalls, keyLevels.zeroGamma, `ZERO-GAMMA ${prefix}${fmtNum(keyLevels.zeroGamma, 2)}`, highlightedLevel === 'ZERO_GAMMA');
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      refreshAxisRef.current = null;
+      updatePriceLineSlotRef.current = null;
+      vpApplyInPlaceRef.current = null;
+      resize.disconnect();
+      container?.removeEventListener('wheel', refreshLabels);
+      container?.removeEventListener('pointermove', refreshLabels);
+      candleSeries?.unsubscribeDataChanged(refreshLabels);
+      scale?.unsubscribeVisibleLogicalRangeChange(refreshLabels);
+    };
   }, [bundle.barsAvailable, currencySymbol, highlightedLevel, keyLevels, overlays.optionWalls, overlays.volumeProfile, showVpNodes, vpHorizon]);
 
   useEffect(() => {
@@ -4246,9 +4346,12 @@ const PanoramicPriceChart: React.FC<{
     if (!candles || !bundle.barsAvailable || !projection?.length) return;
     const lines = projection.map(({ price, title }) => candles.createPriceLine({
       price, title, lineWidth: 1, color: title === 'BE' ? '#2DD4BF' : '#C084FC',
-      lineStyle: LineStyle.Dashed, axisLabelVisible: true, lineVisible: true,
+      lineStyle: LineStyle.Dashed, axisLabelVisible: false, lineVisible: true,
     }));
+    projectedLinesRef.current = lines;
+    refreshAxisRef.current?.();
     return () => {
+      projectedLinesRef.current = [];
       if (candles === candleRef.current) for (const line of lines) candles.removePriceLine(line);
     };
   }, [bundle.barsAvailable, projection]);
@@ -4294,6 +4397,7 @@ const PanoramicPriceChart: React.FC<{
   // S2-1/S2-2: actualización incremental O(B_bar) del VP multihorizonte solo al cierre de barra 1m/5m (cero en ticks intravela).
   useEffect(() => {
     vpLiveOverrideRef.current = null;
+    vpApplyInPlaceRef.current?.(null);
     vpLiveStateRef.current = market === 'US' && vpLiveSeed !== null ? createMultiHorizonVpLiveState(vpLiveSeed) : null;
     if (market !== 'US' || vpLiveSeed === null) return undefined;
     const offBar = subscribeLiveBarUpdate(providerSymbol, (ev) => {
@@ -4328,7 +4432,7 @@ const PanoramicPriceChart: React.FC<{
     };
   }, [market, providerSymbol, vpHorizon, vpLiveSeed]);
 
-  // S2-3: gatillos opcionales OHLCV (Sweeps + FVG/IFVG) en velas cerradas solo para 1m/5m (OFF por defecto; cero en ticks).
+  // S2-3: marcadores estructurales opcionales OHLCV (Sweeps + FVG/IFVG) en velas cerradas solo para 1m/5m (OFF por defecto; cero en ticks).
   useEffect(() => {
     const tfSupported = timeframe === '1m' || timeframe === '5m';
     if (!intradayTriggersEnabled || !tfSupported || !bundle.barsAvailable || bundle.bars.length === 0) {
@@ -4344,7 +4448,7 @@ const PanoramicPriceChart: React.FC<{
     let session = bundle.sessionKeyLevels ? hydrateSessionKeyLevels(bundle.sessionKeyLevels) : null;
     const sessionLvls = session === null ? [] : projectSessionKeyLevels(session, openingRange);
     const wallsStartSec = bundle.bars[0]?.time ?? 0;
-    const refLevels = buildSweepReferenceLevelsFromSession({
+    const baseLevels = buildSweepReferenceLevelsFromSession({
       sessionLevels: sessionLvls,
       callWall: keyLevels.callWall,
       putWall: keyLevels.putWall,
@@ -4357,7 +4461,19 @@ const PanoramicPriceChart: React.FC<{
       bundle.monthStartCanonicalAvwap?.confirmedThrough ??
       lastBarTime + tfSec;
 
+    // Los niveles compuestos solo son conocidos al evaluar el perfil.
+    let profileLevels = [
+      { id: 'VAH' as const, side: 'HIGH' as const, price: keyLevels.vah, activeFromUtcSec: asOfUtcSec },
+      { id: 'VAL' as const, side: 'LOW' as const, price: keyLevels.val, activeFromUtcSec: asOfUtcSec },
+      ...keyLevels.nakedPocs.map((p, i) => ({
+        id: `NPOC_${i}` as const, price: p.price,
+        side: p.price > (bundle.bars.at(-1)?.close ?? Number.NaN) ? 'HIGH' as const : 'LOW' as const,
+        activeFromUtcSec: asOfUtcSec,
+      })),
+    ];
+    const refLevels = [...baseLevels, ...profileLevels];
     const initialState = createIntradayTriggersLiveState(bundle.bars, {
+      rthOnly: market === 'US',
       timeframe,
       asOfUtcSec,
       referenceLevels: refLevels,
@@ -4404,10 +4520,23 @@ const PanoramicPriceChart: React.FC<{
         current,
         closed,
         ev.time,
-        nextRefLevels,
+        [...nextRefLevels, ...profileLevels],
         closed.close,
       );
       if (next === current) return;
+      // El próximo cierre puede utilizar el perfil que se acaba de confirmar.
+      if (next.closedBarCount > current.closedBarCount && next.prevBar !== null) {
+        const confirmed = next.prevBar;
+        const tolerance = keyLevels.npocTolerance;
+        const profile = vpLiveOverrideRef.current;
+        profileLevels = profileLevels.filter(level => !level.id.startsWith('NPOC_') ||
+          level.price === null || tolerance == null || confirmed.low > level.price + tolerance ||
+          confirmed.high < level.price - tolerance).map(level => {
+          if (profile === null || (level.id !== 'VAH' && level.id !== 'VAL')) return level;
+          return { ...level, price: level.id === 'VAH' ? profile.vah : profile.val,
+            activeFromUtcSec: confirmed.time + tfSec };
+        });
+      }
       intradayTriggersStateRef.current = next;
       const dto = serializeIntradayTriggersResult(next.result);
       bandsPrimitiveRef.current?.patchState({
@@ -4426,6 +4555,7 @@ const PanoramicPriceChart: React.FC<{
     bundle.monthStartCanonicalAvwap,
     bundle.sessionKeyLevels,
     intradayTriggersEnabled,
+    keyLevels.vah, keyLevels.val, keyLevels.nakedPocs, keyLevels.npocTolerance,
     keyLevels.callWall,
     keyLevels.putWall,
     market,

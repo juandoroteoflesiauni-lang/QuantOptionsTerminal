@@ -470,7 +470,7 @@ export const SyncedLowerPaneChart: React.FC<{
   }, [collapsed, chartHeight]);
 
   const modes: readonly { readonly id: LowerPaneMode; readonly label: string }[] = [
-    { id: 'CVD', label: compactShell ? 'CVD / Agresividad' : 'CVD aprox. (CLV)' },
+    { id: 'CVD', label: 'CVD (proxy CLV)' },
     {
       id: 'RS',
       label: market === 'AR' ? 'Fuerza Relativa (vs. SPY CEDEAR)' : 'Fuerza Relativa (RS vs. SPY)',
@@ -511,6 +511,7 @@ export const SyncedLowerPaneChart: React.FC<{
               {modes.map((m) => (
                 <button
                   key={m.id}
+                  title={m.id === 'CVD' ? 'CVD (proxy CLV sobre velas del gráfico)' : undefined}
                   type="button"
                   onClick={() => onChangeMode(m.id)}
                   className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-semibold transition-colors cursor-pointer ${
@@ -531,7 +532,7 @@ export const SyncedLowerPaneChart: React.FC<{
           {mode === 'CVD' && (
             <>
               <span
-                title="Estimado por barra OHLCV (volumen × CLV). No es cinta tick a tick: el modo cambia a TICK_TAPE solo cuando haya cinta real activa."
+                title="CVD (proxy CLV sobre velas del gráfico). Estimado por barra OHLCV (volumen × CLV)."
                 className="rounded border border-[#222940] bg-[#151928] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-[#8E95B3]"
               >
                 CLV · Barras

@@ -19,7 +19,10 @@ import { usHistoricalSession, type UsSession } from '../usHistorical.js';
 import {
   DEFAULT_VALUE_AREA_PCT,
   DEFAULT_VOLUME_PROFILE_LOOKBACK_BARS,
+  allocateBarVolume,
+  conserveHybridVolume,
   priceToBinIndex,
+  type VolumeAllocationMode,
   type VolumeProfileAmtResult,
 } from './volumeProfileAmt.js';
 
@@ -34,8 +37,9 @@ const SECONDS_PER_DAY = 86_400;
 
 export type VolumeProfileHorizon = (typeof VP_HORIZONS)[number];
 export type VolumeProfileCoverageStatus = 'COMPLETE' | 'PARTIAL' | 'UNAVAILABLE';
-export type VolumeProfileMethodology = 'OHLCV_UNIFORM_BIN';
-export type VolumeProfileNodesMethodology = 'OHLCV_UNIFORM_SMOOTHED_PROMINENCE';
+export type VolumeProfileMethodology = 'OHLCV_UNIFORM_BIN' | 'OHLCV_TRIANGULAR_VW_HYBRID';
+export type VolumeProfileNodesMethodology = 'OHLCV_UNIFORM_SMOOTHED_PROMINENCE' | 'OHLCV_HYBRID_SMOOTHED_PROMINENCE';
+export type VolumeProfileSessionScope = 'RTH_ONLY' | 'RTH_PLUS_ETH';
 export type VolumeProfileSourceTimeframe = '1m' | '5m' | '1D';
 
 export interface VolumeProfileNodeZone {
@@ -73,6 +77,7 @@ export interface VolumeProfileNodesResult {
 }
 
 export interface SessionVolumeHistogram {
+  readonly allocationMode: VolumeAllocationMode;
   readonly sessionDate: string;
   readonly sourceBarSeconds: number;
   readonly tickSize: number;
@@ -118,7 +123,8 @@ export interface MultiHorizonVolumeProfileInput {
   readonly market: 'US' | 'AR';
   readonly symbol: string;
   readonly asOfUtcSec: number;
-  readonly rthOnly: boolean;
+  readonly rthOnly?: boolean;
+  readonly allocationMode?: VolumeAllocationMode;
   readonly tickSize?: number | undefined;
   readonly referencePrice?: number | undefined;
   readonly valueAreaPct?: number | undefined;
@@ -135,6 +141,10 @@ export interface MultiHorizonVolumeProfileInput {
 }
 
 export interface MultiHorizonVpLiveSeed {
+  readonly pendingMinutes: readonly Bar[];
+  readonly allocationMode: VolumeAllocationMode;
+  readonly coverage5d: VolumeProfileCoverageStatus;
+  readonly coverage20d: VolumeProfileCoverageStatus;
   readonly symbol: string;
   readonly rthOnly: boolean;
   readonly tickSize: number;
@@ -154,6 +164,7 @@ export interface MultiHorizonVpLiveSeed {
 }
 
 export interface MultiHorizonVolumeProfileResult {
+  readonly sessionScope: VolumeProfileSessionScope;
   readonly symbol: string;
   readonly market: 'US' | 'AR';
   readonly asOfUtcSec: number;
@@ -204,6 +215,7 @@ export interface HorizonVolumeProfileDto {
 export type VolumeProfilesByHorizonDto = Readonly<Record<VolumeProfileHorizon, HorizonVolumeProfileDto>>;
 
 export interface VolumeProfilesByHorizonPayloadDto {
+  readonly sessionScope: VolumeProfileSessionScope;
   readonly asOfUtcSec: number;
   readonly rthOnly: boolean;
   readonly tickSize: number | null;
@@ -974,6 +986,7 @@ export function buildSessionVolumeHistogram(
   sourceBarSeconds: number,
   tickSize: number,
   isClosedSession: boolean,
+  allocationMode: VolumeAllocationMode = 'UNIFORM_BIN',
 ): SessionVolumeHistogram | null {
   if (!Number.isFinite(tickSize) || tickSize <= 0 || !Number.isInteger(sourceBarSeconds) || sourceBarSeconds <= 0) {
     return null;
@@ -1011,12 +1024,10 @@ export function buildSessionVolumeHistogram(
     if (!isUsableVpBar(bar)) continue;
     const lowIdx = bar.high === bar.low ? priceToBinIndex(bar.close, tickSize) : priceToBinIndex(bar.low, tickSize);
     const highIdx = bar.high === bar.low ? lowIdx : priceToBinIndex(bar.high, tickSize);
-    const countBins = highIdx - lowIdx + 1;
-    const perBin = bar.volume / countBins;
-    for (let idx = lowIdx; idx <= highIdx; idx += 1) {
-      const offset = idx - minBinIndex;
-      binVolumes[offset] = (binVolumes[offset] ?? 0) + perBin;
-    }
+    allocateBarVolume(bar, tickSize, lowIdx, highIdx, allocationMode).forEach((v, i) => {
+      const offset = lowIdx - minBinIndex + i;
+      binVolumes[offset] = (binVolumes[offset] ?? 0) + v;
+    });
     totalVolume += bar.volume;
     pvSum += barTypicalPrice(bar) * bar.volume;
     if (bar.time < firstBarTime) firstBarTime = bar.time;
@@ -1027,11 +1038,13 @@ export function buildSessionVolumeHistogram(
 
   return Object.freeze({
     sessionDate,
+    allocationMode,
     sourceBarSeconds,
     tickSize,
     minBinIndex,
     maxBinIndex,
-    binVolumes: Object.freeze(binVolumes),
+    binVolumes: Object.freeze(allocationMode === 'TRIANGULAR_VW_HYBRID'
+      ? conserveHybridVolume(binVolumes, totalVolume) : binVolumes),
     totalVolume,
     pvSum,
     minPrice,
@@ -1053,14 +1066,15 @@ export function appendClosedBarToSessionHistogram(
   sourceBarSeconds: number,
   tickSize: number,
   isClosedSession = false,
+  allocationMode: VolumeAllocationMode = prev?.allocationMode ?? 'UNIFORM_BIN',
 ): SessionVolumeHistogram | null {
   if (!isUsableVpBar(bar)) {
     return prev;
   }
   if (prev === null) {
-    return buildSessionVolumeHistogram(sessionDate, [bar], sourceBarSeconds, tickSize, isClosedSession);
+    return buildSessionVolumeHistogram(sessionDate, [bar], sourceBarSeconds, tickSize, isClosedSession, allocationMode);
   }
-  if (prev.tickSize !== tickSize || prev.sessionDate !== sessionDate) {
+  if (prev.tickSize !== tickSize || prev.sessionDate !== sessionDate || prev.allocationMode !== allocationMode) {
     return prev;
   }
   if (bar.time <= prev.lastBarTime) {
@@ -1082,20 +1096,20 @@ export function appendClosedBarToSessionHistogram(
     nextBins[prevShift + i] = prev.binVolumes[i] ?? 0;
   }
 
-  const countBins = highIdx - lowIdx + 1;
-  const perBin = bar.volume / countBins;
-  for (let idx = lowIdx; idx <= highIdx; idx += 1) {
-    const offset = idx - nextMinBin;
-    nextBins[offset] = (nextBins[offset] ?? 0) + perBin;
-  }
+  allocateBarVolume(bar, tickSize, lowIdx, highIdx, allocationMode).forEach((v, i) => {
+    const offset = lowIdx - nextMinBin + i;
+    nextBins[offset] = (nextBins[offset] ?? 0) + v;
+  });
 
   return Object.freeze({
     sessionDate,
+    allocationMode,
     sourceBarSeconds: prev.sourceBarSeconds,
     tickSize,
     minBinIndex: nextMinBin,
     maxBinIndex: nextMaxBin,
-    binVolumes: Object.freeze(nextBins),
+    binVolumes: Object.freeze(allocationMode === 'TRIANGULAR_VW_HYBRID'
+      ? conserveHybridVolume(nextBins, prev.totalVolume + bar.volume) : nextBins),
     totalVolume: prev.totalVolume + bar.volume,
     pvSum: prev.pvSum + barTypicalPrice(bar) * bar.volume,
     minPrice: Math.min(prev.minPrice, bar.low),
@@ -1112,12 +1126,13 @@ function emptyHorizonProfile(
   sourceTimeframe: VolumeProfileSourceTimeframe,
   sessionsTarget: number,
   tickSize: number,
+  mode: VolumeAllocationMode = 'UNIFORM_BIN',
 ): HorizonVolumeProfile {
   return {
     horizon,
     coverageStatus: 'UNAVAILABLE',
-    methodology: 'OHLCV_UNIFORM_BIN',
-    nodesMethodology: 'OHLCV_UNIFORM_SMOOTHED_PROMINENCE',
+    methodology: mode === 'UNIFORM_BIN' ? 'OHLCV_UNIFORM_BIN' : 'OHLCV_TRIANGULAR_VW_HYBRID',
+    nodesMethodology: mode === 'UNIFORM_BIN' ? 'OHLCV_UNIFORM_SMOOTHED_PROMINENCE' : 'OHLCV_HYBRID_SMOOTHED_PROMINENCE',
     sourceTimeframe,
     sessionsTarget,
     sessionsCovered: 0,
@@ -1159,6 +1174,7 @@ export function mergeSessionVolumeHistograms(
 ): HorizonVolumeProfile {
   const valid = histograms.filter((h) => h.totalVolume > 0 && h.binVolumes.length > 0);
   const firstTick = valid[0]?.tickSize ?? Number.NaN;
+  const mode = valid[0]?.allocationMode ?? 'UNIFORM_BIN';
   if (valid.length === 0 || !Number.isFinite(firstTick) || firstTick <= 0) {
     return emptyHorizonProfile(options.horizon, options.sourceTimeframe, options.sessionsTarget, firstTick);
   }
@@ -1172,7 +1188,7 @@ export function mergeSessionVolumeHistograms(
   let closedBarCount = 0;
 
   for (const h of valid) {
-    if (h.tickSize !== firstTick) {
+    if (h.tickSize !== firstTick || h.allocationMode !== mode) {
       return emptyHorizonProfile(options.horizon, options.sourceTimeframe, options.sessionsTarget, firstTick);
     }
     if (h.minPrice < minPrice) minPrice = h.minPrice;
@@ -1222,6 +1238,7 @@ export function mergeSessionVolumeHistograms(
     }
   }
 
+  if (mode === 'TRIANGULAR_VW_HYBRID') binVolumes = conserveHybridVolume(binVolumes, totalVolume);
   const profileVwap = pvSum / totalVolume;
   const valueAreaPct = options.valueAreaPct ?? DEFAULT_VALUE_AREA_PCT;
   const pocArrayIdx = selectPocIndex(binVolumes, mergedMinBin, effectiveTickSize, profileVwap);
@@ -1237,8 +1254,8 @@ export function mergeSessionVolumeHistograms(
   return {
     horizon: options.horizon,
     coverageStatus: options.coverageStatus,
-    methodology: 'OHLCV_UNIFORM_BIN',
-    nodesMethodology: nodes.methodology,
+    methodology: mode === 'UNIFORM_BIN' ? 'OHLCV_UNIFORM_BIN' : 'OHLCV_TRIANGULAR_VW_HYBRID',
+    nodesMethodology: mode === 'UNIFORM_BIN' ? nodes.methodology : 'OHLCV_HYBRID_SMOOTHED_PROMINENCE',
     sourceTimeframe: options.sourceTimeframe,
     sessionsTarget: options.sessionsTarget,
     sessionsCovered: options.sessionsCovered,
@@ -1260,14 +1277,7 @@ export function mergeSessionVolumeHistograms(
   };
 }
 
-interface DailyFingerprint {
-  readonly closedBarCount: number;
-  readonly totalVolume: number;
-  readonly firstBarTime: number;
-  readonly lastBarTime: number;
-  readonly minPrice: number;
-  readonly maxPrice: number;
-}
+type DailyFingerprint = readonly number[];
 
 export interface DailyHistogramCacheStats {
   readonly size: number;
@@ -1330,8 +1340,9 @@ export class DailySessionHistogramCache {
     rthOnly: boolean,
     tickSize: number,
     sessionDate: string,
+    allocationMode: VolumeAllocationMode,
   ): string {
-    return `${symbol}|${String(sourceBarSeconds)}|${rthOnly ? 'RTH' : 'EXT'}|${String(tickSize)}|${sessionDate}`;
+    return `${symbol}|${String(sourceBarSeconds)}|${rthOnly ? 'RTH' : 'EXT'}|${String(tickSize)}|${sessionDate}|${allocationMode}`;
   }
 
   public get(
@@ -1340,8 +1351,9 @@ export class DailySessionHistogramCache {
     rthOnly: boolean,
     tickSize: number,
     sessionDate: string,
+    allocationMode: VolumeAllocationMode = 'UNIFORM_BIN',
   ): SessionVolumeHistogram | null {
-    const key = this.buildKey(symbol, sourceBarSeconds, rthOnly, tickSize, sessionDate);
+    const key = this.buildKey(symbol, sourceBarSeconds, rthOnly, tickSize, sessionDate, allocationMode);
     const existing = this.entries.get(key);
     if (existing === undefined) {
       this.misses += 1;
@@ -1360,12 +1372,13 @@ export class DailySessionHistogramCache {
     tickSize: number,
     sessionDate: string,
     sessionBars: readonly Bar[],
+    allocationMode: VolumeAllocationMode = 'UNIFORM_BIN',
   ): SessionVolumeHistogram | null {
-    const key = this.buildKey(symbol, sourceBarSeconds, rthOnly, tickSize, sessionDate);
+    const key = this.buildKey(symbol, sourceBarSeconds, rthOnly, tickSize, sessionDate, allocationMode);
     const fingerprint = computeFingerprint(sessionBars);
     const existing = this.entries.get(key);
     if (existing !== undefined) {
-      if (fingerprint === null || fingerprintsEqual(existing.fingerprint, fingerprint)) {
+      if (fingerprint !== null && fingerprintsEqual(existing.fingerprint, fingerprint)) {
         this.entries.delete(key);
         this.entries.set(key, existing);
         this.hits += 1;
@@ -1376,7 +1389,7 @@ export class DailySessionHistogramCache {
     }
 
     this.misses += 1;
-    const computed = buildSessionVolumeHistogram(sessionDate, sessionBars, sourceBarSeconds, tickSize, true);
+    const computed = buildSessionVolumeHistogram(sessionDate, sessionBars, sourceBarSeconds, tickSize, true, allocationMode);
     if (computed === null || fingerprint === null) {
       return computed;
     }
@@ -1403,34 +1416,17 @@ export class DailySessionHistogramCache {
 }
 
 function computeFingerprint(bars: readonly Bar[]): DailyFingerprint | null {
-  let closedBarCount = 0;
-  let totalVolume = 0;
-  let firstBarTime = Number.POSITIVE_INFINITY;
-  let lastBarTime = Number.NEGATIVE_INFINITY;
-  let minPrice = Number.POSITIVE_INFINITY;
-  let maxPrice = Number.NEGATIVE_INFINITY;
+  // Los extremos y el volumen agregado no detectan revisiones de VW o de una barra interior.
+  const observations: number[] = [];
   for (const b of bars) {
     if (!isUsableVpBar(b)) continue;
-    closedBarCount += 1;
-    totalVolume += b.volume;
-    if (b.time < firstBarTime) firstBarTime = b.time;
-    if (b.time > lastBarTime) lastBarTime = b.time;
-    if (b.low < minPrice) minPrice = b.low;
-    if (b.high > maxPrice) maxPrice = b.high;
+    observations.push(b.time, b.low, b.high, b.close, b.volume, barTypicalPrice(b));
   }
-  if (closedBarCount === 0) return null;
-  return { closedBarCount, totalVolume, firstBarTime, lastBarTime, minPrice, maxPrice };
+  return observations.length === 0 ? null : observations;
 }
 
 function fingerprintsEqual(a: DailyFingerprint, b: DailyFingerprint): boolean {
-  return (
-    a.closedBarCount === b.closedBarCount &&
-    a.firstBarTime === b.firstBarTime &&
-    a.lastBarTime === b.lastBarTime &&
-    Object.is(a.totalVolume, b.totalVolume) &&
-    Object.is(a.minPrice, b.minPrice) &&
-    Object.is(a.maxPrice, b.maxPrice)
-  );
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 function partitionBarsByUsSessions(
@@ -1586,12 +1582,20 @@ function inferReferencePrice(input: MultiHorizonVolumeProfileInput): number {
   if (input.referencePrice !== undefined && Number.isFinite(input.referencePrice) && input.referencePrice > 0) {
     return input.referencePrice;
   }
-  const last1m = input.bars1m?.[input.bars1m.length - 1];
-  if (last1m !== undefined && Number.isFinite(last1m.close) && last1m.close > 0) return last1m.close;
-  const last5m = input.bars5m?.[input.bars5m.length - 1];
-  if (last5m !== undefined && Number.isFinite(last5m.close) && last5m.close > 0) return last5m.close;
-  const last1d = input.bars1d?.[input.bars1d.length - 1];
-  if (last1d !== undefined && Number.isFinite(last1d.close) && last1d.close > 0) return last1d.close;
+  const rth = input.rthOnly ?? input.market === 'US';
+  for (const [bars, duration] of [[input.bars1m, 60], [input.bars5m, 300], [input.bars1d, SECONDS_PER_DAY]] as const) {
+    if (bars === undefined) continue;
+    for (let i = bars.length - 1; i >= 0; i -= 1) {
+      const b = bars[i];
+      if (b === undefined || !isUsableVpBar(b) || b.time + duration > input.asOfUtcSec) continue;
+      if (duration === SECONDS_PER_DAY || input.market !== 'US') return b.close;
+      const { year } = getMarketParts(b.time, 'EQUITY');
+      if (year < 2020 || year > 2028) continue;
+      const s = usHistoricalSession(b.time);
+      if (s !== null && b.time >= (rth ? s.open : s.extendedOpen) &&
+          b.time + duration <= (rth ? s.close : s.extendedClose)) return b.close;
+    }
+  }
   if (input.existingProfile252R !== undefined && input.existingProfile252R !== null && Number.isFinite(input.existingProfile252R.poc)) {
     return input.existingProfile252R.poc;
   }
@@ -1605,6 +1609,9 @@ function inferReferencePrice(input: MultiHorizonVolumeProfileInput): number {
 export function computeMultiHorizonVolumeProfile(
   input: MultiHorizonVolumeProfileInput,
 ): MultiHorizonVolumeProfileResult {
+  const rthOnly = input.rthOnly ?? input.market === 'US';
+  // Las llamadas sin modo mantienen el contrato uniforme de S2-1.
+  const allocationMode = input.allocationMode ?? 'UNIFORM_BIN';
   const maxHvnZones = input.maxHvnZones ?? DEFAULT_MAX_HVN_ZONES;
   const maxLvnZones = input.maxLvnZones ?? DEFAULT_MAX_LVN_ZONES;
   const valueAreaPct = input.valueAreaPct ?? DEFAULT_VALUE_AREA_PCT;
@@ -1643,9 +1650,9 @@ export function computeMultiHorizonVolumeProfile(
           )
         : emptyHorizonProfile('252R', '1D', DEFAULT_VOLUME_PROFILE_LOOKBACK_BARS, baseTickSize);
 
-  let profile1d = emptyHorizonProfile('1D', '1m', 1, baseTickSize);
-  let profile5d = emptyHorizonProfile('5D', '1m', 5, baseTickSize);
-  let profile20d = emptyHorizonProfile('20D', '5m', 20, baseTickSize);
+  let profile1d = emptyHorizonProfile('1D', '1m', 1, baseTickSize, allocationMode);
+  let profile5d = emptyHorizonProfile('5D', '1m', 5, baseTickSize, allocationMode);
+  let profile20d = emptyHorizonProfile('20D', '5m', 20, baseTickSize, allocationMode);
   let liveSeed: MultiHorizonVpLiveSeed | null = null;
 
   if (
@@ -1655,31 +1662,34 @@ export function computeMultiHorizonVolumeProfile(
     Number.isSafeInteger(input.asOfUtcSec) &&
     Math.abs(input.asOfUtcSec) <= MAX_TIME_SECONDS
   ) {
-    const sessions5d = enumerateRecentUsSessions(input.asOfUtcSec, 5, input.rthOnly, 60);
-    const sessions20d = enumerateRecentUsSessions(input.asOfUtcSec, 20, input.rthOnly, 300);
+    const sessions5d = enumerateRecentUsSessions(input.asOfUtcSec, 5, rthOnly, 60);
+    const sessions20d = enumerateRecentUsSessions(input.asOfUtcSec, 20, rthOnly, 300);
     const active1mSession = sessions5d[sessions5d.length - 1];
     const active5mSession = sessions20d[sessions20d.length - 1];
+    // Entre 09:31 y 09:34 la última rueda con cierre 5m todavía es la anterior.
+    const new5mSession = active1mSession?.dateKey !== active5mSession?.dateKey;
 
     // 1D y 5D desde barras 1m cerradas.
     let current1dHist: SessionVolumeHistogram | null = null;
+    let pendingMinutes: readonly Bar[] = [];
     let prior4Closed1dHist: SessionVolumeHistogram | null = null;
     let watermark1mSec = 0;
     let sessions5dCovered = 0;
 
     if (input.bars1m !== undefined && input.bars1m.length > 0 && sessions5d.length > 0) {
-      const byDate1m = partitionBarsByUsSessions(input.bars1m, 60, input.asOfUtcSec, sessions5d, input.rthOnly);
+      const byDate1m = partitionBarsByUsSessions(input.bars1m, 60, input.asOfUtcSec, sessions5d, rthOnly);
       const tick1m = resolveWindowTickSize(byDate1m, baseTickSize);
       const sessionHistograms1m: SessionVolumeHistogram[] = [];
       let last1mTime = 0;
       for (const s of sessions5d) {
         const sBars = byDate1m.get(s.dateKey) ?? [];
         if (sBars.length === 0) continue;
-        const sClose = input.rthOnly ? s.close : s.extendedClose;
+        const sClose = rthOnly ? s.close : s.extendedClose;
         const isClosed = input.asOfUtcSec >= sClose;
         const hist =
           isClosed && input.cache !== undefined
-            ? input.cache.getOrComputeClosedSession(input.symbol, 60, input.rthOnly, tick1m, s.dateKey, sBars)
-            : buildSessionVolumeHistogram(s.dateKey, sBars, 60, tick1m, isClosed);
+            ? input.cache.getOrComputeClosedSession(input.symbol, 60, rthOnly, tick1m, s.dateKey, sBars, allocationMode)
+            : buildSessionVolumeHistogram(s.dateKey, sBars, 60, tick1m, isClosed, allocationMode);
         if (hist !== null) {
           sessionHistograms1m.push(hist);
           if (hist.lastBarTime > last1mTime) last1mTime = hist.lastBarTime;
@@ -1689,7 +1699,9 @@ export function computeMultiHorizonVolumeProfile(
 
       if (active1mSession !== undefined) {
         const activeBars1m = byDate1m.get(active1mSession.dateKey) ?? [];
-        const active1mOpen = input.rthOnly ? active1mSession.open : active1mSession.extendedOpen;
+        const active1mOpen = rthOnly ? active1mSession.open : active1mSession.extendedOpen;
+        const bucket = active1mOpen + Math.floor((input.asOfUtcSec - active1mOpen) / 300) * 300;
+        pendingMinutes = activeBars1m.filter(b => b.time >= bucket);
         const covered1mOk = input.coveredFrom1m === undefined || input.coveredFrom1m === null || input.coveredFrom1m <= active1mOpen;
         if (activeBars1m.length > 0 && covered1mOk) {
           const hist1d = sessionHistograms1m.find((h) => h.sessionDate === active1mSession.dateKey) ?? null;
@@ -1711,19 +1723,19 @@ export function computeMultiHorizonVolumeProfile(
       }
 
       const first5d = sessions5d[0];
-      const first5dOpen = first5d === undefined ? Number.POSITIVE_INFINITY : input.rthOnly ? first5d.open : first5d.extendedOpen;
+      const first5dOpen = first5d === undefined ? Number.POSITIVE_INFINITY : rthOnly ? first5d.open : first5d.extendedOpen;
       const covered5dOk = input.coveredFrom1m === undefined || input.coveredFrom1m === null || input.coveredFrom1m <= first5dOpen;
       sessions5dCovered = sessionHistograms1m.length;
-      if (sessions5d.length === 5 && sessionHistograms1m.length === 5 && covered5dOk) {
-        const prior4 = sessionHistograms1m.slice(0, 4);
-        const prior4Merged = mergeHistogramsOnly(prior4);
-        prior4Closed1dHist = prior4Merged;
+      prior4Closed1dHist = mergeHistogramsOnly(
+        sessionHistograms1m.filter(h => h.sessionDate !== active1mSession?.dateKey),
+      );
+      if (sessions5dCovered >= 2) {
         profile5d = mergeSessionVolumeHistograms(sessionHistograms1m, {
           horizon: '5D',
           sourceTimeframe: '1m',
           sessionsTarget: 5,
-          sessionsCovered: 5,
-          coverageStatus: 'COMPLETE',
+          sessionsCovered: sessions5dCovered,
+          coverageStatus: sessions5dCovered === 5 && covered5dOk ? 'COMPLETE' : 'PARTIAL',
           valueAreaPct,
           ...(refOpt !== undefined ? { referencePrice: refOpt } : {}),
           maxHvnZones,
@@ -1738,57 +1750,63 @@ export function computeMultiHorizonVolumeProfile(
     let sessions20dCovered = 0;
 
     if (input.bars5m !== undefined && input.bars5m.length > 0 && sessions20d.length > 0) {
-      const byDate5m = partitionBarsByUsSessions(input.bars5m, 300, input.asOfUtcSec, sessions20d, input.rthOnly);
+      const byDate5m = partitionBarsByUsSessions(input.bars5m, 300, input.asOfUtcSec, sessions20d, rthOnly);
       const tick5m = resolveWindowTickSize(byDate5m, baseTickSize);
       const sessionHistograms5m: SessionVolumeHistogram[] = [];
       for (const s of sessions20d) {
         const sBars = byDate5m.get(s.dateKey) ?? [];
         if (sBars.length === 0) continue;
-        const sClose = input.rthOnly ? s.close : s.extendedClose;
+        const sClose = rthOnly ? s.close : s.extendedClose;
         const isClosed = input.asOfUtcSec >= sClose;
         const hist =
           isClosed && input.cache !== undefined
-            ? input.cache.getOrComputeClosedSession(input.symbol, 300, input.rthOnly, tick5m, s.dateKey, sBars)
-            : buildSessionVolumeHistogram(s.dateKey, sBars, 300, tick5m, isClosed);
+            ? input.cache.getOrComputeClosedSession(input.symbol, 300, rthOnly, tick5m, s.dateKey, sBars, allocationMode)
+            : buildSessionVolumeHistogram(s.dateKey, sBars, 300, tick5m, isClosed, allocationMode);
         if (hist !== null) {
           sessionHistograms5m.push(hist);
         }
       }
 
       const first20d = sessions20d[0];
-      const first20dOpen = first20d === undefined ? Number.POSITIVE_INFINITY : input.rthOnly ? first20d.open : first20d.extendedOpen;
+      const first20dOpen = first20d === undefined ? Number.POSITIVE_INFINITY : rthOnly ? first20d.open : first20d.extendedOpen;
       const covered20dOk = input.coveredFrom5m === undefined || input.coveredFrom5m === null || input.coveredFrom5m <= first20dOpen;
       sessions20dCovered = sessionHistograms5m.length;
-      if (sessions20d.length === 20 && sessionHistograms5m.length === 20 && covered20dOk) {
-        const prior19 = sessionHistograms5m.slice(0, 19);
-        prior19Closed5mHist = mergeHistogramsOnly(prior19);
-        current5mSessionHist = sessionHistograms5m[19] ?? null;
+      const prior = sessionHistograms5m.filter(h => h.sessionDate !== active1mSession?.dateKey &&
+        (!new5mSession || h.sessionDate !== sessions20d[0]?.dateKey));
+      prior19Closed5mHist = mergeHistogramsOnly(prior);
+      current5mSessionHist = sessionHistograms5m.find(h => h.sessionDate === active1mSession?.dateKey) ?? null;
+      if (sessions20dCovered >= 2) {
         profile20d = mergeSessionVolumeHistograms(sessionHistograms5m, {
           horizon: '20D',
           sourceTimeframe: '5m',
           sessionsTarget: 20,
-          sessionsCovered: 20,
-          coverageStatus: 'COMPLETE',
+          sessionsCovered: sessions20dCovered,
+          coverageStatus: sessions20dCovered === 20 && covered20dOk ? 'COMPLETE' : 'PARTIAL',
           valueAreaPct,
           ...(refOpt !== undefined ? { referencePrice: refOpt } : {}),
           maxHvnZones,
           maxLvnZones,
         });
       }
+      if (new5mSession) sessions20dCovered = prior.length;
     }
 
     if (active1mSession !== undefined && (current1dHist !== null || current5mSessionHist !== null)) {
-      const refSession = active5mSession ?? active1mSession;
+      const refSession = active1mSession;
       liveSeed = {
         symbol: input.symbol,
-        rthOnly: input.rthOnly,
+        pendingMinutes,
+        rthOnly,
+        allocationMode,
+        coverage5d: profile5d.coverageStatus,
+        coverage20d: profile20d.coverageStatus,
         tickSize: baseTickSize,
         valueAreaPct,
         maxHvnZones,
         maxLvnZones,
         activeSessionDate: refSession.dateKey,
-        activeSessionOpen: input.rthOnly ? refSession.open : refSession.extendedOpen,
-        activeSessionClose: input.rthOnly ? refSession.close : refSession.extendedClose,
+        activeSessionOpen: rthOnly ? refSession.open : refSession.extendedOpen,
+        activeSessionClose: rthOnly ? refSession.close : refSession.extendedClose,
         watermark1mSec,
         current1dHistogram: current1dHist,
         prior4Closed1d: prior4Closed1dHist,
@@ -1804,9 +1822,10 @@ export function computeMultiHorizonVolumeProfile(
     symbol: input.symbol,
     market: input.market,
     asOfUtcSec: input.asOfUtcSec,
-    rthOnly: input.rthOnly,
+    rthOnly,
+    sessionScope: rthOnly ? 'RTH_ONLY' : 'RTH_PLUS_ETH',
     tickSize: baseTickSize,
-    methodology: 'OHLCV_UNIFORM_BIN',
+    methodology: allocationMode === 'UNIFORM_BIN' ? 'OHLCV_UNIFORM_BIN' : 'OHLCV_TRIANGULAR_VW_HYBRID',
     horizons: {
       '1D': profile1d,
       '5D': profile5d,
@@ -1832,7 +1851,7 @@ function mergeHistogramsOnly(histograms: readonly SessionVolumeHistogram[]): Ses
   let lastBarTime = Number.NEGATIVE_INFINITY;
 
   for (const h of valid) {
-    if (h.tickSize !== first.tickSize) return null;
+    if (h.tickSize !== first.tickSize || h.allocationMode !== first.allocationMode) return null;
     if (h.minBinIndex < minBinIndex) minBinIndex = h.minBinIndex;
     if (h.maxBinIndex > maxBinIndex) maxBinIndex = h.maxBinIndex;
     totalVolume += h.totalVolume;
@@ -1856,10 +1875,12 @@ function mergeHistogramsOnly(histograms: readonly SessionVolumeHistogram[]): Ses
   return Object.freeze({
     sessionDate: `${first.sessionDate}..${valid[valid.length - 1]?.sessionDate ?? first.sessionDate}`,
     sourceBarSeconds: first.sourceBarSeconds,
+    allocationMode: first.allocationMode,
     tickSize: first.tickSize,
     minBinIndex,
     maxBinIndex,
-    binVolumes: Object.freeze(binVolumes),
+    binVolumes: Object.freeze(first.allocationMode === 'TRIANGULAR_VW_HYBRID'
+      ? conserveHybridVolume(binVolumes, totalVolume) : binVolumes),
     totalVolume,
     pvSum,
     minPrice,
@@ -1881,10 +1902,12 @@ export interface MultiHorizonVpLiveState {
 }
 
 export function createMultiHorizonVpLiveState(seed: MultiHorizonVpLiveSeed): MultiHorizonVpLiveState {
+  const first = seed.pendingMinutes[0];
   return {
     seed,
-    pending5mBucketStart: null,
-    pending5mBars: [],
+    pending5mBucketStart: first === undefined ? null :
+      seed.activeSessionOpen + Math.floor((first.time - seed.activeSessionOpen) / 300) * 300,
+    pending5mBars: seed.pendingMinutes,
     profile1d: null,
     profile5d: null,
     profile20d: null,
@@ -1917,7 +1940,7 @@ export function advanceMultiHorizonVpLiveOnClosed1m(
     return state;
   }
 
-  const tick1m = seed.current1dHistogram?.tickSize ?? seed.tickSize;
+  const tick1m = seed.current1dHistogram?.tickSize ?? seed.prior4Closed1d?.tickSize ?? seed.tickSize;
   const next1dHist = appendClosedBarToSessionHistogram(
     seed.current1dHistogram,
     closedBar1m,
@@ -1925,6 +1948,7 @@ export function advanceMultiHorizonVpLiveOnClosed1m(
     60,
     tick1m,
     evalTimeSec >= seed.activeSessionClose,
+    seed.allocationMode,
   );
 
   const refOpt =
@@ -1953,8 +1977,9 @@ export function advanceMultiHorizonVpLiveOnClosed1m(
           horizon: '5D',
           sourceTimeframe: '1m',
           sessionsTarget: 5,
-          sessionsCovered: 5,
-          coverageStatus: 'COMPLETE',
+          sessionsCovered: seed.sessions5dCovered + (seed.current1dHistogram === null ? 1 : 0),
+          coverageStatus: seed.current1dHistogram === null
+            ? (seed.sessions5dCovered === 4 ? 'COMPLETE' : 'PARTIAL') : seed.coverage5d,
           valueAreaPct: seed.valueAreaPct,
           referencePrice: refOpt,
           maxHvnZones: seed.maxHvnZones,
@@ -1988,7 +2013,7 @@ export function advanceMultiHorizonVpLiveOnClosed1m(
   let nextProfile20d = state.profile20d;
 
   const apply5mClose = (bar5m: Bar): void => {
-    const tick5m = next5mHist?.tickSize ?? seed.tickSize;
+    const tick5m = next5mHist?.tickSize ?? seed.prior19Closed5m?.tickSize ?? seed.tickSize;
     next5mHist = appendClosedBarToSessionHistogram(
       next5mHist,
       bar5m,
@@ -1996,14 +2021,16 @@ export function advanceMultiHorizonVpLiveOnClosed1m(
       300,
       tick5m,
       evalTimeSec >= seed.activeSessionClose,
+      seed.allocationMode,
     );
     if (seed.prior19Closed5m !== null && next5mHist !== null && seed.prior19Closed5m.tickSize === next5mHist.tickSize) {
       nextProfile20d = mergeSessionVolumeHistograms([seed.prior19Closed5m, next5mHist], {
         horizon: '20D',
         sourceTimeframe: '5m',
         sessionsTarget: 20,
-        sessionsCovered: 20,
-        coverageStatus: 'COMPLETE',
+        sessionsCovered: seed.sessions20dCovered + (seed.current5mSessionHistogram === null ? 1 : 0),
+        coverageStatus: seed.current5mSessionHistogram === null
+          ? (seed.sessions20dCovered === 19 ? 'COMPLETE' : 'PARTIAL') : seed.coverage20d,
         valueAreaPct: seed.valueAreaPct,
         referencePrice: refOpt,
         maxHvnZones: seed.maxHvnZones,
@@ -2027,6 +2054,11 @@ export function advanceMultiHorizonVpLiveOnClosed1m(
   return {
     seed: {
       ...seed,
+      pendingMinutes: nextPendingBars,
+      sessions5dCovered: nextProfile5d?.sessionsCovered ?? seed.sessions5dCovered,
+      sessions20dCovered: nextProfile20d?.sessionsCovered ?? seed.sessions20dCovered,
+      coverage5d: nextProfile5d?.coverageStatus ?? seed.coverage5d,
+      coverage20d: nextProfile20d?.coverageStatus ?? seed.coverage20d,
       watermark1mSec: closedBar1m.time,
       current1dHistogram: next1dHist,
       current5mSessionHistogram: next5mHist,
@@ -2040,7 +2072,7 @@ export function advanceMultiHorizonVpLiveOnClosed1m(
 }
 
 function rollupClosed5mBucket(bucketTime: number, bars: readonly Bar[]): Bar | null {
-  if (bars.length === 0) return null;
+  if (bars.length !== 5 || bars.some((bar, i) => bar.time !== bucketTime + i * 60)) return null;
   const first = bars[0];
   const last = bars[bars.length - 1];
   if (first === undefined || last === undefined) return null;
@@ -2131,6 +2163,7 @@ export function serializeMultiHorizonVolumeProfile(
   return {
     asOfUtcSec: result.asOfUtcSec,
     rthOnly: result.rthOnly,
+    sessionScope: result.sessionScope,
     tickSize: finiteOrNull(result.tickSize),
     methodology: result.methodology,
     horizons: {

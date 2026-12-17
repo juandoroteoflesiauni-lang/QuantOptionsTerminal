@@ -19,7 +19,7 @@ import {
   filterClosedBars,
   validateOhlcvBars,
 } from './mtfStructure.js';
-import { computeGapVolumePercentile } from './volumeProfileAmt.js';
+import { priceToBinIndex } from './volumeProfileAmt.js';
 
 export const DEFAULT_FVG_ZSCORE_WINDOW = 20;
 export const DEFAULT_MIN_RANGE_ZSCORE = 1.5;
@@ -93,7 +93,13 @@ export interface QuantitativeFvgResult {
   readonly activeFvgs: readonly QuantitativeFvgRecord[];
 }
 
-export interface FreshOrderBlockOptions {
+export interface FreshOrderBlockConfig {
+  /** Omitido únicamente para conservar el criterio de absorción de Pieza 15. */
+  readonly darkPoolFilterMode?: 'REQUIRED_MIN_SHARE' | 'OPTIONAL_OR_OHLCV_ONLY';
+  readonly minDarkPoolShare?: number;
+}
+
+export interface FreshOrderBlockOptions extends FreshOrderBlockConfig {
   readonly asOfUtcSec: number;
   readonly barSeconds: number;
   readonly zScoreWindow?: number;
@@ -101,7 +107,6 @@ export interface FreshOrderBlockOptions {
   readonly swingLookback?: number;
   readonly maxBaseSearchBars?: number;
   readonly minAbsorptionVolumePercentile?: number;
-  readonly minDarkPoolShare?: number;
   readonly anchorMode?: FobAnchorMode;
 }
 
@@ -200,13 +205,13 @@ function resolveBarDelta(bar: InstitutionalFlowBar): number {
   return bar.volume * clv;
 }
 
-function resolveDarkPoolVolume(bar: InstitutionalFlowBar): number {
+function resolveDarkPoolVolume(bar: InstitutionalFlowBar, legacy: boolean): number {
   if (
     bar.darkPoolVolume !== undefined &&
     Number.isFinite(bar.darkPoolVolume) &&
     bar.darkPoolVolume >= 0
   ) {
-    return bar.darkPoolVolume;
+    return legacy || bar.darkPoolVolume <= bar.volume ? bar.darkPoolVolume : Number.NaN;
   }
   if (
     bar.exchange === FINRA_TRF_EXCHANGE_ID &&
@@ -215,7 +220,7 @@ function resolveDarkPoolVolume(bar: InstitutionalFlowBar): number {
   ) {
     return bar.volume;
   }
-  return 0;
+  return legacy ? 0 : Number.NaN;
 }
 
 function computeCausalRangeZScore(
@@ -243,6 +248,8 @@ function computeCausalRangeZScore(
     sum += r;
   }
 
+  // Una suma redondeada de rangos decimales idénticos puede generar sigma > 0.
+  if (windowRanges.every(r => r === windowRanges[0])) return Number.NaN;
   const mean = sum / windowSize;
   let sqDiffSum = 0;
   for (const r of windowRanges) {
@@ -250,11 +257,12 @@ function computeCausalRangeZScore(
     sqDiffSum += d * d;
   }
   const stdDev = Math.sqrt(sqDiffSum / windowSize);
-  if (stdDev <= 0) {
+  if (!Number.isFinite(stdDev) || stdDev <= 0) {
     return Number.NaN;
   }
 
-  return (target.high - target.low - mean) / stdDev;
+  const z = (target.high - target.low - mean) / stdDev;
+  return Number.isFinite(z) ? z : Number.NaN;
 }
 
 function resolveFobAnchor(
@@ -340,6 +348,52 @@ export function detectQuantitativeFvgs(
   const fvgs: QuantitativeFvgRecord[] = [];
   const startIndex = Math.max(2, zScoreWindow + 1);
 
+  // Histograma uniforme del prefijo. Avanzamos solo si hay un gap candidato.
+  // El índice de rangos usa los 8 bytes big-endian de volúmenes positivos:
+  // su orden lexicográfico es el orden numérico, incluidos los empates exactos.
+  // Así el percentil no vuelve a recorrer todos los bins activos por cada gap.
+  interface RankNode { count: number; children: Map<number, RankNode> }
+  const root: RankNode = { count: 0, children: new Map() };
+  const key = new DataView(new ArrayBuffer(8));
+  const bins = new Map<number, number>();
+  // Cada bin puede recibir muchas barras entre dos consultas de percentil.
+  // Actualizar su rango una sola vez evita crear nodos para valores intermedios.
+  const changed = new Map<number, number>();
+  let cursor = 0;
+  const updateRank = (volume: number, change: 1 | -1): void => {
+    key.setFloat64(0, volume);
+    let node = root;
+    node.count += change;
+    for (let depth = 0; depth < 8; depth += 1) {
+      const byte = key.getUint8(depth);
+      let child = node.children.get(byte);
+      if (child === undefined) {
+        child = { count: 0, children: new Map() };
+        node.children.set(byte, child);
+      }
+      child.count += change;
+      if (child.count === 0) {
+        node.children.delete(byte);
+        return;
+      }
+      node = child;
+    }
+  };
+  const percentileOf = (volume: number): number => {
+    if (root.count === 0 || !Number.isFinite(volume)) return Number.NaN;
+    key.setFloat64(0, volume);
+    let node: RankNode | undefined = root;
+    let less = 0;
+    for (let depth = 0; depth < 8 && node !== undefined; depth += 1) {
+      const byte = key.getUint8(depth);
+      for (const [digit, child] of node.children) {
+        if (digit < byte) less += child.count;
+      }
+      node = node.children.get(byte);
+    }
+    return 100 * (less + (node === undefined ? 0 : node.count / 2)) / root.count;
+  };
+
   for (let i = startIndex; i < closed.length; i += 1) {
     const barLeft = closed[i - 2];
     const barMid = closed[i - 1];
@@ -385,13 +439,35 @@ export function detectQuantitativeFvgs(
     }
 
     // 2) Filtro de vacío de liquidez (LVN <= maxLvnPercentile) hasta la vela i cerrada
-    const gapVolStats = computeGapVolumePercentile(
-      closed.slice(0, i + 1),
-      tickSize,
-      gapLow,
-      gapHigh,
-    );
-    if (!Number.isFinite(gapVolStats.percentile) || gapVolStats.percentile > maxLvnPercentile) {
+    // Una sola visita por barra, O(N) para ancho de barra y gap acotados en ticks.
+    for (; cursor <= i; cursor += 1) {
+      const bar = closed[cursor];
+      if (bar === undefined || !isFiniteOhlcv(bar) || bar.volume <= 0) continue;
+      const lo = priceToBinIndex(bar.high === bar.low ? bar.close : bar.low, tickSize);
+      const hi = bar.high === bar.low ? lo : priceToBinIndex(bar.high, tickSize);
+      const perBin = bar.volume / (hi - lo + 1);
+      if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || perBin <= 0) continue;
+      for (let k = lo; k <= hi; k += 1) {
+        const prev = bins.get(k);
+        if (!changed.has(k)) changed.set(k, prev === undefined ? 0 : prev);
+        const next = prev === undefined ? perBin : prev + perBin;
+        bins.set(k, next);
+      }
+    }
+    for (const [bin, previous] of changed) {
+      if (previous > 0) updateRank(previous, -1);
+      const current = bins.get(bin);
+      if (current !== undefined) updateRank(current, 1);
+    }
+    changed.clear();
+    const first = priceToBinIndex(gapLow, tickSize);
+    const last = priceToBinIndex(gapHigh, tickSize);
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) continue;
+    let gapVolume = 0;
+    for (let k = first; k <= last; k += 1) gapVolume += bins.get(k) ?? 0;
+    const averageGapBinVolume = gapVolume / (last - first + 1);
+    const lvnPercentile = percentileOf(averageGapBinVolume);
+    if (!Number.isFinite(lvnPercentile) || lvnPercentile > maxLvnPercentile) {
       continue;
     }
 
@@ -468,8 +544,8 @@ export function detectQuantitativeFvgs(
       gapWidth,
       consequentEncroachment,
       rangeZScore,
-      lvnPercentile: gapVolStats.percentile,
-      averageGapBinVolume: gapVolStats.averageBinVolume,
+      lvnPercentile,
+      averageGapBinVolume,
       barDelta,
       deltaImbalanceRatio: deltaRatio,
       fillPct,
@@ -531,6 +607,7 @@ export function detectFreshOrderBlocks(
     options.minAbsorptionVolumePercentile === undefined
       ? DEFAULT_FOB_ABSORPTION_VOLUME_PERCENTILE
       : options.minAbsorptionVolumePercentile;
+  const mode = options.darkPoolFilterMode;
   const minDarkPoolShare =
     options.minDarkPoolShare === undefined
       ? DEFAULT_FOB_MIN_DARK_POOL_SHARE
@@ -551,7 +628,8 @@ export function detectFreshOrderBlocks(
     minAbsorptionVolumePercentile < 0 ||
     minAbsorptionVolumePercentile > 100 ||
     !Number.isFinite(minDarkPoolShare) ||
-    minDarkPoolShare <= 0 ||
+    (mode !== undefined && !['REQUIRED_MIN_SHARE', 'OPTIONAL_OR_OHLCV_ONLY'].includes(mode)) ||
+    (mode === 'OPTIONAL_OR_OHLCV_ONLY' ? minDarkPoolShare < 0 : minDarkPoolShare <= 0) ||
     minDarkPoolShare > 1 ||
     closed.length <= zScoreWindow
   ) {
@@ -575,7 +653,8 @@ export function detectFreshOrderBlocks(
     }
 
     const dispZ = computeCausalRangeZScore(closed, d, zScoreWindow);
-    if (!Number.isFinite(dispZ) || dispZ <= minDisplacementZScore) {
+    if (!Number.isFinite(dispZ) || dispZ < minDisplacementZScore ||
+        (mode === undefined && dispZ === minDisplacementZScore)) {
       continue;
     }
 
@@ -619,7 +698,7 @@ export function detectFreshOrderBlocks(
     let chosenBaseBar: InstitutionalFlowBar | null = null;
     let chosenBaseDelta = Number.NaN;
     let chosenVolPercentile = Number.NaN;
-    let chosenDpVolume = 0;
+    let chosenDpVolume = Number.NaN;
     let chosenDpShare = Number.NaN;
     let chosenAbsorptionDiv = false;
     let chosenHighVolAbs = false;
@@ -652,11 +731,15 @@ export function detectFreshOrderBlocks(
       const highVolumeAbsorption =
         Number.isFinite(volPct) && volPct >= minAbsorptionVolumePercentile;
 
-      const dpVol = resolveDarkPoolVolume(candidate);
+      const dpVol = resolveDarkPoolVolume(candidate, mode === undefined);
       const dpShare = dpVol / candidate.volume;
-      const darkPoolFootprint = Number.isFinite(dpShare) && dpShare >= minDarkPoolShare;
-
-      if (absorptionDivergence || highVolumeAbsorption || darkPoolFootprint) {
+      const darkPoolFootprint = Number.isFinite(dpShare) && dpShare > 0 && dpShare >= minDarkPoolShare;
+      const eligible = mode === 'REQUIRED_MIN_SHARE'
+        ? darkPoolFootprint
+        : mode === 'OPTIONAL_OR_OHLCV_ONLY'
+          ? highVolumeAbsorption
+          : absorptionDivergence || highVolumeAbsorption || darkPoolFootprint;
+      if (eligible) {
         chosenBaseIndex = b;
         chosenBaseBar = candidate;
         chosenBaseDelta = baseDelta;

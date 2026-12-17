@@ -379,6 +379,7 @@ export function evaluateDr7ConfluenceSnapshot(
 
   const feedIsStale = feedState === 'STALE';
   const feedIsNotSynced = feedState !== 'HEALTHY';
+  const neutralF2F3 = input.neutralizeUnvalidatedDirections === true;
   const observations: FamilyObservation[] = [];
   const rawZones: RawStructuralZone[] = [];
 
@@ -461,7 +462,7 @@ export function evaluateDr7ConfluenceSnapshot(
           'F2_VOLUME_PARTICIPATION',
           'OBSERVED',
           s,
-          f2.participationDirection ?? 0,
+          neutralF2F3 ? 0 : (f2.participationDirection ?? 0),
         );
       } else {
         pushObs(
@@ -482,7 +483,7 @@ export function evaluateDr7ConfluenceSnapshot(
           'F2_VOLUME_PARTICIPATION',
           'OBSERVED',
           s,
-          directionFromSigned(f2.vwmaDeltaAtr),
+          neutralF2F3 ? 0 : directionFromSigned(f2.vwmaDeltaAtr),
         );
       } else {
         pushObs(
@@ -547,7 +548,7 @@ export function evaluateDr7ConfluenceSnapshot(
           'F3_STRUCTURE_COST_BASIS',
           'OBSERVED',
           s,
-          dir,
+          neutralF2F3 ? 0 : dir,
         );
       } else {
         pushObs(
@@ -571,7 +572,7 @@ export function evaluateDr7ConfluenceSnapshot(
           priceLow: Math.max(1e-6, p - half),
           priceHigh: p + half,
           strength01: computeBridgeSpatialProximity01(input.spot, p, input.atr14),
-          direction: directionRelativeToSpot(input.spot, p),
+          direction: neutralF2F3 ? 0 : directionRelativeToSpot(input.spot, p),
         });
       }
       if (isPositiveFinite(f3?.macroAvwapPrice) && spotValid && atrValid) {
@@ -585,7 +586,7 @@ export function evaluateDr7ConfluenceSnapshot(
           priceLow: Math.max(1e-6, p - half),
           priceHigh: p + half,
           strength01: computeBridgeSpatialProximity01(input.spot, p, input.atr14),
-          direction: directionRelativeToSpot(input.spot, p),
+          direction: neutralF2F3 ? 0 : directionRelativeToSpot(input.spot, p),
         });
       }
 
@@ -609,7 +610,7 @@ export function evaluateDr7ConfluenceSnapshot(
             continue;
           }
           const s = computeBridgeSpatialProximity01(input.spot, lvl, input.atr14);
-          const d = directionRelativeToSpot(input.spot, lvl);
+          const d = neutralF2F3 ? 0 : directionRelativeToSpot(input.spot, lvl);
           if (!Number.isFinite(bestSessStrength) || s > bestSessStrength) {
             bestSessStrength = s;
             bestSessDir = d;
@@ -663,7 +664,7 @@ export function evaluateDr7ConfluenceSnapshot(
             continue;
           }
           const s = computeBridgeSpatialProximity01(input.spot, lvl, input.atr14);
-          const d = directionRelativeToSpot(input.spot, lvl);
+          const d = neutralF2F3 ? 0 : directionRelativeToSpot(input.spot, lvl);
           if (!Number.isFinite(bestVpStrength) || s > bestVpStrength) {
             bestVpStrength = s;
             bestVpDir = d;
@@ -689,7 +690,7 @@ export function evaluateDr7ConfluenceSnapshot(
             priceLow: Math.max(1e-6, vp.poc - halfMac),
             priceHigh: vp.poc + halfMac,
             strength01: s,
-            direction: directionRelativeToSpot(input.spot, vp.poc),
+            direction: neutralF2F3 ? 0 : directionRelativeToSpot(input.spot, vp.poc),
           });
         }
         for (const hvn of vp.hvnPrices ?? []) {
@@ -697,7 +698,7 @@ export function evaluateDr7ConfluenceSnapshot(
             continue;
           }
           const s = computeBridgeSpatialProximity01(input.spot, hvn, input.atr14);
-          const d = directionRelativeToSpot(input.spot, hvn);
+          const d = neutralF2F3 ? 0 : directionRelativeToSpot(input.spot, hvn);
           if (!Number.isFinite(bestVpStrength) || s > bestVpStrength) {
             bestVpStrength = s;
             bestVpDir = d;

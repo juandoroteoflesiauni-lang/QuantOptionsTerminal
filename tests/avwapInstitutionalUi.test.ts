@@ -513,7 +513,7 @@ describe('Phase 2C · Institutional AVWAP Context ViewModel & Panel (100% Offlin
 
     expect(hazardVm.shortGammaBounceHazard).toBe(true);
     expect(hazardVm.gammaBadge.kind).toBe('SHORT_GAMMA_BOUNCE_HAZARD');
-    expect(hazardVm.gammaBadge.detail).toContain('Short Gamma: rebotes degradados');
+    expect(hazardVm.gammaBadge.detail).toContain('Gamma negativa teórica (modelo teórico, no calibrado)');
     expect(hazardVm.volRegimeBadge.label).toBe('High Vol · Trend');
     expect(hazardVm.dominantConfluence).toBe('BREAKOUT');
 
@@ -613,12 +613,12 @@ describe('Phase 2C · Institutional AVWAP Context ViewModel & Panel (100% Offlin
     expect(fullHtml).toContain('Institutional AVWAP');
     expect(fullHtml).toContain('Context Only');
     expect(fullHtml).toContain('SHORT_GAMMA_BOUNCE_HAZARD');
-    expect(fullHtml).toContain('Short Gamma: rebotes degradados');
+    expect(fullHtml).toContain('Gamma negativa teórica (modelo teórico, no calibrado)');
     expect(fullHtml).toContain('PINCH');
     expect(fullHtml).toContain('+2.5σ (~p95)');
     expect(fullHtml).toContain('Sin ORATS (cobertura parcial)');
-    expect(fullHtml).toContain('Bounce / Absorption');
-    expect(fullHtml).toContain('Breakout / Expansion');
+    expect(fullHtml).toContain('Afinidad Soporte / Absorción (espacial)');
+    expect(fullHtml).toContain('Afinidad Ruptura / Expansión (espacial)');
     expect(fullHtml).toContain('non-PIT');
     expect(fullHtml).not.toContain('NaN');
     expect(fullHtml).not.toMatch(/\bLONG ENTRY\b|\bSHORT ENTRY\b/);
@@ -648,7 +648,7 @@ describe('Phase 2C · Institutional AVWAP Context ViewModel & Panel (100% Offlin
     expect(collapsedHtml).toContain('Expandir');
     expect(collapsedHtml).toContain('1/3 slots');
     expect(collapsedHtml).toContain('Bounce 44 / Breakout 68');
-    expect(collapsedHtml).not.toContain('Bounce / Absorption');
+    expect(collapsedHtml).not.toContain('Afinidad Soporte / Absorción (espacial)');
   });
 
   it('normalizes dto.anchors[], projects curves across 1D & 5m without YTD curve on 5m, and wires StockDetailView Quant UI', async () => {

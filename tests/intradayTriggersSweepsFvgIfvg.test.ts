@@ -45,6 +45,8 @@ interface FixtureZone {
   readonly gapHigh: number;
   readonly gapWidth: number;
   readonly midpoint: number;
+  readonly flipType?: 'DIRECT_FLIP_IFVG' | 'MITIGATED_FLIP_IFVG';
+  readonly priorMitigationRatio?: number;
   readonly mitigationRatio: number;
   readonly ifvgMitigationRatio: number;
   readonly mitigatedAtTime: number | null;
@@ -165,6 +167,9 @@ function assertZonesMatch(
     expectClose(a.gapHigh, e.gapHigh, `${tag}.gapHigh`);
     expectClose(a.gapWidth, e.gapWidth, `${tag}.gapWidth`);
     expectClose(a.midpoint, e.midpoint, `${tag}.midpoint`);
+    expect(a.flipType, `${tag}.flipType`).toBe(e.flipType);
+    if (e.priorMitigationRatio === undefined) expect(a.priorMitigationRatio).toBeUndefined();
+    else expectClose(a.priorMitigationRatio ?? Number.NaN, e.priorMitigationRatio, `${tag}.priorMitigationRatio`);
     expectClose(a.mitigationRatio, e.mitigationRatio, `${tag}.mitigationRatio`);
     expectClose(a.ifvgMitigationRatio, e.ifvgMitigationRatio, `${tag}.ifvgMitigationRatio`);
     expect(a.mitigatedAtTime, `${tag}.mitigatedAtTime`).toBe(e.mitigatedAtTime);
@@ -254,6 +259,9 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
     expect(s0).toBeDefined();
     if (s0 !== undefined) {
       const res0 = computeIntradayTriggers(s0.bars, s0.options);
+      expect(res0.allZones).toHaveLength(12);
+      expect(new Set(res0.allZones.filter(z => z.isInverted).map(z => z.flipType)))
+        .toEqual(new Set(['DIRECT_FLIP_IFVG', 'MITIGATED_FLIP_IFVG']));
       const observedStates = new Set(res0.allZones.map((z) => z.state));
       expect(observedStates).toEqual(
         new Set<FvgLifecycleState>([
@@ -288,8 +296,8 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
   it('degrada limpiamente sin falsas barridas ante niveles NaN/null/UNAVAILABLE/PROVISIONAL y rechaza 15m/1h/4h/1D/1W', () => {
     for (const tf of ['15m', '1h', '4h', '1D', '1W']) {
       const res = computeIntradayTriggers(
-        [{ time: 1781098200, open: 100, high: 101, low: 99, close: 100.5, volume: 100 }],
-        { timeframe: tf, asOfUtcSec: 1781199999 },
+        [{ time: 1773070200, open: 100, high: 101, low: 99, close: 100.5, volume: 100 }],
+        { timeframe: tf, asOfUtcSec: 1773071200 },
       );
       expect(res.status, tf).toBe('UNSUPPORTED_TIMEFRAME');
       expect(res.activeZones, tf).toEqual([]);
@@ -298,25 +306,28 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
 
     // Simula símbolo AR/BYMA sin PMH/PML y sin walls: buildSweepReferenceLevelsFromSession los omite limpiamente
     const sessionLvls: readonly SessionLevel[] = [
-      { id: 'PDH', value: 510, status: 'DEFINITIVE', sessionDate: '2026-06-09', start: 1, endExclusive: 1781098200 },
-      { id: 'PDL', value: Number.NaN, status: 'UNAVAILABLE', sessionDate: '2026-06-09', start: 1, endExclusive: 1781098200 },
-      { id: 'PMH', value: Number.NaN, status: 'UNAVAILABLE', sessionDate: '2026-06-10', start: 1, endExclusive: 1781098200 },
-      { id: 'PML', value: Number.NaN, status: 'UNAVAILABLE', sessionDate: '2026-06-10', start: 1, endExclusive: 1781098200 },
-      { id: 'ORH', value: 505, status: 'PROVISIONAL', sessionDate: '2026-06-10', start: 1781098200, endExclusive: 1781099100 },
-      { id: 'ORL', value: 500, status: 'PROVISIONAL', sessionDate: '2026-06-10', start: 1781098200, endExclusive: 1781099100 },
+      { id: 'PDH', value: 510, status: 'DEFINITIVE', sessionDate: '2026-03-06', start: 1, endExclusive: 1773070200 },
+      { id: 'PDL', value: Number.NaN, status: 'UNAVAILABLE', sessionDate: '2026-03-06', start: 1, endExclusive: 1773070200 },
+      { id: 'PMH', value: Number.NaN, status: 'UNAVAILABLE', sessionDate: '2026-03-09', start: 1, endExclusive: 1773070200 },
+      { id: 'PML', value: Number.NaN, status: 'UNAVAILABLE', sessionDate: '2026-03-09', start: 1, endExclusive: 1773070200 },
+      { id: 'ORH', value: 505, status: 'PROVISIONAL', sessionDate: '2026-03-09', start: 1773070200, endExclusive: 1773071100 },
+      { id: 'ORL', value: 500, status: 'PROVISIONAL', sessionDate: '2026-03-09', start: 1773070200, endExclusive: 1773071100 },
     ];
     const refLevels = buildSweepReferenceLevelsFromSession({
       sessionLevels: sessionLvls,
       callWall: null,
       putWall: Number.NaN,
-      wallsActiveFromUtcSec: 1781098200,
+      wallsActiveFromUtcSec: 1773070200,
     });
     const out = computeIntradayTriggers(
       [
-        { time: 1781098200, open: 504, high: 506, low: 499, close: 503, volume: 100 },
-        { time: 1781098260, open: 509, high: 511, low: 508, close: 509.2, volume: 200 },
+        ...Array.from({ length: 20 }, (_, i) => ({
+          time: 1773070200 - (20 - i) * 60, open: 504, high: 505, low: 503, close: 504, volume: 50 + i,
+        })),
+        { time: 1773070200, open: 504, high: 506, low: 499, close: 503, volume: 100 },
+        { time: 1773070260, open: 509, high: 511, low: 508, close: 509.2, volume: 200 },
       ],
-      { timeframe: '1m', asOfUtcSec: 1781098320, referenceLevels: refLevels },
+      { timeframe: '1m', asOfUtcSec: 1773070320, referenceLevels: refLevels },
     );
     expect(out.allSweeps.map((s) => s.levelId)).toEqual(['PDH']);
   });
@@ -352,7 +363,7 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
     }
 
     // Modo 5m: minutos intermedios :01..:03 NO disparan recálculo 5m hasta cerrar :04
-    const t0 = 1781098200; // 13:30:00Z múltiplo exacto de 300s
+    const t0 = 1773070200; // 15:30:00Z múltiplo exacto de 300s
     const bars1mFor5m: readonly Bar[] = [
       // 3 velas 5m (0..14) + 1 bucket parcial
       ...Array.from({ length: 15 }, (_, idx) => {
@@ -368,7 +379,11 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
         };
       }),
     ];
+    const history5m = Array.from({ length: 20 }, (_, i) => ({
+      time: t0 - (20 - i) * 300, open: 100, high: 103, low: 97, close: 100, volume: 400 + i,
+    }));
     const bars5mInit: readonly Bar[] = [
+      ...history5m,
       { time: t0, open: 100, high: 100.4, low: 99.9, close: 100.3, volume: 500 },
       { time: t0 + 300, open: 103, high: 105.2, low: 102.9, close: 105.0, volume: 500 },
     ];
@@ -381,8 +396,9 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
     for (const mBar of minSlice) {
       if (state5m === null) break;
       state5m = advanceIntradayTriggersLiveOnClosed1m(state5m, mBar, mBar.time + 60);
-      // Antes del cierre :04, closedBarCount de 5m sigue en 2
-      expect(state5m.closedBarCount).toBe(2);
+      // El bucket parcial no suma ninguna barra después de las dos ya cerradas.
+      expect(state5m.closedBarCount - history5m.length).toBe(2);
+      expect(state5m.result.activeZones).toHaveLength(0);
     }
     const closing5mMin = bars1mFor5m[14];
     expect(closing5mMin).toBeDefined();
@@ -392,8 +408,13 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
         closing5mMin,
         closing5mMin.time + 60,
       );
-      expect(state5m.closedBarCount).toBe(3);
+      expect(state5m.closedBarCount - history5m.length).toBe(3);
       expect(state5m.result.activeZones.length).toBe(1);
+      const batch5m = computeIntradayTriggers([
+        ...bars5mInit,
+        { time: t0 + 600, open: 106, high: 106.4, low: 105.9, close: 106.3, volume: 500 },
+      ], { timeframe: '5m', asOfUtcSec: t0 + 900 });
+      expect(serializeIntradayTriggersResult(state5m.result)).toEqual(serializeIntradayTriggersResult(batch5m));
     }
   });
 
@@ -447,8 +468,8 @@ describe('S2-3 — Motor causal OHLCV de Liquidity Sweeps y FVG/IFVG', () => {
           initialDirection: 'BULLISH',
           activeDirection: 'BULLISH',
           isInverted: false,
-          anchorStartTime: 1781098200,
-          formedAtTime: 1781098320,
+          anchorStartTime: 1773070200,
+          formedAtTime: 1773070320,
           formedAtBarIndex: 2,
           gapLow: 1,
           gapHigh: 999999,

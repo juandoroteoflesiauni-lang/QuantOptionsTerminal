@@ -1,8 +1,11 @@
 import type { Dr7ConfluenceSnapshotDto, Dr1VolatilityContextDto, FeedStatus, OrderBook5LevelsDto,
-  PreTradeGuardrailSnapshotDto } from '../data/liveTypes.js';
+  PreTradeGuardrailSnapshotDto, V22PromotedBundleDto } from '../data/liveTypes.js';
+import { buildV22PromotedViewModel } from '../components/stock-detail/v22PromotedViewModel.js';
 import { formatMarketTime } from './marketTime.js';
 
 export type StockIndicatorInput = Readonly<{
+  v22?: V22PromotedBundleDto | null | undefined;
+  bvc?: { readonly alignment: number | null; readonly absorptionScore: number | null } | null | undefined;
   market: 'AR' | 'US';
   loading: boolean;
   dr7: Dr7ConfluenceSnapshotDto | null;
@@ -27,7 +30,7 @@ export type StockIndicatorInput = Readonly<{
 }>;
 
 type Tone = 'up' | 'down' | 'positive' | 'negative' | 'elevated' | 'compressed' | 'alert' | 'risk' | 'muted' | 'plain';
-type Status = 'Cargando' | 'Disponible' | 'Diferido' | 'Cierre' | 'Sin cobertura' | 'Sin datos suficientes' | 'Parcial' | 'Vencido' | 'Bloqueado';
+type Status = 'Promovida · Holdout sellado' | 'Cargando' | 'Disponible' | 'Diferido' | 'Cierre' | 'Sin cobertura' | 'Sin datos suficientes' | 'Parcial' | 'Vencido' | 'Bloqueado';
 export type StockIndicator = Readonly<{
   id: 'bias' | 'institutional' | 'premium' | 'gamma' | 'risk' | 'quote';
   label: string;
@@ -65,7 +68,7 @@ function bias({ dr7, loading, asOf }: StockIndicatorInput): StockIndicator {
     status: !valid ? pending(loading) : stale || partial ? 'Parcial' : 'Disponible',
     tone: !valid ? 'muted' : partial || stale ? 'alert' : direction > 0 ? 'up' : direction < 0 ? 'down' : 'plain',
     detail: valid ? value + ' · Intensidad ' + intensity + ' · ' + String(v.observedFamiliesCount) + ' de ' + String(v.applicableFamiliesCount) +
-      ' familias. Señales alcistas ' + String(v.bullishFamiliesCount) + ', bajistas ' + String(v.bearishFamiliesCount) + '.'
+      ' familias. Familias con lectura positiva ' + String(v.bullishFamiliesCount) + ', negativa ' + String(v.bearishFamiliesCount) + '.'
       : 'Faltan observaciones válidas o el motor se abstuvo de emitir una lectura.',
     source: 'Confluencia de familias · DR-7', updated: time(dr7 ? dr7.emitUtcSec : asOf), unit: 'Intensidad de 0 a 100',
     limitation: (stale ? 'La fuente de liquidez está vencida. ' : '') + 'La intensidad mide fuerza media. No expresa una probabilidad.',
@@ -96,7 +99,7 @@ function context(input: StockIndicatorInput): StockIndicator {
   return { ...base, value, status: !vm.available ? pending(loading) : value === '—' ? 'Parcial' : 'Disponible',
     tone: hazard ? 'risk' : positive ? 'positive' : negative ? 'negative' : 'muted',
     source: 'VWAP anclado y exposición gamma', updated: time(asOf), unit: 'Puntos de 0 a 100',
-    detail: vm.available ? [hazard ? 'Gamma negativa · Riesgo de amplificación' : value, ...scores].join(' · ')
+    detail: vm.available ? [negative ? 'Gamma negativa teórica' : value, 'Índice espacial ruptura/rebote (no calibrado)', ...scores].join(' · ')
       : 'Falta el contexto institucional de este instrumento.',
     limitation: 'Las puntuaciones comparan la confluencia de niveles. No son probabilidades de movimiento.' };
 }
@@ -227,6 +230,42 @@ function quote({ feed, market, asOf, loading, quoteSource, quoteAsOf }: StockInd
   };
 }
 
+export function bvcReading(bvc: StockIndicatorInput['bvc']) {
+  const flow = bvc?.alignment;
+  const score = bvc?.absorptionScore;
+  const buy = finite(flow) ? `${(100 * flow).toFixed(1)}%` : '—';
+  const absorption = finite(score) ? score.toFixed(2) : '—';
+  return {
+    label: 'BVC / VSA',
+    value: `${buy} / ${absorption}`,
+    tone: finite(flow) || finite(score) ? 'plain' : 'muted',
+    detail: 'Compra estimada en 24 barras cerradas de 5m y absorción media de las últimas tres (0–1).',
+  } as const;
+}
+
+function promotedVolatility({ v22, loading }: StockIndicatorInput): StockIndicator {
+  const model = buildV22PromotedViewModel(v22);
+  const { horizonSigma, bgkTouch, stalenessFlag } = model.h2;
+  const touch = v22?.h2.bgk_zero_eod_p_touch;
+  const stale = model.reasonCode === 'STALE_ORATS' || (model.status === 'VALID' && stalenessFlag);
+  const valid = model.status === 'VALID' && !stale && horizonSigma !== '—' &&
+    finite(touch) && touch >= 0 && touch <= 1;
+  return {
+    id: 'risk', label: 'Volatilidad v2-2', panel: 'dr1',
+    value: valid ? `Sigma 2D ${horizonSigma} · BGK +1σ ${bgkTouch}` : '—',
+    tone: valid ? 'plain' : 'muted',
+    status: valid ? 'Promovida · Holdout sellado' : stale ? 'Vencido'
+      : model.status === 'NOT_SUPPORTED' ? 'Sin cobertura'
+        : model.status === 'DEGRADED' ? 'Parcial' : pending(loading && v22 == null),
+    source: 'v2-2 · GAUSS y BGK_ZERO', unit: 'Volatilidad y probabilidad de toque (%)',
+    updated: time(v22?.h2.as_of_utc),
+    detail: valid ? 'Sigma a dos ruedas y probabilidad de tocar la barrera superior de +1σ al cierre.'
+      : model.reasonLabel ?? (stale ? 'La estimación de dos ruedas está vencida.' : 'Estimación de dos ruedas incompleta.'),
+    limitation: 'La probabilidad de toque se evalúa en cierres diarios. No incluye toques intradiarios.',
+  };
+}
+
 export function stockDetailIndicators(input: StockIndicatorInput): readonly StockIndicator[] {
-  return [bias(input), context(input), premium(input), gamma(input), risk(input), quote(input)];
+  return [bias(input), context(input), premium(input), gamma(input),
+    input.market === 'AR' ? risk(input) : promotedVolatility(input), quote(input)];
 }

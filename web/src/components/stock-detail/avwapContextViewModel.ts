@@ -395,7 +395,7 @@ export const DEGRADATION_FLAG_LABELS: Readonly<Record<AvwapDegradationFlag, stri
   CORP_ACTION_CONFLICT_QUARANTINED: 'Acción corp. en cuarentena',
   NO_NBBO_AGGRESSOR_SIDE: 'Sin lado agresor NBBO',
   NO_NOI_IMBALANCE_FEED: 'Sin feed NOI imbalance',
-  SHORT_GAMMA_BOUNCE_HAZARD: 'Short Gamma: rebotes degradados, prima expansión/ruptura',
+  SHORT_GAMMA_BOUNCE_HAZARD: 'Gamma negativa teórica (modelo teórico, no calibrado)',
 });
 
 export function isFiniteNumber(value: unknown): value is number {
@@ -845,8 +845,8 @@ function buildGammaBadge(
     return {
       kind: 'SHORT_GAMMA_BOUNCE_HAZARD',
       tone: 'danger',
-      shortLabel: 'SHORT GAMMA HAZARD',
-      detail: 'Short Gamma: rebotes degradados, prima expansión/ruptura',
+      shortLabel: 'GAMMA NEGATIVA TEÓRICA',
+      detail: 'Gamma negativa teórica (modelo teórico, no calibrado)',
     };
   }
   switch (gammaRegime) {
@@ -855,14 +855,14 @@ function buildGammaBadge(
         kind: 'POSITIVE_GAMMA',
         tone: 'positive',
         shortLabel: 'POSITIVE GAMMA',
-        detail: 'Positive Gamma: amortiguación/absorción favorecida',
+        detail: 'Gamma positiva teórica (modelo teórico, no calibrado)',
       };
     case 'NEGATIVE_GAMMA':
       return {
         kind: 'NEGATIVE_GAMMA',
         tone: 'warning',
         shortLabel: 'NEGATIVE GAMMA',
-        detail: 'Negative Gamma: volatilidad expansiva',
+        detail: 'Gamma negativa teórica (modelo teórico, no calibrado)',
       };
     case 'NEUTRAL':
       return {
@@ -902,12 +902,12 @@ function resolveDominantConfluence(
     return { mode: 'BALANCED', label: 'Equilibrado / sin sesgo' };
   }
   if (bounce - breakout >= 5) {
-    return { mode: 'BOUNCE', label: 'Predomina Bounce / Absorción' };
+    return { mode: 'BOUNCE', label: 'Mayor proximidad espacial a niveles de soporte/absorción' };
   }
   if (breakout - bounce >= 5) {
-    return { mode: 'BREAKOUT', label: 'Predomina Breakout / Expansión' };
+    return { mode: 'BREAKOUT', label: 'Mayor proximidad espacial a niveles de ruptura/expansión' };
   }
-  return { mode: 'BALANCED', label: 'Confluencia equilibrada' };
+  return { mode: 'BALANCED', label: 'Proximidad espacial equilibrada' };
 }
 
 export function buildInstitutionalAvwapContextViewModel(
@@ -948,7 +948,7 @@ export function buildInstitutionalAvwapContextViewModel(
         focusedAnchorLabel: null,
         visible: false,
         hiddenReason: 'NO_FOCUSED_ANCHOR',
-        calibratedExtremeNote: 'Extremo calibrado ±2.5σ (~p95 browniano)',
+        calibratedExtremeNote: 'Banda teórica ±2.5σ (~p95 browniano, no calibrada)',
         levels: [],
       },
       degradationBadges: [],
@@ -1230,7 +1230,7 @@ export function buildInstitutionalAvwapContextViewModel(
     focusedAnchorLabel: focusedViewItem?.label ?? null,
     visible: bandsVisible,
     hiddenReason,
-    calibratedExtremeNote: 'Extremo calibrado ±2.5σ (~p95 browniano)',
+    calibratedExtremeNote: 'Banda teórica ±2.5σ (~p95 browniano, no calibrada)',
     levels: focusedViewItem?.bandsLevels ?? [],
   };
 

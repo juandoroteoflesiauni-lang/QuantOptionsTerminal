@@ -162,6 +162,9 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
           </span>
           <span className="rounded-full border border-[#252536] bg-[#0B0B12] px-2 py-0.5 font-mono-num tabular-nums text-[10px] text-[#CBD0E4]">
             Bounce {vm.bounceScoreFormatted} / Breakout {vm.breakoutScoreFormatted}
+            <span className="ml-1 text-[#A8ADC2]" title="BGK_ZERO de v2-2 informa una probabilidad calibrada por separado.">
+              · Índice Espacial (0–100, No Calibrado)
+            </span>
           </span>
           {vm.shortGammaBounceHazard && (
             <span
@@ -169,7 +172,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
               className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-2 py-0.5 font-mono-num text-[10px] font-semibold text-[#F5B544]"
             >
               <AlertTriangle className="h-3 w-3" />
-              Short Gamma: rebotes degradados, prima expansión/ruptura
+              {vm.gammaBadge.detail}
             </span>
           )}
         </div>
@@ -201,7 +204,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
             <div className="rounded-[10px] border border-[#1B1B28] bg-[#0B0B12] p-3">
               <div className="mb-2 flex items-center justify-between gap-2 text-[10px] font-mono-num tabular-nums">
                 <span className="uppercase tracking-[0.05em] text-[#8E95B3]">
-                  Confluencia Estructural (0–100)
+                  Índice Espacial Estructural (0–100, No Calibrado)
                 </span>
                 <span className="text-[#CBD0E4]">
                   {vm.dominantConfluenceLabel} · g {vm.netGexNormalizedFormatted}
@@ -212,7 +215,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
                 <div>
                   <div className="mb-1 flex items-center justify-between text-[11px] font-mono-num tabular-nums">
                     <span className={vm.dominantConfluence === 'BOUNCE' ? 'font-semibold text-[#2EDC7E]' : 'text-[#A2A8C2]'}>
-                      Bounce / Absorption
+                      Afinidad Soporte / Absorción (espacial)
                     </span>
                     <span className="font-bold text-[#F3F4F6]">{vm.bounceScoreFormatted}</span>
                   </div>
@@ -227,7 +230,7 @@ export const InstitutionalAvwapContextPanel: React.FC<InstitutionalAvwapContextP
                 <div>
                   <div className="mb-1 flex items-center justify-between text-[11px] font-mono-num tabular-nums">
                     <span className={vm.dominantConfluence === 'BREAKOUT' ? 'font-semibold text-[#8B7CF6]' : 'text-[#A2A8C2]'}>
-                      Breakout / Expansion
+                      Afinidad Ruptura / Expansión (espacial)
                     </span>
                     <span className="font-bold text-[#F3F4F6]">{vm.breakoutScoreFormatted}</span>
                   </div>

@@ -16,6 +16,7 @@ import json
 import math
 from decimal import Decimal, getcontext
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 getcontext().prec = 50
@@ -90,6 +91,35 @@ def is_valid_bar(b: dict[str, Any]) -> bool:
     return True
 
 
+def prior_atr(prefix: list[dict[str, Any]]) -> Decimal | None:
+    """Wilder con pesos expandidos, sin incluir la barra bajo evaluación."""
+    if len(prefix) < 14:
+        return None
+    ranges = []
+    for i, bar in enumerate(prefix):
+        prices = [D(str(bar[key])) for key in ("high", "low")]
+        if i:
+            prices.append(D(str(prefix[i-1]["close"])))
+        ranges.append(max(prices) - min(prices))
+    decay = D(13) / 14
+    weights = [decay ** max(0, len(prefix) - max(14, i + 1)) for i in range(len(prefix))]
+    value = sum(r * w for r, w in zip(ranges, weights)) / 14
+    return value if value > ZERO else None
+
+
+def volume_confirmed(prefix: list[dict[str, Any]], volume: Decimal) -> bool:
+    # La absorción binaria exige z >= 2, subconjunto de z >= 1.5.
+    if len(prefix) < 20 or volume <= ZERO:
+        return False
+    sample = [D(str(b["volume"])) for b in prefix[-20:]]
+    if min(sample) <= ZERO:
+        return False
+    logs = [v.ln() for v in sample]
+    center = median(logs)
+    mad = median(abs(x - center) for x in logs)
+    return mad > ZERO and volume.ln() >= center + D("1.5") * D("1.4826") * mad
+
+
 def eval_intraday_triggers(
     bars: list[dict[str, Any]],
     options: dict[str, Any],
@@ -117,16 +147,16 @@ def eval_intraday_triggers(
 
     as_of = int(options["asOfUtcSec"])
     min_abs_gap = dec(options.get("minAbsGap", 0.01)) or ZERO
-    min_gap_ratio = dec(options.get("minGapRatio", 0.0004)) or ZERO
+    min_gap_ratio = dec(options.get("minGapRatio"))
     min_disp_ratio = clamp_ratio(dec(options.get("minDisplacementBodyRatio", 0.45)) or ZERO)
     max_triplet_span = int(options.get("maxTripletSpanSec", 6 * bar_sec))
     max_age_default = 120 if tf == "1m" else 78
     max_age_bars = int(options.get("maxZoneAgeBars", max_age_default))
     max_active_zones = max(1, min(3, int(options.get("maxActiveZones", 3))))
     min_abs_exc = dec(options.get("minAbsSweepExcursion", 0)) or ZERO
-    min_exc_ratio = dec(options.get("minSweepExcursionRatio", 0.0001)) or ZERO
+    min_exc_ratio = dec(options.get("minSweepExcursionRatio"))
     min_abs_rec = dec(options.get("minAbsSweepRecovery", 0)) or ZERO
-    min_rec_ratio = dec(options.get("minSweepRecoveryRatio", 0.00005)) or ZERO
+    min_rec_ratio = dec(options.get("minSweepRecoveryRatio"))
     sweep_cooldown = int(options.get("sweepCooldownBars", 3))
     max_visible_sweeps = int(options.get("maxVisibleSweeps", 6))
 
@@ -165,7 +195,9 @@ def eval_intraday_triggers(
     last_sweep_idx: dict[str, int] = {}
     sweeps: list[dict[str, Any]] = []
 
+    atr = None
     for k, b in enumerate(closed):
+        atr = prior_atr(closed[:k])
         bo = dec(b["open"])
         bh = dec(b["high"])
         bl = dec(b["low"])
@@ -176,6 +208,7 @@ def eval_intraday_triggers(
         # Step A: advance existing zones
         for z in zones:
             st = z["state"]
+            previous_fill = z["mitigationRatio"]
             if st in ("IFVG_MITIGATED", "EXPIRED"):
                 continue
             age_anchor = z["invertedAtBarIndex"] if (z["isInverted"] and z["invertedAtBarIndex"] is not None) else z["formedAtBarIndex"]
@@ -260,8 +293,13 @@ def eval_intraday_triggers(
                         if fill > z["ifvgMitigationRatio"]:
                             z["ifvgMitigationRatio"] = fill
 
+            if z["invertedAtBarIndex"] == k:
+                z["priorMitigationRatio"] = float(previous_fill)
+                threshold = D(str(options.get("minMitigationRatio", 0.5)))
+                z["flipType"] = "MITIGATED_FLIP_IFVG" if previous_fill >= threshold else "DIRECT_FLIP_IFVG"
+
         # Step B: detect new FVG on 3rd closed candle
-        if k >= 2:
+        if k >= 2 and (atr is not None or min_gap_ratio is not None):
             c0 = closed[k - 2]
             c1 = closed[k - 1]
             if bt - int(c0["time"]) <= max_triplet_span:
@@ -275,7 +313,9 @@ def eval_intraday_triggers(
                 c1_range = c1h - c1l
                 c1_body = abs(c1c - c1o)
                 if c1_range > ZERO and c1_body >= min_disp_ratio * c1_range:
-                    min_gap = max(min_abs_gap, min_gap_ratio * c1c)
+                    required = (min_gap_ratio * c1c if min_gap_ratio is not None
+                                else D(str(options.get("minGapAtr", 0.20))) * atr)
+                    min_gap = max(min_abs_gap, required)
                     if bl > c0h and c1c > c1o:
                         gap_w = bl - c0h
                         if gap_w >= min_gap and gap_w > ZERO:
@@ -330,6 +370,10 @@ def eval_intraday_triggers(
                             })
 
         # Step C: detect causal Liquidity Sweeps
+        if not levels or not volume_confirmed(closed[:k], D(str(b["volume"]))):
+            continue
+        if atr is None and (min_exc_ratio is None or min_rec_ratio is None):
+            continue
         prev_bar = closed[k - 1] if k > 0 else None
         for lvl in levels:
             if bt < lvl["activeFromUtcSec"]:
@@ -339,8 +383,10 @@ def eval_intraday_triggers(
                 continue
             elig_prev = prev_bar if (prev_bar is not None and int(prev_bar["time"]) >= lvl["activeFromUtcSec"]) else None
             lp = lvl["price"]
-            min_exc = max(min_abs_exc, min_exc_ratio * lp)
-            min_rec = max(min_abs_rec, min_rec_ratio * lp)
+            min_exc = max(min_abs_exc, min_exc_ratio * lp if min_exc_ratio is not None
+                          else D(str(options.get("minSweepExcursionAtr", 0.15))) * atr)
+            min_rec = max(min_abs_rec, min_rec_ratio * lp if min_rec_ratio is not None
+                          else D(str(options.get("minSweepRecoveryAtr", 0.08))) * atr)
 
             if lvl["side"] == "HIGH":
                 if elig_prev is not None:
@@ -421,6 +467,7 @@ def eval_intraday_triggers(
             "initialDirection": z["initialDirection"],
             "activeDirection": z["activeDirection"],
             "isInverted": z["isInverted"],
+            **{key: z[key] for key in ("priorMitigationRatio", "flipType") if key in z},
             "anchorStartTime": z["anchorStartTime"],
             "formedAtTime": z["formedAtTime"],
             "formedAtBarIndex": z["formedAtBarIndex"],
@@ -444,6 +491,7 @@ def eval_intraday_triggers(
 
     active_candidates = [
         z for z in all_zones_out
+        if atr is not None and z["_d_dec"] is not None and z["_d_dec"] <= D("1.5") * atr
         if z["state"] in ("ACTIVE_UNMITIGATED", "ACTIVE_PARTIALLY_MITIGATED", "INVERTED_IFVG_ACTIVE")
     ]
 
@@ -502,8 +550,8 @@ def eval_intraday_triggers(
 
 
 def build_scenarios() -> list[dict[str, Any]]:
-    # 2026-06-10 09:30:00 ET (EDT -04:00) = 13:30:00 UTC = 1781098200
-    t0 = 1781098200
+    # 2026-03-09 11:30 ET. Las 20 barras anteriores también están en RTH.
+    t0 = 1773070200
 
     # 1. All 6 FSM states in bullish and bearish orientations (1m, maxZoneAgeBars=10)
     s1_bars = [
@@ -586,6 +634,7 @@ def build_scenarios() -> list[dict[str, Any]]:
         "timeframe": "5m",
         "asOfUtcSec": t5 + 14 * 300,
         "maxZoneAgeBars": 40,
+        "referencePrice": 104.9,  # cuatro candidatas dentro de 1.5 ATR
         "maxActiveZones": 3,
     }
 
@@ -650,7 +699,12 @@ def build_scenarios() -> list[dict[str, Any]]:
     ]
 
     scenarios_out = []
-    for name, bars, opts in scenarios_raw:
+    for (name, bars, opts), half_range in zip(scenarios_raw, [0.05, 2.3, 0.5, 0.5], strict=True):
+        seconds = 60 if opts["timeframe"] == "1m" else 300
+        price = bars[0]["open"]
+        history = [bar_dict(t0 - i * seconds, price, price + half_range, price - half_range,
+                            price, 50 + i) for i in range(20, 0, -1)]
+        bars = history + bars
         # Clean JSON-safe copy of levels (NaN -> null for JSON storage; test checks both NaN & null)
         json_opts = json.loads(json.dumps(opts, allow_nan=True))
         if "referenceLevels" in opts:
@@ -668,6 +722,15 @@ def build_scenarios() -> list[dict[str, Any]]:
             "options": json_opts,
             "expected": eval_intraday_triggers(bars, opts),
         })
+    fsm, ranked, sweeps, forming = (s["expected"] for s in scenarios_out)
+    assert len(fsm["allZones"]) == 12
+    assert len({z["state"] for z in fsm["allZones"]}) == 6
+    radius = D("1.5") * prior_atr(scenarios_out[1]["bars"][:-1])
+    assert sum(z["state"].startswith("ACTIVE_") and D(str(z["distanceToPrice"])) <= radius
+               for z in ranked["allZones"]) >= 4
+    assert len(ranked["allZones"]) >= 5 and len(ranked["activeZones"]) == 3
+    assert [s["levelId"] for s in sweeps["allSweeps"]] == ["PDL", "PDH", "CALL_WALL", "ORH"]
+    assert len(forming["allSweeps"]) == len(forming["activeZones"]) == forming["excludedFormingOrFutureCount"] == 1
     return scenarios_out
 
 

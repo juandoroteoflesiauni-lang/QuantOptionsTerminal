@@ -64,6 +64,7 @@ export interface DynamicFlowTriggerInput {
 }
 
 export interface DetectSpatialConfluenceInputs {
+  readonly scoringMode?: 'LEGACY_DIRECTIONAL' | 'NEUTRAL_PROXIMITY';
   readonly spot: number;
   readonly atr: number;
   readonly levels: readonly SpatialLevelInput[];
@@ -386,6 +387,7 @@ function compareStrings(a: string, b: string): number {
 export function detectSpatialConfluenceClusters(
   inputs: DetectSpatialConfluenceInputs,
 ): SpatialConfluenceResult {
+  const neutral = inputs.scoringMode === 'NEUTRAL_PROXIMITY';
   const clusterRadiusAtr =
     inputs.clusterRadiusAtr === undefined
       ? DEFAULT_CLUSTER_RADIUS_ATR
@@ -508,21 +510,19 @@ export function detectSpatialConfluenceClusters(
     const maxMemberDistanceAtr = maxDeviation / inputs.atr;
     const distanceToSpotAtr = (centroidPrice - inputs.spot) / inputs.atr;
     const expectedReaction: ExpectedLevelReaction =
-      centroidPrice < inputs.spot
-        ? 'SUPPORT_BULLISH'
-        : centroidPrice > inputs.spot
-          ? 'RESISTANCE_BEARISH'
-          : 'MAGNET_NEUTRAL';
-    const triggerAligned = isTriggerAligned(expectedReaction, inputs.trigger);
+      neutral ? 'MAGNET_NEUTRAL'
+        : centroidPrice < inputs.spot ? 'SUPPORT_BULLISH'
+          : centroidPrice > inputs.spot ? 'RESISTANCE_BEARISH' : 'MAGNET_NEUTRAL';
+    const triggerAligned = !neutral && isTriggerAligned(expectedReaction, inputs.trigger);
 
     const categoryScore = 60 * (distinctCategoriesCount / 3);
     const tightnessScore = 20 * Math.max(0, 1 - maxMemberDistanceAtr / clusterRadiusAtr);
     const densityScore = 10 * Math.min(1, (group.length - 1) / 3);
     const triggerBonus = triggerAligned ? 10 : 0;
-    const clusterStrength = Math.min(
-      100,
-      Math.max(0, categoryScore + tightnessScore + densityScore + triggerBonus),
-    );
+    // Geometría: 60 puntos de diversidad, 20 de proximidad y 10 de densidad.
+    const geometry = categoryScore + tightnessScore + densityScore;
+    const score = neutral ? geometry * (100 / 90) : geometry + triggerBonus;
+    const clusterStrength = Math.min(100, Math.max(0, score));
 
     clusters.push({
       centroidPrice,

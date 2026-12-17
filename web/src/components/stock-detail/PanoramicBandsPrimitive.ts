@@ -475,6 +475,7 @@ function drawExecutionOverlay(
 }
 
 export interface PanoramicBandsDrawState {
+  readonly nakedPocs?: readonly { readonly time: number; readonly price: number }[];
   readonly enabled: boolean;
   readonly tickSize: number | null;
   readonly hvnZones: readonly VolumeProfileNodeZoneDto[];
@@ -517,6 +518,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
       next.executionOverlay === undefined ? this.state.executionOverlay ?? null : next.executionOverlay;
     if (
       this.state.enabled === next.enabled &&
+      this.state.nakedPocs === next.nakedPocs &&
       this.state.tickSize === next.tickSize &&
       this.state.hvnZones === next.hvnZones &&
       this.state.lvnZones === next.lvnZones &&
@@ -543,6 +545,7 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
   public patchState(partial: Partial<PanoramicBandsDrawState>): void {
     this.setState({
       enabled: partial.enabled ?? this.state.enabled,
+      nakedPocs: partial.nakedPocs ?? this.state.nakedPocs ?? [],
       tickSize: partial.tickSize !== undefined ? partial.tickSize : this.state.tickSize,
       hvnZones: partial.hvnZones ?? this.state.hvnZones,
       lvnZones: partial.lvnZones ?? this.state.lvnZones,
@@ -591,7 +594,8 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
     const hasBands = enabled && (hvnZones.length > 0 || lvnZones.length > 0);
     const hasTriggers = triggersEnabled && (triggerZones.length > 0 || sweepMarkers.length > 0);
     const hasExecution = executionOverlay !== null && executionOverlay.enabled && executionOverlay.levels.length > 0;
-    if (param === null || (!hasBands && !hasTriggers && v22Overlay === null && !hasExecution)) {
+    const pocs = this.state.nakedPocs ?? [];
+    if (param === null || (!hasBands && !hasTriggers && v22Overlay === null && !hasExecution && !pocs.length)) {
       if (this.cachedViews.length > 0) {
         this.cachedViews = [];
         this.cachedSignature = '';
@@ -606,7 +610,8 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
     const execSig = !hasExecution
       ? 'exec:none'
       : `${executionOverlay.ticker}:${executionOverlay.levels.map(l => `${l.id}@${l.price}:${l.label}`).join(',')}`;
-    const sig = `${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${v22Sig}|${execSig}`;
+    const pocSig = `${String(pocs.length)}:${pocs.map(p => `${String(p.time)}@${String(p.price)}`).join(',')}`;
+    const sig = `${pocSig}|${String(hasBands)}|${String(tickSize)}|${String(hvnZones.length)}|${String(lvnZones.length)}|${String(hasTriggers)}|${String(triggerZones.length)}|${String(sweepMarkers.length)}|${v22Sig}|${execSig}`;
     if (this.cachedViews.length === 1 && this.cachedSignature === sig) {
       return this.cachedViews;
     }
@@ -619,6 +624,36 @@ export class PanoramicBandsPrimitive implements ISeriesPrimitive<Time> {
           const height = mediaSize.height;
           if (width <= 0 || height <= 0) return;
 
+          if (pocs.length) {
+            const scale = chart.timeScale();
+            context.save();
+            context.strokeStyle = '#F5B544';
+            context.setLineDash([2, 3]);
+            context.lineWidth = 1;
+            context.font = '10px monospace';
+            context.fillStyle = '#F5B544';
+            context.textAlign = 'left';
+            for (const poc of pocs) {
+              if (!Number.isFinite(poc.price) || !Number.isFinite(poc.time)) continue;
+              const y = series.priceToCoordinate(poc.price);
+              if (y === null || !Number.isFinite(y) || y < 0 || y > height) continue;
+              const x = scale.timeToCoordinate(poc.time as UTCTimestamp);
+              if (x === null) {
+                const lastVisibleBarTime = scale.getVisibleRange()?.to;
+                if (typeof lastVisibleBarTime !== 'number' || !Number.isFinite(lastVisibleBarTime) ||
+                    poc.time > lastVisibleBarTime) continue;
+              } else if (!Number.isFinite(x) || x >= width) continue;
+              const startX = x === null ? 0 : Math.max(0, x);
+              context.beginPath();
+              context.moveTo(startX, y);
+              context.lineTo(width, y);
+              context.stroke();
+              if (width - startX >= 90 && height >= 24) {
+                context.fillText(`nPOC · ${poc.price.toFixed(2)}`, startX + 5, y < 14 ? y + 12 : y - 3);
+              }
+            }
+            context.restore();
+          }
           if (this.state.enabled) {
             const halfTick =
               this.state.tickSize !== null &&

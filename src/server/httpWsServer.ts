@@ -1004,6 +1004,7 @@ export function createHttpWsServer(options: HttpWsServerOptions = {}): HttpWsSer
           forceRefresh,
           ...(parseBooleanFlag(params.get('ema20_5m')) ? {includeMtfEma:true} : {}),
           ...(parseBooleanFlag(params.get('vpHorizons')) ? { includeVpHorizons: true } : {}),
+          ...(params.get('vpScope') === 'RTH_PLUS_ETH' ? { vpRthOnly: false } : {}),
           ...(!includeOverlays ? { includeOverlays: false } : {}),
           ...(fullHistory ? { fullHistory: true } : {}),
         });
