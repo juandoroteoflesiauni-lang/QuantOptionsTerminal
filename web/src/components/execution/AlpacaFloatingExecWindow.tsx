@@ -3,10 +3,10 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { BrokerVenue, ComboPositionViewDto } from '../../../../src/core/execution/index';
 import {
   cancelAlpacaOrder, clearExecPreview, connectAlpacaExec, killAlpacaOrders, openAlpacaTicket, previewComboClose,
-  refreshAlpacaExec, setFloatingMode,
+  previewComboCloseQty, refreshAlpacaExec, setFloatingMode,
   setFloatingPosition, useAlpacaExec,
 } from '../../data/alpacaExecStore';
-import { AlpacaMlegTicketBuilder, ExecPreviewPanel, action, critical, panel } from './AlpacaMlegTicketBuilder';
+import { AlpacaMlegTicketBuilder, ExecPreviewPanel, action, control, critical, panel } from './AlpacaMlegTicketBuilder';
 import { ActiveWalkersPanel } from './ActiveWalkersPanel';
 import { SyntheticRulesPanel } from './SyntheticRulesPanel';
 import {
@@ -26,10 +26,35 @@ export function ExecFeedback() {
 export function ComboCloseControls({ combo }: { readonly combo: ComboPositionViewDto }) {
   const busy = useAlpacaExec(s => s.busy);
   const kill = useAlpacaExec(s => s.health?.isKillSwitchActive === true);
-  return <span className="inline-flex flex-wrap gap-1">
-    <button type="button" className={action} disabled={combo.openQty < 2 || busy !== null || kill}
+  const [customK, setCustomK] = useState(1);
+  const safeK = Math.max(1, Math.min(combo.openQty, customK));
+  const disabled = busy !== null || kill;
+  return <span className="inline-flex flex-wrap items-center gap-1">
+    {combo.openQty >= 2 && <button type="button" className={action} disabled={disabled}
+      title="Reducir exactamente 1 lote"
+      onClick={() => { void previewComboCloseQty(combo.strategyId, 1, 'NATURAL'); }}>-1</button>}
+    {combo.openQty >= 3 && <>
+      <input
+        type="number"
+        min={1}
+        max={combo.openQty}
+        step={1}
+        aria-label={`Lotes K de ${String(combo.openQty)} a cerrar en Quick Desk`}
+        className={control + ' w-12 px-1 py-0.5 font-mono-num text-[11px] tabular-nums'}
+        value={safeK}
+        onChange={event => {
+          const parsed = Number.parseInt(event.target.value, 10);
+          if (Number.isSafeInteger(parsed)) setCustomK(Math.max(1, Math.min(combo.openQty, parsed)));
+        }}
+      />
+      <button type="button" className={action} disabled={disabled}
+        onClick={() => { void previewComboCloseQty(combo.strategyId, safeK, 'NATURAL'); }}>
+        Cerrar {safeK}/{combo.openQty}
+      </button>
+    </>}
+    <button type="button" className={action} disabled={combo.openQty < 2 || disabled}
       onClick={() => { void previewComboClose(combo.strategyId, 50); }}>Cerrar 50 %</button>
-    <button type="button" className={action} disabled={combo.openQty < 1 || busy !== null || kill}
+    <button type="button" className={action} disabled={combo.openQty < 1 || disabled}
       onClick={() => { void previewComboClose(combo.strategyId, 100); }}>Cerrar 100 %</button>
   </span>;
 }
@@ -94,6 +119,7 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
   const account = useAlpacaExec(s => s.account);
   const positions = useAlpacaExec(s => s.positions);
   const greeks = useAlpacaExec(s => s.greeks);
+  const portfolioAnalytics = useAlpacaExec(s => s.portfolioAnalytics ?? null);
   const riskAlerts = useAlpacaExec(s => s.riskAlerts);
   const walkers = useAlpacaExec(s => s.walkers);
   const busy = useAlpacaExec(s => s.busy);
@@ -154,6 +180,8 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
 
   const regT = projectRegTMetrics(account);
   const greeksView = projectPortfolioGreeksSummary(greeks);
+  const harvestNowCount = portfolioAnalytics?.thetaHarvest.filter(h => h.signal === 'HARVEST_NOW').length ?? 0;
+  const riskBudgetPct = portfolioAnalytics?.riskBudget.openDefinedRiskPctOfNlv ?? null;
   const alertCount = riskAlerts === null && account === null ? null : (riskAlerts?.length ?? 0) + (regT.hasImd ? 1 : 0);
   const walking = Object.values(walkers).filter(tick => tick.nextStepAtUtcMs !== null || tick.status === 'FALLBACK_CANCELING' || tick.status === 'WALKING');
   const latest = walking.reduce<(typeof walking)[number] | undefined>((last, tick) =>
@@ -197,9 +225,26 @@ export function AlpacaFloatingExecWindow({ openStation }: { readonly openStation
         <button type="button" className={action} aria-pressed={tab === 'ticket'} onClick={() => { setTab('ticket'); }}>1. Armar & Enviar</button>
         <button type="button" className={action} aria-pressed={tab === 'positions'} onClick={() => { setTab('positions'); }}>2. Combos & Walkers</button>
         {tab === 'rules' && <button type="button" className={action} onClick={() => { setTab('positions'); }}>Volver a combos</button>}
-        <span className="ml-auto flex items-center gap-2 font-mono-num text-[11px] tabular-nums">
+        <span className="ml-auto flex flex-wrap items-center gap-2 font-mono-num text-[11px] tabular-nums">
           <span>NLV {regT.nlv}</span>
           <span>Avail {regT.availableFunds}</span>
+          {riskBudgetPct !== null && Number.isFinite(riskBudgetPct) && (
+            <span className={
+              'rounded border px-1.5 py-0.5 text-[10px] font-semibold ' +
+              (portfolioAnalytics?.riskBudget.status === 'RED'
+                ? 'border-red-500/70 bg-red-950/50 text-red-200'
+                : portfolioAnalytics?.riskBudget.status === 'AMBER'
+                  ? 'border-amber-500/60 bg-amber-950/40 text-amber-200'
+                  : 'border-emerald-500/40 text-emerald-300')
+            }>
+              Riesgo {riskBudgetPct.toFixed(1)} %
+            </span>
+          )}
+          {harvestNowCount > 0 && (
+            <span className="rounded border border-emerald-400/60 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+              COSECHAR ({harvestNowCount})
+            </span>
+          )}
           {kill}
         </span>
       </div>

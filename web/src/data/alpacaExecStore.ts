@@ -1,16 +1,17 @@
 import { useSyncExternalStore } from 'react';
 import { requestTerminalBars } from './liveRuntimeBridge';
 import { contextDecimal, semiAutoPreviewAction, storedRuleWalker } from '../components/execution/alpacaExecViewModel';
+import { formatMicrosToDecimal } from '../../../src/core/execution/decimalMicros';
 import { parseOccSymbol } from '../../../src/core/execution/occ';
 import type {
-  BrokerVenue, CobTelemetryDto, CollateralPositionViewDto, ComboPositionViewDto, EnvMode, ExecWsEventDto,
-  ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto, OrderTimeInForce, PriceType,
-  StagedExitRuleDto, StrategyType, UngroupedOptionPositionDto, VenueCapabilitiesDto,
+  AtomicRollPacketSpec, BrokerVenue, CobTelemetryDto, CollateralPositionViewDto, ComboPositionViewDto, EnvMode,
+  ExecWsEventDto, ExecutionContextSnapshot, LegIntentInput, LimitWalkerConfigDto, OrderIntentRequestDto,
+  OrderTimeInForce, PriceType, StagedExitRuleDto, StrategyType, UngroupedOptionPositionDto, VenueCapabilitiesDto,
 } from '../../../src/core/execution/index';
 import { AlpacaExecRequestError, alpacaExecClient, alpacaExecSocketUrl } from '../api/alpacaExecClient';
 import type {
-  ExecAccount, ExecOratsQuota, ExecOrder, ExecPortfolioGreeks, ExecPositions, ExecPreview, ExecRiskAlert,
-  ExecRule, ExecRuleFields, ExecSimConfig,
+  ExecAccount, ExecOratsQuota, ExecOrder, ExecPortfolioAnalytics, ExecPortfolioGreeks, ExecPositions, ExecPreview,
+  ExecRiskAlert, ExecRule, ExecRuleFields, ExecSimConfig,
 } from '../api/alpacaExecClient';
 import type { FloatingPosition } from '../components/execution/alpacaExecViewModel';
 
@@ -93,6 +94,8 @@ export interface ExecState {
   readonly account: ExecAccount | null;
   readonly positions: ExecPositions | null;
   readonly greeks: ExecPortfolioGreeks | null;
+  readonly portfolioAnalytics?: ExecPortfolioAnalytics | null;
+  readonly mutedPositionIds?: readonly string[];
   readonly riskAlerts: readonly ExecRiskAlert[] | null;
   readonly oratsQuota: ExecOratsQuota | null;
   readonly orders: readonly ExecOrder[] | null;
@@ -231,6 +234,8 @@ function adoptSessionContext(env: EnvMode, nextVenue?: BrokerVenue): void {
     account: null,
     positions: null,
     greeks: null,
+    portfolioAnalytics: null,
+    mutedPositionIds: [],
     riskAlerts: null,
     orders: null,
     cobByOrderId: {},
@@ -559,6 +564,142 @@ export function previewComboClose(strategyId: string, percent: 50 | 100): Promis
     if (preview.env !== env) throw new AlpacaExecRequestError(409, 'EXECUTION_ENV_MISMATCH');
     return preview;
   }, preview => { update({ preview }); });
+}
+
+export function previewComboCloseQty(
+  strategyId: string,
+  closeQty: number,
+  priceMode: 'MID' | 'NATURAL' = 'NATURAL',
+): Promise<void> {
+  if (state.busy !== null || killInFlight) return Promise.resolve();
+  const env = state.env;
+  if (env === null || !Number.isSafeInteger(closeQty) || closeQty < 1) return Promise.resolve();
+  update({ windowMode: 'EXPANDED', ticketRequest: state.ticketRequest + 1, preview: null });
+  return perform('close-preview', async () => {
+    await verifyAlpacaEnvironment(env);
+    const preview = await alpacaExecClient.closePreviewByQty(strategyId, closeQty, priceMode);
+    if (preview.env !== env) throw new AlpacaExecRequestError(409, 'EXECUTION_ENV_MISMATCH');
+    return preview;
+  }, preview => { update({ preview }); });
+}
+
+export function previewAtomicRollPacket(
+  packet: AtomicRollPacketSpec,
+  underlying: string,
+  strategyType: StrategyType,
+  timeInForce: OrderTimeInForce = 'DAY',
+): Promise<void> {
+  if (state.busy !== null || killInFlight) return Promise.resolve();
+  const env = state.env;
+  if (env === null) return Promise.resolve();
+  const intent: OrderIntentRequestDto = {
+    env,
+    action: 'ROLL',
+    strategyId: packet.strategyId,
+    underlying,
+    strategyType,
+    qty: packet.qty,
+    priceType: packet.priceType,
+    limitPriceAbs: formatMicrosToDecimal(packet.limitPriceAbsMicros),
+    timeInForce,
+    legs: packet.legs.map(l => ({ symbol: l.symbol, side: l.side, ratioQty: l.ratioQty })),
+    walkerConfig: null,
+    contextSnapshot: null,
+  };
+  update({ windowMode: 'EXPANDED', ticketRequest: state.ticketRequest + 1, preview: null });
+  return perform('roll-preview', async () => {
+    await verifyAlpacaEnvironment(env);
+    const preview = await alpacaExecClient.preview(intent);
+    if (preview.env !== env) throw new AlpacaExecRequestError(409, 'EXECUTION_ENV_MISMATCH');
+    return preview;
+  }, preview => {
+    update({ preview, notice: `Vista previa Roll atómico lista (${packet.legs.length} patas).` });
+  });
+}
+
+export function preloadScaleInDraft(combo: ComboPositionViewDto, qtyToAdd = 1): void {
+  const safeQty = Number.isSafeInteger(qtyToAdd) && qtyToAdd >= 1 ? qtyToAdd : 1;
+  const entryNum = combo.entryNetPriceSigned != null ? Number(combo.entryNetPriceSigned) : Number.NaN;
+  const priceType: PriceType = Number.isFinite(entryNum) && entryNum > 0 ? 'DEBIT' : 'CREDIT';
+  const curMid = combo.currentMidCloseDebit != null ? Number(combo.currentMidCloseDebit) : Number.NaN;
+  const limitPriceAbs = Number.isFinite(curMid) && curMid !== 0 ? Math.abs(curMid).toFixed(2) : '';
+  setExecDraft({
+    underlying: combo.underlying,
+    expiration: combo.expiration,
+    strategyType: combo.strategyType,
+    ticketPreset: combo.legs.length === 1 ? 'LONG_SINGLE' : null,
+    legs: combo.legs.map(l => ({ symbol: l.symbol, side: l.side, ratioQty: l.ratioQty })),
+    qty: safeQty,
+    priceType,
+    limitPriceAbs,
+    stagedExitRules: null,
+    contextSnapshot: null,
+  });
+  update({
+    notice: `Scale-in +${String(safeQty)} lote precargado para ${combo.underlying} (${combo.label ?? combo.strategyType}). Verificá Reg-T y EV antes de enviar.`,
+  });
+}
+
+export function preloadSpyBetaHedgeDraft(
+  direction: 'BEARISH_SPY_SPREAD' | 'BULLISH_SPY_SPREAD',
+  hedgeLots: number,
+): void {
+  const safeLots = Number.isSafeInteger(hedgeLots) && hedgeLots >= 1 ? hedgeLots : 1;
+  setExecDraft({
+    underlying: 'SPY',
+    expiration: '',
+    strategyType: direction === 'BEARISH_SPY_SPREAD' ? 'BEAR_PUT_DEBIT' : 'BULL_CALL_DEBIT',
+    ticketPreset: null,
+    legs: [],
+    qty: safeLots,
+    priceType: 'DEBIT',
+    limitPriceAbs: '',
+    stagedExitRules: null,
+    contextSnapshot: null,
+  });
+  update({
+    notice: `Cobertura β-Δ preparada en SPY (${direction === 'BEARISH_SPY_SPREAD' ? 'Bear Put Débito' : 'Bull Call Débito'} × ${String(safeLots)} lotes). Elegí los strikes en la cadena.`,
+  });
+}
+
+export async function refreshPortfolioAnalytics(mutedIds?: readonly string[]): Promise<ExecPortfolioAnalytics | null> {
+  const effectiveMuted = mutedIds ?? state.mutedPositionIds ?? [];
+  try {
+    const analytics = await alpacaExecClient.portfolioAnalytics(effectiveMuted);
+    if (state.env !== null && analytics.env !== state.env) return null;
+    update({ portfolioAnalytics: analytics, mutedPositionIds: effectiveMuted });
+    return analytics;
+  } catch {
+    return null;
+  }
+}
+
+export async function toggleMutedPosition(strategyId: string): Promise<void> {
+  const current = state.mutedPositionIds ?? [];
+  const next = current.includes(strategyId)
+    ? current.filter(id => id !== strategyId)
+    : [...current, strategyId];
+  update({ mutedPositionIds: next });
+  await refreshPortfolioAnalytics(next);
+}
+
+export async function clearMutedPositions(): Promise<void> {
+  update({ mutedPositionIds: [] });
+  await refreshPortfolioAnalytics([]);
+}
+
+export async function createTrancheSplitRules(
+  tp1Fields: ExecRuleFields,
+  runnerFields: ExecRuleFields,
+): Promise<void> {
+  const env = state.env;
+  if (env === null || state.busy !== null || killInFlight) return;
+  await perform('split-tranches', async () => {
+    await mutateSyntheticRule(env, { kind: 'create', fields: tp1Fields });
+    await mutateSyntheticRule(env, { kind: 'create', fields: runnerFields });
+  }, () => {
+    update({ notice: `Tramos TP1 (${String(tp1Fields.ruleQty ?? 1)}L) + Runner (${String(runnerFields.ruleQty ?? 1)}L) armados.` });
+  });
 }
 
 export function submitAlpacaPreview(): Promise<void> {

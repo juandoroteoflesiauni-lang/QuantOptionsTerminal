@@ -1,28 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { parseOccSymbol } from '../../../../src/core/execution/occ';
-import { parseDecimalToMicros, parsePositiveDecimalToMicros } from '../../../../src/core/execution/decimalMicros';
+import { parsePositiveDecimalToMicros } from '../../../../src/core/execution/decimalMicros';
 import type { BrokerVenue, ComboPositionViewDto, ExchangeFeeProfile, MatchingPolicy } from '../../../../src/core/execution/index';
 import type { StrategyThesisFilter } from '../../../../src/core/options/strategyViabilityRanker';
 import { alpacaExecClient, type ExecChainRow, type ExecUnderlying } from '../../api/alpacaExecClient';
 import {
-  changeAlpacaMode, changeExecutionVenue, execErrorMessage, killAlpacaOrders, preloadRiskAlertClose,
-  refreshAlpacaExec, resetSimAccount, setExecDraft, updateSimConfig, useAlpacaExec, verifyAlpacaEnvironment,
+  changeAlpacaMode, changeExecutionVenue, killAlpacaOrders, preloadRiskAlertClose,
+  refreshPortfolioAnalytics, resetSimAccount, setExecDraft, updateSimConfig, useAlpacaExec,
 } from '../../data/alpacaExecStore';
 import { useLiveOptionsSlice } from '../../data/liveRuntimeBridge';
 import {
-  AlpacaMlegTicketBuilder, action, control, critical, panel, useAlpacaComboQuote,
+  AlpacaMlegTicketBuilder, action, control, critical, panel,
 } from './AlpacaMlegTicketBuilder';
-import { AlpacaActiveOrders, AlpacaEnvironmentBadge, ComboCloseControls, ExecFeedback } from './AlpacaFloatingExecWindow';
+import { AlpacaActiveOrders, AlpacaEnvironmentBadge, ExecFeedback } from './AlpacaFloatingExecWindow';
 import { ActiveWalkersPanel } from './ActiveWalkersPanel';
 import { ExecutionJournalPanel } from './ExecutionJournalPanel';
 import { SyntheticRulesPanel } from './SyntheticRulesPanel';
 import { ExecTickerSelector } from './ExecTickerSelector';
 import { ViablePresetsStrip } from './ViablePresetsStrip';
 import { InteractiveExecChain, type ExecExpiryChipMeta } from './InteractiveExecChain';
+import { LiveStrategyPositionManager } from './LiveStrategyPositionManager';
+import { StrategyRollModal } from './StrategyRollModal';
+import { PortfolioRiskBudgetBar } from './PortfolioRiskBudgetBar';
+import { PortfolioStressMatrixPanel } from './PortfolioStressMatrixPanel';
+import { ThetaHarvestScannerPanel } from './ThetaHarvestScannerPanel';
 import {
   canonicalOptionSymbol, comboDte, formatExecValue, projectPortfolioGreeksSummary, projectRegTMetrics, projectRiskAlertItems,
-  shortStrikeDistance, supportsMultiVenueSingleLeg,
+  supportsMultiVenueSingleLeg,
 } from './alpacaExecViewModel';
 import {
   adjustDraftLegRatio,
@@ -118,90 +121,6 @@ function ResetSimModal({ defaultAmount, onClose }: { readonly defaultAmount: str
   </dialog>;
 }
 
-function ComboMetadata({ combo }: { readonly combo: ComboPositionViewDto }) {
-  const [label, setLabel] = useState(combo.label ?? '');
-  const [basis, setBasis] = useState(combo.entryNetPriceSigned ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const env = useAlpacaExec(s => s.env);
-  const save = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault();
-    if (saving || env === null) return;
-    if (basis !== '' && parseDecimalToMicros(basis) === null) {
-      setError('Ingresá un precio neto decimal válido.');
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      await verifyAlpacaEnvironment(env);
-      await alpacaExecClient.metadata(combo.strategyId, { label: label.trim() === '' ? null : label.trim(),
-        ...(combo.source === 'HEURISTIC' ? { entryNetPriceSigned: basis === '' ? null : basis } : {}) });
-      await refreshAlpacaExec();
-    } catch (err) { setError(execErrorMessage(err)); }
-    finally { setSaving(false); }
-  };
-  return <form className="flex flex-wrap items-end gap-2" key={env} onSubmit={event => { void save(event); }}>
-    <label className="grid gap-1 text-[11px]">Nombre
-      <input className={control} maxLength={128} value={label} onChange={event => { setLabel(event.target.value); }} />
-    </label>
-    {combo.source === 'HEURISTIC' && <label className="grid gap-1 text-[11px]">Entrada neta firmada
-      <input className={control + ' w-28 font-mono-num'} inputMode="decimal" value={basis}
-        onChange={event => { setBasis(event.target.value); }} />
-    </label>}
-    <button type="submit" className={action} disabled={saving}>{combo.source === 'HEURISTIC' ? 'Confirmar combo' : 'Guardar nombre'}</button>
-    {error !== null && <span role="alert" className="text-[12px] text-red-400">{error}</span>}
-  </form>;
-}
-
-function ComboDetails({ combo }: { readonly combo: ComboPositionViewDto }) {
-  const venue = useAlpacaExec(s => s.venue);
-  const quote = useAlpacaComboQuote(combo.legs, true, supportsMultiVenueSingleLeg(venue) ? 1 : 2);
-  return <div className="grid gap-3 py-2">
-    <table className="w-full text-left text-[12px]">
-      <thead><tr className="text-[var(--text-secondary)]"><th>OCC</th><th>Intención de apertura</th><th>Strike</th><th>Bid</th><th>Ask</th></tr></thead>
-      <tbody>{combo.legs.map((leg, index) => {
-        const occ = parseOccSymbol(leg.symbol);
-        const pricing = quote?.quotes[index];
-        return <tr className="border-t border-[var(--border-subtle)] font-mono-num" key={leg.symbol}>
-          <td>{leg.symbol}</td><td>{leg.side === 'buy' ? 'buy_to_open' : 'sell_to_open'} × {leg.ratioQty}</td>
-          <td>{formatExecValue(occ === null ? null : Number(occ.strikeMicros) / 1e6)}</td>
-          <td>{formatExecValue(pricing?.bid)}</td><td>{formatExecValue(pricing?.ask)}</td>
-        </tr>;
-      })}</tbody>
-    </table>
-    <ComboMetadata key={combo.source + ':' + (combo.label ?? '')} combo={combo} />
-  </div>;
-}
-
-function ComboRows({ combo, expanded, toggle, now, spot }: {
-  readonly combo: ComboPositionViewDto;
-  readonly expanded: boolean;
-  readonly toggle: () => void;
-  readonly now: number;
-  readonly spot: number | null;
-}) {
-  return <>
-    <tr className="border-t border-[var(--border-subtle)] text-[12px]">
-      <th scope="row" className="py-2 pr-3 text-left">
-        <button type="button" className="cursor-pointer font-semibold hover:underline" aria-expanded={expanded} onClick={toggle}>
-          {expanded ? '▾ ' : '▸ '}{combo.underlying} · {combo.label ?? combo.strategyType}
-        </button>
-      </th>
-      <td><span className={'rounded border px-1 text-[10px] ' + (combo.source === 'HEURISTIC' ? 'border-amber-500/40 text-amber-400'
-        : 'border-sky-400/40 text-sky-300')}>{combo.source}</span></td>
-      <td className="font-mono-num">{combo.openQty}</td>
-      <td className="font-mono-num">{formatExecValue(comboDte(combo.expiration, now))}</td>
-      <td className="font-mono-num">{formatExecValue(shortStrikeDistance(combo, spot), '%')}</td>
-      <td className="font-mono-num">{formatExecValue(combo.currentMidCloseDebit)} / {formatExecValue(combo.currentNaturalCloseDebit)}</td>
-      <td className="font-mono-num">{formatExecValue(combo.unrealizedPnlMid)} / {formatExecValue(combo.unrealizedPnlNatural)}</td>
-      <td className="font-mono-num">{formatExecValue(combo.creditCapturedPct, '%')}</td>
-      <td className="py-2"><ComboCloseControls combo={combo} /></td>
-    </tr>
-    {expanded && <tr><td colSpan={9}><ComboDetails combo={combo} /></td></tr>}
-  </>;
-}
-
 function useComboSpots(symbols: string): Readonly<Record<string, number | null>> {
   const [spots, setSpots] = useState<Readonly<Record<string, number | null>>>({});
   useEffect(() => {
@@ -233,6 +152,8 @@ export function AlpacaExecutionModule() {
   const account = useAlpacaExec(s => s.account);
   const positions = useAlpacaExec(s => s.positions);
   const greeks = useAlpacaExec(s => s.greeks);
+  const portfolioAnalytics = useAlpacaExec(s => s.portfolioAnalytics ?? null);
+  const mutedPositionIds = useAlpacaExec(s => s.mutedPositionIds ?? []);
   const riskAlerts = useAlpacaExec(s => s.riskAlerts);
   const oratsQuota = useAlpacaExec(s => s.oratsQuota);
   const rest = useAlpacaExec(s => s.rest);
@@ -243,13 +164,19 @@ export function AlpacaExecutionModule() {
   const draft = useAlpacaExec(s => s.draftTicket);
   const [confirmLive, setConfirmLive] = useState<'ALPACA_LIVE' | 'IBKR_LIVE' | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [openCombo, setOpenCombo] = useState<string | null>(null);
+  const [rollCombo, setRollCombo] = useState<ComboPositionViewDto | null>(null);
   const [thesisFilter, setThesisFilter] = useState<StrategyThesisFilter>('OPTIMAL_TODAY');
   const [deskSnapshot, setDeskSnapshot] = useState<{ readonly symbol: string; readonly data: ExecUnderlying } | null>(null);
   const [chainByExpiry, setChainByExpiry] = useState<Readonly<Record<string, readonly ExecChainRow[]>>>({});
   const [loadingExpiry, setLoadingExpiry] = useState(false);
   const spots = useComboSpots([...new Set(positions?.combos.map(combo => combo.underlying) ?? [])].sort().join(','));
   const now = Date.now();
+
+  const positionsCountKey = `${String(positions?.combos.length ?? 0)}:${String(positions?.collateral.length ?? 0)}:${venue}`;
+  useEffect(() => {
+    if (typeof window === 'undefined' || env === null) return;
+    void refreshPortfolioAnalytics();
+  }, [env, positionsCountKey]);
 
   const activeUnderlying = draft.underlying.trim().toUpperCase();
   const activeExpiration = draft.expiration;
@@ -660,21 +587,28 @@ export function AlpacaExecutionModule() {
         </div>
       </div>
 
-      <section className={panel + ' grid gap-2 p-3'} aria-label="Posiciones agrupadas">
-        <h2 className="font-semibold">Combos abiertos</h2>
-        {positions === null ? <p>—</p> : positions.combos.length === 0 ? <p>Sin combos abiertos.</p> :
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left">
-              <thead className="text-[11px] text-[var(--text-secondary)]"><tr>
-                <th>Combo</th><th>Origen</th><th>Qty</th><th>DTE</th><th>Dist. strike corto</th>
-                <th>Cierre Mid / Natural</th><th>P&amp;L Mid / Natural</th><th>Crédito capturado</th><th>Cerrar</th>
-              </tr></thead>
-              <tbody>{positions.combos.map(combo => <ComboRows key={positions.env + '/' + combo.strategyId} combo={combo} now={now}
-                spot={spots[combo.underlying] ?? null} expanded={openCombo === combo.strategyId}
-                toggle={() => { setOpenCombo(current => current === combo.strategyId ? null : combo.strategyId); }} />)}</tbody>
-            </table>
-          </div>}
-      </section>
+      {/* Zona Inferior: Consola de Portafolio en Vivo + Gestor Dinámico de Lotes/Roll */}
+      <PortfolioRiskBudgetBar analytics={portfolioAnalytics} />
+      <LiveStrategyPositionManager
+        combos={positions?.combos ?? null}
+        envKey={positions?.env ?? (env ?? 'PAPER')}
+        now={now}
+        spots={spots}
+        analytics={portfolioAnalytics}
+        mutedIds={mutedPositionIds}
+        onOpenRollModal={(combo) => { setRollCombo(combo); }}
+      />
+      <div className="grid gap-3 xl:grid-cols-2">
+        <PortfolioStressMatrixPanel
+          analytics={portfolioAnalytics}
+          combos={positions?.combos ?? []}
+          mutedIds={mutedPositionIds}
+        />
+        <ThetaHarvestScannerPanel
+          analytics={portfolioAnalytics}
+          combos={positions?.combos ?? []}
+        />
+      </div>
       <SyntheticRulesPanel />
       <ExecutionJournalPanel changeEnv={requested => {
         if (requested === env) return;
@@ -697,6 +631,14 @@ export function AlpacaExecutionModule() {
             </p>)}
         </section>
       </div>
+      {rollCombo !== null && (
+        <StrategyRollModal
+          combo={rollCombo}
+          spot={spots[rollCombo.underlying] ?? null}
+          nowMs={now}
+          onClose={() => { setRollCombo(null); }}
+        />
+      )}
       {confirmLive !== null && <LiveConfirmation targetVenue={confirmLive} onClose={() => { setConfirmLive(null); }} />}
       {confirmReset && <ResetSimModal defaultAmount={simInitialCash} onClose={() => { setConfirmReset(false); }} />}
     </div>
