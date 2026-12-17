@@ -727,6 +727,7 @@ function mergeArOptionsWithHydratedExpiry(
   }
   for (const expiry of incoming.expiries) {
     const prev = byCode.get(expiry.expiryCode);
+    if (prev?.loaded === true && expiry.loaded === false) continue;
     const isEmptyStub =
       expiry.calls.length === 0 && expiry.puts.length === 0 && expiry.strikes.length === 0;
     if (prev !== undefined && isEmptyStub) {

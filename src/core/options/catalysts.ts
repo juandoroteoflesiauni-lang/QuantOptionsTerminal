@@ -8,6 +8,7 @@
  *    en distancias numéricas sin fabricar fechas ni valores por defecto.
  */
 
+import { getNewYorkPartsAndDst } from '../ggal/types.js';
 import { MAX_TIME_SECONDS } from '../sessions.js';
 
 const SECONDS_PER_DAY = 86_400;
@@ -18,7 +19,7 @@ export type MacroCatalystKind = 'FOMC' | 'CPI';
 export interface EarningsCatalystEvent {
   readonly date: string;
   readonly utcSec: number;
-  readonly timeOfDay?: 'bmo' | 'amc' | 'unknown' | null;
+  readonly timeOfDay?: 'bmo' | 'amc' | 'dmh' | 'unknown' | null;
   readonly epsEstimate?: number | null;
   readonly epsActual?: number | null;
 }
@@ -151,7 +152,8 @@ export function evaluateCatalystWindow(input: CatalystWindowInput): CatalystWind
   const daysToEarnings =
     nextEarnings !== null ? (nextEarnings.utcSec - asOfSec) / SECONDS_PER_DAY : Number.NaN;
   const earningsInExpiryEvent =
-    nextEarnings !== null && expirySec !== null && nextEarnings.utcSec <= expirySec
+    nextEarnings !== null && expirySec !== null && nextEarnings.utcSec <= expirySec &&
+    !(nextEarnings.timeOfDay === 'amc' && nextEarnings.date === getNewYorkPartsAndDst(expirySec).dateKey)
       ? nextEarnings
       : null;
 

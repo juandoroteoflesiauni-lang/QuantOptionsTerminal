@@ -1745,11 +1745,12 @@ export function buildFmpEconomicCalendarPath(fromDate: string, toDate: string): 
   return `/stable/economic-calendar?${query.toString()}`;
 }
 
-function normalizeEarningsTimeOfDay(raw: unknown): 'bmo' | 'amc' | 'unknown' {
+function normalizeEarningsTimeOfDay(raw: unknown): 'bmo' | 'amc' | 'dmh' | 'unknown' {
   if (typeof raw !== 'string') return 'unknown';
   const normalized = raw.trim().toLowerCase();
   if (normalized === 'bmo' || normalized.includes('before')) return 'bmo';
   if (normalized === 'amc' || normalized.includes('after')) return 'amc';
+  if (normalized === 'dmh' || normalized.includes('during market hours')) return 'dmh';
   return 'unknown';
 }
 

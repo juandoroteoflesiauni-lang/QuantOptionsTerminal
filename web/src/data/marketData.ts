@@ -1242,8 +1242,7 @@ export function buildOptionExpiryGroupsFromArOptions(
       oneSigmaLow,
       oneSigmaHigh,
       rows,
-      // Pieza 50.2: un vencimiento está cargado si tiene filas reales o si el DTO lo declara.
-      loaded: rows.length > 0 || exp.loaded === true,
+      loaded: !exp.partialPreview && (exp.loaded ?? rows.length > 0),
     };
   });
 

@@ -168,6 +168,7 @@ export function mergeUsExpiryChainIntoOptions(
       providerErrors: [],
     };
 
+  if (!response.expiryMeta.loaded) return base;
   const expirationDate = response.expirationDate;
   const expiryUtcSec = response.contracts[0]?.expiryUtcSec ?? etExpiryUtcSecFromDate(expirationDate);
   const days = Number.isFinite(response.daysToExpiry) ? response.daysToExpiry : 0;
@@ -198,6 +199,7 @@ export function mergeUsExpiryChainIntoOptions(
     calls,
     puts,
     loaded: true,
+    partialPreview: false,
   };
 
   const expiriesByCode = new Map<string, ArOptionsResponse['expiries'][number]>();
@@ -295,11 +297,13 @@ export function applyUsExpiryChainToSnapshot(
   snap: UsSnapshotResponseDto,
   response: UsOptionExpiryChainResponseDto,
 ): UsSnapshotResponseDto {
+  if (!response.expiryMeta.loaded) return snap;
   const availableExpirations = (snap.optionsChain?.availableExpirations ?? []).map((candidate) =>
     candidate.expirationDate === response.expirationDate
       ? {
           ...candidate,
           loaded: true,
+          partialPreview: false,
           daysToExpiry: response.expiryMeta.daysToExpiry,
           validCallCount: response.expiryMeta.validCallCount,
           validPutCount: response.expiryMeta.validPutCount,
@@ -317,18 +321,33 @@ export function applyUsExpiryChainToSnapshot(
     | undefined;
   const suite = engines?.volAnalyticsSuite ?? null;
   const updatedSuite =
-    suite !== null && response.volAnalyticsExpiry !== null
+    response.volAnalyticsExpiry !== null
       ? {
-          ...suite,
+          ...(suite ?? { status: 'OK' as const }),
           expiriesByCode: {
-            ...suite.expiriesByCode,
+            ...suite?.expiriesByCode,
             [response.expirationDate]: response.volAnalyticsExpiry,
           },
         }
       : suite;
-  const withOptionsChain: UsSnapshotResponseDto = snap.optionsChain
-    ? { ...snap, optionsChain: { ...snap.optionsChain, availableExpirations } }
-    : snap;
+  const surface = snap.volSurfaceSummary;
+  const withOptionsChain: UsSnapshotResponseDto = {
+    ...snap,
+    optionsChain: { ...snap.optionsChain, availableExpirations },
+    ...((surface || response.contracts.length > 0) ? {
+      volSurfaceSummary: {
+        ...surface,
+        contracts: [
+          ...(surface?.contracts ?? []).filter(row => row.expirationDate !== response.expirationDate),
+          ...response.contracts,
+        ],
+        ...(response.slice ? { slices: [
+          ...(surface?.slices ?? []).filter(row => row.expirationDate !== response.expirationDate),
+          response.slice,
+        ] } : {}),
+      },
+    } : {}),
+  };
   if (engines === undefined || engines === null) {
     return withOptionsChain;
   }
@@ -360,6 +379,9 @@ export function mapUsSnapshotToArOptions(clean: string, snap: UsSnapshotResponse
   const expiries = Array.from(contractsByExp.entries())
     .map(([expDate, rows]) => {
       const slice = sliceMap.get(expDate);
+      const meta = snap.optionsChain?.availableExpirations?.find(e => e.expirationDate === expDate);
+      const partialPreview = meta?.partialPreview ??
+        (expDate !== snap.optionsChain?.selectedExpirationDate && (meta?.loaded === false || rows.length === 48));
       const firstRow = rows[0];
       const expSec = slice?.expirySec ?? firstRow?.expiryUtcSec ?? snap.asOfUtcSec;
       // Pieza 46.1: DTE calendario real en America/New_York (expiry == hoy ET -> 0, etiqueta 0DTE).
@@ -417,7 +439,8 @@ export function mapUsSnapshotToArOptions(clean: string, snap: UsSnapshotResponse
         strikes,
         calls,
         puts,
-        loaded: true,
+        partialPreview,
+        loaded: !partialPreview && meta?.loaded !== false,
       };
     })
     .sort((a, b) => a.days - b.days);
@@ -443,6 +466,7 @@ export function mapUsSnapshotToArOptions(clean: string, snap: UsSnapshotResponse
       strikes: [],
       calls: [],
       puts: [],
+      partialPreview: false,
       loaded: false,
     });
     hydratedExpiryCodes.add(candidate.expirationDate);
@@ -528,9 +552,12 @@ export function mapUsSnapshotToArOptions(clean: string, snap: UsSnapshotResponse
     exerciseCutoffArt: '15:30 ART',
     realizedVol20d: rv20,
     realizedVol60d: rv60,
-    histMedianIv: iv30,
+    histMedianIv: null,
     vrpSpread: iv30 !== null && rv20 !== null ? iv30 - rv20 : null,
-    historicalCloses: [],
+    historicalCloses: (snap.dailyBars ?? [])
+      .filter(bar => bar.time <= snap.asOfUtcSec && Number.isFinite(bar.close) && bar.close > 0)
+      .sort((a, b) => a.time - b.time)
+      .map(bar => bar.close),
     termStructure,
     expiries,
     exposureSummary: snap.exposureSummary
@@ -582,7 +609,7 @@ export function buildExpirySelectorEntries(
         expiry.ivAtm !== null && expiry.ivAtm !== undefined && Number.isFinite(expiry.ivAtm)
           ? expiry.ivAtm * 100
           : Number.NaN,
-      isLoaded: expiry.loaded === true || expiry.calls.length > 0 || expiry.puts.length > 0,
+      isLoaded: !expiry.partialPreview && (expiry.loaded ?? (expiry.calls.length > 0 || expiry.puts.length > 0)),
     }))
     .sort((a, b) => a.daysToExpiry - b.daysToExpiry);
 }

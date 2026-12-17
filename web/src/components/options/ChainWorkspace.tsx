@@ -158,8 +158,8 @@ export function ChainWorkspace(props: Props) {
         <button type="button" className="oc-toggle" data-testid="chain-toggle" aria-expanded={expanded}
           disabled={busy} onClick={() => {
             setTicket(false);
-            if (pending) onSelectExpiry(exp.id);
-            else setOpen(prev => ({ ...prev, [exp.id]: !expanded }));
+            if (!expanded && !exp.loaded) onSelectExpiry(exp.id);
+            if (!pending) setOpen(prev => ({ ...prev, [exp.id]: !expanded }));
           }}>
           <ChevronRight aria-hidden="true" size={15} />
           <strong>{formatSpanishExpiryDate(exp.expiryDate, exp.label)} {exp.expiryDate?.slice(0, 4)}</strong>

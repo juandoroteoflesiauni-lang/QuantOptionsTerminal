@@ -11,6 +11,7 @@
  */
 
 import {
+  formatCivilDayIndex,
   getBuenosAiresParts,
   getNewYorkPartsAndDst,
   isValidUtcSec,
@@ -382,4 +383,29 @@ export function evaluatePitMarketCalendar(
     usClosedReason,
     isVerifiedSession: bymaDay.isVerifiedCoverage && usDay.isVerifiedCoverage,
   };
+}
+
+/** Verified trading days in (local valuation date, contractual expiry date]. */
+export function tradingSessionsToExpiry(
+  asOfUtcSec: number,
+  expirationDate: string,
+  market: 'US' | 'AR',
+  holidays: readonly string[] = [],
+): number {
+  if (!isValidUtcSec(asOfUtcSec)) return Number.NaN;
+  const local = market === 'US' ? getNewYorkPartsAndDst(asOfUtcSec) : getBuenosAiresParts(asOfUtcSec);
+  const start = parseCivilDateKey(local.dateKey);
+  const end = parseCivilDateKey(expirationDate);
+  if (!Number.isFinite(end) || end < start) return Number.NaN;
+  const extra = new Set(holidays);
+  let sessions = 0;
+  for (let day = start; day <= end; day++) {
+    const key = formatCivilDayIndex(day);
+    const calendar = market === 'US'
+      ? resolveUsExchangeCalendarDay(key, extra)
+      : resolveBymaCalendarDay(key, ((local.weekday - 1 + day - start) % 7) + 1, extra, false);
+    if (!calendar.isVerifiedCoverage) return Number.NaN;
+    if (day > start && calendar.isTradingDay) sessions++;
+  }
+  return sessions;
 }

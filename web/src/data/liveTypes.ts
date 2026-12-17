@@ -1153,6 +1153,7 @@ export interface ArOptionExpiryDto {
   readonly unresolvedContracts?: readonly ArUnresolvedOptionContractDto[];
   /** Pieza 50.2: `true` si la cadena del vencimiento está cargada en profundidad. */
   readonly loaded?: boolean;
+  readonly partialPreview?: boolean;
 }
 
 export interface ArOptionsResponse {
@@ -1291,7 +1292,7 @@ export interface ForwardIvSegmentDto {
 export interface EarningsCatalystDto {
   readonly date: string;
   readonly utcSec: number;
-  readonly timeOfDay?: 'bmo' | 'amc' | 'unknown' | null;
+  readonly timeOfDay?: 'bmo' | 'amc' | 'dmh' | 'unknown' | null;
   readonly epsEstimate?: number | null;
   readonly epsActual?: number | null;
 }
@@ -1537,6 +1538,7 @@ export interface UsOptionContractRowDto {
 }
 
 export interface UsVolSliceSummaryDto {
+  readonly dividendYieldSource?: 'PARITY_IMPLIED' | 'UNVERIFIED_ZERO_FALLBACK' | 'MISSING';
   readonly expirySec: number;
   readonly expirationDate: string;
   readonly timeToExpiryYears: number;
@@ -1846,6 +1848,7 @@ export interface UsSnapshotResponseDto {
       readonly sma200_1d?: number | null;
     } | null;
   } | null;
+  readonly dailyBars?: readonly SerializedBarDto[];
   readonly benchmarkBars1d?: readonly SerializedBarDto[];
   readonly usEquityPanel?: EquityPanelAnalyticsDto | null;
   readonly institutionalAvwapContext?: InstitutionalAvwapConfluenceContextDto | null;
@@ -1860,6 +1863,7 @@ export interface UsSnapshotResponseDto {
       readonly expirationDate: string;
       readonly daysToExpiry: number;
       readonly loaded?: boolean;
+      readonly partialPreview?: boolean;
       readonly validCallCount: number;
       readonly validPutCount: number;
       readonly nearAtmLiquidity: number;

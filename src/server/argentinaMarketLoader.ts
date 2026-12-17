@@ -1,4 +1,5 @@
 import { serializeMovingAverages, serializeWeeklyMovingAverages } from '../core/movingAverages.js';
+import { tradingSessionsToExpiry } from '../core/pitCalendar.js';
 import { AR_MARKET_TIMEZONE } from '../core/resampleWeekly.js';
 import { buildCanonicalMonthAccumulator, serializeCanonicalMonth } from '../core/avwapCanonicalMonth.js';
 import { computeSessionKeyLevels, serializeSessionKeyLevels } from '../core/sessionKeyLevels.js';
@@ -9825,9 +9826,11 @@ export class ArgentinaMarketRuntime {
           }
 
           const dteCalendar = frontExp?.days ?? Number.NaN;
-          const horizonTradingSessions = Math.max(1, Math.round(dteCalendar * 252 / 365));
+          const horizonTradingSessions = frontExp === undefined
+            ? Number.NaN
+            : tradingSessionsToExpiry(evalSec, frontExp.expirationDate, 'AR', this.arHolidays);
           const pDistribution =
-            closedBars.length >= horizonTradingSessions + 5
+            horizonTradingSessions > 0 && closedBars.length >= horizonTradingSessions + 5
               ? analyzeEmpiricalDistributionP(
                   closedBars.map((b) => ({ time: b.time, open: b.open, close: b.close })),
                   {

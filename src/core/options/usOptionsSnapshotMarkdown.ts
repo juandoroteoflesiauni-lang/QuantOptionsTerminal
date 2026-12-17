@@ -104,7 +104,7 @@ export function renderUsOptionsSnapshotMarkdown(
   lines.push(`- Perfil de cadena: ${s.profile?.chainFilter ?? filtered.swingChainFilter ?? 'DELTA_045_085'}`);
   lines.push(`- Vencimientos: ${s.meta.selectedExpirations.map((e) => {
     const m = s.metadataByExpiry[e];
-    return m ? `${e} (${String(m.daysToExpiry)} DTE)` : e;
+    return m ? `${e} (${fmtNum(m.daysToExpiry, 0)} DTE)` : e;
   }).join(' | ')}`);
   lines.push(`- Evento en ventana: ${escapeMarkdownCell(s.meta.catalystWindow.badgeLabel)} (${escapeMarkdownCell(s.meta.catalystWindow.detailLabel)})`);
   lines.push(`- Calidad global: ${integrity.globalQuality}`);
@@ -129,7 +129,7 @@ export function renderUsOptionsSnapshotMarkdown(
   lines.push(`- VWAP Sesión (${tech.sessionVwap.timeframe}): ${tech.sessionVwap.supported ? `${fmtUsd(tech.sessionVwap.value)} (${fmtPct(tech.sessionVwap.distanceSpotPct, true)})` : 'N/D (no aplica al timeframe)'}`);
   lines.push(`- AVWAP Inicio Mes: ${tech.avwapMonthStart ? `${fmtUsd(tech.avwapMonthStart.value)} (${fmtPct(tech.avwapMonthStart.distanceSpotPct, true)}, ancla ${tech.avwapMonthStart.anchorDate ?? 'N/D'}, cobertura ${tech.avwapMonthStart.coverage})` : 'N/D'}`);
   lines.push(`- AVWAP SUP / RES / EVT: ${tech.autoAvwaps.length > 0 ? tech.autoAvwaps.map((a) => `${escapeMarkdownCell(a.label)}[${a.anchorDate ?? 'N/D'}]=${fmtUsd(a.value)} (${fmtPct(a.distanceSpotPct, true)})`).join(' | ') : 'N/D'}`);
-  lines.push(`- POC / VAH / VAL (Perfil 1Y ${String(tech.volumeProfile1y.lookbackDays)}R): POC=${fmtUsd(tech.volumeProfile1y.poc)} (${fmtPct(Number.isFinite(tech.volumeProfile1y.poc) ? ((tech.volumeProfile1y.poc - tech.valuationSpot) / tech.valuationSpot) * 100 : Number.NaN, true)}) | VAH=${fmtUsd(tech.volumeProfile1y.vah)} | VAL=${fmtUsd(tech.volumeProfile1y.val)} | Overnight ON_POC=${fmtUsd(tech.overnightProfile.onPoc)} / ON_VAH=${fmtUsd(tech.overnightProfile.onVah)} / ON_VAL=${fmtUsd(tech.overnightProfile.onVal)}`);
+  lines.push(`- POC / VAH / VAL (Perfil 1Y ${fmtNum(tech.volumeProfile1y.lookbackDays, 0)}R): POC=${fmtUsd(tech.volumeProfile1y.poc)} (${fmtPct(Number.isFinite(tech.volumeProfile1y.poc) ? ((tech.volumeProfile1y.poc - tech.valuationSpot) / tech.valuationSpot) * 100 : Number.NaN, true)}) | VAH=${fmtUsd(tech.volumeProfile1y.vah)} | VAL=${fmtUsd(tech.volumeProfile1y.val)} | Overnight ON_POC=${fmtUsd(tech.overnightProfile.onPoc)} / ON_VAH=${fmtUsd(tech.overnightProfile.onVah)} / ON_VAL=${fmtUsd(tech.overnightProfile.onVal)}`);
   lines.push(`- Naked POC próximos: ${tech.nakedPocs.length > 0 ? tech.nakedPocs.map((n) => `${n.sessionDate}=${fmtUsd(n.price)} (${fmtPct(n.distanceSpotPct, true)})`).join(' | ') : 'N/D'}`);
   lines.push(`- POC 1Y: ${fmtUsd(tech.volumeProfile1y.poc)} (${escapeMarkdownCell(tech.volumeProfile1y.methodology)})`);
   lines.push(`- HVN / LVN relevantes: HVN=[${tech.volumeProfile1y.hvnPrices.length > 0 ? tech.volumeProfile1y.hvnPrices.map((p) => fmtUsd(p)).join(', ') : 'N/D'}] | LVN=[${tech.volumeProfile1y.lvnPrices.length > 0 ? tech.volumeProfile1y.lvnPrices.map((p) => fmtUsd(p)).join(', ') : 'N/D'}]`);
@@ -278,7 +278,7 @@ export function renderUsOptionsSnapshotMarkdown(
     lines.push('| N/D | N/D | N/D | N/D | N/D | N/D | NO_DATA |');
   } else {
     for (const pt of vol.termStructureTop6) {
-      lines.push(`| ${pt.expirationDate} | ${String(pt.daysToExpiry)} | ${fmtPct(pt.ivAtmPct)} | ${fmtUsd(pt.em1SigmaUsd)} | ${fmtPct(pt.em1SigmaPct)} | ${fmtNum(pt.skew25Pts, 2, true)} pts | ${pt.quality} |`);
+      lines.push(`| ${pt.expirationDate} | ${fmtNum(pt.daysToExpiry, 0)} | ${fmtPct(pt.ivAtmPct)} | ${fmtUsd(pt.em1SigmaUsd)} | ${fmtPct(pt.em1SigmaPct)} | ${fmtNum(pt.skew25Pts, 2, true)} pts | ${pt.quality} |`);
     }
   }
   lines.push('');
@@ -373,7 +373,7 @@ export function renderUsOptionsSnapshotMarkdown(
     lines.push('|:---|---:|---:|:---|---:|---:|---:|---:|---:|:---|:---|');
     for (const row of filtered.expiryComparison) {
       lines.push(
-        `| ${row.expirationDate} | ${String(row.daysToExpiry)} | ${fmtPct(row.ivAtmPct)} | ±${fmtUsd(row.em1SigmaUsd)} (±${fmtPct(row.em1SigmaPct)}) | ${fmtNum(row.skew25Pts, 2, true)} pts | ${fmtNum(row.netGex, 0, true)} USD/1% | ${fmtUsd(row.maxPainStrike)} | ${fmtNum(row.atmThetaDaily, 4)} | ${String(row.validSpreadCandidates)} | ${row.bestSpreadSummary ? `${fmtUsd(row.bestConservativeCreditUsd)} [${escapeMarkdownCell(row.bestSpreadSummary)}, ancho ${fmtUsd(row.bestWidthUsd)}, x${String(row.bestMultiplier)}]` : 'N/D'} | ${row.bestSpreadSummary ? fmtUsd(row.bestRiskUsd) : 'N/D'} |`,
+        `| ${row.expirationDate} | ${fmtNum(row.daysToExpiry, 0)} | ${fmtPct(row.ivAtmPct)} | ±${fmtUsd(row.em1SigmaUsd)} (±${fmtPct(row.em1SigmaPct)}) | ${fmtNum(row.skew25Pts, 2, true)} pts | ${fmtNum(row.netGex, 0, true)} USD/1% | ${fmtUsd(row.maxPainStrike)} | ${fmtNum(row.atmThetaDaily, 4)} | ${fmtNum(row.validSpreadCandidates, 0)} | ${row.bestSpreadSummary ? `${fmtUsd(row.bestConservativeCreditUsd)} [${escapeMarkdownCell(row.bestSpreadSummary)}, ancho ${fmtUsd(row.bestWidthUsd)}, x${String(row.bestMultiplier)}]` : 'N/D'} | ${row.bestSpreadSummary ? fmtUsd(row.bestRiskUsd) : 'N/D'} |`,
       );
     }
     lines.push('');

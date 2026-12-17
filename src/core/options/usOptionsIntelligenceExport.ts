@@ -19,6 +19,7 @@ import { analyzeEmpiricalDistributionP, evaluatePqLevelDivergence, extractRiskNe
 
 import { calculateAnchoredVwap } from '../avwap.js';
 import { toInstitutionalAvwapMarkdownInput } from '../avwap/index.js';
+import { tradingSessionsToExpiry } from '../pitCalendar.js';
 import { calculateEma } from '../ema.js';
 import { computeSessionVwap } from '../sessionVwap.js';
 import {
@@ -691,9 +692,9 @@ function buildFlowBlock(params: {
     scope === 'GLOBAL'
       ? toFiniteOrNaN(terminalEngines?.gexCharmPin?.gexCharmPinStrike)
       : Number.NaN;
-  const usableContracts = summary?.quality?.usableContracts ?? 0;
-  const totalContracts = summary?.quality?.totalContracts ?? usableContracts;
-  const usableOpenInterest = summary?.quality?.usableOpenInterest ?? 0;
+  const usableContracts = summary?.quality?.usableContracts ?? Number.NaN;
+  const totalContracts = summary?.quality?.totalContracts ?? Number.NaN;
+  const usableOpenInterest = summary?.quality?.usableOpenInterest ?? Number.NaN;
 
   const regimeReport = classifyDealerGammaRegimeFromSummary({
     spot,
@@ -1005,10 +1006,10 @@ export function buildUsOptionsIntelligenceSnapshot(
     const fromOverlay = svOverlay.length === cleanBars.length ? svOverlay[svOverlay.length - 1] : null;
     if (isPositiveFinite(fromOverlay)) {
       sessionVwapVal = fromOverlay;
-    } else {
+    } else if (isPositiveFinite(barsResponse.barSeconds)) {
       const computed = computeSessionVwap(cleanBars, {
         market: 'EQUITY',
-        barSeconds: barsResponse.barSeconds || (barsTimeframe === '1h' ? 3600 : 900),
+        barSeconds: barsResponse.barSeconds,
       });
       sessionVwapVal = toFiniteOrNaN(computed.points[computed.points.length - 1]?.vwap);
     }
@@ -1069,7 +1070,8 @@ export function buildUsOptionsIntelligenceSnapshot(
   const nakedPocs = (usSnapshot.terminalEngines?.nakedPocs?.activeNakedPocs ?? [])
     .filter((np) => isPositiveFinite(np.sessionPoc))
     .slice()
-    .sort((a, b) => Math.abs((a.sessionPoc ?? 0) - valuationSpot) - Math.abs((b.sessionPoc ?? 0) - valuationSpot))
+    .sort((a, b) => Math.abs((a.sessionPoc ?? Number.NaN) - valuationSpot) - Math.abs((b.sessionPoc ?? Number.NaN) - valuationSpot))
+    .slice(0, MAX_NAKED_POCS)
     .map((np) => ({
       sessionDate: np.sessionDate,
       price: np.sessionPoc as number,
@@ -1081,8 +1083,8 @@ export function buildUsOptionsIntelligenceSnapshot(
     .slice()
     .sort(
       (a, b) =>
-        Math.abs((a.consequentEncroachment ?? 0) - valuationSpot) -
-        Math.abs((b.consequentEncroachment ?? 0) - valuationSpot),
+        Math.abs((a.consequentEncroachment ?? Number.NaN) - valuationSpot) -
+        Math.abs((b.consequentEncroachment ?? Number.NaN) - valuationSpot),
     )
     .map((f) => ({
       type: f.type === 'BULLISH_FVG' ? 'BULLISH_FVG' : 'BEARISH_FVG',
@@ -1266,8 +1268,11 @@ export function buildUsOptionsIntelligenceSnapshot(
       expBundle.volAnalyticsExpiry ??
       (isVolAnalyticsExpiryRef(rawSuiteExp) ? rawSuiteExp : null);
     const slice = expBundle.volSlice ?? usSnapshot.volSurfaceSummary?.slices?.find((s) => s.expirationDate === expDate) ?? null;
-    const expRate = firstFinite(slice?.rate, suite?.rateContinuous);
-    const expDiv = firstFinite(slice?.dividendYield, suite?.dividendYield);
+    // The aggregate suite may contain provisional zeros without per-expiry provenance.
+    const expRate = toFiniteOrNaN(slice?.rate);
+    const expDiv = slice?.dividendYieldSource === 'UNVERIFIED_ZERO_FALLBACK' || slice?.dividendYieldSource === 'MISSING'
+      ? Number.NaN
+      : toFiniteOrNaN(slice?.dividendYield);
 
     const tYears = isPositiveFinite(slice?.timeToExpiryYears) ? slice.timeToExpiryYears
       : (expBundle.expiryUtcSec - capturedAtUtcSec) / (365 * 86400);
@@ -1450,7 +1455,7 @@ export function buildUsOptionsIntelligenceSnapshot(
         costPctOfMaxProfit: toFiniteOrNaN(st.costPctOfMaxProfit),
         historicalPercentile: toFiniteOrNaN(st.bs2002HistoricalPercentile),
         historicalMedianPct: toFiniteOrNaN(st.bs2002HistoricalMedianPct),
-        obs: st.bs2002HistoricalObs ?? 0,
+        obs: st.bs2002HistoricalObs ?? Number.NaN,
       })),
       qAndP: {
         frontExpiryDate,
@@ -1609,8 +1614,9 @@ export function buildUsOptionsIntelligenceSnapshot(
       spreadsByExpiry[expDate] = {
         expirationDate: expDate,
         daysToExpiry: dte,
-        enabled: !breaker.blocked,
-        disabledReason: breaker.blocked ? (breaker.message ?? vrpEval.operativeRegime.rationale) : null,
+        enabled: !breaker.blocked && canRank,
+        disabledReason: breaker.blocked ? (breaker.message ?? vrpEval.operativeRegime.rationale)
+          : canRank ? null : 'N/D (tasa, dividendo o multiplicador sin verificar)',
         shortPremiumBreakerStatus: breaker.status,
         shortPremiumBreakerReason: breaker.message,
         dealerCreditSignal: riskFlow.creditStrategySignal,
@@ -1845,7 +1851,7 @@ export function buildUsOptionsIntelligenceSnapshot(
         val: vpVal,
         hvnPrices: sortNearestPrices(vp?.hvnBins),
         lvnPrices: sortNearestPrices(vp?.lvnBins),
-        lookbackDays: vp?.windowBars ?? 252,
+        lookbackDays: vp?.windowBars ?? Number.NaN,
         methodology: 'AMT Volume Profile sobre 252 ruedas diarias cerradas (HLC3/bins discretos, VA 70%)',
       },
       overnightProfile: {
@@ -2043,14 +2049,14 @@ export function validateSnapshotIntegrity(
       source: `Massive / FMP /api/bars (${snapshot.technical.barsTimeframe ?? 'sin barras'}) + snapshot 1D`,
       asOf: snapshot.timestamps.barsAsOf?.etFormatted ?? snapshot.meta.capturedAt.etFormatted,
       status: snapshot.technical.barsTimeframe !== null ? 'OK' : 'PARTIAL',
-      coverage: `EMA 9/21/50/200 (${snapshot.technical.barsTimeframe ?? 'parcial'}), VP ${String(snapshot.technical.volumeProfile1y.lookbackDays)}R`,
+      coverage: `EMA 9/21/50/200 (${snapshot.technical.barsTimeframe ?? 'parcial'}), VP ${Number.isFinite(snapshot.technical.volumeProfile1y.lookbackDays) ? String(snapshot.technical.volumeProfile1y.lookbackDays) : 'N/D'}R`,
     },
     {
       block: 'Flujo y Exposición Dealers',
       source: 'Motor Exposure US (OPRA + OI OCC T-1)',
       asOf: snapshot.timestamps.optionsQuoteMedian?.etFormatted ?? snapshot.meta.capturedAt.etFormatted,
       status: snapshot.flowGlobal.usableContracts > 0 ? snapshot.meta.globalQuality : 'UNAVAILABLE',
-      coverage: `${String(snapshot.flowGlobal.usableContracts)}/${String(snapshot.flowGlobal.totalContracts)} contratos (${snapshot.flowGlobal.coverage})`,
+      coverage: `${Number.isFinite(snapshot.flowGlobal.usableContracts) ? String(snapshot.flowGlobal.usableContracts) : 'N/D'}/${Number.isFinite(snapshot.flowGlobal.totalContracts) ? String(snapshot.flowGlobal.totalContracts) : 'N/D'} contratos (${snapshot.flowGlobal.coverage})`,
     },
     {
       block: 'Volatilidad, IVR/IVP y Q/P',

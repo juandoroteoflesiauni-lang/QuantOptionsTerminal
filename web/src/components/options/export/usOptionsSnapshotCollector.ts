@@ -229,10 +229,12 @@ function isExpiryHydratedInMemory(
   usSnapshot: UsSnapshotResponseDto,
   arExpiry: ArOptionExpiryDto | undefined,
 ): boolean {
+  if (arExpiry?.partialPreview) return false;
   if (arExpiry && (arExpiry.loaded === true || arExpiry.calls.length > 0 || arExpiry.puts.length > 0)) return true;
   const meta = usSnapshot.optionsChain?.availableExpirations?.find(
     (e) => e.expirationDate === expDate,
   );
+  if (meta?.partialPreview) return false;
   if (meta?.loaded === true) return true;
   const snapContractsCount = (usSnapshot.volSurfaceSummary?.contracts ?? []).filter(
     (c) => c.expirationDate === expDate,
@@ -362,6 +364,10 @@ export async function collectSnapshotData(
     const arExp = frozenOpts?.expiries.find(
       (e) => e.expirationDate === expDate || e.expiryCode === expDate,
     );
+    if (arExp?.partialPreview || (arExp?.loaded !== true &&
+        frozenSnap.optionsChain?.availableExpirations?.some(e => e.expirationDate === expDate && e.partialPreview))) {
+      throw new Error('Cadena incompleta para ' + expDate + '. Reintentá la carga antes de exportar.');
+    }
     if (!isExpiryHydratedInMemory(expDate, frozenSnap, arExp)) {
       throw new Error(`No se pudo hidratar la cadena de ${expDate}.`);
     }

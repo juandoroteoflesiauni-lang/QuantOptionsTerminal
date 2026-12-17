@@ -1,4 +1,5 @@
 import { computeMaSeriesPure, serializeMovingAverages, serializeWeeklyMovingAverages, projectMtfEmaToLowerBarsPure, serializeMtfEma } from '../core/movingAverages.js';
+import { tradingSessionsToExpiry } from '../core/pitCalendar.js';
 import { US_MARKET_TIMEZONE } from '../core/resampleWeekly.js';
 import type { OratsMetadata } from '../core/oratsIntegrity.js';
 import {
@@ -651,6 +652,7 @@ export interface UsOptionsFeedProvenance {
 }
 
 export interface UsOptionExpiryDto {
+  readonly partialPreview?: boolean;
   readonly expirationDate: string;
   readonly daysToExpiry: number;
   /** Pieza 50.2: `true` si la cadena de este vencimiento ya está cargada en memoria. */
@@ -1259,6 +1261,7 @@ export interface TerminalSnapshotResponse {
   readonly microstructure: SerializedMicrostructureSummary;
   readonly marketContext: SerializedMarketContext;
   readonly terminalEngines?: SerializedTerminalEngines | null;
+  readonly dailyBars?: readonly SerializedBar[];
   readonly benchmarkBars1d?: readonly SerializedBar[] | undefined;
   readonly usEquityPanel?: EquityPanelAnalyticsDto | null;
   readonly usOptionsFeed?: UsOptionsFeedProvenance | undefined;
@@ -9145,6 +9148,7 @@ export class MarketRuntime {
         strike: c.strikePrice,
         expirationDate: c.expirationDate,
         expiryUtcSec: c.expirationTime,
+        sharesPerContract: sanitizeFinite(c.sharesPerContract),
         bid: serializedBid,
         ask: serializedAsk,
         mid: sanitizeFinite(mid),
@@ -9560,6 +9564,7 @@ export class MarketRuntime {
     // Pieza 50.9: evidencia de la carga de cadena (fechas pedidas/entregadas).
     let chainRequestedDates: readonly string[] = [];
     const chainDateReports: ChainDateReport[] = [];
+    const completeDates = new Set<string>();
 
     const macroDateGte = addCalendarDaysEt(nowSec, -35);
     const unifiedTickers = [
@@ -9986,22 +9991,10 @@ export class MarketRuntime {
                   readonly underlying: OptionUnderlyingSnapshot | null;
                 }
               >();
-              const loadExpiry = async (expirationDate: string, isPrimary: boolean): Promise<void> => {
-                // Banda adaptativa al horizonte (clave para LEAPS donde 1σ supera ±25 %).
-                const dteForDate = calendarDteEt(expirationDate, nowSec * 1_000);
-                const horizon = Number.isFinite(dteForDate) ? dteForDate : 30;
-                const bandPct =
-                  horizon >= 180
-                    ? isPrimary
-                      ? 0.45
-                      : 0.3
-                    : horizon >= 90
-                      ? isPrimary
-                        ? 0.35
-                        : 0.25
-                      : isPrimary
-                        ? 0.25
-                        : 0.15;
+              const loadExpiry = async (expirationDate: string, unbounded: boolean): Promise<void> => {
+                // Solo las vistas previas usan una banda de strikes.
+                const horizon = calendarDteEt(expirationDate, nowSec * 1_000);
+                const bandPct = horizon >= 180 ? 0.3 : horizon >= 90 ? 0.25 : 0.15;
                 const bandMin = Math.max(0.01, Math.floor(spot * (1 - bandPct) * 100) / 100);
                 const bandMax = Math.ceil(spot * (1 + bandPct) * 100) / 100;
                 // Referencia por fecha (del catálogo liviano) para etiquetar binarias/ajustadas.
@@ -10013,8 +10006,7 @@ export class MarketRuntime {
                   isIndex,
                   expirationDate,
                   now: nowSec,
-                  minStrike: bandMin,
-                  maxStrike: bandMax,
+                  ...(unbounded ? {} : { minStrike: bandMin, maxStrike: bandMax }),
                   excludeBinary: true,
                   excludeAdjusted: true,
                   referenceContracts:
@@ -10039,6 +10031,9 @@ export class MarketRuntime {
                   providerError: chainRes.report.providerError !== null,
                   contractCount: filteredContracts.length,
                 });
+                if (unbounded && chainRes.report.providerError === null && chainRes.report.stoppedReason === 'noMorePages') {
+                  completeDates.add(expirationDate);
+                }
                 chainResultsByDate.set(expirationDate, {
                   contracts: filteredContracts,
                   underlying: chainRes.underlying,
@@ -10047,7 +10042,7 @@ export class MarketRuntime {
               const loadConcurrency = 3;
               for (let i = 0; i < loadDates.length; i += loadConcurrency) {
                 const batch = loadDates.slice(i, i + loadConcurrency);
-                await Promise.all(batch.map((date, idx) => loadExpiry(date, i + idx === 0)));
+                await Promise.all(batch.map((date, idx) => loadExpiry(date, requestedValid ? date === options.expiration : i + idx === 0)));
               }
               const mergedContracts: OptionSnapshotContract[] = [];
               let mergedUnderlying: OptionUnderlyingSnapshot | null = null;
@@ -10283,6 +10278,8 @@ export class MarketRuntime {
     const activeFrontParity = frontSlicePkg?.parity ?? firstValidParity;
     let exposureResult: DealerExposureResult | undefined;
     let terminalExposureInputs: ExposureContractInput[] = [];
+    const serializedDates = new Set<string>();
+    let completePrimary: string | null = null;
     let volSurfaceSummary: SerializedVolSurfaceSummary | null = null;
     let iv30d = Number.NaN;
     let exposureTrace: ExposureTraceMetadata | undefined;
@@ -10505,6 +10502,13 @@ export class MarketRuntime {
         ...valuationParams,
         valuationsByTicker: exposureBuild.valuationsByTicker,
       });
+
+      for (const row of serializedContracts) serializedDates.add(row.expirationDate);
+      const primary = usExpirySelection.defaultExpirationDate;
+      if (primary !== null && completeDates.has(primary) && serializedDates.has(primary) &&
+          serializedContracts.filter(row => row.expirationDate === primary).length === serializableByDate.get(primary)?.length) {
+        completePrimary = primary;
+      }
 
       const butterflyReports = surface?.butterflyReports ?? [];
       const serializedSlices = surfaceSlices
@@ -11172,8 +11176,10 @@ export class MarketRuntime {
         });
       }
 
-      const horizonTradingSessions = Math.max(1, Math.round(frontDteCalendar * 252 / 365));
-      if (closedDailyUs.length >= horizonTradingSessions + 5) {
+      const horizonTradingSessions = frontSlice === undefined
+        ? Number.NaN
+        : tradingSessionsToExpiry(evalSecUs, frontSlice.parity.expirationDate, 'US');
+      if (horizonTradingSessions > 0 && closedDailyUs.length >= horizonTradingSessions + 5) {
         pDistributionUs = analyzeEmpiricalDistributionP(
           closedDailyUs.map((b) => ({ time: b.time, open: b.open, close: b.close })),
           {
@@ -11986,6 +11992,7 @@ export class MarketRuntime {
         tailRiskAlert: macroVol?.tailRiskAlert ?? null,
       },
       terminalEngines,
+      dailyBars: closedDailyUs.map(serializeBar),
       benchmarkBars1d: (canonicalSymbol === 'SPY' ? bars1dRes.bars : spyBars1dRes?.bars ?? [])
         .slice(-120)
         .map(serializeBar),
@@ -12010,7 +12017,11 @@ export class MarketRuntime {
         selectedExpirationDate: usExpirySelection.defaultExpirationDate,
         selectionReason: usExpirySelection.reason,
         prefetchExpirationDates: usExpirySelection.prefetchExpirationDates,
-        availableExpirations: mergedAvailableExpirations,
+        availableExpirations: mergedAvailableExpirations.map(entry => ({
+          ...entry,
+          loaded: entry.expirationDate === completePrimary,
+          partialPreview: entry.expirationDate !== completePrimary && serializedDates.has(entry.expirationDate),
+        })),
       },
       ...(institutionalAvwapCtx !== null
         ? { institutionalAvwapContext: sanitizeJsonValue(institutionalAvwapCtx) }
@@ -12099,7 +12110,7 @@ export class MarketRuntime {
 
   /**
    * Pieza 50.2: pipeline REST acotado a UNA fecha (referencia de binarias/ajustadas de
-   * esa fecha + snapshot de la cadena con banda de strikes adaptativa al DTE + overlay
+   * esa fecha + snapshot de todos los strikes disponibles + overlay
    * Tradier exclusivo de esa fecha), cuantitativo completo (paridad, slice/Skew,
    * griegas, exposición de dealers, tasas sintéticas y suite de volatilidad con el DTE
    * calendario ET exacto) y priorización de los 40 contratos ATM más líquidos en el WS.
@@ -12203,11 +12214,6 @@ export class MarketRuntime {
     const sofrRate = latestFunding?.sofr ?? Number.NaN;
 
     const dteEt = calendarDteEt(expirationDate, nowSec * 1_000);
-    const horizon = Number.isFinite(dteEt) ? dteEt : 30;
-    const bandPct = horizon >= 180 ? 0.45 : horizon >= 90 ? 0.35 : 0.25;
-    const bandMin = Math.max(0.01, Math.floor(spot * (1 - bandPct) * 100) / 100);
-    const bandMax = Math.ceil(spot * (1 + bandPct) * 100) / 100;
-
     // Referencia por fecha exacta para etiquetar binarias/ajustadas de esa fecha.
     let referenceForChain: readonly OptionContract[] = [];
     try {
@@ -12216,12 +12222,9 @@ export class MarketRuntime {
         isIndex,
         expirationDate,
         now: nowSec,
-        minStrike: bandMin,
-        maxStrike: bandMax,
         excludeBinary: false,
         excludeAdjusted: false,
         limit: 1_000,
-        maxPages: 2,
         ...optionsTransport,
       });
       referenceForChain = refRes.contracts;
@@ -12242,6 +12245,7 @@ export class MarketRuntime {
         cachedCatalog?.contracts.filter((c) => c.expirationDate === expirationDate) ?? [];
     }
 
+    let completeChain = false;
     let contracts: readonly OptionSnapshotContract[] = [];
     let chainUnderlying: OptionUnderlyingSnapshot | null = null;
     try {
@@ -12250,15 +12254,13 @@ export class MarketRuntime {
         isIndex,
         expirationDate,
         now: nowSec,
-        minStrike: bandMin,
-        maxStrike: bandMax,
         excludeBinary: true,
         excludeAdjusted: true,
         referenceContracts: referenceForChain,
         snapshotLimit: 250,
-        maxPages: 3,
         ...optionsTransport,
       });
+      completeChain = chainRes.report.providerError === null && chainRes.report.stoppedReason === 'noMorePages';
       contracts = chainRes.contracts.filter((c) => c.expirationDate === expirationDate);
       chainUnderlying = chainRes.underlying;
       if (chainRes.report.providerError !== null) {
@@ -12464,13 +12466,12 @@ export class MarketRuntime {
       );
     }
 
-    // Contratos serializados: vecinos al spot hasta la cuota primaria (sin fabricar).
+    // La consulta puntual devuelve la cadena disponible sin las cuotas del snapshot.
     const selectedForSerialization =
       expiryParity !== null
         ? [...contracts]
             .filter((c) => c.expirationTime > nowSec + MIN_CONTRACTUAL_EXPIRY_SEC)
             .sort((a, b) => Math.abs(a.strikePrice - spot) - Math.abs(b.strikePrice - spot))
-            .slice(0, MAX_SERIALIZED_PRIMARY_CONTRACTS)
         : [];
     const serializedContracts =
       valuationParams !== null
@@ -12623,8 +12624,8 @@ export class MarketRuntime {
     const expiryMeta: UsOptionExpiryDto = (() => {
       const base: UsOptionExpiryDto = {
         expirationDate,
-        daysToExpiry: Number.isFinite(dteEt) ? dteEt : 0,
-        loaded: true,
+        daysToExpiry: dteEt,
+        loaded: completeChain && serializedContracts.length > 0,
         validCallCount: 0,
         validPutCount: 0,
         nearAtmLiquidity: 0,
@@ -13613,7 +13614,8 @@ export class MarketRuntime {
           utcSec: event.utcSec,
           label: 'Earnings',
           date: event.date,
-          timeOfDay: event.timeOfDay ?? ('unknown' as const),
+          // Auto-AVWAP only distinguishes after-close from same-session events.
+          timeOfDay: event.timeOfDay === 'dmh' ? 'unknown' as const : event.timeOfDay ?? ('unknown' as const),
         }));
       this.clearFmpEventBackoff(cacheKey);
       return { events, fmpFailed: false };

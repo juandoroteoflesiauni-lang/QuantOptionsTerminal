@@ -116,17 +116,29 @@ export function mergeLoadedExpiriesIntoBaseSnapshot(
   const baseByCode = baseSuite?.expiriesByCode ?? null;
   const scopeByCode = scopeSuite?.expiriesByCode ?? null;
   let mergedSuite = baseSuite;
-  if (baseSuite !== null && scopeByCode !== null) {
+  if (scopeSuite !== null && scopeByCode !== null) {
     const mergedByCode: Record<string, unknown> = { ...baseByCode };
     for (const date of loaded) {
       if (scopeByCode[date] !== undefined) mergedByCode[date] = scopeByCode[date];
     }
-    mergedSuite = { ...baseSuite, expiriesByCode: mergedByCode as typeof baseSuite.expiriesByCode };
+    mergedSuite = { ...(baseSuite ?? { status: scopeSuite.status }), expiriesByCode: mergedByCode };
   }
 
-  const withChain = base.optionsChain
-    ? { ...base, optionsChain: { ...base.optionsChain, availableExpirations: merged } }
-    : base;
+  const surface = base.volSurfaceSummary;
+  const rows = scope.volSurfaceSummary?.contracts?.filter(row => loaded.has(row.expirationDate)) ?? [];
+  const dates = new Set(rows.map(row => row.expirationDate));
+  const slices = scope.volSurfaceSummary?.slices?.filter(row => dates.has(row.expirationDate)) ?? [];
+  const withChain = {
+    ...base,
+    ...(base.optionsChain ? { optionsChain: { ...base.optionsChain, availableExpirations: merged } } : {}),
+    ...(rows.length ? {
+      volSurfaceSummary: {
+        ...surface,
+        contracts: [...(surface?.contracts ?? []).filter(row => !dates.has(row.expirationDate)), ...rows],
+        slices: [...(surface?.slices ?? []).filter(row => !slices.some(s => s.expirationDate === row.expirationDate)), ...slices],
+      },
+    } : {}),
+  };
   if (mergedSuite === baseSuite) return withChain;
   return base.terminalEngines
     ? { ...withChain, terminalEngines: { ...base.terminalEngines, volAnalyticsSuite: mergedSuite } }

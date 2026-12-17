@@ -1110,6 +1110,15 @@ export const OptionsModule: React.FC<{
     );
   }, [selectedExpiryId, primaryLiquidCode, activeExpiries, expirySelectorEntries]);
 
+  // El primario por defecto también puede exceder la cuota del snapshot.
+  const defaultPreview = usUnderlying && !selectedExpiryId && activeExpiry?.loaded === false &&
+    activeExpiry.rows.length > 0 ? activeExpiry.id : null;
+  useEffect(() => {
+    if (defaultPreview) {
+      void requestUsOptionExpiry(selectedUnderlyingKey, defaultPreview, false, expiryController.current?.signal);
+    }
+  }, [defaultPreview, selectedUnderlyingKey]);
+
   // Pieza 50.3: guarda de integridad de escala — una cadena de OTRO mercado/activo
   // (strikes 6.000–9.000 ARS bajo un spot ~600 USD o viceversa) queda bloqueada del render.
   const activeChainIntegrity = useMemo(

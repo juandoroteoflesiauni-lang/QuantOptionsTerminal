@@ -495,7 +495,7 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe('Pieza 50.2 — Catálogo 100 % de vencimientos US/OPRA con anclas y caché TTL 12 min', () => {
-  it('expone 32 vencimientos (0DTE→LEAPS 746 DTE) con 6 anclas loaded:true y sirve el catálogo desde caché', async () => {
+  it('expone 32 vencimientos (0DTE→LEAPS 746 DTE) con 6 vistas previas, hidrata una y conserva el catálogo en caché', async () => {
     const { fetchFn, control } = createMockFetch({});
     const runtime = new MarketRuntime({
       apiKey: 'pieza502-test-key',
@@ -509,9 +509,13 @@ describe('Pieza 50.2 — Catálogo 100 % de vencimientos US/OPRA con anclas y ca
     const available = snap.optionsChain?.availableExpirations ?? [];
     expect(available).toHaveLength(32);
     expect(available.map((entry) => entry.expirationDate)).toEqual(CATALOG_DATES.map((entry) => entry.date));
-    const loadedDates = available.filter((entry) => entry.loaded).map((entry) => entry.expirationDate);
-    expect(loadedDates).toEqual(EXPECTED_ANCHORS);
-    const pending = available.filter((entry) => !entry.loaded);
+    // La primera fecha se consulta sin banda, pero el primario elegido por liquidez
+    // viene de una consulta acotada. Ninguna ancla acredita la cadena completa.
+    expect(snap.optionsChain?.selectedExpirationDate).toBe('2026-02-04');
+    expect(available.filter(entry => entry.loaded)).toHaveLength(0);
+    const previews = available.filter(entry => entry.partialPreview === true);
+    expect(previews.map(entry => entry.expirationDate)).toEqual(EXPECTED_ANCHORS);
+    const pending = available.filter(entry => !entry.loaded && entry.partialPreview === false);
     expect(pending).toHaveLength(26);
     for (const entry of pending) {
       expect(entry.validCallCount).toBe(0);
@@ -521,14 +525,15 @@ describe('Pieza 50.2 — Catálogo 100 % de vencimientos US/OPRA con anclas y ca
     }
     for (const anchor of EXPECTED_ANCHORS) {
       const entry = available.find((candidate) => candidate.expirationDate === anchor);
-      expect(entry?.loaded, anchor).toBe(true);
+      expect(entry?.loaded, anchor).toBe(false);
       expect(entry?.validCallCount ?? 0, anchor).toBeGreaterThan(0);
     }
-    // Cada ancla llega al payload serializado con su cadena cargada.
-    const serializedDates = new Set((snap.volSurfaceSummary?.contracts ?? []).map((c) => c.expirationDate));
-    for (const anchor of EXPECTED_ANCHORS) {
-      expect(serializedDates.has(anchor), anchor).toBe(true);
-    }
+    const rows = snap.volSurfaceSummary?.contracts ?? [];
+    expect([...new Set(rows.map(row => row.expirationDate))].sort()).toEqual(EXPECTED_ANCHORS);
+    const secondary = '2026-04-06';
+    const preview = rows.filter(row => row.expirationDate === secondary);
+    expect(preview).toHaveLength(48);
+    expect(new Set(preview.map(row => row.strike)).size).toBe(24);
     expect((snap.volSurfaceSummary?.slices ?? []).length).toBeGreaterThanOrEqual(4);
     const ivAtmByDate = new Map(
       (snap.volSurfaceSummary?.slices ?? []).map((slice) => [slice.expirationDate, slice.ivAtm]),
@@ -548,6 +553,17 @@ describe('Pieza 50.2 — Catálogo 100 % de vencimientos US/OPRA con anclas y ca
     expect(new URL(catalogUrls[0] ?? '').searchParams.get('contract_type')).toBe('call');
     expect(new URL(catalogUrls[0] ?? '').searchParams.get('limit')).toBe('1000');
     expect(new URL(catalogUrls[0] ?? '').searchParams.get('strike_price.lte')).not.toBeNull();
+
+    const before = control.chainRequestsForDate(secondary);
+    const full = await runtime.getUsOptionExpiryChain('SPY', secondary);
+    expect(control.chainRequestsForDate(secondary)).toBe(before + 1);
+    expect(full.expiryMeta.loaded).toBe(true);
+    expect(full.contracts).toHaveLength(2 * CHAIN_STRIKES.length);
+    for (const side of ['call', 'put'] as const) {
+      const strikes = full.contracts.filter(row => row.contractType === side).map(row => row.strike);
+      expect(strikes.sort((a, b) => a - b)).toEqual(CHAIN_STRIKES);
+    }
+    expect(control.catalogPageRequests()).toBe(2);
 
     // Segunda pasada con forceRefresh del snapshot (dentro de los 12 min de TTL del
     // catálogo): el descubrimiento de fechas NO se repite contra Massive.
